@@ -6,6 +6,7 @@ Thank you for wanting to improve Harness203. It is developed by Claramap LLC and
 
 - **Read [AGENTS.md](AGENTS.md).** It says which rules the design depends on and what good and bad changes look like. It applies to people as much as to AI agents.
 - **For anything larger than a small fix, open an issue first** and say what you plan. It saves you from building something that will not be accepted.
+- **Be decent to each other.** The [code of conduct](CODE_OF_CONDUCT.md) applies everywhere in this project.
 - **Security problems are reported privately.** See [SECURITY.md](SECURITY.md). Do not put them in an issue or a pull request.
 
 ## Making a change

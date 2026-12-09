@@ -1,28 +1,71 @@
-# Harness203
+<h1 align="center">
+  <img src="static/icons/128.png" alt="" width="96"><br>
+  Harness203
+</h1>
 
-**Ask any page, extract clean tables, restyle layouts, and automate tasks—with your own AI model (Claude, OpenAI, OpenRouter, or Ollama).**
+<p align="center">
+  <b>Ask any page, extract clean tables, restyle layouts, and automate tasks,<br>
+  with your own AI model: Claude, OpenAI, OpenRouter, or Ollama.</b>
+</p>
 
-<a href="https://github.com/mathaix/harness203"><img src="docs/images/repo-qr.svg" alt="QR code linking to github.com/mathaix/harness203" width="140" align="right"></a>
+<p align="center">
+  <a href="https://github.com/mathaix/harness203/actions/workflows/ci.yml"><img src="https://github.com/mathaix/harness203/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/mathaix/harness203/actions/workflows/security.yml"><img src="https://github.com/mathaix/harness203/actions/workflows/security.yml/badge.svg" alt="Security"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/github/package-json/v/mathaix/harness203?label=version" alt="Version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"></a>
+  <a href="static/manifest.json"><img src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white" alt="Chrome extension: Manifest V3"></a>
+  <a href="PRIVACY.md"><img src="https://img.shields.io/badge/telemetry-none-brightgreen" alt="No telemetry"></a>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/pull%20requests-welcome-brightgreen" alt="Pull requests welcome"></a>
+</p>
 
-**Code:** [github.com/mathaix/harness203](https://github.com/mathaix/harness203) ·
-scan the code to open it on your phone. More in [Links](#links).
+<p align="center">
+  <a href="#set-it-up">Set it up</a> ·
+  <a href="#use-it">Use it</a> ·
+  <a href="#security-risks">Security</a> ·
+  <a href="#your-privacy">Privacy</a> ·
+  <a href="DEVELOPMENT.md">Develop</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-**For developers:** [DEVELOPMENT.md](DEVELOPMENT.md) (build, test, add tools) ·
-[ARCHITECTURE.md](ARCHITECTURE.md) (how it is put together) ·
-[AGENTS.md](AGENTS.md) (rules for anyone, or any AI agent, changing the code) ·
-[CONTRIBUTING.md](CONTRIBUTING.md) (how to send a change).
+![The Harness203 panel open beside a web page: it names the page, suggests three things to ask, and has a box to type a request.](docs/images/panel.png)
 
-**Developed by [Claramap](https://claramap.com)** (Claramap LLC).
+Harness203 adds a side panel to Google Chrome. Ask in plain words to read the
+page you are on, extract clean tables, restyle layouts, or automate steps—using
+whichever AI model you connect (Claude, OpenAI, OpenRouter, or local Ollama),
+with the ability to switch models anytime.
+
+Everything runs in your browser. There is no account, no server of ours and no
+telemetry: data goes only to the model provider, tool servers and destinations
+you set up.
 
 > **Use at your own risk.** Harness203 is provided "as is", with no warranty.
 > It lets an AI model read pages and act in your browser, so read
 > [Security risks](#security-risks) and the [disclaimer](#licence-and-legal)
 > before relying on it, and stick to websites you trust.
 
-Harness203 adds a side panel to Google Chrome. Ask in plain words to read the
-page you are on, extract clean tables, restyle layouts, or automate steps—using
-whichever AI model you connect (Claude, OpenAI, OpenRouter, or local Ollama),
-with the ability to switch models anytime.
+Developed by [Claramap](https://claramap.com) (Claramap LLC). Open source under
+the [Apache License 2.0](LICENSE).
+
+<details>
+<summary><b>Contents</b></summary>
+
+- [What you can do with it](#what-you-can-do-with-it)
+- [What you need](#what-you-need)
+- [Set it up](#set-it-up)
+- [Use it](#use-it)
+- [Your privacy](#your-privacy)
+- [Security risks](#security-risks)
+- [Use it responsibly](#use-it-responsibly)
+- [Updating](#updating)
+- [Words used here](#words-used-here)
+- [Why the name](#why-the-name)
+- [How it is built](#how-it-is-built)
+- [For developers](#for-developers)
+- [Links](#links)
+- [Licence and legal](#licence-and-legal)
+
+</details>
 
 ## What you can do with it
 
@@ -466,18 +509,23 @@ changed on its way to you". That is what Harness203 does to a page.
 - [DEVELOPMENT.md](DEVELOPMENT.md): building from source, tests, the tools the
   model has, sending tables to other services, run records, and tool servers.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the extension is put together.
+- [AGENTS.md](AGENTS.md): the rules for anyone, or any AI agent, changing the code.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change.
 
 Harness203 was developed by [@mathaix](https://github.com/mathaix) of [Claramap LLC](https://claramap.com), and is built on [Pi](https://github.com/earendil-works/pi). Issues and
 pull requests are welcome.
 
 ## Links
 
+<a href="https://github.com/mathaix/harness203"><img src="docs/images/repo-qr.svg" alt="QR code linking to github.com/mathaix/harness203" width="120" align="right"></a>
+
 **This project**
 
 - Code: [github.com/mathaix/harness203](https://github.com/mathaix/harness203)
 - Report a problem or ask a question: [Issues](https://github.com/mathaix/harness203/issues)
 - Security reports (private): [SECURITY.md](SECURITY.md)
-- Contributing & design rules: [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md)
+- Contributing & design rules: [CONTRIBUTING.md](CONTRIBUTING.md) · [AGENTS.md](AGENTS.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+- What changed in each version: [CHANGELOG.md](CHANGELOG.md)
 - How to build and test it: [DEVELOPMENT.md](DEVELOPMENT.md)
 - How it is put together: [ARCHITECTURE.md](ARCHITECTURE.md)
 - Legal & trademarks: [Terms of Service](TERMS.md) · [Privacy Policy](PRIVACY.md) · [TRADEMARKS.md](TRADEMARKS.md)

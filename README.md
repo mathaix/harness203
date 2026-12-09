@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="Harness203 — Your Personal Browser Assistant · Chrome Extension · Built on Pi" width="100%">
+  <img src="docs/images/banner.svg" alt="Harness203 — Your Personal Browser Assistant · Chrome Extension · Built on Pi · Open Source · Completely Customizable" width="100%">
 </p>
 
 <p align="center">

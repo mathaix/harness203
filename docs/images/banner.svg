@@ -138,13 +138,13 @@
   </defs>
 
   <style>
-    .horizon-glow { animation: glowBreath 6s ease-in-out infinite; transform-origin: 600px 216px; }
-    .sheen-bar { transform: translateX(-280px); animation: sweepSheen 2.1s cubic-bezier(0.4, 0, 0.2, 1) 0.4s 1 forwards; }
-    .flare-core { opacity: 0; transform: translateX(-340px); animation: flareGlide 2.2s cubic-bezier(0.4, 0, 0.2, 1) 0.35s 1 forwards; }
-    .star-a { animation: twinkle 4.2s ease-in-out infinite; }
-    .star-b { animation: twinkle 5.6s ease-in-out 1.8s infinite; }
-    .ring-pulse { animation: ringDrift 8s ease-in-out infinite; transform-origin: 600px 160px; }
-    .g-row { animation: gridScroll 3.2s linear infinite; }
+    .horizon-glow { animation: glowBreath 11s ease-in-out infinite; transform-origin: 600px 216px; }
+    .sheen-bar { transform: translateX(-280px); animation: sweepSheen 3.8s cubic-bezier(0.4, 0, 0.2, 1) 0.4s 1 forwards; }
+    .flare-core { opacity: 0; transform: translateX(-340px); animation: flareGlide 4s cubic-bezier(0.4, 0, 0.2, 1) 0.35s 1 forwards; }
+    .star-a { animation: twinkle 7.5s ease-in-out infinite; }
+    .star-b { animation: twinkle 10s ease-in-out 3s infinite; }
+    .ring-pulse { animation: ringDrift 15s ease-in-out infinite; transform-origin: 600px 160px; }
+    .g-row { animation: gridScroll 7s linear infinite; }
     .g-r2 { animation-delay: -0.64s; }
     .g-r3 { animation-delay: -1.28s; }
     .g-r4 { animation-delay: -1.92s; }
@@ -297,7 +297,7 @@
     <!-- Minimal cinema title tagline + 80s billing credit line -->
     <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" text-anchor="middle">
       <text x="600" y="255" fill="#ede6da" opacity="0.9" font-size="13.5" font-weight="600" letter-spacing="6.5">YOUR PERSONAL BROWSER ASSISTANT</text>
-      <text x="600" y="281" fill="#e5b869" opacity="0.72" font-size="9.5" font-weight="600" letter-spacing="4.2">CHROME EXTENSION  ·  BUILT ON PI  ·  YOUR FAVORITE MODEL</text>
+      <text x="600" y="281" fill="#e5b869" opacity="0.72" font-size="9.5" font-weight="600" letter-spacing="4.2">CHROME EXTENSION  ·  BUILT ON PI  ·  OPEN SOURCE  ·  COMPLETELY CUSTOMIZABLE</text>
     </g>
 
     <!-- Subtle 80s cinema letterbox bars & corner registration marks -->

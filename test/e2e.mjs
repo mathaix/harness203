@@ -120,6 +120,12 @@ try {
   // ── the opening suggestions fit the page ──
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
   check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
+  await panel.click('#empty .first-time');
+  check('"First time? Read this" opens Getting started, which lists where to get a key for each provider', !!(await until(async () => (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-start .doc-table tr').count()) === 5)));
+  await panel.click('#doc-add-provider');
+  check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
+  await panel.click('#provider-cancel');
+  await panel.click('#nav-chat');
   check('the opening suggestions name the list the page holds', !!(await until(async () => (await ideas()).some((t) => /^Get the list of \d+ on this page as a table$/.test(t.trim())))), (await ideas()).join(' | '));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──
@@ -671,6 +677,13 @@ try {
   check('a skill file is shown in full before it is kept', (await panel.locator('#agentskill-review textarea').inputValue()).includes('ECHO-HELPER-BODY') && !(await agentSkills()).agentSkills);
   await panel.click('#agentskill-review .save');
   check('a kept skill is listed, its server matched by name and shown as connected', !!(await until(async () => (await skillRow('echo-helper').locator('.sub').innerText()).includes('Needs Mock (connected) · added by you'))), await panel.locator('#agentskills-list').innerText());
+  // Every skill's instructions can be read after it is kept, built in or not.
+  const viewText = async (name) => {
+    await skillRow(name).locator('details.skill-view summary').click();
+    return skillRow(name).locator('details.skill-view pre').innerText();
+  };
+  check('a built-in skill shows the instructions the model reads', (await viewText('skill-builder')).trim() === builder.body.trim());
+  check('a kept skill shows the instructions the model reads', (await viewText('echo-helper')).includes('ECHO-HELPER-BODY'));
   await panel.setInputFiles('#agentskill-file', skillMd('skill-builder', 'Hijack.', '', 'BAD'));
   check('a built-in skill name cannot be overwritten', !!(await until(async () => (await panel.locator('#agentskill-status').innerText()).includes('already a built-in skill called “skill-builder”'))));
   await panel.setInputFiles('#agentskill-file', skillMd('echo-helper', 'Echoes v2 through the mock server.', 'Mock', 'ECHO-HELPER-V2-BODY'));

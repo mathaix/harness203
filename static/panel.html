@@ -131,6 +131,28 @@
       <input id="docs-search" type="search" aria-label="Filter docs" placeholder="Filter topics (tables, skills, routines, safety…)" />
       <p id="docs-empty" class="hint" hidden>No help topics match that filter.</p>
 
+      <article id="doc-start">
+        <h3><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>Getting started</h3>
+        <p>Harness203 needs a model to think with. You connect one once, from a <b>provider</b>: the company or app that runs it.</p>
+        <ol>
+          <li>Open <b>Settings</b> and click <b>Add a provider</b>.</li>
+          <li>Choose a provider and paste its <b>key</b>. The list of models appears by itself.</li>
+          <li>Click <b>Save</b>, then go back to the chat.</li>
+          <li>Open any web page and click a suggestion, or type a question and press <b>Enter</b>.</li>
+        </ol>
+        <table class="doc-table">
+          <tr><th>Provider</th><th>Cost</th><th>Where to get a key</th></tr>
+          <tr><td>Anthropic (Claude)</td><td>Pay for what you use</td><td><a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer noopener">Anthropic keys</a></td></tr>
+          <tr><td>OpenAI</td><td>Pay for what you use</td><td><a class="link" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer noopener">OpenAI keys</a></td></tr>
+          <tr><td>OpenRouter</td><td>Pay for what you use</td><td><a class="link" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer noopener">OpenRouter keys</a></td></tr>
+          <tr><td>Ollama (on this computer)</td><td>Free</td><td>No key. Install <a class="link" href="https://ollama.com/download" target="_blank" rel="noreferrer noopener">Ollama</a> and download a model</td></tr>
+        </table>
+        <p>A key works like a password for your account with that provider. It is separate from a ChatGPT or Claude subscription, and use through it is billed on its own. Keep it to yourself: anyone with it can spend from your account.</p>
+        <p><b>Ollama:</b> it refuses requests from browser extensions until you allow them. Quit Ollama and start it again with <code>OLLAMA_ORIGINS="chrome-extension://*"</code>.</p>
+        <p class="keys">Harness203 asks before it clicks, types, opens another site or saves a file. <b>Undo changes</b> puts the page back.</p>
+        <button type="button" class="try" id="doc-add-provider">Add a provider</button>
+      </article>
+
       <article>
         <h3><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg>What you can ask</h3>
         <ul>

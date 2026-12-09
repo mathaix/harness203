@@ -415,6 +415,12 @@ article b { color: var(--text); font-weight: 600; }
 article ul, article ol { margin: 0 0 8px; padding-left: 20px; color: var(--muted); }
 article li { margin-bottom: 4px; }
 article ol li::marker { color: var(--accent); font-weight: 700; }
+.doc-table { width: 100%; margin: 4px 0 10px; border-collapse: collapse; font-size: 12px; color: var(--muted); }
+.doc-table th, .doc-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.doc-table th { color: var(--text); font-weight: 600; }
+article code { font: 11px/1.4 var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--raised); color: var(--text); overflow-wrap: anywhere; }
+.first-time { display: block; margin: 14px auto 0; font-size: 12.5px; }
+#empty:not(.branded) .first-time { margin-left: 0; }
 .keys { font-size: 12px; }
 .try { display: inline-flex; align-items: center; gap: 7px; margin-top: 2px; padding: 6px 12px; border-radius: 8px; border: 1px dashed var(--accent); color: var(--accent); font-weight: 600; }
 .try:hover { background: color-mix(in oklab, var(--accent) 14%, transparent); }

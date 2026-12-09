@@ -34,26 +34,38 @@ Everything runs locally in your browser: no account, no server, and no telemetry
 
 ## What it does
 
-### Summarize negative reviews
+<table>
+<tr><td>
+
+**Summarize negative reviews**
 
 "Summarize negative reviews" on an Amazon product: it opens the reviews,
 loads more, and groups the complaints into themes.
 
 <img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens the reviews, loads the critical ones and summarises the complaints by theme." width="100%">
 
-### Translate a page
+</td></tr>
+<tr><td>
+
+**Translate a page**
 
 On a Malayalam news article from Manorama Online: "hide ads" clears the page,
 then a box drawn around the story and "translate" gives it in English.
 
 <img src="docs/images/demo-translate.gif" alt="On a Malayalam news article, Harness203 hides the ads, then translates a selected part of the story into English." width="100%">
 
-### Find this weekend's events
+</td></tr>
+<tr><td>
+
+**Find this weekend's events**
 
 "Find OC hiking events this weekend" on the OC Parks site: it goes to the
 events calendar and lists what is on, with links.
 
 <img src="docs/images/demo-events.gif" alt="On the OC Parks website, Harness203 finds the events page and lists this weekend's outdoor events with links." width="100%">
+
+</td></tr>
+</table>
 
 ### And many more
 

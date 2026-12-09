@@ -75,7 +75,7 @@ Harness203 combines browser-native execution, strict local-first safety, and bri
 ## Evidence on Hand
 
 - **Product & technical documentation:** `README.md`, `ARCHITECTURE.md`, `DEVELOPMENT.md`, `PRIVACY.md`, `TERMS.md`, `CHROMEWEBSTORE.md`.
-- **Demo & example assets:** Animated product tours (`docs/film/introducing-harness203.mp4`, `docs/film/the-shape-of-a-tab.mp4`), sample importable skill (`docs/film/example-skill/SKILL.md`), repository QR code (`docs/images/repo-qr.svg`).
+- **Demo & example assets:** Animated product tours (`docs/film/introducing-harness203.mp4`, `docs/film/the-shape-of-a-tab.mp4`), sample importable skill (`docs/film/example-skill/SKILL.md`).
 - **Verification & benchmarks:** Unit tests (`test/unit.mjs`), Playwright Chrome E2E tests (`test/e2e.mjs`), live-site benchmark suite and report (`bench/run.mjs`, `bench/report.html`).
 - **Exploratory commercial notes:** `docs/product-and-marketplace-strategy.md` and `docs/audience-and-outreach.md` (explicitly marked as untested hypotheses).
 - **Absences future work must NOT fabricate:**

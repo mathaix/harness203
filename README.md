@@ -517,8 +517,6 @@ pull requests are welcome.
 
 ## Links
 
-<a href="https://github.com/mathaix/harness203"><img src="docs/images/repo-qr.svg" alt="QR code linking to github.com/mathaix/harness203" width="120" align="right"></a>
-
 **This project**
 
 - Code: [github.com/mathaix/harness203](https://github.com/mathaix/harness203)

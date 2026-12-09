@@ -327,6 +327,9 @@ async function refreshTab() {
   $('reset-label').textContent = `Undo ${plural(edits, 'change')}`;
 }
 
+// A quiet way into Docs → Getting started, for people new to Harness203.
+const firstTime = () => h('button', { type: 'button', class: 'first-time link', text: 'First time? Read this', onclick: () => openDocs('doc-start') });
+
 // `about` is what the page holds, asked for once the plain welcome is showing.
 let emptyTurn = 0;
 function renderEmpty(about) {
@@ -340,6 +343,7 @@ function renderEmpty(about) {
         h('h2', { text: 'Connect a model to start' }),
         h('p', { text: 'Harness203 is a local browser assistant for the pages you open. Connect Claude, OpenAI, OpenRouter, or a local model via Ollama.' }),
         h('button', { type: 'button', class: 'setup', text: 'Add a provider', onclick: () => openSettings(true) }),
+        firstTime(),
       ),
     );
     return;
@@ -382,6 +386,7 @@ function renderEmpty(about) {
       { id: 'empty', class: 'branded' },
       h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }),
       h('div', { class: 'ideas' }, ideas.map(([glyph, t]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow')))),
+      firstTime(),
     ),
   );
 }
@@ -492,6 +497,7 @@ function wire() {
   });
   $('areaSelect').addEventListener('click', startAreaSelect);
   for (const b of document.querySelectorAll('[data-try="areaSelect"]')) b.addEventListener('click', startAreaSelect);
+  $('doc-add-provider').addEventListener('click', () => openSettings(true));
 
   const peek = (on) => page({ type: 'peek', on }).catch(() => {});
   $('peek').addEventListener('pointerdown', () => peek(true));

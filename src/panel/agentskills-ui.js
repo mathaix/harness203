@@ -15,6 +15,8 @@ const findUserSkill = (name) => state.agentSkills.find((s) => s.name === name);
 
 // Which skills have their version-history drawer expanded in the Skills view.
 const openHistory = new Set();
+// Skills whose instructions are shown, so a redraw (switching one on or off) keeps them open.
+const openView = new Set();
 
 const formatWhen = (ms) => {
   if (!ms) return '';
@@ -365,7 +367,15 @@ export function renderAgentSkills() {
         )
       : null;
 
-    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, bar, historyBox);
+    // The text the model follows when it uses this skill, readable at any time, built in or not.
+    const view = h(
+      'details',
+      { class: 'skill-ver-preview skill-view', open: openView.has(s.name), ontoggle: (e) => (e.target.open ? openView.add(s.name) : openView.delete(s.name)) },
+      h('summary', { text: 'View instructions' }),
+      h('pre', { text: s.body }),
+    );
+
+    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, view, bar, historyBox);
   };
   $('agentskills-list').replaceChildren(...allAgentSkills().map(row));
 }

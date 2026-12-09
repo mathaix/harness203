@@ -141,11 +141,40 @@ https://github.com/mathaix/harness203
 ## Review Notes
 
 ### Known Issues / Limitations
-- **Bring Your Own Key (BYOK) testing**: Harness203 does not operate a hosted backend or bundle API keys. Reviewers can test all features by connecting an Anthropic, OpenAI, or OpenRouter API key, or a local Ollama server (`OLLAMA_ORIGINS="chrome-extension://*"`). A first-launch Terms & Privacy confirmation screen appears once before opening Settings.
+- **Model access for review**: Harness203 has no hosted backend and bundles no key, so reviewers get a test key with a small spending limit in the private Test Instructions below.
 - **Why `<all_urls>` instead of `activeTab`**: Users submit prompts and trigger tools from inside Chrome's side panel rather than clicking the toolbar icon for each action. In Manifest V3, `activeTab` does not grant tab access from side-panel interactions, so `<all_urls>` + `scripting` are required for the assistant to work on user-selected websites.
 - **No remote executable code**: All JavaScript is bundled in the extension package with no `eval()`, `new Function()`, or external script loading. "Agent skills" (`SKILL.md` files) are plain-text Markdown instructions read by the user's AI model—never executable code—and always require full user review before saving and explicit approval before loading.
 - **No obfuscation**: Code in `extension/` is standard esbuild bundle output (unobfuscated, no source maps included in the ZIP).
 - **Independent project**: Harness203 is an independent open-source extension and is not affiliated with or endorsed by Anthropic, OpenAI, OpenRouter, or Ollama.
+
+### Test Instructions for Reviewers
+
+Paste this into the dashboard's private test instructions field, never into the public listing.
+Fill in the key on submission day, and revoke it once the review is finished.
+
+```
+Harness203 needs an AI model to answer. Use this test key, which has a small spending limit:
+  Provider: [Anthropic (Claude) or OpenRouter]
+  API key:  [TEST KEY]
+
+1. Open any article, for example https://en.wikipedia.org/wiki/Chrome_Web_Store
+2. Click the Harness203 icon in the toolbar. The side panel opens beside the page.
+3. Read the terms and click "I agree & continue". Settings opens.
+4. Click "Add a provider", choose the provider above, paste the key, and click Save.
+5. Back in the chat, click "What is this page about?" or type a question and press Enter.
+   The answer appears in the panel. Each step it took is listed above the answer.
+6. Optional: type "Hide the images on this page". Harness203 changes the page, and
+   "Undo changes", below the message box, puts it back.
+7. Optional: on a page with a list or table, click "Get the main list on this page as a table".
+
+Harness203 asks before it clicks, types, opens another site or saves a file.
+```
+
+Before submitting:
+- Create a key used only for review. Set a spending limit on it: an OpenRouter key credit limit, or an Anthropic workspace limit. About $5 covers a review; one question costs a few cents.
+- Choose a low-cost model for that provider in Settings, for example Claude Haiku.
+- Try the steps yourself with that key in a fresh Chrome profile.
+- After the review, revoke the key.
 
 ### Rejection History
 *(None yet — first submission.)*

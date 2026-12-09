@@ -15,17 +15,27 @@
 </p>
 
 <p align="center">
+  <a href="#how-it-works">How it works</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#use-it">Use it</a> ·
   <a href="#security-and-privacy">Security and privacy</a> ·
-  <a href="#how-it-works">How it works</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
-**How it works:** Harness203 is an AI agent built on [Pi](https://github.com/earendil-works/pi), bundled directly into a Chrome extension that sits beside any open tab.
+## How it works
+
+Harness203 is an AI agent built on [Pi](https://github.com/earendil-works/pi), bundled directly into a Chrome extension that sits beside any open tab.
 
 Everything runs locally in your browser: no account, no server, and no telemetry. Just connect your favorite model (Claude, OpenAI, OpenRouter, or local Ollama).
+
+<img src="docs/images/how-it-works.svg" alt="A Chrome window split in two. On the left, the web page, where Harness203's page helper reads and changes the page but holds no keys and makes no network requests. On the right, the side panel, with the chat, the approvals and your keys. The panel and the page helper talk through tools. Only the panel talks to the model provider you chose, sending your request and page excerpts, and to a tool server if you connect one. Nothing else: no account, no server of ours, no telemetry." width="100%">
+
+The panel holds your keys and decides what is allowed. The part that runs
+inside a web page holds no secrets and makes no network requests. See
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+<img src="docs/images/how-it-steps.svg" alt="Each request, step by step. 1: you ask in the side panel, for example Summarize negative reviews. 2: the model picks the next small step and names a tool, for example find customer reviews. 3: the page tools read or change the page itself: find, click, type, scroll, hide, copy rows; clicks and typing ask you first. 4: a short result returns, for example Found 2 links: e12 customer reviews. This repeats until the task is done, then the answer appears in the panel. Why it stays quick: the model reads the page as text with short labels and takes a picture only when it needs one; the model sends short instructions such as find or click; tools send back a few lines; and a tool is offered only on pages it works on." width="100%">
 
 > [!WARNING]
 > **Use at your own risk.** Harness203 is provided "as is", with no warranty.
@@ -37,7 +47,7 @@ Everything runs locally in your browser: no account, no server, and no telemetry
 <table>
 <tr><td>
 
-**Summarize negative reviews**
+<img src="docs/images/title-reviews.svg" alt="Summarize negative reviews" width="100%">
 
 "Summarize negative reviews" on an Amazon product: it opens the reviews,
 loads more, and groups the complaints into themes.
@@ -47,7 +57,7 @@ loads more, and groups the complaints into themes.
 </td></tr>
 <tr><td>
 
-**Translate a page**
+<img src="docs/images/title-translate.svg" alt="Translate a page" width="100%">
 
 On a Malayalam news article from Manorama Online: "hide ads" clears the page,
 then a box drawn around the story and "translate" gives it in English.
@@ -57,7 +67,7 @@ then a box drawn around the story and "translate" gives it in English.
 </td></tr>
 <tr><td>
 
-**Find this weekend's events**
+<img src="docs/images/title-events.svg" alt="Find this weekend's events" width="100%">
 
 "Find OC hiking events this weekend" on the OC Parks site: it goes to the
 events calendar and lists what is on, with links.
@@ -67,7 +77,7 @@ events calendar and lists what is on, with links.
 </td></tr>
 </table>
 
-### And many more
+<img src="docs/images/title-more.svg" alt="And many more" width="100%">
 
 | You say or do | What happens |
 |---|---|
@@ -158,14 +168,6 @@ other people's text, such as mail, forums and reviews.
 
 Full detail: [Security risks](docs/security.md) · [Privacy Policy](PRIVACY.md) ·
 [report a flaw](SECURITY.md).
-
-## How it works
-
-<img src="docs/images/how-it-works.png" alt="A Chrome window split in two. On the left, the web page, where Harness203's page helper reads and changes the page but holds no keys and makes no network requests. On the right, the side panel, with the chat, the approvals and your keys. The panel and the page helper talk through tools. Only the panel talks to the model provider you chose, sending your request and page excerpts, and to a tool server if you connect one. Nothing else: no account, no server of ours, no telemetry." width="100%">
-
-The panel holds your keys and decides what is allowed. The part that runs
-inside a web page holds no secrets and makes no network requests. See
-[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Documentation
 

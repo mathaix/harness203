@@ -119,6 +119,7 @@ try {
 
   // ── the opening suggestions fit the page ──
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
+  check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
   check('the opening suggestions name the list the page holds', !!(await until(async () => (await ideas()).some((t) => /^Get the list of \d+ on this page as a table$/.test(t.trim())))), (await ideas()).join(' | '));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──

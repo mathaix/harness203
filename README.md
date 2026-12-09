@@ -31,8 +31,9 @@ Everything runs locally in your browser: no account, no server, and no telemetry
 
 <img src="docs/images/how-it-works.svg" alt="A Chrome window split in two. On the left, the web page, where Harness203's page helper reads and changes the page but holds no keys and makes no network requests. On the right, the side panel, with the chat, the approvals and your keys. The panel and the page helper talk through tools. Only the panel talks to the model provider you chose, sending your request and page excerpts, and to a tool server if you connect one. Nothing else: no account, no server of ours, no telemetry." width="100%">
 
-The panel holds your keys and decides what is allowed. The part that runs
-inside a web page holds no secrets and makes no network requests. See
+The extension has two parts. The **side panel** is the chat that opens beside the page: it
+holds your API keys and decides what is allowed. The **page helper** runs inside the web
+page: it reads and changes the page, but holds no secrets and makes no network requests. See
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 <img src="docs/images/how-it-steps.svg" alt="Each request, step by step. 1: you ask in the side panel, for example Summarize negative reviews. 2: the model picks the next small step and names a tool, for example find customer reviews. 3: the page tools read or change the page itself: find, click, type, scroll, hide, copy rows; clicks and typing ask you first. 4: a short result returns, for example Found 2 links: e12 customer reviews. This repeats until the task is done, then the answer appears in the panel. Why it stays quick: the model reads the page as text with short labels and takes a picture only when it needs one; the model sends short instructions such as find or click; tools send back a few lines; and a tool is offered only on pages it works on." width="100%">
@@ -44,38 +45,37 @@ inside a web page holds no secrets and makes no network requests. See
 
 ## What it does
 
-<table>
-<tr><td>
+Click a demo to open it.
 
-<img src="docs/images/title-reviews.svg" alt="Summarize negative reviews" width="100%">
+<details open>
+<summary><b>01 &nbsp;Summarize negative reviews</b></summary>
 
 "Summarize negative reviews" on an Amazon product: it opens the reviews,
 loads more, and groups the complaints into themes.
 
 <img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens the reviews, loads the critical ones and summarises the complaints by theme." width="100%">
 
-</td></tr>
-<tr><td>
+</details>
 
-<img src="docs/images/title-translate.svg" alt="Translate a page" width="100%">
+<details>
+<summary><b>02 &nbsp;Translate a page</b></summary>
 
 On a Malayalam news article from Manorama Online: "hide ads" clears the page,
 then a box drawn around the story and "translate" gives it in English.
 
 <img src="docs/images/demo-translate.gif" alt="On a Malayalam news article, Harness203 hides the ads, then translates a selected part of the story into English." width="100%">
 
-</td></tr>
-<tr><td>
+</details>
 
-<img src="docs/images/title-events.svg" alt="Find this weekend's events" width="100%">
+<details>
+<summary><b>03 &nbsp;Find this weekend's events</b></summary>
 
 "Find OC hiking events this weekend" on the OC Parks site: it goes to the
 events calendar and lists what is on, with links.
 
 <img src="docs/images/demo-events.gif" alt="On the OC Parks website, Harness203 finds the events page and lists this weekend's outdoor events with links." width="100%">
 
-</td></tr>
-</table>
+</details>
 
 <img src="docs/images/title-more.svg" alt="And many more" width="100%">
 
@@ -137,7 +137,7 @@ this, so Harness203 does not rely on the model noticing.
 | Send your page content elsewhere | Asks before going to another website, and names it |
 | Change a skill or tool server you trusted | Ties trust to the exact content. A change asks again |
 | Run its own code | Strips scripts from HTML the model writes. Runs nothing from the network |
-| Read your key | Keeps keys in the panel, out of reach of web pages |
+| Read your key | Keeps keys in the side panel, out of reach of web pages |
 
 ### Where your data goes
 

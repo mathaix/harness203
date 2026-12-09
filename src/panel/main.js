@@ -367,15 +367,6 @@ function renderEmpty(about) {
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
     ['table', rows >= 3 ? `Get the list of ${rows} on this page as a table` : 'Get the main list on this page as a table'],
   ];
-  const title = (about?.title || state.tab?.title || '').trim();
-  const host = url ? (() => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } })() : '';
-  const mins = chars >= 1200 ? Math.max(1, Math.round(chars / 1200)) : 0;
-  const pills = [
-    host,
-    rows >= 3 ? `${rows}-row list` : '',
-    about?.has?.video ? 'Video' : '',
-    mins ? `${mins} min read` : '',
-  ].filter(Boolean);
   if (!about) {
     const mine = ++emptyTurn;
     (async () => {
@@ -388,9 +379,8 @@ function renderEmpty(about) {
   messages().replaceChildren(
     h(
       'div',
-      { id: 'empty' },
-      h('h2', { text: title || 'Ask about this page, or change it' }),
-      pills.length ? h('div', { class: 'pulse-pills' }, pills.map((p, i) => h('span', { class: i === 0 && host ? 'host-pill' : null, text: p }))) : null,
+      { id: 'empty', class: 'branded' },
+      h('img', { class: 'banner', src: 'banner.svg', alt: 'Harness203: your personal browser assistant' }),
       h('div', { class: 'ideas' }, ideas.map(([glyph, t]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow')))),
     ),
   );

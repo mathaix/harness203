@@ -26,7 +26,7 @@ Please include:
 
 ## What counts
 
-Anything that gets round a protection listed under "Security risks" in the [README](README.md), for example:
+Anything that gets round a protection listed in [Security risks](docs/security.md), for example:
 
 - a page or a tool server making the model click, type, send or save without the question it should have asked;
 - page content reaching a website or server the user did not choose;
@@ -36,7 +36,7 @@ Anything that gets round a protection listed under "Security risks" in the [READ
 
 ## What is already known
 
-These are described in the README and are not new reports on their own:
+These are described in [Security risks](docs/security.md) and are not new reports on their own:
 
 - A page can contain text that steers the model. Reports are welcome when the steering leads to an action or a data leak that an approval should have stopped, not when the model merely gives a wrong answer.
 - Convenience settings ("Don't ask again" for a site, "Always allow" for a tool server, asking switched off) reduce protection by design.

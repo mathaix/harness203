@@ -71,6 +71,12 @@ const FREE = {
   // A tool's own question, such as saving files to disk: always asked.
   tool: () => false,
 };
+// The sites an approved routine may go to without a further question. A routine the user
+// recorded has been to each of them with the user. An imported one lists addresses the user
+// never saw, so only its starting page, which the approval card shows, counts.
+export const routineSites = (routine) =>
+  new Set([routine.startUrl, ...(routine.imported ? [] : (routine.recorded ?? []).map((r) => r.url))].map(siteOf).filter(Boolean));
+
 export const free = async (kind, request, seen, site) => !!(await FREE[kind](request, seen, site));
 
 // A server whose tools are not the ones the user last saw goes back to asking first.

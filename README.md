@@ -44,8 +44,7 @@ with the ability to switch models anytime.
   prefer, and uses them next time.
 
 **It is experimental.** It is not in the Chrome Web Store yet, and it has been
-tried on test pages far more than on real websites. See
-[What it cannot do yet](#what-it-cannot-do-yet).
+tried on test pages far more than on real websites.
 
 ## What you need
 
@@ -402,27 +401,6 @@ user has allowed" in [ARCHITECTURE.md](ARCHITECTURE.md).
   before gathering or storing other people's details.
 - It is not built to give an unfair edge in live competition against other
   people, and the model is told not to help with that.
-
-## What it cannot do yet
-
-- **Still early on real websites.** Anthropic Claude models and local Ollama
-  models have been run against live sites and the built-in benchmark, while
-  OpenAI and OpenRouter have had much less real-world testing so far. Routines,
-  skills and memory can still hit edge cases on complex web apps.
-- **Pictures** are read by taking one still picture of the part of the page
-  that is showing, and only with a model that reads pictures: Claude models,
-  most models on OpenRouter, and recent OpenAI models. With other providers,
-  and with video, it reads the page's text only.
-- **Pages inside pages.** Some sites show content in an embedded frame, such
-  as a payment form or an embedded video page. That content is not read or
-  changed.
-- **Some clicks are ignored.** A few websites can tell a click was not made by
-  a person and ignore it.
-- **Identical rows count once.** When collecting a long list, two rows that
-  are the same in every column are kept as one. Ask for a link or id column to
-  keep people with the same name apart.
-- **Chrome's own pages** are off limits. Chrome does not let extensions work
-  on its settings pages or the Chrome Web Store.
 
 ## Updating
 

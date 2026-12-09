@@ -161,17 +161,7 @@ Full detail: [Security risks](docs/security.md) · [Privacy Policy](PRIVACY.md) 
 
 ## How it works
 
-```mermaid
-flowchart LR
-  You([You]) --> Panel
-  subgraph Chrome
-    Panel["Side panel<br/>chat, approvals, your keys"]
-    Page["Content script<br/>reads and changes the page"]
-    Panel <-->|tools| Page
-  end
-  Panel -->|your messages, page excerpts| Provider[(Model provider<br/>you chose)]
-  Panel -.->|only if you connect one| Tools[(Tool server)]
-```
+<img src="docs/images/how-it-works.png" alt="A Chrome window split in two. On the left, the web page, where Harness203's page helper reads and changes the page but holds no keys and makes no network requests. On the right, the side panel, with the chat, the approvals and your keys. The panel and the page helper talk through tools. Only the panel talks to the model provider you chose, sending your request and page excerpts, and to a tool server if you connect one. Nothing else: no account, no server of ours, no telemetry." width="100%">
 
 The panel holds your keys and decides what is allowed. The part that runs
 inside a web page holds no secrets and makes no network requests. See

@@ -51,7 +51,7 @@ export function readsPictures({ api, baseUrl, modelId, sees }) {
   if (Array.isArray(sees)) return sees.includes(modelId);
   if (modelId === AUTO) return true;
   if (api === 'anthropic-messages') return true;
-  if (/\/\/api\.openai\.com/.test(trimUrl(baseUrl))) return /^(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|chatgpt-4o|o[134](-|$))/.test(modelId);
+  if (/^https:\/\/api\.openai\.com(\/|$)/.test(trimUrl(baseUrl))) return /^(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|chatgpt-4o|o[134](-|$))/.test(modelId);
   return false;
 }
 

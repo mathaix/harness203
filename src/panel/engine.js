@@ -31,7 +31,7 @@ export function connect(profile) {
     maxTokens: 8192,
   };
   // Servers that imitate the OpenAI API usually lack its newer fields.
-  if (api === 'openai-completions' && !/\/\/api\.openai\.com/.test(baseUrl))
+  if (api === 'openai-completions' && !/^https:\/\/api\.openai\.com(\/|$)/.test(baseUrl))
     model.compat = { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' };
 
   const provider = createProvider({

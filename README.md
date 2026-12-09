@@ -77,7 +77,7 @@ events calendar and lists what is on, with links.
 
 </details>
 
-<img src="docs/images/title-more.svg" alt="And many more" width="100%">
+<img src="docs/images/title-more.svg" alt="And much more" width="100%">
 
 | You say or do | What happens |
 |---|---|

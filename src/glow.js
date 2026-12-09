@@ -97,7 +97,7 @@ export function glow(root, working = () => false) {
   let spPx = { v: 0, vel: 0 };
   let spPy = { v: 0, vel: 0 };
   let spPresence = { v: 0, vel: 0 };
-  // Disciplined glint sweep: runs while busy or when the user interacts with the brand mark, quiet while idle.
+  // Disciplined glint sweep: runs while busy, quiet while idle.
   let glintT = -1;
   let glintClock = 0;
   let heatPhase = 0;
@@ -108,9 +108,6 @@ export function glow(root, working = () => false) {
     glintClock = 0;
     ptr.lastAt = performance.now();
     if (rest) run();
-  };
-  const onBrandTrigger = (e) => {
-    if (e.target?.closest?.('.brand, .zap-mark')) triggerGlint();
   };
 
   const onMove = (e) => {
@@ -156,8 +153,6 @@ export function glow(root, working = () => false) {
     doc.removeEventListener('visibilitychange', onVis);
     doc.removeEventListener('pointermove', onMove);
     doc.removeEventListener('pointerleave', onLeave);
-    doc.removeEventListener('pointerover', onBrandTrigger);
-    doc.removeEventListener('click', onBrandTrigger);
     doc.removeEventListener('scroll', onResizeOrScroll, true);
     window.removeEventListener('resize', onResizeOrScroll);
   };
@@ -174,8 +169,6 @@ export function glow(root, working = () => false) {
     doc.addEventListener('visibilitychange', onVis);
     doc.addEventListener('pointermove', onMove, { passive: true });
     doc.addEventListener('pointerleave', onLeave, { passive: true });
-    doc.addEventListener('pointerover', onBrandTrigger, { passive: true });
-    doc.addEventListener('click', onBrandTrigger);
     doc.addEventListener('scroll', onResizeOrScroll, { capture: true, passive: true });
     window.addEventListener('resize', onResizeOrScroll, { passive: true });
     run();

@@ -66,8 +66,6 @@ const copyStatic = () => {
   cpSync('static', 'extension', { recursive: true });
   // The licence and its notices travel with every copy, as the licence requires.
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
-  // One banner for the README and the panel's start screen.
-  cpSync('docs/images/banner.svg', 'extension/banner.svg');
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));

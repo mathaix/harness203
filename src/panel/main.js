@@ -363,7 +363,7 @@ function renderEmpty(about) {
   const rows = about?.offer?.rows ?? 0;
   const chars = about?.offer?.chars ?? 0;
   const ideas = [
-    ['chat', chars > 6000 ? 'Summarise this page in five points' : 'What is this page about?'],
+    ['chat', chars > 6000 ? 'Summarize this page in five points' : 'What is this page about?'],
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
     ['table', rows >= 3 ? `Get the list of ${rows} on this page as a table` : 'Get the main list on this page as a table'],
   ];
@@ -380,7 +380,7 @@ function renderEmpty(about) {
     h(
       'div',
       { id: 'empty', class: 'branded' },
-      h('img', { class: 'banner', src: 'banner.svg', alt: 'Harness203: your personal browser assistant' }),
+      h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }),
       h('div', { class: 'ideas' }, ideas.map(([glyph, t]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow')))),
     ),
   );
@@ -538,9 +538,6 @@ function wire() {
     else openSettings(true);
   });
 
-  document.querySelector('.brand')?.addEventListener('click', () => {
-    if (!inView('terms')) showView('chat');
-  });
   $('nav-chat').addEventListener('click', () => showView('chat'));
   for (const view of ['settings', 'history', 'skills', 'tools', 'docs']) $(`nav-${view}`).addEventListener('click', () => toggleView(view));
   for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => showView('chat'));

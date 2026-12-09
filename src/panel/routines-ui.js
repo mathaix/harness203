@@ -171,8 +171,9 @@ function populateRoutinesMenu(onRun) {
       ? [h('div', { class: 'group-name', text: 'Run a routine' }), ...routines.map((s) => h('button', { type: 'button', role: 'menuitem', 'data-routine': s.id, title: [s.description, ...s.steps.map((t, i) => `${i + 1}. ${t}`)].filter(Boolean).join('\n'), onclick: () => onRun(s) }, icon('play', 'small'), h('span', { text: s.name })))]
       : [h('div', { class: 'menuhint', text: 'A routine is a series of steps you show once on a page, saved so it can be repeated.' })]),
     h('button', { type: 'button', role: 'menuitem', class: 'manage record', onclick: startRecording }, icon('record', 'small'), h('span', { text: 'Record a new routine' })),
-    routines.length
-      ? h(
+    // replaceChildren, unlike h(), prints an empty slot as the word "null", so the button is spread in only when it is there.
+    ...(routines.length
+      ? [h(
           'button',
           {
             type: 'button',
@@ -185,8 +186,8 @@ function populateRoutinesMenu(onRun) {
           },
           icon('settings', 'small'),
           h('span', { text: 'Edit or remove routines' }),
-        )
-      : null,
+        )]
+      : []),
   );
   if (!supportsAnchor) menu.style.bottom = window.innerHeight - $('routines').getBoundingClientRect().top + 6 + 'px';
 }

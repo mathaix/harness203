@@ -494,7 +494,7 @@ try {
   // ── docs ──
   await panel.click('#nav-docs');
   check('docs explain how to select an area', (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-select ol li').count()) === 4);
-  check('the panel and its docs call it a browser assistant', (await panel.locator('.brand').getAttribute('title'))?.includes('Browser Assistant') && (await panel.locator('#docs-view .lede').innerText()).includes('browser assistant'));
+  check('the panel and its docs call it a browser assistant', (await panel.locator('#docs-view .lede').innerText()).includes('browser assistant'));
   await panel.click('#nav-chat');
   check('Chat at the top returns to the conversation', (await panel.locator('#chat-view').isVisible()) && !(await panel.locator('#docs-view').isVisible()));
   await panel.click('#nav-docs');
@@ -509,7 +509,7 @@ try {
   const clicks = () => site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0));
   await site.evaluate(() => (document.querySelector('#q').value = ''));
   await panel.click('#routines');
-  check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()));
+  check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()) && !/\bnull\b/.test(await panel.locator('#routines-menu').innerText()), await panel.locator('#routines-menu').innerText());
   await panel.click('#routines-menu .record');
   await site.waitForSelector('harness203-ui .rec');
   check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await site.locator('harness203-ui .rec').innerText()).includes('Recording your steps'));
@@ -1172,12 +1172,12 @@ try {
   const tabId2 = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/fixture.html?second`);
   const helper = await context.newPage();
   await helper.goto(`chrome-extension://${extId}/panel.html`);
-  await helper.waitForSelector('.brand');
+  await helper.waitForSelector('#nav-chat');
   // What the toolbar button does for the tab it is pressed on (static/background.js). It needs a real click.
   const openFor = async (id) => {
     await helper.evaluate((id) => {
       window.__opened = null;
-      document.querySelector('.brand').addEventListener(
+      document.querySelector('#nav-chat').addEventListener(
         'click',
         () => {
           chrome.sidePanel.setOptions({ tabId: id, path: `panel.html?tab=${id}`, enabled: true });
@@ -1186,7 +1186,7 @@ try {
         { once: true },
       );
     }, id);
-    await helper.click('.brand');
+    await helper.click('#nav-chat');
     await helper.waitForFunction(() => window.__opened, null, { timeout: 5000 }).catch(() => {});
     return helper.evaluate(() => window.__opened ?? 'no result');
   };

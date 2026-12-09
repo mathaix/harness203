@@ -1,0 +1,310 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="190 10 820 296" width="820" height="296" role="img" aria-label="Harness203: your personal browser assistant">
+  <title>Harness203</title>
+  <desc>An abstract 1980s cinema-title banner for Harness203 with a warm obsidian letterbox frame, receding amber perspective horizon, sliced optical sun, and metallic chamfered HARNESS203 lettering with an animated anamorphic light sweep.</desc>
+
+  <defs>
+    <!-- Deep obsidian cinema backdrop -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070606" />
+      <stop offset="52%" stop-color="#110d0a" />
+      <stop offset="68%" stop-color="#24140b" />
+      <stop offset="72%" stop-color="#120b08" />
+      <stop offset="100%" stop-color="#080706" />
+    </linearGradient>
+
+    <!-- Warm horizon glow -->
+    <radialGradient id="horizonGlow" cx="50%" cy="67%" r="48%" fx="50%" fy="67%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.42" />
+      <stop offset="35%" stop-color="#dc2626" stop-opacity="0.18" />
+      <stop offset="72%" stop-color="#7f1d1d" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#080706" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Sliced 80s cinema sun -->
+    <linearGradient id="sunFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fef3c7" stop-opacity="0.95" />
+      <stop offset="32%" stop-color="#fbbf24" stop-opacity="0.9" />
+      <stop offset="66%" stop-color="#ea580c" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#991b1b" stop-opacity="0.55" />
+    </linearGradient>
+
+    <!-- Classic 80s metallic horizon-reflection gradient for HARNESS -->
+    <linearGradient id="chromeTitle" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffdf7" />
+      <stop offset="36%" stop-color="#e7e0d4" />
+      <stop offset="48%" stop-color="#a89d8e" />
+      <stop offset="50%" stop-color="#2c2119" />
+      <stop offset="58%" stop-color="#78421b" />
+      <stop offset="78%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#fef08a" />
+    </linearGradient>
+
+    <!-- Molten ember gradient for 203 -->
+    <linearGradient id="ember203" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fffbeb" />
+      <stop offset="28%" stop-color="#fde047" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="52%" stop-color="#7c2d12" />
+      <stop offset="72%" stop-color="#ef4444" />
+      <stop offset="100%" stop-color="#fbbf24" />
+    </linearGradient>
+
+    <!-- Animated diagonal specular light sweep across letters -->
+    <linearGradient id="sheenGrad" x1="0" y1="0" x2="1" y2="0.25">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="40%" stop-color="#fffbeb" stop-opacity="0" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.82" />
+      <stop offset="60%" stop-color="#fde68a" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Panavision anamorphic horizontal lens flare -->
+    <linearGradient id="flareBeam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0" />
+      <stop offset="22%" stop-color="#f59e0b" stop-opacity="0.22" />
+      <stop offset="46%" stop-color="#fef08a" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="1" />
+      <stop offset="54%" stop-color="#fef08a" stop-opacity="0.85" />
+      <stop offset="78%" stop-color="#f59e0b" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Floor fade mask for perspective grid -->
+    <linearGradient id="floorFade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.05" />
+      <stop offset="18%" stop-color="#ffffff" stop-opacity="0.7" />
+      <stop offset="75%" stop-color="#ffffff" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.15" />
+    </linearGradient>
+    <mask id="floorMask">
+      <rect x="0" y="216" width="1200" height="104" fill="url(#floorFade)" />
+    </mask>
+
+    <!-- Sun slices mask (classic 80s optical shutter cuts) -->
+    <mask id="sunSlices">
+      <rect x="440" y="34" width="320" height="184" fill="#ffffff" />
+      <rect x="440" y="138" width="320" height="3" fill="#000000" />
+      <rect x="440" y="152" width="320" height="5" fill="#000000" />
+      <rect x="440" y="168" width="320" height="7" fill="#000000" />
+      <rect x="440" y="186" width="320" height="9" fill="#000000" />
+      <rect x="440" y="205" width="320" height="13" fill="#000000" />
+    </mask>
+
+    <!-- Reusable authored geometric glyphs for HARNESS203 (optically centered: x=221..979) -->
+    <g id="titleWordmark">
+      <!-- HARNESS (7 glyphs, each 62x72, step 76 -> width 518) -->
+      <path d="M0,0 H13 V29 H49 V0 H62 V72 H49 V42 H13 V72 H0 Z" transform="translate(221,126)" />
+      <path fill-rule="evenodd" d="M10,0 H52 L62,10 V72 H49 V46 H13 V72 H0 V10 Z M13,13 V33 H49 V13 Z" transform="translate(297,126)" />
+      <path fill-rule="evenodd" d="M0,0 H52 L62,10 V31 L53,40 L62,49 V72 H49 V51 L41,43 H13 V72 H0 Z M13,13 V30 H47 L49,28 V15 L47,13 Z" transform="translate(373,126)" />
+      <path d="M0,0 H15 L49,49 V0 H62 V72 H47 L13,23 V72 H0 Z" transform="translate(449,126)" />
+      <path d="M0,0 H60 V13 H13 V29 H50 V42 H13 V59 H60 V72 H0 Z" transform="translate(525,126)" />
+      <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(599,126)" />
+      <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(675,126)" />
+      <!-- 203 (3 glyphs, step 76 -> starts at 765, ends at 979) -->
+      <path d="M0,0 H52 L62,10 V32 L52,42 H15 L13,44 V59 H62 V72 H0 V40 L10,30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(765,126)" />
+      <path fill-rule="evenodd" d="M10,0 H52 L62,10 V62 L52,72 H10 L0,62 V10 Z M15,13 H47 L49,15 V57 L47,59 H15 L13,57 V15 Z" transform="translate(841,126)" />
+      <path d="M0,0 H52 L62,10 V28 L54,36 L62,44 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H18 V30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(917,126)" />
+    </g>
+
+    <clipPath id="wordmarkClip">
+      <path d="M0,0 H13 V29 H49 V0 H62 V72 H49 V42 H13 V72 H0 Z" transform="translate(221,126)" />
+      <path clip-rule="evenodd" d="M10,0 H52 L62,10 V72 H49 V46 H13 V72 H0 V10 Z M13,13 V33 H49 V13 Z" transform="translate(297,126)" />
+      <path clip-rule="evenodd" d="M0,0 H52 L62,10 V31 L53,40 L62,49 V72 H49 V51 L41,43 H13 V72 H0 Z M13,13 V30 H47 L49,28 V15 L47,13 Z" transform="translate(373,126)" />
+      <path d="M0,0 H15 L49,49 V0 H62 V72 H47 L13,23 V72 H0 Z" transform="translate(449,126)" />
+      <path d="M0,0 H60 V13 H13 V29 H50 V42 H13 V59 H60 V72 H0 Z" transform="translate(525,126)" />
+      <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(599,126)" />
+      <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(675,126)" />
+      <path d="M0,0 H52 L62,10 V32 L52,42 H15 L13,44 V59 H62 V72 H0 V40 L10,30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(765,126)" />
+      <path clip-rule="evenodd" d="M10,0 H52 L62,10 V62 L52,72 H10 L0,62 V10 Z M15,13 H47 L49,15 V57 L47,59 H15 L13,57 V15 Z" transform="translate(841,126)" />
+      <path d="M0,0 H52 L62,10 V28 L54,36 L62,44 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H18 V30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(917,126)" />
+    </clipPath>
+
+    <clipPath id="frameClip">
+      <rect x="0" y="0" width="1200" height="320" rx="14" />
+    </clipPath>
+
+    <!-- Soft optical glow filter for sun & flare -->
+    <filter id="softBloom" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="b" />
+      <feMerge>
+        <feMergeNode in="b" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <pattern id="scanlines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1" fill="#000000" opacity="0.16" />
+    </pattern>
+  </defs>
+
+  <style>
+    .horizon-glow { animation: glowBreath 11s ease-in-out infinite; transform-origin: 600px 216px; }
+    .sheen-bar { transform: translateX(-280px); animation: sweepSheen 3.8s cubic-bezier(0.4, 0, 0.2, 1) 0.4s 1 forwards; }
+    .flare-core { opacity: 0; transform: translateX(-340px); animation: flareGlide 4s cubic-bezier(0.4, 0, 0.2, 1) 0.35s 1 forwards; }
+    .star-a { animation: twinkle 7.5s ease-in-out infinite; }
+    .star-b { animation: twinkle 10s ease-in-out 3s infinite; }
+    .ring-pulse { animation: ringDrift 15s ease-in-out infinite; transform-origin: 600px 160px; }
+    .g-row { animation: gridScroll 7s linear infinite; }
+    .g-r2 { animation-delay: -0.64s; }
+    .g-r3 { animation-delay: -1.28s; }
+    .g-r4 { animation-delay: -1.92s; }
+    .g-r5 { animation-delay: -2.56s; }
+    @keyframes glowBreath {
+      0%, 100% { opacity: 0.78; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.04); }
+    }
+    @keyframes sweepSheen {
+      0% { transform: translateX(-280px); }
+      100% { transform: translateX(1080px); }
+    }
+    @keyframes flareGlide {
+      0% { transform: translateX(-340px); opacity: 0; }
+      18% { opacity: 0.95; }
+      78% { opacity: 0.85; }
+      100% { transform: translateX(460px); opacity: 0; }
+    }
+    @keyframes twinkle {
+      0%, 100% { opacity: 0.25; }
+      50% { opacity: 0.9; }
+    }
+    @keyframes ringDrift {
+      0%, 100% { opacity: 0.22; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.025); }
+    }
+    @keyframes gridScroll {
+      0% { transform: translateY(0px); opacity: 0; }
+      12% { opacity: 0.55; }
+      85% { opacity: 0.75; }
+      100% { transform: translateY(104px); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .horizon-glow, .sheen-bar, .flare-core, .star-a, .star-b, .ring-pulse, .g-row { animation: none; }
+      .flare-core { opacity: 0.7; transform: translateX(180px); }
+      .g-row { opacity: 0.45; }
+      .g-r2 { transform: translateY(16px); }
+      .g-r3 { transform: translateY(38px); }
+      .g-r4 { transform: translateY(66px); }
+      .g-r5 { transform: translateY(96px); }
+    }
+  </style>
+
+  <g clip-path="url(#frameClip)">
+    <!-- Sky & deep obsidian field -->
+    <rect width="1200" height="320" fill="url(#sky)" />
+
+    <!-- Subtle starfield motes -->
+    <g fill="#fef3c7">
+      <circle class="star-a" cx="118" cy="48" r="1.2" />
+      <circle class="star-b" cx="242" cy="74" r="1" />
+      <circle class="star-a" cx="356" cy="36" r="1.4" />
+      <circle class="star-b" cx="468" cy="52" r="0.9" />
+      <circle class="star-a" cx="744" cy="44" r="1.1" />
+      <circle class="star-b" cx="868" cy="68" r="1.3" />
+      <circle class="star-a" cx="984" cy="40" r="1" />
+      <circle class="star-b" cx="1086" cy="78" r="1.4" />
+      <circle class="star-a" cx="166" cy="112" r="0.9" />
+      <circle class="star-b" cx="1032" cy="118" r="1" />
+    </g>
+
+    <!-- Warm cinema atmospheric bloom -->
+    <ellipse class="horizon-glow" cx="600" cy="216" rx="560" ry="150" fill="url(#horizonGlow)" />
+
+    <!-- Abstract optical concentric arcs (80s sci-fi astrolabe / monolith geometry) -->
+    <g class="ring-pulse" fill="none" stroke="#f59e0b">
+      <circle cx="600" cy="160" r="134" stroke-width="0.9" stroke-opacity="0.35" stroke-dasharray="14 8" />
+      <circle cx="600" cy="160" r="176" stroke-width="0.7" stroke-opacity="0.2" />
+      <path d="M350,160 L432,160 M768,160 L850,160" stroke-width="0.8" stroke-opacity="0.28" />
+    </g>
+
+    <!-- Abstract 80s sliced optical sun -->
+    <circle cx="600" cy="160" r="98" fill="url(#sunFill)" mask="url(#sunSlices)" filter="url(#softBloom)" opacity="0.78" />
+
+    <!-- Abstract geometric horizon monolith silhouette (80s sci-fi architecture) -->
+    <g fill="#120b08" stroke="#f59e0b" stroke-opacity="0.22" stroke-width="1">
+      <path d="M0,216 L76,216 L96,204 L168,204 L188,216 L286,216 L298,209 L346,209 L358,216 L842,216 L854,209 L902,209 L914,216 L1012,216 L1032,204 L1104,204 L1124,216 L1200,216 Z" />
+    </g>
+
+    <!-- Receding 80s perspective grid floor -->
+    <g mask="url(#floorMask)" stroke="#f59e0b" fill="none">
+      <!-- Perspective radial rays from vanishing point (600, 174) -->
+      <g stroke-width="1" stroke-opacity="0.34">
+        <line x1="600" y1="216" x2="600" y2="320" />
+        <line x1="560" y1="216" x2="450" y2="320" />
+        <line x1="640" y1="216" x2="750" y2="320" />
+        <line x1="515" y1="216" x2="260" y2="320" />
+        <line x1="685" y1="216" x2="940" y2="320" />
+        <line x1="460" y1="216" x2="30" y2="320" />
+        <line x1="740" y1="216" x2="1170" y2="320" />
+        <line x1="390" y1="216" x2="-180" y2="320" />
+        <line x1="810" y1="216" x2="1380" y2="320" />
+        <line x1="300" y1="216" x2="-420" y2="320" />
+        <line x1="900" y1="216" x2="1620" y2="320" />
+      </g>
+      <!-- Animated scrolling horizontal latitude bars -->
+      <g stroke-width="1.1">
+        <line class="g-row g-r1" x1="0" y1="216" x2="1200" y2="216" />
+        <line class="g-row g-r2" x1="0" y1="216" x2="1200" y2="216" />
+        <line class="g-row g-r3" x1="0" y1="216" x2="1200" y2="216" />
+        <line class="g-row g-r4" x1="0" y1="216" x2="1200" y2="216" />
+        <line class="g-row g-r5" x1="0" y1="216" x2="1200" y2="216" />
+      </g>
+    </g>
+
+    <!-- Razor horizon line -->
+    <line x1="0" y1="216" x2="1200" y2="216" stroke="url(#flareBeam)" stroke-width="1.6" opacity="0.82" />
+
+    <!-- Subtle forged bolt prism behind title -->
+    <polygon points="622,52 544,162 595,162 574,264 662,144 611,144" fill="#f59e0b" opacity="0.1" />
+
+    <!-- HARNESS203 Title Block -->
+    <g>
+      <!-- Deep theatrical drop shadow for crisp separation -->
+      <use href="#titleWordmark" transform="translate(0,6)" fill="#060403" opacity="0.92" />
+      <!-- Dark outline halo so glyphs pop cleanly over the bright sun -->
+      <use href="#titleWordmark" fill="none" stroke="#0c0806" stroke-width="7" stroke-linejoin="round" />
+
+      <!-- HARNESS metallic chrome-horizon fill -->
+      <g fill="url(#chromeTitle)" stroke="#fef3c7" stroke-opacity="0.32" stroke-width="1">
+        <path d="M0,0 H13 V29 H49 V0 H62 V72 H49 V42 H13 V72 H0 Z" transform="translate(221,126)" />
+        <path fill-rule="evenodd" d="M10,0 H52 L62,10 V72 H49 V46 H13 V72 H0 V10 Z M13,13 V33 H49 V13 Z" transform="translate(297,126)" />
+        <path fill-rule="evenodd" d="M0,0 H52 L62,10 V31 L53,40 L62,49 V72 H49 V51 L41,43 H13 V72 H0 Z M13,13 V30 H47 L49,28 V15 L47,13 Z" transform="translate(373,126)" />
+        <path d="M0,0 H15 L49,49 V0 H62 V72 H47 L13,23 V72 H0 Z" transform="translate(449,126)" />
+        <path d="M0,0 H60 V13 H13 V29 H50 V42 H13 V59 H60 V72 H0 Z" transform="translate(525,126)" />
+        <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(599,126)" />
+        <path d="M10,0 H62 V13 H15 L13,15 V28 L15,30 H52 L62,40 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H10 L0,32 V10 Z" transform="translate(675,126)" />
+      </g>
+
+      <!-- 203 molten ember-amber accent fill -->
+      <g fill="url(#ember203)" stroke="#fef08a" stroke-opacity="0.45" stroke-width="1">
+        <path d="M0,0 H52 L62,10 V32 L52,42 H15 L13,44 V59 H62 V72 H0 V40 L10,30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(765,126)" />
+        <path fill-rule="evenodd" d="M10,0 H52 L62,10 V62 L52,72 H10 L0,62 V10 Z M15,13 H47 L49,15 V57 L47,59 H15 L13,57 V15 Z" transform="translate(841,126)" />
+        <path d="M0,0 H52 L62,10 V28 L54,36 L62,44 V62 L52,72 H0 V59 H47 L49,57 V44 L47,42 H18 V30 H47 L49,28 V15 L47,13 H0 Z" transform="translate(917,126)" />
+      </g>
+
+      <!-- Animated specular sweep clipped cleanly to HARNESS203 -->
+      <g clip-path="url(#wordmarkClip)">
+        <rect class="sheen-bar" x="120" y="110" width="220" height="104" fill="url(#sheenGrad)" transform="skewX(-22)" />
+      </g>
+    </g>
+
+    <!-- Animated Panavision horizontal lens flare gliding across the title edge -->
+    <g class="flare-core" filter="url(#softBloom)">
+      <rect x="260" y="125" width="680" height="2.4" fill="url(#flareBeam)" />
+      <ellipse cx="600" cy="126.2" rx="44" ry="3" fill="#fef08a" opacity="0.72" />
+      <path d="M600,113 L601.5,124.7 L614,126.2 L601.5,127.7 L600,139.4 L598.5,127.7 L586,126.2 L598.5,124.7 Z" fill="#fffdf4" opacity="0.95" />
+    </g>
+
+    <!-- One tagline, sized to read at side-panel width -->
+    <text x="600" y="266" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" text-anchor="middle" fill="#ede6da" opacity="0.92" font-size="25" font-weight="700" letter-spacing="5">YOUR PERSONAL BROWSER ASSISTANT</text>
+
+    <!-- Subtle 80s cinema letterbox bars & corner registration marks -->
+    <rect x="0" y="0" width="1200" height="18" fill="#050404" />
+    <rect x="0" y="302" width="1200" height="18" fill="#050404" />
+    <line x1="0" y1="18.5" x2="1200" y2="18.5" stroke="#f59e0b" stroke-opacity="0.22" stroke-width="1" />
+    <line x1="0" y1="301.5" x2="1200" y2="301.5" stroke="#f59e0b" stroke-opacity="0.22" stroke-width="1" />
+
+    <!-- Subtle CRT scanlines -->
+    <rect width="1200" height="320" fill="url(#scanlines)" pointer-events="none" />
+
+  </g>
+</svg>

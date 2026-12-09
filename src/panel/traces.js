@@ -1,0 +1,70 @@
+// Traces: a record of each run, kept on this device so that failures can be
+// studied and the harness improved. A trace holds what was asked, each step
+// and what came back, errors and timing. It never holds a key or a token.
+
+import { uid } from '../lib.js';
+import { keptList } from './store.js';
+
+// 50 traces, or 3 million characters together, to stay well inside extension storage.
+const kept = keptList('traces', 50, 3_000_000);
+const cut = (s, n) => {
+  s = typeof s === 'string' ? s : JSON.stringify(s ?? null);
+  return s.length > n ? s.slice(0, n) + `… (${s.length - n} more characters)` : s;
+};
+
+export function beginTrace(fields) {
+  return {
+    id: uid(),
+    harness: chrome.runtime.getManifest().version,
+    startedAt: new Date().toISOString(),
+    ...fields,
+    prompt: cut(fields.prompt ?? '', 4000),
+    steps: [],
+  };
+}
+
+const since = (trace) => Date.now() - Date.parse(trace.startedAt);
+
+// A step is one of: { tool, args }, { say, stop, usage, error }, { approval, allowed, choice }.
+// choice says how far an allowed approval reaches: once, chat, always, or site.
+export function traceStep(trace, step) {
+  const s = { at: since(trace), ...step };
+  if ('args' in s) s.args = cut(s.args, 2000);
+  if ('say' in s) s.say = cut(s.say, 4000);
+  if (s.error) s.error = cut(s.error, 2000);
+  trace.steps.push(s);
+}
+
+export function traceResult(trace, id, { ok, output, summary }) {
+  const s = trace.steps.find((x) => x.id === id);
+  if (!s) return;
+  s.ms = since(trace) - s.at;
+  s.ok = ok;
+  s.output = cut(output, 4000);
+  if (summary) s.summary = summary;
+}
+
+// Close a trace and store it.
+export function endTrace(trace, error) {
+  trace.ms = since(trace);
+  if (error) trace.error = cut(String(error), 2000);
+  const stops = trace.steps.map((s) => s.stop);
+  trace.outcome = trace.error || stops.includes('error') ? 'error' : stops.includes('aborted') ? 'stopped' : 'ok';
+  trace.failedSteps = trace.steps.filter((s) => s.ok === false).length;
+  return kept.add(trace);
+}
+
+export const loadTraces = kept.load;
+
+// Feedback: what the user says about a chat, kept beside the traces and downloaded with
+// them. `about` ties it to the run it is about: { traceId, page }.
+const feedback = keptList('feedback', 200, 300_000);
+export const addFeedback = (text, about) => feedback.add({ id: uid(), at: new Date().toISOString(), harness: chrome.runtime.getManifest().version, text: cut(String(text), 4000), ...about });
+const loadFeedback = feedback.load;
+
+export const clearTraces = () => Promise.all([kept.clear(), feedback.clear()]);
+
+export async function exportTraces() {
+  const traces = await loadTraces();
+  return JSON.stringify({ app: 'harness203', version: chrome.runtime.getManifest().version, exportedAt: new Date().toISOString(), count: traces.length, traces, feedback: await loadFeedback() }, null, 2);
+}

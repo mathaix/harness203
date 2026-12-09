@@ -1,0 +1,127 @@
+// The model, the agent loop and its tools, put together for the panel.
+import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
+import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
+import { approve } from './approve.js';
+import { showHtml } from './cards.js';
+import { addNote, addToolCard, finishToolCard, renderAssistant } from './chat.js';
+import { clip } from './dom.js';
+import { connect, createAgent, systemPrompt, textOf } from './engine.js';
+import { saveNote } from './memory.js';
+import { current, explain, state } from './state.js';
+import { currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
+import { addColumns, keepTable, makeTable, readTable } from './tables.js';
+import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
+import { traceResult, traceStep } from './traces.js';
+import { hostOf, shortAddress, siteOf } from './urls.js';
+
+export function getConn() {
+  const profile = current();
+  if (!profile) return null;
+  if (!state.conn || JSON.stringify(state.conn.profile) !== JSON.stringify(profile)) state.conn = connect(profile);
+  return state.conn;
+}
+
+function buildTools() {
+  const tools = pageTools({ callPage: (name, args, allow) => page({ type: 'tool', name, args, allow }), approve, act: thenSettle, keepTable });
+  // A picture of the page is offered only while the user has looking switched on. A model that
+  // cannot read pictures is told so when it asks for one (tab.js).
+  const canLook = state.settings.look !== false;
+  tools.push(...browserTools({ openPage, goBack, look: lookAtPage }).filter((t) => t.name !== 'look' || canLook));
+  tools.push(...folderTools(FOLDER_TOOLS, { callPage: (name, args) => page({ type: 'tool', name, args }), approve, has: state.pageHas }));
+  tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
+  if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
+  state.toolLabels.clear();
+  if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
+  for (const server of state.toolServers.values()) {
+    if (server.status !== 'ready') continue;
+    for (const t of serverTools(server, { approve })) {
+      tools.push(t);
+      state.toolLabels.set(t.name, t.label);
+    }
+  }
+  return tools;
+}
+
+export function ensureAgent() {
+  const conn = getConn();
+  if (!conn) return null;
+  if (!state.agent || state.agentConn !== conn) {
+    const messages = state.agent?.state.messages;
+    state.agent = createAgent({ conn, tools: buildTools(), messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    state.agentConn = conn;
+    state.agent.subscribe(onAgentEvent);
+  } else {
+    state.agent.state.tools = buildTools();
+  }
+  syncPrompt();
+  return state.agent;
+}
+
+// Pi keeps the system prompt as the conversation's first message. When the skills on
+// offer change (switched on or off, a server connects), that message is rewritten so
+// the model's index of skills is current.
+function syncPrompt() {
+  const msgs = state.agent?.state.messages;
+  const prompt = systemPrompt(skillLines());
+  if (msgs?.[0]?.role === 'system' && msgs[0].content !== prompt) state.agent.state.messages = [{ ...msgs[0], content: prompt }, ...msgs.slice(1)];
+}
+
+// Tools and the system prompt again, between turns.
+export function refreshAgent() {
+  if (!state.agent || state.busy) return;
+  state.agent.state.tools = buildTools();
+  syncPrompt();
+}
+
+export function onAgentEvent(ev) {
+  if (ev.type === 'message_start' && ev.message.role === 'assistant') state.bubble = null;
+  else if (ev.type === 'message_update' && ev.message.role === 'assistant') renderAssistant(ev.message);
+  else if (ev.type === 'message_end' && ev.message.role === 'assistant') {
+    renderAssistant(ev.message, true);
+    state.bubble = null;
+    const failed = ev.message.stopReason === 'error';
+    if (failed) addNote(explain(ev.message.errorMessage || 'The model call failed.'), 'error');
+    if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: failed ? ev.message.errorMessage || 'The model call failed.' : undefined });
+  } else if (ev.type === 'tool_execution_start') {
+    addToolCard(ev);
+    if (state.trace) traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+  } else if (ev.type === 'tool_execution_end') {
+    finishToolCard(ev);
+    if (state.trace) traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary });
+  }
+}
+
+// The model's open_page tool. Another website is only opened with the user's say-so,
+// because an address can carry information away with it.
+async function openPage({ url }) {
+  const tab = await currentTab();
+  if (!tab?.id) throw new Error('There is no tab to work on.');
+  let to;
+  try {
+    to = new URL(String(url ?? '').trim(), /^https?:/.test(tab.url ?? '') ? tab.url : undefined);
+  } catch {
+    throw new Error(`"${url}" is not a web address. Give a full address such as https://example.com/page.`);
+  }
+  if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
+  if (siteOf(to.href) !== siteOf(tab.url)) await approve({ kind: 'open', url: to.href });
+  await chrome.tabs.update(tab.id, { url: to.href });
+  const now = await landed();
+  return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}` };
+}
+
+// The model's remember tool. A note for one site is saved straight away: it can
+// only affect later chats on that same site. A note for every site crosses from
+// one site to all the others, so the user is asked first.
+async function rememberNote({ note, scope }) {
+  const text = String(note ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('The note is empty.');
+  if (scope === 'everywhere') {
+    await approve({ kind: 'note', note: clip(text, 300) });
+    const saved = await saveNote({ text, origin: null });
+    return `Remembered everywhere: “${saved.text}”`;
+  }
+  const origin = siteOf(state.tab?.url);
+  if (!origin) throw new Error('This page is not a website, so there is nothing to attach the note to.');
+  const saved = await saveNote({ text, origin });
+  return `Remembered for ${hostOf(origin)}: “${saved.text}”`;
+}

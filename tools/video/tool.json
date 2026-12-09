@@ -1,0 +1,18 @@
+{
+  "sdk": 1,
+  "name": "video",
+  "label": "Video",
+  "description": "Say where the video on the page is, or move it. Give to as seconds or a time such as 17:03, taken from the page's chapter list or transcript. Do not click the player or reload the page to move a video.",
+  "parameters": {
+    "to": {
+      "type": "string",
+      "description": "Optional. The time to move to: 95, 1:35 or 1:02:30."
+    },
+    "play": {
+      "type": "boolean",
+      "description": "Optional. true to play, false to pause."
+    }
+  },
+  "required": [],
+  "applies": "video"
+}

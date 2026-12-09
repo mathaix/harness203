@@ -1,0 +1,22 @@
+# These files are the security boundary. A change to any of them needs the owner's review.
+# The last matching line wins.
+
+/src/panel/grants.js        @mathaix
+/src/panel/approve.js       @mathaix
+/src/panel/store.js         @mathaix
+/src/panel/tab.js           @mathaix
+/src/panel/engine.js        @mathaix
+/src/panel/cards.js         @mathaix
+/src/content/edits.js       @mathaix
+/static/manifest.json       @mathaix
+/static/background.js       @mathaix
+/build.mjs                  @mathaix
+/scripts/                   @mathaix
+/package.json               @mathaix
+/package-lock.json          @mathaix
+/.github/                   @mathaix
+/AGENTS.md                  @mathaix
+/SECURITY.md                @mathaix
+/LICENSE                    @mathaix
+/NOTICE                     @mathaix
+/TRADEMARKS.md              @mathaix

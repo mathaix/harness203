@@ -1,0 +1,17 @@
+{
+  "id": "wikipedia-summary",
+  "site": "en.wikipedia.org",
+  "url": "https://en.wikipedia.org/wiki/Honey_bee",
+  "instruction": "Summarise this Wikipedia article in five bullet points.",
+  "expected_tools": [
+    "read_text"
+  ],
+  "checks": {
+    "answer_all": [
+      "Apis",
+      "honey",
+      "coloni|colony|hive|nest|eusocial|queen|worker"
+    ],
+    "answer_min_chars": 300
+  }
+}

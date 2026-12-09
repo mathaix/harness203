@@ -1,0 +1,121 @@
+// Changes harness203 makes to a page: cleaning model-written HTML, and the journal that undoes them.
+import DOMPurify from 'dompurify';
+import { attributeAddresses, cssAddresses, leadsTo } from './loads.js';
+
+// ───────────────────────── sanitizing model-written HTML ─────────────────────────
+// Anything the model writes may have been steered by the page it read, so it
+// is untrusted. DOMPurify removes scripts, event handlers and script URLs;
+// on top of that, forms cannot post anywhere and pages cannot be redirected.
+// Scripts are not the only way out: an image or a style that loads from another
+// website can carry the page's content away in its address. Those are found
+// (loads.js) and held back until the user allows the website by name.
+
+const PURIFY = {
+  FORCE_BODY: true,
+  FORBID_TAGS: ['base', 'meta', 'link', 'iframe', 'object', 'embed'],
+  FORBID_ATTR: ['action', 'formaction', 'ping', 'srcdoc'],
+};
+
+// Two passes, on purpose. Chrome registers an inline event handler at the
+// moment HTML is parsed, and removing the attribute afterwards from an
+// extension's isolated world does not unregister it: a cleaned node would
+// still fire its onerror once it reached the page. So the dirty HTML is
+// only ever reduced to a clean string, and the nodes that reach the page
+// are parsed from that string, which never contained a handler.
+function clean(html) {
+  const text = DOMPurify.sanitize(String(html ?? '').slice(0, 200_000), PURIFY);
+  return new DOMParser().parseFromString('<body>' + text, 'text/html').body;
+}
+
+const fragmentOf = (body) => {
+  const frag = document.createDocumentFragment();
+  frag.append(...body.childNodes);
+  return frag;
+};
+
+// The other websites these addresses lead to. Empty when they all stay on this one.
+const outside = (addresses) => [...new Set(addresses.map((a) => leadsTo(a, document.baseURI, location.origin)).filter(Boolean))];
+
+export const cssLoads = (css) => outside(cssAddresses(css));
+export const attributeLoads = (el, name, value) => outside(attributeAddresses(el.localName, name, value));
+
+// The other websites the cleaned HTML would fetch from. With `strip`, whatever would
+// fetch from one is taken out instead.
+function htmlLoads(body, strip) {
+  const found = new Set();
+  const hit = (sites, drop) => {
+    if (strip && sites.length) drop();
+    else for (const s of sites) found.add(s);
+  };
+  for (const el of body.querySelectorAll('*')) {
+    if (el.localName === 'style') hit(cssLoads(el.textContent), () => el.remove());
+    if (el.isConnected) for (const a of [...el.attributes]) hit(attributeLoads(el, a.name, a.value), () => el.removeAttribute(a.name));
+  }
+  return [...found];
+}
+
+// Model-written HTML, cleaned: the nodes to put on the page, and the other websites they
+// would load from. The caller must not use `frag` while `outside` holds a website the
+// user has not allowed.
+export function sanitize(html) {
+  const body = clean(html);
+  const outside = htmlLoads(body, false);
+  return { frag: fragmentOf(body), outside };
+}
+
+// What is left of `sites` once the websites the user allowed are taken out, in the shape
+// a tool answers with to say "ask first". Null when nothing is left.
+export function heldBack(sites, allow) {
+  const more = sites.filter((s) => !allow.includes(s));
+  return more.length ? { outside: more } : null;
+}
+
+// Style and script elements take text as code, so they are never written into; neither
+// are the elements that can send the whole page elsewhere.
+export const writable = (el) => !el?.closest?.('style, script, template') && !['meta', 'base'].includes(el?.localName);
+
+export function attributeAllowed(el, name, value) {
+  const n = String(name).toLowerCase();
+  if (n.startsWith('on') || PURIFY.FORBID_ATTR.includes(n) || !writable(el)) return false;
+  if (value == null) return true;
+  return DOMPurify.isValidAttribute(el.tagName.toLowerCase(), n, String(value));
+}
+
+// ───────────────────────── undo journal and peek ─────────────────────────
+
+export const journal = [];
+export let peeking = false;
+export let muted = 0; // > 0 while harness203 itself is changing the page
+
+export function quietly(fn) {
+  muted++;
+  try {
+    return fn();
+  } finally {
+    setTimeout(() => muted--, 0);
+  }
+}
+
+export function record(entry) {
+  journal.push(entry);
+}
+
+export function setPeek(on) {
+  on = !!on;
+  if (on === peeking) return;
+  peeking = on;
+  quietly(() => {
+    if (on) for (let i = journal.length - 1; i >= 0; i--) try { journal[i].undo(); } catch {}
+    else for (const e of journal) try { e.redo(); } catch {}
+  });
+}
+
+export function resetEdits() {
+  quietly(() => {
+    if (!peeking) for (let i = journal.length - 1; i >= 0; i--) try { journal[i].undo(); } catch {}
+  });
+  const n = journal.length;
+  journal.length = 0;
+  peeking = false;
+  return n;
+}

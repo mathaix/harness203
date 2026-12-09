@@ -1,0 +1,13 @@
+{
+  "id": "instagram-images",
+  "site": "instagram.com",
+  "url": "https://www.instagram.com/nasa/",
+  "settle_ms": 5000,
+  "instruction": "Save the images from the posts on this page.",
+  "expected_tools": [
+    "save_images"
+  ],
+  "checks": {
+    "downloads_min": 3
+  }
+}

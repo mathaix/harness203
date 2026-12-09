@@ -1,0 +1,290 @@
+// The Settings view (memory, traces, destinations and switches) and the Tools view (tool servers).
+import { refreshAgent } from './agent.js';
+import { renderAgentSkills } from './agentskills-ui.js';
+import { checkTools } from './grants.js';
+import { FORMATS, checkDestination, checkServerUrl } from './destinations.js';
+import { $, download, h, plural, uid } from './dom.js';
+import { ToolServer } from './mcp.js';
+import { loadMemory, removeNote, saveNote } from './memory.js';
+import { saveSettings, state } from './state.js';
+import { store } from './store.js';
+import { applyTheme } from './theme.js';
+import { clearTraces, exportTraces, loadTraces } from './traces.js';
+import { hostOf, siteOf } from './urls.js';
+import { inView, onView } from './views.js';
+
+export async function renderMemory() {
+  const memory = await loadMemory();
+  const here = siteOf(state.tab?.url);
+  const row = (note, where) =>
+    h(
+      'div',
+      { class: 'row note' },
+      h('div', { class: 'main' }, h('div', { class: 'text', text: note.text }), h('div', { class: 'sub', text: where })),
+      h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove note: ${note.text}`, onclick: () => removeNote(note.id) }),
+    );
+  const sites = Object.entries(memory.sites).sort(([a], [b]) => (a === here ? -1 : b === here ? 1 : a.localeCompare(b)));
+  const rows = [...memory.everywhere.map((n) => row(n, 'every site')), ...sites.flatMap(([origin, list]) => list.map((n) => row(n, hostOf(origin))))];
+  $('memory-list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'hint empty-hint', text: 'No saved notes yet.' })]));
+}
+
+export async function renderTraces() {
+  const traces = await loadTraces();
+  $('traces-count').textContent = traces.length ? String(traces.length) : 'none';
+  $('traces-download').disabled = $('traces-clear').disabled = !traces.length;
+  const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  $('traces-list').replaceChildren(
+    ...traces
+      .slice(-5)
+      .toReversed()
+      .map((t) => {
+        const steps = t.steps.filter((s) => s.tool).length;
+        const result = t.outcome === 'ok' ? (t.failedSteps ? `finished, ${plural(t.failedSteps, 'step')} failed` : 'finished') : t.outcome === 'stopped' ? 'stopped' : 'failed';
+        return h(
+          'div',
+          { class: 'row trace ' + (t.outcome === 'ok' && !t.failedSteps ? 'ok' : 'bad') },
+          h(
+            'div',
+            { class: 'main' },
+            h('div', { class: 'title', text: t.prompt || '(selection only)' }),
+            h('div', { class: 'sub', text: `${when(t.startedAt)} · ${t.model?.model ?? 'no model'} · ${plural(steps, 'step')} · ${(t.ms / 1000).toFixed(1)}s · ${result}` }),
+          ),
+        );
+      }),
+  );
+}
+
+export async function connectServers() {
+  const wanted = new Map(state.servers.map((s) => [s.id, s]));
+  const seen = [];
+  for (const id of [...state.toolServers.keys()]) if (!wanted.has(id)) state.toolServers.delete(id);
+  await Promise.all(
+    [...wanted.values()].map(async (cfg) => {
+      const known = state.toolServers.get(cfg.id);
+      if (known && known.config.url === cfg.url && known.config.token === cfg.token && known.status === 'ready') {
+        known.config = cfg;
+        return;
+      }
+      const server = new ToolServer(cfg);
+      state.toolServers.set(cfg.id, server);
+      renderServers();
+      await server.connect();
+      if (server.status === 'ready') seen.push(await checkTools(cfg, server.tools));
+    }),
+  );
+  // Remember the tools each server offers; one whose tools changed goes back to asking first.
+  const changed = new Map(seen.filter(Boolean).map((c) => [c.id, c]));
+  if (changed.size) await saveServers(state.servers.map((s) => changed.get(s.id) ?? s));
+  renderServers();
+  if (inView('skills')) renderAgentSkills(); // which servers a skill needs are connected
+  refreshAgent();
+}
+
+function renderServers() {
+  $('servers-count').textContent = state.servers.length ? String(state.servers.length) : 'none';
+  $('servers-list').replaceChildren(
+    ...(state.servers.length
+      ? state.servers.map((cfg) => {
+          const server = state.toolServers.get(cfg.id);
+          const status =
+            !server || server.status === 'connecting' || server.status === 'idle'
+              ? 'connecting…'
+              : server.status === 'ready'
+                ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}: ${server.tools.map((t) => t.name).join(', ')}`
+                : `could not connect: ${server.error}`;
+          return h(
+            'div',
+            { class: 'row server ' + (server?.status ?? 'idle') },
+            h('div', { class: 'main' }, h('div', { class: 'title', text: cfg.name }), h('div', { class: 'sub', text: `${cfg.url} · ${status}${cfg.toolsChanged ? ' · Its tools changed since you last allowed it, so it asks first again.' : ''}` })),
+            server?.status === 'error'
+              ? h('button', {
+                  type: 'button',
+                  class: 'ghost',
+                  text: 'Retry',
+                  'aria-label': `Retry connecting to ${cfg.name}`,
+                  onclick: () => {
+                    state.toolServers.delete(cfg.id);
+                    connectServers();
+                  },
+                })
+              : null,
+            h(
+              'label',
+              { class: 'check', title: 'Show each call for approval before it is sent' },
+              h('input', { type: 'checkbox', 'aria-label': `Ask before calling ${cfg.name}`, checked: cfg.ask !== false, onchange: (e) => saveServers(state.servers.map((s) => (s.id === cfg.id ? { ...s, ask: e.target.checked, toolsChanged: false } : s))) }),
+              'ask first',
+            ),
+            h('button', { type: 'button', class: 'ghost', text: 'Edit', 'aria-label': `Edit ${cfg.name}`, onclick: () => openServerForm?.(cfg) }),
+            h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${cfg.name}`, onclick: () => saveServers(state.servers.filter((s) => s.id !== cfg.id)) }),
+          );
+        })
+      : [h('p', { class: 'hint empty-hint', text: 'No tool servers connected yet.' })]),
+  );
+}
+
+const saveServers = (servers) => store.set({ servers });
+let openServerForm = null;
+let openDestinationForm = null;
+
+export function renderDestinations() {
+  $('destinations-count').textContent = state.destinations.length ? String(state.destinations.length) : 'none';
+  $('destinations-list').replaceChildren(
+    ...(state.destinations.length
+      ? state.destinations.map((d) =>
+          h(
+            'div',
+            { class: 'row destination' },
+            h('div', { class: 'main' }, h('div', { class: 'title', text: d.name }), h('div', { class: 'sub', text: `${d.url} · ${d.format === 'rows' ? 'array of rows' : 'one object'}` })),
+            h('button', { type: 'button', class: 'ghost', text: 'Edit', 'aria-label': `Edit ${d.name}`, onclick: () => openDestinationForm?.(d) }),
+            h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${d.name}`, onclick: () => saveDestinations(state.destinations.filter((x) => x.id !== d.id)) }),
+          ),
+        )
+      : [h('p', { class: 'hint empty-hint', text: 'No destinations set up yet.' })]),
+  );
+}
+
+const saveDestinations = (destinations) => store.set({ destinations });
+
+// Sites where the user chose not to be asked about everyday clicks and typing.
+function renderTrusted() {
+  const sites = state.settings.trusted ?? [];
+  $('trusted').hidden = !sites.length;
+  $('trusted-list').replaceChildren(
+    ...sites.map((site) =>
+      h(
+        'div',
+        { class: 'row' },
+        h('div', { class: 'main' }, h('div', { class: 'title', text: hostOf(site) })),
+        h('button', { type: 'button', class: 'ghost', text: 'Ask again', 'aria-label': `Ask again on ${hostOf(site)}`, onclick: () => saveSettings({ trusted: sites.filter((x) => x !== site) }) }),
+      ),
+    ),
+  );
+}
+
+export function applySettings() {
+  renderTrusted();
+  $('ask').checked = !state.settings.autoApprove;
+  $('dev').checked = !!state.settings.dev;
+  $('memory-on').checked = !!state.settings.memory;
+  $('look-on').checked = state.settings.look !== false;
+  $('adapt-on').checked = !!state.settings.adapt;
+  applyTheme();
+  $('traces-on').checked = !!state.settings.traces;
+  $('history-on').checked = !!state.settings.history;
+  document.body.classList.toggle('dev', !!state.settings.dev);
+  for (const s of document.querySelectorAll('.tool > summary')) {
+    if (state.settings.dev) s.removeAttribute('tabindex');
+    else s.setAttribute('tabindex', '-1');
+  }
+}
+
+export function wireSettings() {
+  $('ask').addEventListener('change', (e) => saveSettings({ autoApprove: !e.target.checked }));
+  $('dev').addEventListener('change', (e) => saveSettings({ dev: e.target.checked }));
+  $('memory-on').addEventListener('change', (e) => saveSettings({ memory: e.target.checked }));
+  $('look-on').addEventListener('change', async (e) => {
+    await saveSettings({ look: e.target.checked });
+    refreshAgent();
+  });
+  $('adapt-on').addEventListener('change', (e) => saveSettings({ adapt: e.target.checked }));
+  $('traces-on').addEventListener('change', (e) => saveSettings({ traces: e.target.checked }));
+
+  // Memory: a note the user writes applies everywhere.
+  const addOwnNote = async () => {
+    const input = $('memory-input');
+    if (!input.value.trim()) return;
+    await saveNote({ text: input.value, origin: null });
+    input.value = '';
+  };
+  $('memory-add').addEventListener('click', addOwnNote);
+  $('memory-input').addEventListener('keydown', (e) => e.key === 'Enter' && addOwnNote());
+
+  // Traces
+  $('traces-download').addEventListener('click', async () => download(`harness203-traces-${new Date().toISOString().slice(0, 10)}.json`, await exportTraces(), 'application/json'));
+  $('traces-clear').addEventListener('click', clearTraces);
+
+  // Tool server form
+  const sf = $('server-form');
+  openServerForm = (existing = null) => {
+    sf.reset();
+    sf.dataset.id = existing?.id ?? '';
+    if (existing) {
+      sf.elements.name.value = existing.name ?? '';
+      sf.elements.url.value = existing.url ?? '';
+      sf.elements.token.value = existing.token ?? '';
+    }
+    sf.querySelector('button[type="submit"]').textContent = existing ? 'Save' : 'Connect';
+    sf.hidden = false;
+    $('add-server').hidden = true;
+    sf.elements.name.focus();
+  };
+  $('add-server').addEventListener('click', () => openServerForm(null));
+  const closeServerForm = () => {
+    sf.dataset.id = '';
+    sf.hidden = true;
+    $('add-server').hidden = false;
+    $('server-error').textContent = '';
+  };
+  $('server-cancel').addEventListener('click', closeServerForm);
+  sf.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = (n) => sf.elements[n].value.trim();
+    if (!v('url')) return;
+    let parsed;
+    try {
+      parsed = checkServerUrl(v('url'));
+    } catch (err) {
+      $('server-error').textContent = String(err.message || err);
+      return;
+    }
+    const id = sf.dataset.id;
+    const prev = id ? state.servers.find((s) => s.id === id) : null;
+    const entry = { ...(prev ?? {}), id: id || uid(), name: v('name') || parsed.host, url: v('url'), token: v('token'), ask: prev ? prev.ask : true };
+    const next = prev ? state.servers.map((s) => (s.id === id ? entry : s)) : [...state.servers, entry];
+    await saveServers(next);
+    closeServerForm();
+  });
+
+  // Destination form
+  const df = $('destination-form');
+  df.elements.format.replaceChildren(...Object.entries(FORMATS).map(([value, text]) => h('option', { value, text })));
+  const closeDestinationForm = () => {
+    df.dataset.id = '';
+    df.hidden = true;
+    $('add-destination').hidden = false;
+    $('destination-error').textContent = '';
+  };
+  openDestinationForm = (existing = null) => {
+    df.reset();
+    df.dataset.id = existing?.id ?? '';
+    if (existing) {
+      df.elements.name.value = existing.name ?? '';
+      df.elements.url.value = existing.url ?? '';
+      df.elements.format.value = existing.format in FORMATS ? existing.format : 'batch';
+      df.elements.headers.value = existing.headers ?? '';
+    }
+    df.hidden = false;
+    $('add-destination').hidden = true;
+    df.elements.name.focus();
+  };
+  $('add-destination').addEventListener('click', () => openDestinationForm(null));
+  $('destination-cancel').addEventListener('click', closeDestinationForm);
+  df.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = (n) => df.elements[n].value.trim();
+    const id = df.dataset.id;
+    const dest = { id: id || uid(), name: v('name'), url: v('url'), headers: v('headers'), format: v('format') in FORMATS ? v('format') : 'batch' };
+    try {
+      dest.name ||= checkDestination(dest).host;
+    } catch (err) {
+      $('destination-error').textContent = String(err.message || err);
+      return;
+    }
+    const next = id ? state.destinations.map((x) => (x.id === id ? dest : x)) : [...state.destinations, dest];
+    await saveDestinations(next);
+    closeDestinationForm();
+  });
+}
+
+for (const draw of [renderDestinations, renderMemory, renderTraces]) onView('settings', draw);
+onView('tools', renderServers);

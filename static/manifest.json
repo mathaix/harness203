@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Harness203: Browser Assistant",
+  "short_name": "Harness203",
+  "version": "0.1.0",
+  "description": "Ask any page, extract clean tables, restyle layouts, and automate tasks—with your own AI model (Claude, OpenAI, Ollama).",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Open Harness203, your browser assistant",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "side_panel": { "default_path": "panel.html" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

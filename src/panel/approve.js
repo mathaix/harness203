@@ -1,0 +1,166 @@
+// Asking the user before the model acts. Every request has a kind:
+//   act      a click, typing or a key press on the page      { tool, params }
+//   open     going to another website                        { url }
+//   server   a call to a tool server                         { tool, params, serverId, serverName }
+//   skill    loading an agent skill                          { name, title, to }
+//   routine  running a saved routine                         { name, blanks, defaults, startUrl }
+//   note     saving a note that applies on every site        { note }
+//   load     a page change that fetches from other websites  { sites }
+//   tool     a question a tool in ./tools asks in its own words  { ask }
+import { append } from './chat.js';
+import { clip, h, icon } from './dom.js';
+import { allowServer, allowSkill, free, trustSite } from './grants.js';
+import { state } from './state.js';
+import { currentTab, page } from './tab.js';
+import { traceStep } from './traces.js';
+import { hostOf, shortAddress, siteOf } from './urls.js';
+
+// Why a click or typing is asked about even where asking is switched off.
+const RISK_SAYS = {
+  pay: 'This looks like it spends money.',
+  delete: 'This looks like it deletes something.',
+  send: 'This looks like it sends or submits something.',
+  private: 'This is a private field.',
+};
+
+const QUESTION = {
+  open: (r) => `Go to ${hostOf(r.url) || 'this address'}?`,
+  skill: (r) => `Use the skill “${r.title}”?${r.to?.length ? ` It will send what it reads from this page to ${r.to.join(' and ')}.` : ''}`,
+  routine: (r) => `Run “${r.name}”?`,
+  note: (r) => `Remember this on every site? “${r.note}”`,
+  server: (r) => `${r.risky ? 'This tool says it can change or delete things. ' : ''}Send this to ${r.tool}?`,
+  tool: (r) => r.ask,
+  load: (r) => `This change makes the page load from ${r.sites.map((s) => hostOf(s)).join(' and ')}. What is on this page could be sent there with it. Allow it?`,
+  act: ({ tool, params }, seen) => {
+    const what = seen?.text || 'something on this page';
+    const why = RISK_SAYS[seen?.risk] ? RISK_SAYS[seen.risk] + ' ' : '';
+    if (tool === 'click') return `${why}Allow a click on ${what}?`;
+    if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}?`;
+    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}?`;
+    return `Allow this on the page: ${tool}?`;
+  },
+};
+
+// A click or typing is looked at first: what it is on, and whether it looks risky.
+async function look({ tool, params }) {
+  const keys = tool === 'press_key';
+  try {
+    return await page({ type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter });
+  } catch {
+    return null;
+  }
+}
+
+// Resolves when the user allows the request (for a routine, with the values they gave);
+// rejects when they decline.
+export async function approve(request) {
+  const { kind } = request;
+  const acting = kind === 'act';
+  const seen = acting ? await look(request) : null;
+  const site = acting ? siteOf((await currentTab().catch(() => null))?.url) : '';
+  if (await free(kind, request, seen, site)) return;
+  const ask = QUESTION[kind](request, seen);
+  // What a click or typing would act on is outlined on the page for as long as the question is open.
+  const pointed = acting && !!request.params?.target;
+  if (pointed) page({ type: 'point', target: request.params.target }).catch(() => {});
+
+  return new Promise((resolve, reject) => {
+    // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
+    const routine = kind === 'routine';
+    const blanks = routine
+      ? (request.blanks ?? []).map((b) => h('label', {}, b.charAt(0).toUpperCase() + b.slice(1), h('input', { 'data-blank': b, value: request.defaults?.[b] ?? '', spellcheck: 'false', autocomplete: 'off' })))
+      : [];
+    const goFirst = routine && request.startUrl ? h('input', { type: 'checkbox', class: 'gofirst', checked: true }) : null;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.getElementById('slash-menu') && !document.getElementById('slash-menu').hidden) return;
+      e.preventDefault();
+      settle(false);
+    };
+    const settle = (ok, choice = 'once') => {
+      document.removeEventListener('keydown', onEsc);
+      card.remove(); // the step's own line says what happened next
+      if (pointed) page({ type: 'point' }).catch(() => {});
+      if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
+      if (!ok) return reject(new Error('The user declined this action.'));
+      resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
+    };
+    // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.
+    const skill = kind === 'skill';
+    // A tool that says it can change or delete things is asked about every time.
+    const lasting = (skill || kind === 'server') && !request.risky;
+    const forChat = () => (skill ? allowSkill(request.name, 'chat') : allowServer(request.serverId, 'chat'));
+    const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
+    const buttons = h(
+      'div',
+      { class: 'buttons' },
+      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : lasting ? 'Allow once' : 'Allow', onclick: () => settle(true) }),
+      lasting &&
+        h('button', {
+          type: 'button',
+          class: 'chat',
+          text: skill ? 'Allow for this chat' : `Allow ${request.serverName} for this chat`,
+          title: 'No more questions about this in this conversation. New chat asks again.',
+          onclick: async () => {
+            await forChat();
+            settle(true, 'chat');
+          },
+        }),
+      // "Always" reuses the switches in Settings: trusted skills, and a server's "ask first".
+      lasting &&
+        h('button', {
+          type: 'button',
+          class: 'always',
+          text: skill ? 'Always allow this skill' : `Always allow ${request.serverName}`,
+          title: 'Never ask about this again. Undo it in Settings.',
+          onclick: async () => {
+            await forChat(); // applies at once, before the saved setting comes back round
+            if (skill) await allowSkill(request.name, 'always');
+            else await allowServer(request.serverId, 'always');
+            settle(true, 'always');
+          },
+        }),
+      // For everyday clicks and typing, the user can stop being asked on this one site.
+      acting &&
+        !seen?.risk &&
+        !!site &&
+        h('button', {
+          type: 'button',
+          class: 'always',
+          text: `Don’t ask again on ${hostOf(site)}`,
+          title: 'Clicks and typing on this site will go ahead without a question. Buying, sending and deleting still ask. Undo this in Settings.',
+          onclick: async () => {
+            await trustSite(site);
+            settle(true, 'site');
+          },
+        }),
+      denyBtn,
+    );
+    const risk = seen?.risk || (kind === 'load' ? 'load' : '') || (request.risky ? 'risky' : '');
+    const card = append(
+      h(
+        'div',
+        { class: 'approval glow', role: 'region', 'aria-label': risk ? 'High-risk approval required' : 'Approval required', tabindex: '-1', ...(risk ? { 'data-risk': risk } : {}) },
+        h('div', { class: 'ask' }, risk ? icon('shield', 'small risk-icon') : null, ask),
+        routine && h('div', { class: 'more', text: 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' }),
+        // What leaves the browser is always shown. For a click or typing the sentence above says it all.
+        kind === 'server' && h('pre', { text: JSON.stringify(request.params ?? {}, null, 2) }),
+        kind === 'open' && h('pre', { text: request.url }),
+        blanks.length ? h('div', { class: 'blanks' }, blanks) : null,
+        goFirst && h('label', { class: 'switch' }, goFirst, h('span', {}, h('b', { text: `Open ${shortAddress(request.startUrl)} first` }), h('small', { text: 'That is the page this routine starts on.' }))),
+        buttons,
+      ),
+      true,
+    );
+    document.addEventListener('keydown', onEsc);
+    for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), settle(true)));
+    if (blanks[0]) {
+      blanks[0].lastChild.focus();
+      blanks[0].lastChild.select();
+    } else if (risk) {
+      denyBtn.focus();
+    } else {
+      card.focus();
+    }
+  });
+}

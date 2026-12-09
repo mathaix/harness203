@@ -1,0 +1,16 @@
+{
+  "id": "youtube-transcript",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+  "settle_ms": 6000,
+  "instruction": "Find the transcript of this video (3Blue1Brown, \"But what is a neural network?\") and tell me, in two sentences, what it says about why the network is built in layers.",
+  "expected_tools": [
+    "search_page"
+  ],
+  "checks": {
+    "answer_all": [
+      "transcript",
+      "edge|pattern|component|piece|loop"
+    ]
+  }
+}

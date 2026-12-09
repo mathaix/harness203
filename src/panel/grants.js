@@ -1,0 +1,84 @@
+// What the user has allowed, decided in one place: every rule for going ahead without a
+// question is in `free` below, and every lasting yes is written here. A grant covers exactly
+// the thing it was given for: a skill by a fingerprint of its words and its servers, a tool server by a
+// fingerprint of the tools it offers. Change either, or put something else under the same
+// name, and the grant no longer applies, whichever screen made the change.
+import { saveSettings, state } from './state.js';
+import { store } from './store.js';
+import { siteOf } from './urls.js';
+
+const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export const skillPrint = (s) => sha(JSON.stringify([s.name, s.description, s.body, s.servers ?? [], s.optional ?? []]));
+
+// Everything a server tells the model about its tools, in a fixed order.
+export const toolsPrint = (tools) => sha(JSON.stringify((tools ?? []).map((t) => JSON.stringify([t.name, t.description ?? '', t.inputSchema ?? null, t.annotations ?? null])).sort()));
+
+const skillNow = (name) => [...state.builtinSkills, ...state.agentSkills].find((s) => s.name === name);
+const chatPrints = new Map(); // skill name -> the fingerprint it was allowed with, for this chat
+
+// Picked from the area's Skills menu, allowed for this chat, or allowed for good: the last
+// two only for the very text the user said yes to.
+async function skillAllowed(name) {
+  if (state.pickedSkills.has(name)) return true;
+  const skill = skillNow(name);
+  if (!skill) return false;
+  const print = await skillPrint(skill);
+  if (state.chatSkills.has(name) && chatPrints.get(name) === print) return true;
+  return (state.settings.trustedSkills ?? []).includes(name) && state.settings.skillPrints?.[name] === print;
+}
+
+// scope: 'chat' until the tab leaves the site or a new chat starts; 'always' until undone in Skills.
+export async function allowSkill(name, scope) {
+  const skill = skillNow(name);
+  if (!skill) return;
+  const print = await skillPrint(skill);
+  state.chatSkills.add(name);
+  chatPrints.set(name, print);
+  if (scope === 'always') await saveSettings({ trustedSkills: [...new Set([...(state.settings.trustedSkills ?? []), name])], skillPrints: { ...(state.settings.skillPrints ?? {}), [name]: print } });
+}
+
+// For this turn (an approved skill names the server) or this chat (the user said so). A tool
+// the server itself marks as destructive is never covered: it asks every time.
+const serverAllowed = (r) => !r.risky && (state.skillServers.has(r.serverId) || state.chatServers.has(r.serverId));
+
+// scope: 'chat', or 'always', which is the server's own "ask first" switch in Tools, turned off.
+export async function allowServer(id, scope) {
+  state.chatServers.add(id);
+  if (scope === 'always') await store.set({ servers: state.servers.map((s) => (s.id === id ? { ...s, ask: false } : s)) });
+}
+
+// Everyday clicks and typing on this site stop asking. Undone in Settings.
+export const trustSite = (site) => saveSettings({ trusted: [...new Set([...(state.settings.trusted ?? []), site])] });
+
+// Whether a request goes ahead without a question. One rule per kind of request (the kinds
+// are listed in approve.js), and none reaches into another: allowing a skill or a server
+// never frees clicks and typing.
+const FREE = {
+  // Everyday clicks and typing skip the question when the user switched asking off, trusts
+  // this site, or approved a routine run. What looks like buying, sending or deleting always asks.
+  act: (r, seen, site) => !seen?.risk && (state.settings.autoApprove || state.runApproved || (!!site && (state.settings.trusted ?? []).includes(site))),
+  // Going to another website asks, except origins already recorded inside an approved routine.
+  open: (r) => state.runApproved && state.runOrigins.has(siteOf(r.url)),
+  server: serverAllowed,
+  skill: (r) => skillAllowed(r.name),
+  // A routine that needs a value, or starts on another page, always shows its card.
+  routine: (r) => state.settings.autoApprove && !r.blanks?.length && !r.startUrl,
+  note: () => false,
+  // Content from another website is the way out for anything on the page. Always asked,
+  // whatever is switched off or trusted.
+  load: () => false,
+  // A tool's own question, such as saving files to disk: always asked.
+  tool: () => false,
+};
+export const free = async (kind, request, seen, site) => !!(await FREE[kind](request, seen, site));
+
+// A server whose tools are not the ones the user last saw goes back to asking first.
+// Returns the server's saved entry, changed if it needs saving, else null.
+export async function checkTools(cfg, tools) {
+  const print = await toolsPrint(tools);
+  if (cfg.toolsPrint === print) return null;
+  if (!cfg.toolsPrint) return { ...cfg, toolsPrint: print };
+  state.chatServers.delete(cfg.id);
+  return { ...cfg, toolsPrint: print, ask: true, toolsChanged: true };
+}

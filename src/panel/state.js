@@ -1,0 +1,106 @@
+// What the panel knows while it is open, and the saved settings behind it.
+import { migrateProfiles, readsPictures, resolveActive } from './providers.js';
+import { store } from './store.js';
+import { hostOf } from './urls.js';
+
+const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true };
+
+export const state = {
+  providers: [],
+  active: null, // { providerId, modelId }
+  servers: [],
+  destinations: [],
+  settings: { ...DEFAULTS },
+  trace: null, // the run being recorded
+  routines: [],
+  agentSkills: [], // agent skills added from a file
+  agentSkillsOff: [], // names of agent skills switched off
+  builtinSkills: [], // agent skills that ship with the extension
+  skillServers: new Set(), // ids of tool servers an approved skill may call unasked, for this turn only
+  chatSkills: new Set(), // agent skills allowed for this chat, while the tab stays on this website
+  chatServers: new Set(), // ids of tool servers allowed for this chat, while the tab stays on this website
+  lastTrace: '', // id of the latest run's trace, which feedback is tied to
+  pageHas: {}, // what the page holds right now (a video, …), for tools offered only then
+  loadedSkills: new Set(), // skills the user allowed and the model loaded in this turn
+  pickedSkills: new Set(), // skills the user picked from the area's Skills menu: allowed once, for this turn
+  tables: new Map(), // tables extracted in this chat: id -> { table, redraw }
+  tableSeq: 0,
+  rec: null, // a routine being recorded: { steps, tabId, url, startUrl, startTitle }
+  runApproved: false, // true while a routine the user approved is running
+  runOrigins: new Set(), // origins the approved routine itself visited when recorded
+  memoryShown: null, // the notes the model was last shown in this chat
+  carry: '', // what was done without the model since its last turn, told to it next time
+  site: null, // the website the tab is on; null until the tab is first seen
+  conn: null,
+  agent: null,
+  agentConn: null,
+  busy: false,
+  selections: [],
+  toolServers: new Map(), // id -> ToolServer
+  toolLabels: new Map(), // tool name -> what to call it in the chat
+  bubble: null, // assistant bubble being streamed into
+  cards: new Map(), // toolCallId -> card
+  tab: null,
+};
+
+export async function loadStore() {
+  const s = await store.get(['providers', 'activeModel', 'profiles', 'activeProfileId', 'servers', 'destinations', 'settings', 'routines', 'skills', 'agentSkills', 'agentSkillsOff']);
+  if (!s.providers && s.profiles?.length) {
+    // Saved by an earlier version, one entry per model. Regroup once.
+    const moved = migrateProfiles(s.profiles, s.activeProfileId);
+    s.providers = moved.providers;
+    s.activeModel = moved.active;
+    await store.set({ providers: s.providers, activeModel: s.activeModel });
+    await store.remove(['profiles', 'activeProfileId']);
+  }
+  if (!s.routines && s.skills) {
+    // Routines were saved as "skills" before agent skills existed. Move them once.
+    s.routines = s.skills;
+    await store.set({ routines: s.routines });
+    await store.remove('skills');
+  }
+  state.providers = s.providers ?? [];
+  state.active = s.activeModel ?? null;
+  state.servers = s.servers ?? [];
+  state.destinations = s.destinations ?? [];
+  state.routines = s.routines ?? [];
+  state.agentSkills = s.agentSkills ?? [];
+  state.agentSkillsOff = s.agentSkillsOff ?? [];
+  state.settings = { ...DEFAULTS, ...(s.settings ?? {}) };
+}
+
+// Change some settings and keep the rest.
+export const saveSettings = (patch) => store.set({ settings: { ...state.settings, ...patch } });
+
+// The model in use, in the shape the engine connects with.
+export function current() {
+  const cur = resolveActive(state.providers, state.active);
+  if (!cur) return null;
+  const { provider, modelId } = cur;
+  return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, apiKey: provider.apiKey, modelId, pictures: readsPictures({ ...provider, modelId }) };
+}
+
+// Add a plain-language hint to errors whose cause is known.
+export function explain(message, profile = current()) {
+  const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(profile?.baseUrl ?? '');
+  if (local && /\b403\b/.test(message))
+    return `${message}\n\nThis local server is refusing requests that come from a browser extension. For Ollama, quit it and start it again with the setting OLLAMA_ORIGINS="chrome-extension://*", then retry.`;
+  if (local && /failed to fetch|networkerror|connection error|could not reach/i.test(message))
+    return `${message}\n\nNothing answered at ${profile.baseUrl}. Check that the local model server is running.`;
+  // A provider's refusal arrives as a number and some code. Say what it means first.
+  const who = profile?.name || 'The provider';
+  const means = {
+    401: `${who} did not accept the key. Check the key in Settings, under Providers.`,
+    402: `${who} says this account has no credit left. Add credit with ${who}, then try again.`,
+    429: `${who} is asking to slow down, or this account has reached its limit. Wait a moment, then try again.`,
+  }[message.match(/^\s*(\d{3})\b/)?.[1]];
+  if (!means) return message;
+  const said = message.match(/"message"\s*:\s*"([^"]+)"/)?.[1];
+  return said ? `${means}\n\nIt said: ${said}` : means;
+}
+
+// Which model a trace was made with. Never the key.
+export function modelInfo() {
+  const p = current();
+  return p ? { provider: p.name, host: hostOf(p.baseUrl), api: p.api, model: p.modelId } : null;
+}

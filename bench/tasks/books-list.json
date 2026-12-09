@@ -1,0 +1,12 @@
+{
+  "id": "books-list",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "Pull every book on this page into a table with its title and price.",
+  "expected_tools": [
+    "extract"
+  ],
+  "checks": {
+    "table_min_rows": 20
+  }
+}

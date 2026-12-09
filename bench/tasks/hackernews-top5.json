@@ -1,0 +1,10 @@
+{
+  "id": "hackernews-top5",
+  "site": "news.ycombinator.com",
+  "url": "https://news.ycombinator.com/",
+  "instruction": "What are the titles of the top 5 stories on this page?",
+  "expected_tools": [],
+  "checks": {
+    "answer_has_from_page": "[...document.querySelectorAll('.titleline > a')].slice(0, 5).map((a) => a.textContent.trim().slice(0, 25))"
+  }
+}

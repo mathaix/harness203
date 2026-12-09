@@ -1,0 +1,23 @@
+Harness203
+Copyright 2026 Claramap LLC and the harness203 contributors
+Developed by @mathaix of Claramap LLC (https://claramap.com).
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Attribution. Under section 4(d) of the Apache License, anyone who distributes
+this software or a work based on it must pass on this notice. A work based on
+Harness203 must therefore state, in its own NOTICE file, its documentation or
+a notices screen:
+
+    This product includes software developed by @mathaix of Claramap LLC
+    for the Harness203 project (https://github.com/mathaix/harness203).
+
+The names "Harness203" and "harness203" and the Harness203 logo are
+trademarks of Claramap LLC. They are not licensed under the Apache License.
+See TRADEMARKS.md.
+
+This product bundles third-party software:
+
+- Pi (@earendil-works/pi-ai, @earendil-works/pi-agent-core), MIT License
+- DOMPurify, used under the Apache License, Version 2.0
+- Chakra Petch typeface, SIL Open Font License 1.1 (static/fonts/OFL.txt)

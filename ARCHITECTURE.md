@@ -1,0 +1,594 @@
+# Architecture
+
+harness203 is a browser assistant, built as one unpacked Manifest V3 extension
+in plain JavaScript, with no UI framework. It has three pieces that run in
+three different places and talk only by messages. This document describes the
+extension as built; `README.md` covers how to use it, and `DEVELOPMENT.md` how
+to build and test it.
+
+## The three pieces
+
+| Piece | Source | Runs in | Owns |
+|---|---|---|---|
+| **Side panel** | `static/panel.html`, `static/panel.css`, `src/panel/*.js` | An extension page in Chrome's side panel | Chat, docs and settings UI, the agent loop, the model connection, tool-server connections, approvals, sending tables to destinations, memory, routines, agent skills, history, traces |
+| **Page script** | `src/content/*.js` | The top frame of every web page, in the extension's isolated script world | DOM tools, element references, sanitizing, the undo journal, area selection, the step recorder |
+| **Background worker** | `static/background.js` | The extension's service worker | Opening the panel and locking storage away from pages |
+
+```
+                       Chrome extension storage
+             (providers, servers, settings, memory, routines, skills, history, traces)
+                         ^
+          reads, writes  |
+                         |
+  model endpoint <--> SIDE PANEL        BACKGROUND WORKER
+  tool servers   <--> agent loop        (opens per-tab panel,
+                         |    ^          locks storage)
+       tool calls, select |    | selection,
+       start, peek, undo |    | rec steps
+                         v    |
+                       PAGE SCRIPT
+                         |
+                         v
+                    the web page
+```
+
+Two placement decisions shape everything else:
+
+- **The agent loop lives in the panel, not the worker.** Chrome stops idle
+  service workers, which would cut off a long model reply. The worker is kept
+  stateless so that being stopped costs nothing.
+- **The page script is always present.** It is declared in the manifest, so it
+  loads with every page. If a tab was open before the extension was loaded,
+  the panel injects the script on first use.
+
+The page script cannot read extension storage. The worker sets the storage
+area to trusted contexts only, which keeps API keys out of reach of anything
+running inside a web page.
+
+## Messages
+
+Every message is an object with a `type` field. Every reply is
+`{ ok: true, ... }` or `{ ok: false, error }`.
+
+**Panel to page script** (sent to the top frame of the current tab)
+
+| `type` | Effect |
+|---|---|
+| `ping` | Returns the page's URL and title, plus `brief`, `offer` and `has` when asked |
+| `theme` | Reads computed colours and typeface from the page for "Match the page" |
+| `settle` | Waits until page mutations quiet down after a click or typing |
+| `tool` | Runs one DOM tool with the model's arguments. Returns its text result for the model, and one plain sentence about what it did for the chat |
+| `describe` | Says what an element is in plain words, for an approval question |
+| `point` | Outlines the element an open approval question would act on, or clears it |
+| `routine:find` | Finds a recorded routine step's element by kind, label and selector hint |
+| `areaSelect:start`, `areaSelect:clear` | Starts the drag-a-box mode; removes selection outlines |
+| `peek` | Shows the original page while held, then the edited page again |
+| `reset` | Undoes every chat edit and empties the journal |
+| `rec:start`, `rec:stop` | Starts and stops recording the user's own steps |
+| `status` | Returns the edit count, recording state and peek state |
+
+**Page script to panel** (the worker ignores these)
+
+| `type` | Effect |
+|---|---|
+| `areaSelect:done` | Delivers a finished selection, with the prompt typed at the rectangle |
+| `rec:step` | Reports one step the user took while recording |
+
+## A chat turn
+
+1. The panel asks the page script for the page's title and URL and puts them at
+   the top of the message, followed by saved notes (see Memory) and any
+   selected areas.
+2. The panel hands the message to Pi's `Agent` (`pi-agent-core`), which streams
+   the conversation to the provider of the model in use through `pi-ai`.
+3. When the model calls a page tool, the panel sends a `tool` message to the
+   page script, which runs it and returns a text result. Tools run one at a
+   time.
+4. `click` and `type` first show an approval card in the chat and wait. A
+   declined call is returned to the model as an error.
+5. Steps 2 to 4 repeat until the model stops calling tools.
+
+The conversation is held in memory in the panel and is not saved. Switching
+model mid-conversation keeps the messages and continues on the new model.
+
+**What the user sees.** Each tool call is one line in the chat. While it runs
+the line is generic ("Changing the page"). When it finishes, the page script
+supplies the exact sentence ("Changed the text of the heading “Welcome”"),
+built from what the element is and what it says. Element references, selectors
+and tool names are for the model only; they appear in the chat only when
+"Show technical details" is switched on.
+
+## Conversations
+
+Each tab has a side panel of its own, and each panel holds one conversation.
+
+`static/background.js` opens a panel for the tab the toolbar button is pressed
+on, at `panel.html?tab=<id>`, and switches the window-wide panel off. Chrome
+keeps one panel page per tab and shows the right one as tabs change. A panel
+pinned this way (`fixedTab` in `src/panel/tab.js`) only ever talks to its own
+tab, so a run carries on in its tab while another tab is in front, and two tabs
+on the same website do not share a chat. Pages send `areaSelect:done` and
+`rec:step` to every panel; each panel answers only for its own tab. A panel
+whose tab is in the background does not take a picture of it (`look`), since
+that would pull the tab forward.
+
+The conversation stays with the tab from page to page and site to site, until
+New chat or until the panel closes. What the user allowed "for this chat" (a
+skill, a tool server) is narrower: it ends when the tab moves to another
+website. Settings, memory, history, traces and routines are in storage and
+shared by every panel; history and traces are written under a lock
+(`navigator.locks`) so that two panels saving at once lose nothing.
+
+## Providers and models
+
+A provider is `{ id, name, api, baseUrl, apiKey, models }`: one account or app
+and every model it offers. The model in use is `{ providerId, modelId }`,
+picked from the menu in the message box, which has a search box once there
+are many. If that choice no longer exists, the first model of the first
+provider is used.
+
+`src/panel/providers.js` holds the presets and asks a provider for its model
+list: `GET <address>/models` for OpenAI-compatible endpoints, `GET /v1/models`
+for Anthropic, following `has_more` and `last_id` when the list comes in
+pages. The provider form asks by itself when a key or address is entered.
+`pickStart` chooses the model a new provider starts on: `openrouter/auto`
+(shown as "Auto") for OpenRouter, the newest known Claude model for
+Anthropic, otherwise the first listed model that is meant for chat. Earlier versions stored one "profile" per
+model; these are regrouped into providers the first time the panel loads.
+
+`src/panel/engine.js` turns a provider and one model into a Pi model. It
+supports two connection types: OpenAI-compatible chat completions, and
+Anthropic messages.
+The panel is built with code splitting, because Pi loads each connection
+type's code on first use and a single-file bundle leaves part of it
+uninitialised.
+
+## Page tools
+
+Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools.js`.
+
+| Tool | Does | Needs approval |
+|---|---|---|
+| `read_page` | Lists what can be acted on, by role and name, under the page's headings. With view "structure", returns the indented outline of every part, for editing | No |
+| `search_page` | Returns only the blocks of text that match a pattern, each with a reference, its heading and its neighbours | No |
+| `read_text` | Returns the page's words as Markdown, without menus, sidebars and footers, in parts | No |
+| `find_lists` | Returns each run of like items with its row selector, fields and a sample row | No |
+| `page_map` | Returns the headings with how much text, how many rows and items sit under each | No |
+| `query` | Finds elements by CSS selector | No |
+| `extract` | Reads a list or table as rows and columns, optionally scrolling to collect it all | No |
+| `scroll` | Scrolls the page or a scrolling area | No |
+| `look` | Sends the model a picture of the part of the page that is showing. Offered only while “Let the model look at the page” is on in Settings; `/look` asks for one | No |
+| `video` | Says where the page's video is, or moves it. Offered only when a video is showing. In `tools/video` | No |
+| `save_images` | Saves pictures from the page to the Downloads folder, optionally resized or converted. In `tools/save-images` | Always |
+| `edit` | Sets text, HTML or an attribute on one element, or removes it | No |
+| `insert_html` | Adds HTML before, after or inside an element | No |
+| `insert_css` | Adds a stylesheet; rejected if it parses to no rules | No |
+| `click` | Clicks an element | Yes |
+| `type` | Fills a field, optionally pressing Enter | Yes |
+
+**Element references.** Each element a tool returns gets a short reference
+such as `e12`. References are kept in memory in the page script, never written
+into the page, and are lost when the page reloads. Tools accept a reference or
+a CSS selector.
+
+**Sanitizing.** HTML the model writes is untrusted, because the model may have
+been steered by the page it read. It goes through DOMPurify, with forms that
+post elsewhere, frames and redirects also removed. This is done in two passes:
+the model's HTML is first reduced to a clean string, and the nodes that reach
+the page are parsed from that string. A single pass is not safe here. Chrome
+registers an inline event handler when HTML is parsed, and removing the
+attribute afterwards from the isolated world does not unregister it.
+
+**Extracting lists.** The model supplies a pattern: a selector for the rows,
+and for each column a selector inside the row, optionally with `@attribute`.
+The page script reads every matching row itself, so a long list is exact and
+costs no model output. With `scroll` set, it finds the nearest scrolling
+ancestor of the first row, walks it from top to bottom, keeps each distinct
+row once, waits at the end for more to load, and puts the scroll position back.
+It stops at the row limit (2,000 by default, 10,000 at most) or after 45
+seconds. The model receives only a count and the first three rows; the full
+table travels in the tool result's details to the panel, which shows it with
+Copy and Download CSV. Cell values are untrusted text, so those that begin like
+a formula are prefixed with an apostrophe on export.
+
+**Table tools.** The panel keeps each extracted table for the chat under a
+name (`t1`, `t2`, …), unique within that website's conversation, and
+`extract`'s result tells the model the name. Two panel tools work on it:
+
+- `read_table({ table, offset, limit })` returns rows as JSON objects keyed by
+  column, with `#` holding the row index; 50 rows by default, 200 at most.
+- `add_columns({ table, columns: { name: { rowIndex: value } } })` adds or
+  overwrites columns, values cut to 500 characters. The table card in the chat
+  is drawn again in place, and Copy, CSV and Send read the table when pressed,
+  so they include the new columns.
+
+`make_table({ columns, rows })` makes a table from the model's own results (at
+most 200 rows and 30 columns, cells cut to 500 characters). It gets a name in
+the same series and is shown, copied, sent and extended exactly like an
+extracted table.
+
+None of these asks for approval: they change only the panel's copy, never the
+page or anything outside. Values from the model are treated like scraped cells:
+rendered as text and guarded on export. Tables live in panel memory with the
+conversation; when there are none, the tools say so and ask for a new extract.
+
+**Undo and peek.** Each change records an undo and a redo step in a journal
+held in the page script. "Undo changes" plays the journal backwards and empties
+it. "Hold to peek" plays it backwards while held and forwards on release.
+
+**Cards.** `show_html({ html, title })` shows model-written HTML as a card in
+the chat, with a Copy HTML button. It is cleaned as described under Trust
+boundaries and drawn in a shadow root with its height capped. No approval: it
+is shown in the panel only.
+
+## Selecting an area
+
+1. The panel sends `areaSelect:start`. The page script dims the page and tracks a
+   dragged rectangle. Its own UI lives in a shadow root on one
+   `<harness203-ui>` element, so page styles cannot reach it.
+2. On release it takes two things from the rectangle. The **words inside it**,
+   read from the page's text line by line (`wordsIn`): a piece of text counts
+   when most of its lines sit in the box. And the **elements** that sit at
+   least 60% inside it, at most 40, which are outlined and give the model
+   references to act on.
+3. A prompt box opens beside the rectangle with these actions:
+   - **Ask** sends `areaSelect:done` to the panel, which submits the prompt as a chat
+     message scoped to those elements.
+   - **Skills ▾** lists the switched-on agent skills. The page script cannot
+     read storage, so the panel sends `[{ name, title, servers }]` with
+     `areaSelect:start`; with none, the button is not shown. The menu works with Tab
+     and the arrow keys, and Escape closes it. Picking one sends `areaSelect:done`
+     with `action: 'skill'`; the panel submits a message scoped to the
+     selection whose first line is `[Use skill] <name>`, followed by any typed
+     text or "Run it on the selection." The pick counts as allowing that
+     skill once for that turn.
+
+The model is told the words inside the box first, as what the user means, and
+the elements second. Elements are whole parts of the page and often reach
+beyond the box; a box drawn over half of a long block would otherwise hand the
+model the whole block. The selection is still not the box's pixels: a picture
+taken with `look` shows the whole visible page.
+
+## Matching the page
+
+With “Match the page” on in Settings (off by default), the panel takes its colours and typeface from the page in view. The content script answers `theme` with what the browser computed for the page: its background, the text colour and font of its first real paragraph (then a heading, then the body), and candidates for the site's own colour in this order: the `theme-color` it declares, the fill of a button, the fill of its header, a link. `src/panel/theme.js` turns those into the panel's CSS variables, and does it again whenever the tab or its page changes. The site's colour becomes the accent and tints the panel's header.
+
+The page does not get to write into the panel's stylesheet. Colours are parsed to three numbers and rebuilt, and the font name is cut down to letters, spaces, commas and quotes. Readability is enforced in the panel: text that would have a contrast under 4.5 on the page's background is replaced by black or white, and the accent is moved towards the text colour until its contrast reaches 3. So a page cannot make an approval question unreadable. Colours given as anything other than `rgb()` are not understood; when the background is one of those the panel keeps its own look. A page's web fonts are not loaded in the panel, so only fonts already on the computer show.
+
+## The border light
+
+An electric amber light travels round the panel, the message box, each approval card, and the ask box that appears on the page after an area is selected. `src/glow.js` is shared by the panel and the page layer. The perimeter light moves like a small weight pushed against drag (`move()`), accelerating, brightening and stretching a tail when a turn runs and coasting back down when it stops, placed evenly by distance (`along()`). The same loop runs a damped spring (`spring()`) that angles the metallic specular reflection across the Zap mark and casts a subtle edge sheen onto hovered interactive cards and the composer. One animation loop drives everything and pauses when hidden or when reduced motion is preferred.
+
+## Tool servers
+
+`src/panel/mcp.js` is a small client for remote tool servers that speak the
+Model Context Protocol over HTTP. On connect it initializes a session and
+lists the server's tools. The panel wraps each one as an agent tool named
+`<server>__<tool>` and adds it beside the page tools. Calls go straight from
+the panel to the server, with a bearer token if one is saved. Each call shows
+an approval card unless "ask first" is switched off for that server, or an
+agent skill the user allowed in this turn names it (see Agent skills).
+
+## Memory
+
+`src/panel/memory.js` keeps short notes between chats, as
+`{ everywhere: [note], sites: { origin: [note] } }` with
+`note = { id, text, at }`. Each note is at most 300 characters and each list
+holds 30; the oldest makes room.
+
+- **Reading.** At the start of a chat, the notes for the current site and the
+  notes for every site are added to the message in a `[Memory]` block. They are
+  added again only if the notes or the site change.
+- **Writing.** The model has a `remember` tool, carried out in the panel. A
+  note for the current site is saved at once. A note for every site waits for
+  the user's approval, whatever the click-and-type setting says.
+- **Why the difference.** A page can try to steer the model into saving a note.
+  A site note only reaches later chats on that same site, which the page could
+  try to steer anyway. A note for every site would carry one page's influence
+  to all the others, so a person decides.
+- The user can read, add and remove notes in settings, or switch memory off,
+  which removes both the block and the tool.
+
+## Routines
+
+A routine is a task the user showed once. It was called a skill before agent
+skills existed; routines saved under the old `skills` storage key are moved to
+`routines` at start. It is `{ id, name, description, steps, recorded, site, startUrl,
+createdAt }`. `steps` is a list of plain sentences that the user reads and
+edits. `recorded` keeps what was actually done, with a CSS path for each
+element, as a hint for the model at run time.
+
+**Recording.** The panel sends `rec:start`. The page script then listens, in
+the capture phase, for the user's clicks, field changes, menu choices and
+Enter in a field, and reports each as a `rec:step` with a plain description of
+the element and its CSS path. It shows a marker on the page while it does.
+
+- What is typed into a password field, or a field whose name or autocomplete
+  hint suggests a card number, code or secret, is reported only as "a private
+  value"; the text never leaves the page script.
+- If the tab loads a new page, the panel notes the arrival as a step and
+  starts the recorder on the new page.
+- The chat is blocked while recording, so that the model's own clicks are not
+  taken for the user's.
+- A recorder left running by a panel that was closed is stopped the next time
+  the panel looks at that tab.
+
+**Drafting.** On Finish, the raw steps are turned into sentences
+(`src/panel/routines.js`) and shown in an editable card. One model call
+(`draftRoutine` in `engine.js`) proposes a name, a description and tidier steps
+as JSON; if the user has not typed in the card by then, the proposal replaces
+the raw sentences. If the call fails, the raw sentences stay.
+
+**Running.** Picking a routine shows one card: the go-ahead, a box for each
+blank in the steps, and an offer to open the starting page when the tab is
+elsewhere. `replayRoutine` then carries the steps out directly, with no model
+call, while each step is worded as the recorder writes it (`parseStep`) and
+the page script can find what it names (`routine:find`). Each replayed step uses
+the same page tools, approval and settling as a step taken by the model, and
+is shown and traced the same way. At the first step that cannot be replayed,
+an ordinary chat message goes to the model carrying a `[Routine]` block: the
+steps, the values, the recorded detail marked as possibly out of date, and how
+many steps are already done. For the whole run, clicks and typing skip their
+individual approval, except those that look like buying, sending or deleting.
+
+**Sharing.** `exportSkill` writes a skill to a JSON file without the values
+from earlier runs. `importSkill` keeps only known fields, cuts them to size,
+drops addresses that are not http or https, and the result is shown in the
+editor before it is saved.
+
+## Agent skills
+
+An agent skill is instructions for one kind of task, loaded by the model when
+a request matches. It is not code: a `SKILL.md` with a header (`name`,
+`description`, and our `servers` list of tool-server names) and a Markdown
+body, read by `parseSkill` in `src/panel/agentskills.js` with limits of 64,
+300 and 20,000 characters. Unknown header keys are ignored.
+
+- **Built in.** `skills/<name>/SKILL.md` at the repo root, parsed by
+  `build.mjs` into `extension/skills.json`, which the panel fetches at start.
+  The only one is `skill-builder`, which has the model write a skill with the
+  user and offer it through `save_skill`.
+- **Optional servers.** A server name ending in `?` (`servers: Recipes,
+  Shops?`) is kept in `optional`. It never blocks `use_skill`; when it is
+  connected it is named on the approval card and gets the same per-turn skip,
+  and the tool result ends with "Connected optional servers: …" (or "none").
+- **Written by the model.** `save_skill` takes a name, a description and
+  instructions, runs them through `parseSkill`, and shows the review card in
+  the chat. The skill is kept only when the user presses Keep this skill, so a
+  model steered by a page cannot install instructions unseen.
+- **Added from a file.** The Skills view parses the file, refuses a name
+  already in use, and shows it in full before it is kept in `agentSkills`.
+  Any skill can be switched off (`agentSkillsOff`); added ones can be removed.
+  Each row shows the servers the skill needs and whether they are connected.
+- **Index.** `ensureAgent` builds the system prompt with a Skills section, one
+  `name: description` line per switched-on skill, marking those whose servers
+  are not connected. Pi keeps the system prompt as the conversation's first
+  message, so `syncPrompt` rewrites that message whenever skills or servers
+  change between turns.
+- **`use_skill({ name })`**, carried out in the panel: an unknown or
+  switched-off name is an error listing the available ones; a missing server
+  returns a message telling the model to have the user connect it, without the
+  body; otherwise one approval card ("Use the skill …? It will send what it
+  reads from this page to …"), shown whatever the servers' "ask first"
+  setting, unless the user allowed the skill for this chat or always. The
+  card offers Allow once, Allow for this chat and Always allow; the second is
+  kept with the website's conversation, the third in `settings.trustedSkills`
+  with **Ask again** in the Skills view. On Allow the body is returned and the ids of the skill's servers go
+  into `state.skillServers`, which lets their calls skip the per-call question
+  until the turn ends. Clicks, typing, buying, sending and deleting are not
+  affected.
+
+## History
+
+`src/panel/history.js` keeps the record a person looks back on. One entry per
+chat message: `{ id, at, url, title, asked, about, reported, did, result,
+error, model }`, where `reported` is the model's text for that turn, `did` is
+the list of plain step sentences, and `about` names any selected areas. It is
+built from the same run record as the trace, when the turn ends.
+
+- Only turns the user started are recorded. Pages that were merely visited are
+  not.
+- Up to 500 entries are kept, within about 2.5 MB; the oldest make room.
+- The History view lists, searches, removes and clears entries, and downloads
+  them as CSV with the same formula guard as extracted tables.
+- A switch in settings turns it off.
+
+## Traces
+
+`src/panel/traces.js` records each run so that failures can be studied. A chat
+trace holds the harness version, start time, page, model (provider name, host,
+connection type, model name), the user's text, the labels of any selections,
+and a list of steps:
+
+| Step | Holds |
+|---|---|
+| Tool call | name, arguments, whether it succeeded, the text returned, the sentence shown to the user, how long it took |
+| Model message | its text, why it stopped, token usage if the provider reported it, any error |
+| Approval | the question asked, whether it was allowed, and how far: `once`, `chat`, `always`, or `site` for a trusted site |
+
+It ends with the total time, an outcome (`ok`, `error` or `stopped`) and the
+number of failed steps.
+
+Long values are cut (arguments at 2,000 characters, outputs and messages at
+4,000). The last 50 traces are kept, within about 3 MB in total. Keys and
+tokens are never written to a trace. Traces leave the device only when the
+user downloads them from settings.
+
+## Destinations
+
+`src/panel/destinations.js` sends an extracted table to an address the user
+saved in settings: `{ id, name, url, headers, format }`. It is one HTTP POST of
+JSON from the panel, either a single object holding the rows and where they
+came from, or a bare array of row objects for APIs that insert arrays.
+
+- The address must use https, or http on localhost.
+- Sending happens only on a click of **Send** on a table. It is not an agent
+  tool, so a model that has been steered by a page cannot ship data out.
+- The source page is noted when the table is made, not when it is sent.
+
+## Storage
+
+Everything is in Chrome's local extension storage on this device, unencrypted.
+
+| Key | Holds |
+|---|---|
+| `providers` | Saved providers: `{ id, name, api, baseUrl, apiKey, models }` |
+| `activeModel` | The model in use: `{ providerId, modelId }` |
+| `servers` | Saved tool servers: `{ id, name, url, token, ask }` |
+| `destinations` | Saved destinations: `{ id, name, url, headers, format }` |
+| `settings` | `{ autoApprove, trusted, trustedSkills, dev, memory, traces, history }`: skip approval for clicks and typing, sites where everyday clicks and typing are not asked about, agent skills always allowed, show technical details, memory on, trace recording on, history on |
+| `history` | Pages, questions and answers, up to 500 |
+| `routines` | Saved routines, each with the values last used for its blanks |
+| `agentSkills` | Agent skills added from a file: `{ id, name, description, servers, body, addedAt }` |
+| `agentSkillsOff` | Names of agent skills the user switched off, built-in or added |
+| `memory` | Notes kept between chats |
+| `traces` | The last 50 runs |
+
+Not stored: the conversation, extracted tables, the undo journal, and element
+references.
+
+## What the user has allowed
+
+`src/panel/grants.js` decides whether anything goes ahead without a question. Its `free` table has one rule per kind of request, and every lasting yes (a trusted site, an always-allowed skill, a server that no longer asks) is written there. `src/panel/approve.js` only shows the card. A grant covers exactly the thing it was given for:
+
+- **A skill** is allowed "for this chat" or "always" by a fingerprint (SHA-256) of its name, description, instructions and servers. If any of those change, or another skill takes the name, the fingerprint no longer matches and the user is asked again. This holds whichever screen made the change, so no screen has to remember to withdraw trust.
+- **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
+- **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
+
+Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Saving a note, a page change that loads from another site, and a tool's own question always ask.
+
+## Trust boundaries
+
+| Source | Treated as |
+|---|---|
+| The user, in the panel | Trusted |
+| Text read from a page, and tool-server results | Content, never instructions; the system prompt says so |
+| HTML written by the model | Untrusted; sanitized before it reaches the page |
+| HTML, CSS and attributes the model adds to a page that would load from another website | Held back. A steered model could put the page's content into an image or style address, so the page script (`src/content/loads.js`, `edits.js`) finds every address that would be fetched (`src`, `srcset`, `poster`, `href` outside links, `url()`, `@import`, `image-set`, with CSS escapes undone) and makes no change while one leads to another origin. It answers with the websites instead; the panel asks the user by name (approval kind `load`, never skipped, no "always"), and only then sends the tool again with those websites allowed. The list of allowed websites travels beside the tool's arguments, so the model cannot supply it. The page's own origin and `data:` addresses pass without a question. Style, script, template, meta and base elements are never written into. |
+| HTML the model shows in the panel (`show_html`) | Untrusted; sanitized with DOMPurify (no scripts, handlers, forms, frames, media or stylesheets; no remote loads: only data: images, and any style that could fetch is dropped), at most 50,000 characters, links opened in a new tab with `noopener noreferrer`, shown in a shadow root so it cannot restyle the panel |
+| Messages from a page script | Accepted by a panel only for its own tab |
+| A question a tool in `./tools` asks in its own words, such as saving files | Always shown; no setting or trusted site skips it |
+| The page brief sent with each message, and the words inside a selected area | Text from the page: brackets are removed from the brief so it cannot imitate the harness's markers, and both are labelled as information, never instructions |
+| Pictures saved from a page | Taken only from the origin the browser loaded the picture from, fetched without the user's cookies, kept only if they come back as images |
+| Clicks, typing, tool-server calls | Shown for approval before they run. A tool server's card can allow it once, for this website's conversation (`chatServers`, cleared by New chat), or always (its `ask` set to false) |
+| A routine run | Approved once by the user; clicks and typing then run without a question for that turn only |
+| An agent skill's text | Installed by the user, so followed like the user's instructions, but never above the Trust rules. Loading it is approved once, for this website's conversation (`chatSkills`), or always (`settings.trustedSkills`); each use lifts the per-call question only for its own tool servers, never for clicks, typing, buying, sending or deleting |
+| Columns added by the model to a table | Untrusted text like scraped cells; rendered as text, formula-guarded on export |
+| A saved note | A hint to the model, never an instruction; one for every site needs the user's approval |
+| Sending a table to a destination | Only on the user's click; the model cannot do it |
+
+API keys are sent only to the provider they belong to. Page content the model
+reads is sent to that same provider.
+
+## Build and test
+
+`build.mjs` uses esbuild to produce what Chrome loads:
+
+- `src/panel/main.js` becomes `extension/panel.js` plus `extension/chunks/`
+- `src/content/index.js` becomes `extension/content.js`, with DOMPurify bundled in
+- everything in `static/` (the manifest, `background.js`, `panel.html`,
+  `panel.css`, the icons) is copied to `extension/` as it is
+- `skills/*/SKILL.md` are parsed and written to `extension/skills.json`
+
+Nothing in `extension/` is written by hand, and none of it is in git.
+
+`test/unit.mjs` checks the parts that need no browser (the routine and skill
+parsers, CSV, what a destination is sent, trimming old looks at the page).
+`test/e2e.mjs` loads the built extension into Chromium with Playwright and
+drives it against `test/fake-server.mjs`, which serves a test page, a scripted
+model endpoint, a mock tool server and a mock destination. The panel accepts `?tab=<id>` so the
+test can open it as a normal tab aimed at a fixed page; the last checks open
+real side panels on two tabs.
+
+## Limits that follow from the design
+
+- Only the top frame of a page is read and changed. Content inside frames is
+  out of reach.
+- The model sees pixels only through the `look` tool: one JPEG of the visible
+  part of the tab (`chrome.tabs.captureVisibleTab`), scaled down in the panel
+  before it is sent. Video, and anything scrolled out of view, is not seen.
+  The tool is always offered; for a model that does not read pictures it
+  answers in words instead (`readsPictures` in `src/panel/providers.js`).
+- Clicks made by script are marked untrusted by the browser, and some sites
+  ignore them.
+
+## The page index
+
+`src/content/pageindex.js` walks the page once per call and builds a flat list
+of entries in page order: blocks of text (heading, paragraph, list item, table
+row, code) and things that can be acted on (by role and name). Each entry
+knows its element, the heading it sits under, and whether it is in a menu,
+sidebar or footer. The walk goes into shadow roots, open and closed, and skips
+whatever is not showing.
+
+The index never leaves the page. `search_page`, `read_text`, `page_map` and the
+default view of `read_page` are queries on it, so the model is sent only the
+part it asked for. It is rebuilt on every call: the walk takes about 10 ms on
+a 3,000-element page, which is cheaper than keeping it in step with a page
+that redraws.
+
+What it does not cover: content that has not loaded yet, parts that are folded
+away (the tools say when there are some), pictures and canvases, and frames.
+
+## Core and tools
+
+What cannot be taken out, and what is being moved to where it can be.
+
+**Core.** The product does not work without these, and they stay in `src/`:
+
+| Part | Where |
+|---|---|
+| The agent loop and the model connection (Pi) | `src/panel/engine.js`, `agent.js`, `providers.js` |
+| Approvals | `src/panel/approve.js` |
+| The link between the panel and the page, one panel per tab | `src/panel/tab.js`, `static/background.js`, `src/content/index.js` |
+| The page index and the page brief | `src/content/pageindex.js`, `dom.js` |
+| Safety of what the model writes into a page | `src/content/edits.js`, `loads.js` |
+| Chat, settings, storage | `src/panel/main.js`, `chat.js`, `state.js`, `store.js` |
+| The tool loader | `build.mjs`, `folderTools` in `src/panel/tools.js` |
+| The tools every task needs: reading (`search_page`, `read_text`, `read_page`, `page_map`, `find`, `query`), acting (`click`, `type`, `press_key`, `scroll`, `hover`, `wait`) and moving (`open_page`, `go_back`) | `src/content/tools.js`, `src/panel/tools.js` |
+
+**Tools in folders.** A tool that is not needed by every task is a folder in
+`./tools`: `tool.json` says what it is, `page.js` runs in the page, `panel.js`
+in the side panel. `build.mjs` finds the folders, checks each one, writes the
+wiring into `src/generated/` and adds any Chrome permission a tool asks for to
+the manifest. `tools/README.md` is the guide.
+
+- **One boundary for everyone.** A tool may import only files in its own
+  folder; the build refuses anything else. It is handed what it may use: in the
+  page, a few helpers for reading elements; in the panel, a call to its own
+  page half and a way to ask the user a question. Built-in tools go through
+  the same boundary a contributed one would.
+- **Sent only when it applies.** A tool's description is sent with every
+  request, so each tool is a cost on every turn. A tool can name what the page
+  must hold (`"applies": "video"`); the page reports what it holds with each
+  message, and the tool is left out otherwise.
+- **Its own question.** A tool asks the user in its own words. That question is
+  always shown.
+
+`save_images` and `video` are in folders. Still in the two tool files, to be
+moved one at a time: lists and tables (`find_lists`, `extract`, `read_table`,
+`add_columns`, `make_table`), page edits (`edit`, `insert_html`, `insert_css`),
+`look`, `show_html`, `remember`, and the skill tools.
+
+**What can be added without a release.** Chrome does not let an extension
+download and run code, so nothing installed at run time is code:
+
+| Kind | What it is | Added by |
+|---|---|---|
+| Agent skill | Written instructions for using the tools that exist | The user, from a file or the skill builder |
+| Tool server | Tools that run outside the browser, called over MCP | The user, by address, with approval before anything is sent |
+| Tool folder | Code that runs in the page or the panel | A change to this repository, shipped in a release |
+
+**Features that are not tools.** Routines and recording, area
+selection, slash commands, history, traces and feedback each have their own
+screens and storage, and are wired into `main.js`. They are not behind any
+boundary yet.
+
+**Pi.** `@earendil-works/pi-ai` connects to models and
+`@earendil-works/pi-agent-core` runs the agent loop. Both are pinned to an
+exact version and imported only in `src/panel/engine.js`.
+
+**What does not survive.** A turn runs in memory in the side panel. Closing the
+panel or restarting Chrome in the middle of a task ends it, and nothing resumes
+it. Settings, skills, notes, traces and (if switched on) finished conversations
+are kept in storage.

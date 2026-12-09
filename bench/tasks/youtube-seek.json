@@ -1,0 +1,16 @@
+{
+  "id": "youtube-seek",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+  "settle_ms": 6000,
+  "instruction": "Take the video to the part where ReLU is compared with sigmoid.",
+  "expected_tools": [
+    "video"
+  ],
+  "checks": {
+    "video_at": {
+      "seconds": 1023,
+      "within": 45
+    }
+  }
+}

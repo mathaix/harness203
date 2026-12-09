@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness203 test page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 40px; background: rgb(255, 255, 255); }
+      #feed { width: 480px; padding: 12px; border: 1px solid #ccc; }
+      #intro { width: 480px; }
+    </style>
+  </head>
+  <body>
+    <h1>Original heading</h1>
+    <p id="intro">This paragraph introduces the page with <b>some bold</b> words in it.</p>
+    <div id="feed">
+      <h2>Latest</h2>
+      <ul>
+        <li>First item about apples</li>
+        <li>Second item about pears</li>
+        <li>Third item about plums</li>
+      </ul>
+    </div>
+    <p><input id="q" placeholder="Search" /> <button id="buy">Buy now</button> <input id="pw" type="password" placeholder="Password" /></p>
+    <!-- A list that only holds the rows near the viewport, like a long guest list. -->
+    <div id="guests" style="height: 240px; width: 480px; overflow: auto; border: 1px solid #ccc"><div id="guests-inner" style="position: relative"></div></div>
+    <!-- Things that take time: a redraw in several beats, something that arrives late, and a link to another page. -->
+    <p id="slowrow"><button id="slow">Load slowly</button> <span id="slow-out">Idle</span> <button id="late">Arrive late</button> <span id="late-out"></span> <a id="go" href="/fixture.html?page=2">Next page</a></p>
+    <script>
+      document.getElementById('slow').addEventListener('click', () => {
+        const out = document.getElementById('slow-out');
+        let beat = 0;
+        out.textContent = 'Working 0';
+        const timer = setInterval(() => {
+          out.textContent = ++beat < 5 ? `Working ${beat}` : 'Settled';
+          if (beat >= 5) clearInterval(timer);
+        }, 150);
+      });
+      document.getElementById('q').addEventListener('keydown', (e) => e.key === 'Enter' && (e.target.dataset.entered = '1'));
+      document.getElementById('late').addEventListener('mouseover', (e) => (e.target.dataset.pointed = '1'));
+      document.getElementById('late').addEventListener('click', () => {
+        setTimeout(() => (document.getElementById('late-out').textContent = 'Arrived at last'), 1200);
+      });
+      document.getElementById('buy').addEventListener('click', (e) => {
+        e.target.dataset.clicks = String(Number(e.target.dataset.clicks || 0) + 1);
+      });
+      // What a site does when it redraws: the same content in a brand-new element.
+      window.rerender = () => {
+        const old = document.getElementById('feed');
+        const fresh = old.cloneNode(true);
+        fresh.removeAttribute('data-harness203-hidden');
+        old.replaceWith(fresh);
+      };
+      // 300 guests, of which only about a dozen exist in the page at any moment.
+      {
+        const TOTAL = 300;
+        const H = 30;
+        const box = document.getElementById('guests');
+        const inner = document.getElementById('guests-inner');
+        inner.style.height = TOTAL * H + 'px';
+        const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+        const draw = () => {
+          const first = Math.max(0, Math.floor(box.scrollTop / H) - 2);
+          const last = Math.min(TOTAL, first + Math.ceil(box.clientHeight / H) + 4);
+          const rows = [];
+          for (let i = first; i < last; i++) {
+            const n = i + 1;
+            const row = el('div', 'guest', '');
+            row.style.cssText = `position:absolute;left:0;right:0;top:${i * H}px;height:${H}px`;
+            const link = el('a', 'glink', 'profile');
+            link.href = '/people/' + n;
+            row.append(el('span', 'gname', 'Guest ' + n), ' ', el('span', 'gtitle', n === 7 ? '=SUM(1,2)' : 'Title ' + n), ' ', link);
+            rows.push(row);
+          }
+          inner.replaceChildren(...rows);
+        };
+        box.addEventListener('scroll', draw);
+        draw();
+      }
+      // What a live feed does: new content arrives.
+      window.addItem = (text) => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        document.querySelector('#feed ul').append(li);
+      };
+    </script>
+  </body>
+</html>

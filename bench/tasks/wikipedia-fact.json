@@ -1,0 +1,15 @@
+{
+  "id": "wikipedia-fact",
+  "site": "en.wikipedia.org",
+  "url": "https://en.wikipedia.org/wiki/Web_scraping",
+  "instruction": "According to this article, which court case involved eBay and Bidder's Edge, and what legal claim was it about? Two sentences.",
+  "expected_tools": [
+    "search_page"
+  ],
+  "checks": {
+    "answer_all": [
+      "Bidder",
+      "trespass"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "ocparks-events",
+  "site": "ocparks.com",
+  "url": "https://www.ocparks.com/events",
+  "settle_ms": 4000,
+  "instruction": "Find the upcoming events on this page and put them in a table with the name and date of each.",
+  "expected_tools": [
+    "extract"
+  ],
+  "checks": {
+    "table_min_rows": 3
+  }
+}

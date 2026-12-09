@@ -1,0 +1,58 @@
+# Privacy Policy
+
+**Last Updated:** December 9, 2026
+
+This Privacy Policy describes how the **Harness203** Google Chrome extension ("Harness203" or the "Extension") handles information when you use it. Harness203 is developed and provided by **Claramap LLC** ("Claramap", "we", "us"), [claramap.com](https://claramap.com).
+
+---
+
+## 1. No Server Collection or Telemetry
+
+Harness203 runs locally inside your browser. We do not operate backend servers, and we do not collect, track, sell, or transmit your personal data, browsing history, usage analytics, or API keys to us.
+
+## 2. Information Stored Locally on Your Device
+
+All extension data is stored locally on your device using Chrome's extension storage (`chrome.storage.local`), configured to trusted extension contexts so web pages cannot read it:
+
+- **Providers & API keys:** Provider addresses, model lists, and API keys you enter.
+- **Tool servers & destinations:** MCP server URLs/tokens and table webhook URLs/headers you configure.
+- **Settings & preferences:** Approval rules, trusted sites/skills, appearance, and feature toggles.
+- **Memory, routines & skills:** Notes you or the model save, recorded routines, and added `SKILL.md` files.
+- **History & traces:** Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.
+
+Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
+
+## 3. Data Sent Directly to Third-Party Services You Choose
+
+Harness203 sends data off your device **only** to services that you explicitly configure:
+
+- **AI Model Providers** (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when `/look` is used and enabled.
+- **MCP Tool Servers:** Receive only the tool arguments needed for calls you approve.
+- **Webhook Destinations:** Receive extracted table rows and source page metadata only when you click **Send** on a table.
+
+Your use of any third-party provider, tool server, or destination is governed by that service's own privacy policy and terms of service.
+
+## 4. Chrome Permissions
+
+Harness203 requests only the browser permissions required to function:
+
+- `sidePanel` — displays the assistant beside your active tab.
+- `storage` — saves your local settings, keys, routines, skills, memory, history, and traces on your device.
+- `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, and records routines when started by you.
+- `downloads` — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.
+
+## 5. Your Controls and Data Deletion
+
+You stay in full control of local data:
+
+- Switch off **History**, **Memory**, **Traces**, or **Seeing the page (`/look`)** at any time in **Settings**.
+- Delete individual notes, routines, skills, or history entries, or clear all History and Traces in the extension.
+- Uninstall Harness203 from Chrome to remove all data stored in `chrome.storage.local`.
+
+## 6. Changes and Contact
+
+We may update this Privacy Policy by posting a revised version in this repository. Questions can be raised via [GitHub Issues](https://github.com/mathaix/harness203/issues) or by email at [mmathew@claramap.com](mailto:mmathew@claramap.com).
+
+---
+
+*Structure and standard privacy disclosures adapted from the [Basecamp open-source policies](https://github.com/basecamp/policies) under the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) license.*

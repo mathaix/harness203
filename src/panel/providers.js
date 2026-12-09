@@ -1,0 +1,120 @@
+// Providers: where models come from. A provider is one account or app
+// ({ id, name, api, baseUrl, apiKey, models }) and can offer many models.
+// The model in use is { providerId, modelId }. A provider's models are the full
+// list it reports, fetched for the user, so nobody has to type model names.
+
+import { uid } from '../lib.js';
+
+export const PROVIDER_PRESETS = [
+  {
+    key: 'anthropic',
+    label: 'Anthropic (Claude)',
+    name: 'Anthropic',
+    api: 'anthropic-messages',
+    baseUrl: 'https://api.anthropic.com',
+    needsKey: true,
+    keyHint: 'Your Anthropic API key',
+    models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  },
+  { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', models: [] },
+  { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', models: ['openrouter/auto'] },
+  { key: 'ollama', label: 'Ollama (on this computer)', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Not needed', models: [] },
+  { key: 'custom', label: 'Something else', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
+];
+
+const trimUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+
+// OpenRouter's router: it chooses a model for each request.
+const AUTO = 'openrouter/auto';
+
+// What a model is called in the chat box and menus, and a line about it if it needs one.
+export const modelLabel = (id) => (id === AUTO ? 'Auto' : id);
+export const modelHint = (id) => (id === AUTO ? 'Picks a suitable model for each request' : '');
+
+// Names that are not for chatting: a provider's list also holds speech, image and search models.
+const NOT_CHAT = /embed|whisper|tts|dall-e|image|audio|moderation|realtime|transcri|rerank|babbage|davinci|guard/i;
+
+// The model a provider starts on, from the list it reported.
+export function pickStart({ api, baseUrl }, models) {
+  if (/^https?:\/\/([^/]+\.)?openrouter\.ai(\/|$)/.test(trimUrl(baseUrl))) return AUTO;
+  if (!models.length) return '';
+  if (api === 'anthropic-messages') {
+    const known = PROVIDER_PRESETS.find((p) => p.key === 'anthropic').models.find((m) => models.includes(m));
+    if (known) return known;
+  }
+  return models.find((m) => !NOT_CHAT.test(m)) ?? models[0];
+}
+
+// Whether a model can be shown pictures. A provider that says which of its models can
+// (OpenRouter does) is believed; otherwise it is judged from who the provider is.
+export function readsPictures({ api, baseUrl, modelId, sees }) {
+  if (Array.isArray(sees)) return sees.includes(modelId);
+  if (modelId === AUTO) return true;
+  if (api === 'anthropic-messages') return true;
+  if (/\/\/api\.openai\.com/.test(trimUrl(baseUrl))) return /^(gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|chatgpt-4o|o[134](-|$))/.test(modelId);
+  return false;
+}
+
+// Ask a provider which models it offers: { ids, sees }. `sees` lists the ones that can
+// read pictures, when the provider says; otherwise it is left out.
+export async function listModels({ api, baseUrl, apiKey }) {
+  const base = trimUrl(baseUrl);
+  if (!base) throw new Error('Enter the address first.');
+  let url;
+  let headers;
+  if (api === 'anthropic-messages') {
+    url = base.replace(/\/v1$/, '') + '/v1/models?limit=100';
+    headers = { 'x-api-key': apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+  } else {
+    url = base + '/models';
+    headers = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
+  }
+  const ids = [];
+  const sees = [];
+  let told = false; // whether the provider says what each model can take in
+  // A provider may hand its list over a page at a time; keep asking until it is all here.
+  for (let page = 0, after = ''; page < 20; page++) {
+    let res;
+    try {
+      res = await fetch(after ? `${url}${url.includes('?') ? '&' : '?'}after_id=${encodeURIComponent(after)}` : url, { headers, signal: AbortSignal.timeout(15_000) });
+    } catch (e) {
+      throw new Error(`Could not reach ${base}: ${e?.message || e}`, { cause: e });
+    }
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText || ''}`.trim() + (res.status === 401 ? ': the key was not accepted.' : ''));
+    const body = await res.json();
+    const list = Array.isArray(body) ? body : body.data ?? body.models ?? [];
+    for (const m of list) {
+      const id = typeof m === 'string' ? m : m.id ?? m.name;
+      if (!id) continue;
+      ids.push(id);
+      const takes = m?.architecture?.input_modalities;
+      if (Array.isArray(takes)) told = true;
+      if (takes?.includes?.('image')) sees.push(id);
+    }
+    if (!body.has_more || !body.last_id || body.last_id === after) break;
+    after = body.last_id;
+  }
+  return { ids: [...new Set(ids)], ...(told ? { sees: [...new Set(sees)] } : {}) };
+}
+
+// Earlier versions saved one "profile" per model. Group them into providers.
+export function migrateProfiles(profiles, activeProfileId) {
+  const providers = [];
+  let active = null;
+  for (const p of profiles ?? []) {
+    const baseUrl = trimUrl(p.baseUrl);
+    let prov = providers.find((x) => x.api === p.api && x.baseUrl === baseUrl && x.apiKey === (p.apiKey || ''));
+    if (!prov) providers.push((prov = { id: uid(), name: p.name || 'Provider', api: p.api || 'openai-completions', baseUrl, apiKey: p.apiKey || '', models: [] }));
+    if (p.modelId && !prov.models.includes(p.modelId)) prov.models.push(p.modelId);
+    if (p.id === activeProfileId && p.modelId) active = { providerId: prov.id, modelId: p.modelId };
+  }
+  return { providers, active };
+}
+
+// The model to use: the saved choice if it still exists, else the first one there is.
+export function resolveActive(providers, active) {
+  const chosen = providers.find((p) => p.id === active?.providerId);
+  if (chosen?.models.includes(active.modelId)) return { provider: chosen, modelId: active.modelId };
+  const first = providers.find((p) => p.models.length);
+  return first ? { provider: first, modelId: first.models[0] } : null;
+}

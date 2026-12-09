@@ -1,0 +1,32 @@
+{
+  "name": "harness203",
+  "version": "0.1.0",
+  "description": "Ask any page, extract clean tables, restyle layouts, and automate tasks—with your own AI model (Claude, OpenAI, Ollama).",
+  "scripts": {
+    "test": "node --test test/unit.mjs && node test/e2e.mjs",
+    "test:unit": "node --test test/unit.mjs",
+    "try": "node test/real.mjs",
+    "bench": "node bench/run.mjs",
+    "bench:report": "node bench/report.mjs",
+    "build": "node build.mjs",
+    "package": "node scripts/package.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "keywords": [],
+  "author": "Claramap LLC",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "dompurify": "3.5.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}

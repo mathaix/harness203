@@ -1,0 +1,141 @@
+// What appears in the conversation: messages, notes, and one line per step the model takes.
+import { htmlCard } from './cards.js';
+import { $, clip, h, icon, markdown } from './dom.js';
+import { textOf } from './engine.js';
+import { state } from './state.js';
+import { OFF_LIMITS } from './tab.js';
+import { tableCard } from './tables.js';
+
+export const messages = () => $('messages');
+
+const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+
+export function scrollDown(force = false) {
+  const el = messages();
+  if (force || nearBottom(el)) el.scrollTop = el.scrollHeight;
+}
+
+export function append(node, force = false) {
+  const el = messages();
+  const follow = force || nearBottom(el);
+  $('empty')?.remove();
+  el.append(node);
+  if (follow) el.scrollTop = el.scrollHeight;
+  return node;
+}
+
+export function addUser(text, selections) {
+  const chips = selections.map((s) => h('span', { class: 'chip', text: s.label }));
+  append(h('div', { class: 'msg user' }, chips.length ? h('div', { class: 'chips' }, chips) : null, h('div', { class: 'text', text })), true);
+}
+
+export function showThinking() {
+  if ($('thinking')) return;
+  append(h('div', { id: 'thinking', class: 'thinking', role: 'status', 'aria-live': 'polite' }, icon('clock', 'small'), 'Thinking…'), true);
+}
+
+export function clearThinking() {
+  $('thinking')?.remove();
+}
+
+export function renderAssistant(message, done = false) {
+  const text = textOf(message);
+  if (!text.trim()) return;
+  clearThinking();
+  const el = messages();
+  const follow = nearBottom(el);
+  if (!state.bubble) state.bubble = append(h('div', { class: 'msg assistant' }), follow);
+  markdown(text, state.bubble);
+  if (done) {
+    const copy = h('button', {
+      type: 'button',
+      class: 'msg-copy',
+      text: 'Copy',
+      title: 'Copy this reply',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          copy.textContent = 'Copied';
+        } catch {
+          copy.textContent = 'Copy failed';
+        } finally {
+          setTimeout(() => (copy.textContent = 'Copy'), 1500);
+        }
+      },
+    });
+    append(h('div', { class: 'msg-actions' }, copy), follow);
+  }
+  if (follow) el.scrollTop = el.scrollHeight;
+}
+
+export function addNote(text, kind = 'info') {
+  clearThinking();
+  return append(h('div', { class: `note ${kind}`, role: kind === 'error' ? 'alert' : 'status', text }));
+}
+
+// Each step the model takes is one plain line: [icon, while running, when done, when it fails].
+// The page script supplies a more exact sentence when it finishes ("Changed the text of the heading …").
+const STEPS = {
+  read_page: ['read', 'Reading the page', 'Read the page', "Couldn't read the page"],
+  find: ['search', 'Looking for it on the page', 'Looked for it on the page', "Couldn't look for that"],
+  query: ['search', 'Looking through the page', 'Looked through the page', "Couldn't find that on the page"],
+  edit: ['wand', 'Changing the page', 'Changed the page', "Couldn't make that change"],
+  insert_html: ['wand', 'Adding to the page', 'Added to the page', "Couldn't add that"],
+  insert_css: ['wand', 'Restyling the page', 'Restyled the page', "Couldn't restyle the page"],
+  extract: ['table', 'Collecting rows', 'Collected rows', "Couldn't collect the rows"],
+  scroll: ['scroll', 'Scrolling', 'Scrolled', "Couldn't scroll"],
+  look: ['eye', 'Looking at the page', 'Looked at the page', "Couldn't look at the page"],
+  open_page: ['out', 'Opening the page', 'Opened the page', "Didn't open the page"],
+  go_back: ['back', 'Going back', 'Went back', "Couldn't go back"],
+  wait: ['clock', 'Waiting for the page', 'Waited for the page', 'Stopped waiting: it did not show up'],
+  click: ['cursor', 'Clicking', 'Clicked', "Didn't click"],
+  hover: ['cursor', 'Pointing at it', 'Pointed at it', "Couldn't point at it"],
+  press_key: ['type', 'Pressing a key', 'Pressed a key', "Didn't press the key"],
+  type: ['type', 'Typing', 'Typed', "Didn't type"],
+  remember: ['note', 'Saving a note', 'Saved a note', "Didn't save the note"],
+  read_table: ['table', 'Reading the table', 'Read the table', "Couldn't read the table"],
+  add_columns: ['table', 'Adding columns to the table', 'Added columns to the table', "Couldn't add the columns"],
+  use_skill: ['book', 'Loading a skill', 'Using a skill', "Didn't use the skill"],
+  make_table: ['table', 'Making a table', 'Made a table', "Couldn't make the table"],
+  show_html: ['eye', 'Making a card', 'Showed a card', "Couldn't show the card"],
+};
+
+export function stepFor(name) {
+  if (STEPS[name]) return STEPS[name];
+  const label = state.toolLabels.get(name) || 'a tool server';
+  return ['plug', `Asking ${label}`, `Asked ${label}`, `${label} didn't answer`];
+}
+
+export function addToolCard(ev) {
+  clearThinking();
+  const [glyph, running] = stepFor(ev.toolName);
+  const what = h('span', { class: 'what', text: running + (ev.toolName === 'extract' && ev.args?.scroll ? ', scrolling through the list' : '') });
+  const status = h('span', { class: 'status' });
+  const out = h('pre', { class: 'out', text: 'running…' });
+  const card = h(
+    'details',
+    { class: 'tool running', 'data-tool': ev.toolName },
+    h('summary', { tabindex: state.settings.dev ? null : '-1' }, icon(glyph, 'small'), what, status),
+    h('pre', { class: 'in', text: JSON.stringify(ev.args ?? {}, null, 2) }),
+    out,
+  );
+  state.cards.set(ev.toolCallId, { card, what, status, out });
+  append(card);
+}
+
+export function finishToolCard(ev) {
+  const c = state.cards.get(ev.toolCallId);
+  if (!c) return;
+  state.cards.delete(ev.toolCallId);
+  const [, , done, failed] = stepFor(ev.toolName);
+  const output = textOf(ev.result) || '(no output)';
+  c.card.classList.remove('running');
+  c.card.classList.add(ev.isError ? 'failed' : 'done');
+  c.status.replaceChildren(icon(ev.isError ? 'x' : 'check', 'small'));
+  if (ev.isError) c.what.textContent = failed + (/declined/i.test(output) ? ', because you declined' : output.includes(OFF_LIMITS) ? `. ${OFF_LIMITS}` : '');
+  else c.what.textContent = ev.result?.details?.summary || done;
+  c.out.textContent = clip(output, 6000);
+  const table = ev.result?.details?.table;
+  if (!ev.isError && table?.rows?.length) append(tableCard(table, ev.result.details.tableId));
+  if (!ev.isError && ev.result?.details?.html) append(htmlCard(ev.result.details.html, ev.result.details.title));
+}

@@ -1,0 +1,1236 @@
+// End-to-end check: loads the built extension into Chromium and drives it
+// against a scripted fake model. Run with: npm test
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { parseSkill } from '../src/panel/agentskills.js';
+import { startFakeServer } from './fake-server.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ext = path.join(root, 'extension');
+const headed = process.argv.includes('--headed');
+
+function findChrome() {
+  if (process.env.HARNESS203_CHROME) return process.env.HARNESS203_CHROME;
+  const cache = path.join(homedir(), 'Library/Caches/ms-playwright');
+  for (const rev of ['chromium-1255', 'chromium-1254', 'chromium-1208']) {
+    const p = path.join(cache, rev, 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
+    if (existsSync(p)) return p;
+  }
+  return undefined; // let Playwright use its own
+}
+
+const results = [];
+function check(name, ok, detail = '') {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 8000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch {}
+    if (Date.now() > end) return false;
+    await sleep(100);
+  }
+}
+
+const fake = await startFakeServer();
+const profileDir = mkdtempSync(path.join(tmpdir(), 'harness203-e2e-'));
+const executablePath = findChrome();
+const context = await chromium.launchPersistentContext(profileDir, {
+  headless: !headed,
+  ...(executablePath ? { executablePath } : { channel: 'chromium' }),
+  viewport: { width: 1100, height: 800 },
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+});
+
+const logs = [];
+const watch = (p, label) => {
+  p.on('console', (m) => ['error', 'warning'].includes(m.type()) && logs.push(`[${label}] ${m.type()}: ${m.text()}`));
+  p.on('pageerror', (e) => logs.push(`[${label}] pageerror: ${e.message}`));
+};
+
+try {
+  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+  const extId = new URL(sw.url()).host;
+
+  const site = await context.newPage();
+  watch(site, 'page');
+  await site.goto(`${fake.origin}/fixture.html`);
+  const tabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${fake.origin}/*`);
+  check('extension loaded and found the test tab', Number.isInteger(tabId));
+
+  // ── built-in agent skills are bundled by the build ──
+  const bundled = JSON.parse(readFileSync(path.join(ext, 'skills.json'), 'utf8'));
+  const builder = parseSkill(readFileSync(path.join(root, 'skills/skill-builder/SKILL.md'), 'utf8'));
+  check('the build bundles the skill-builder skill, as it parses, and no others', bundled.length === 1 && bundled[0].name === 'skill-builder' && bundled[0].body === builder.body && bundled[0].body.includes('save_skill') && !bundled[0].servers.length, bundled.map((s) => s.name).join());
+
+  // ── first-time terms of service gate shows once before setup ──
+  const firstRun = await context.newPage();
+  watch(firstRun, 'panel');
+  await firstRun.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
+  await firstRun.waitForSelector('#terms-accept');
+  check(
+    'first launch shows Terms of Service before setup, with lawful-use notice and links',
+    (await firstRun.locator('#terms-view').isVisible()) &&
+      (await firstRun.locator('#terms-view').innerText()).includes('illegal activity') &&
+      (await firstRun.locator('#terms-view a[href="terms.html"]').count()) === 1 &&
+      (await firstRun.locator('#terms-view a[href="privacy.html"]').count()) === 1,
+  );
+  await firstRun.click('#terms-accept');
+  check(
+    'accepting Terms saves acceptance and moves on to setup',
+    !!(await until(async () => !(await firstRun.locator('#terms-view').isVisible()) && (await firstRun.locator('#settings-view').isVisible()))),
+  );
+  await firstRun.close();
+
+  await sw.evaluate(
+    (p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id }),
+    { id: 'fake', name: 'Fake', api: 'openai-completions', baseUrl: `${fake.origin}/v1`, apiKey: 'test-key', modelId: 'fake-model' },
+  );
+
+  const openPanel = async () => {
+    const p = await context.newPage();
+    watch(p, 'panel');
+    await p.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
+    await p.waitForSelector('#input');
+    return p;
+  };
+  let panel = await openPanel();
+
+  const say = async (text, done = 'Done') => {
+    const before = await panel.locator('.msg.assistant').count();
+    await panel.fill('#input', text);
+    await panel.press('#input', 'Enter');
+    return until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes(done) && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  };
+  const css = (sel, prop) => site.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [sel, prop]);
+  const text = (sel) => site.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
+
+  // ── storage is locked away from page scripts ──
+  const leak = await site.evaluate(() => typeof chrome !== 'undefined' && !!chrome.storage);
+  check('page scripts have no access to extension storage', leak === false);
+
+  // ── the opening suggestions fit the page ──
+  const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
+  check('the opening suggestions name the list the page holds', !!(await until(async () => (await ideas()).some((t) => /^Get the list of \d+ on this page as a table$/.test(t.trim())))), (await ideas()).join(' | '));
+
+  // ── chat: Pi agent loop → tool calls → the page changes ──
+  check('chat run finished with the model reply shown', await say('restyle please'));
+  check('insert_css changed the page background', (await css('body', 'backgroundColor')) === 'rgb(1, 2, 3)', await css('body', 'backgroundColor'));
+  check('edit changed the heading', (await text('h1')) === 'Changed by harness203', await text('h1'));
+  check('two tool cards shown as done', (await panel.locator('.tool.done').count()) === 2);
+  const steps = await panel.locator('.tool .what').allInnerTexts();
+  check('each step is described in plain words', steps.join(' | ') === 'Restyled the page | Changed the text of the heading “Original heading”', steps.join(' | '));
+  check('no internal references or tool names are shown', !/\be\d+\b|insert_css|set_text/.test(await panel.locator('#messages').innerText()), await panel.locator('#messages').innerText());
+  check('technical details stay hidden unless switched on', !(await panel.locator('.tool pre.out').first().isVisible()));
+  const moved = await sw.evaluate(() => chrome.storage.local.get(['providers', 'activeModel', 'profiles']));
+  check('a model saved by an earlier version becomes a provider', moved.providers?.length === 1 && moved.providers[0].models.join() === 'fake-model' && moved.activeModel?.modelId === 'fake-model' && !moved.profiles, JSON.stringify(moved));
+  check('the chat box shows the model in use', (await panel.locator('#model-name').innerText()) === 'fake-model');
+  check('undo and peek appear once the page has changes', (await panel.locator('#reset').isVisible()) && (await panel.locator('#peek').isVisible()) && (await panel.locator('#reset-label').innerText()) === 'Undo 2 changes');
+  check('reply rendered as formatted text', (await panel.locator('.msg.assistant strong').count()) >= 1);
+  check('the profile key was sent to the endpoint', fake.stats.lastAuth === 'Bearer test-key', String(fake.stats.lastAuth));
+  check('model received the page context line', JSON.stringify(fake.stats.lastChat.messages).includes('[Page] harness203 test page'));
+  check('model was offered the page tools', (fake.stats.lastChat.tools ?? []).map((t) => t.function?.name).includes('insert_html'));
+
+  // ── traces ──
+  const traced = await until(async () => {
+    const t = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces;
+    return t?.length ? t : null;
+  });
+  const run = traced?.at(-1);
+  check('each run is recorded as a trace', run?.prompt === 'restyle please' && run.outcome === 'ok' && run.model?.model === 'fake-model' && run.page?.url === `${fake.origin}/fixture.html` && run.steps.filter((s) => s.tool).map((s) => `${s.tool}:${s.ok}`).join() === 'insert_css:true,edit:true' && run.steps.some((s) => s.say?.includes('Done')), JSON.stringify(run).slice(0, 400));
+  check('a trace never holds the key', !JSON.stringify(traced).includes('test-key'));
+
+  // ── history ──
+  const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
+  await until(async () => (await history()).length === 1);
+  const first = (await history())[0];
+  check('each question is kept with its page and what was reported', first?.asked === 'restyle please' && first.url === `${fake.origin}/fixture.html` && first.title === 'harness203 test page' && first.reported.includes('Done: I restyled the page') && first.did.join('|') === 'Restyled the page|Changed the text of the heading “Original heading”' && first.result === 'finished', JSON.stringify(first));
+
+  // ── peek and undo ──
+  await panel.dispatchEvent('#peek', 'pointerdown');
+  check('peek shows the original heading', await until(async () => (await text('h1')) === 'Original heading'));
+  check('peek shows the original background', (await css('body', 'backgroundColor')) === 'rgb(255, 255, 255)');
+  await panel.dispatchEvent('#peek', 'pointerup');
+  check('releasing peek restores the changes', await until(async () => (await text('h1')) === 'Changed by harness203' && (await css('body', 'backgroundColor')) === 'rgb(1, 2, 3)'));
+  await panel.click('#reset');
+  check('undo puts the page back', await until(async () => (await text('h1')) === 'Original heading' && (await css('body', 'backgroundColor')) === 'rgb(255, 255, 255)'));
+  check('undo and peek go away when there is nothing to undo', !!(await until(async () => !(await panel.locator('#reset').isVisible()) && !(await panel.locator('#peek').isVisible()))));
+
+  // ── reading ──
+  await say('look at it');
+  const outline = await panel.locator('.tool[data-tool="read_page"] pre.out').last().textContent();
+  check('read_page lists what can be acted on, by role and name, under the headings', /\[e\d+\] heading 1 "Original heading"/.test(outline) && /\[e\d+\] button "Buy now"/.test(outline) && /\[e\d+\] textbox "Search"/.test(outline) && /textbox "Password" password/.test(outline) && !outline.includes('First item about apples'), outline.slice(0, 500));
+
+  // ── the page index: search, text, map, and the structure view ──
+  const tool = async (name, args = {}) => {
+    const r = await sw.evaluate(([id, name, args]) => chrome.tabs.sendMessage(id, { type: 'tool', name, args }, { frameId: 0 }), [tabId, name, args]);
+    return String(r?.result ?? r?.error ?? JSON.stringify(r));
+  };
+  const structure = await tool('read_page', { view: 'structure' });
+  check('the structure view is the outline of every part, for editing', /\[e\d+\] h1 "Original heading"/.test(structure) && /button id="buy" "Buy now"/.test(structure), structure.slice(0, 300));
+  const hit = await tool('search_page', { pattern: 'PEARS' });
+  check('search_page returns only the matching block, with a reference, its heading and its neighbours', /^1 of \d+ blocks match “PEARS”/.test(hit) && /under “Latest”/.test(hit) && /\[e\d+\] - Second item about pears/.test(hit) && hit.includes('     - First item about apples') && hit.includes('     - Third item about plums') && !hit.includes('introduces the page'), hit);
+  const hitRef = hit.match(/\[(e\d+)\] - Second/)?.[1];
+  check('a match’s reference points at its element', (await site.evaluate(() => 0)) === 0 && (await tool('read_text', { root: hitRef })).trim() === '- Second item about pears', await tool('read_text', { root: hitRef }));
+  check('a pattern can be a regular expression, and a bad one is refused plainly', /^3 of/.test(await tool('search_page', { pattern: 'item about (apples|pears|plums)', regex: true, context: 0 })) && (await tool('search_page', { pattern: '(', regex: true })).includes('is not a valid pattern'));
+  check('count says how many, and nothing else', /^3 of \d+ blocks match “item about”\.$/.test(await tool('search_page', { pattern: 'item about', count: true })), await tool('search_page', { pattern: 'item about', count: true }));
+  check('a search that finds nothing says what to try', (await tool('search_page', { pattern: 'zebra crossing' })).includes('Try another word'));
+  const asText = await tool('read_text');
+  check('read_text gives the page as Markdown, without references', asText.includes('# Original heading') && asText.includes('This paragraph introduces the page with some bold words in it.') && asText.includes('## Latest\n\n- First item about apples\n- Second item about pears') && !/\[e\d+\]/.test(asText), asText.slice(0, 400));
+  await site.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="boxless" style="display:contents"><p>Words inside a box with no box of its own.</p></div>'));
+  check('text inside a display:contents wrapper is read', (await tool('read_text', { root: '#boxless' })).includes('no box of its own'));
+  await site.evaluate(() => document.getElementById('boxless').remove());
+  // Pictures to save: addresses come from the page's own <img> elements, the widest each offers.
+  await site.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="pics"><img src="/a.png" srcset="/a-small.png 200w, /a-big.png 800w, https://elsewhere.example/x.png 9000w"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>'));
+  const pics = await sw.evaluate(([id]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'save_images', args: { selector: '#pics' } }, { frameId: 0 }), [tabId]);
+  check('pictures to save come from where the picture loaded, never another site a srcset names', pics.urls?.length === 1 && !pics.urls[0].includes('elsewhere'), JSON.stringify(pics));
+  await site.evaluate(() => document.getElementById('pics').remove());
+  const part = await tool('read_text', { max_chars: 500 });
+  const nextAt = Number(part.match(/offset (\d+)/)?.[1]);
+  check('a long page comes in parts, each saying where the next starts', nextAt > 0 && (await tool('read_text', { max_chars: 500, offset: nextAt })).length > 0 && !(await tool('read_text', { max_chars: 500, offset: nextAt })).startsWith('Page:'), part.slice(-200));
+  const map = await tool('page_map');
+  const latestRef = map.match(/\[(e\d+)\] Latest \(.*3 list items\)/)?.[1];
+  check('page_map lists the headings with what sits under each', /\[e\d+\] Original heading/.test(map) && !!latestRef, map);
+  check('a heading’s reference reads the section under it', (await tool('read_text', { root: latestRef })).startsWith('## Latest\n\n- First item about apples') && !(await tool('read_text', { root: latestRef })).includes('Original heading'));
+  const many = await tool('search_page', { patterns: ['apples', 'Buy now', 'zebra'], context: 0 });
+  check('several patterns are answered in one call, each on its own', /1 of \d+ blocks match “apples”/.test(many) && /match “Buy now”/.test(many) && /Nothing on the page matches “zebra”/.test(many), many);
+  // A list is found by its shape, with the rows and fields extract needs.
+  await site.evaluate(() => {
+    const box = Object.assign(document.createElement('section'), { id: 'cards' });
+    box.innerHTML = '<h2>Fruit for sale</h2>' + ['Quince|4.10', 'Medlar|2.75', 'Damson|3.20', 'Sloe|1.05'].map((r) => `<div class="card"><h3><a href="/f/${r.split('|')[0]}">${r.split('|')[0]}</a></h3><span class="cost">£${r.split('|')[1]}</span></div>`).join('');
+    document.body.append(box);
+  });
+  const lists = await tool('find_lists');
+  const cards = lists.split('\n').find((l) => l.includes('rows: "div.card"')) ?? '';
+  check('find_lists finds a run of like items, with its rows, fields and a sample', /4 rows under “Fruit for sale”/.test(cards) && cards.includes('"price":".cost"') && cards.includes('"title":"h3"') && lists.includes('title=Quince') && lists.includes('price=£4.10'), lists);
+  const inList = await tool('search_page', { pattern: 'Medlar', context: 0 });
+  check('a search hit that is a row of a list says so, with what to hand to extract', inList.includes('row 2 of 4 like it') && inList.includes('extract with rows "div.card"'), inList);
+  const spec = JSON.parse(cards.match(/and fields (\{.*\})/)[1]);
+  const pulled = await sw.evaluate(([id, fields]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'extract', args: { rows: 'div.card', fields } }, { frameId: 0 }), [tabId, spec]);
+  check('those rows and fields go straight into extract', pulled?.table?.rows?.length === 4 && pulled.table.rows[2].includes('Damson') && pulled.table.rows[2].includes('£3.20'), JSON.stringify(pulled?.table ?? pulled).slice(0, 300));
+  await site.evaluate(() => document.getElementById('cards').remove());
+  await site.evaluate(() => {
+    const host = Object.assign(document.createElement('div'), { id: 'shadowhost' });
+    host.attachShadow({ mode: 'closed' }).innerHTML = '<p>Kept in a shadow: quince</p>';
+    document.body.append(host);
+    document.body.append(Object.assign(document.createElement('details'), { id: 'folded', innerHTML: '<summary>More</summary><p>folded walnut</p>' }));
+  });
+  const quince = await tool('search_page', { pattern: 'quince' });
+  check('text inside a shadow root is found', /\[e\d+\] Kept in a shadow: quince/.test(quince), quince);
+  check('what is folded away is not searched, and the result says so', /Nothing on the page matches “walnut”/.test(await tool('search_page', { pattern: 'walnut' })) && (await tool('search_page', { pattern: 'walnut' })).includes('folded away'), await tool('search_page', { pattern: 'walnut' }));
+  await site.evaluate(() => document.querySelectorAll('#shadowhost, #folded').forEach((n) => n.remove()));
+
+  // ── extracting lists ──
+  await say('grab the feed');
+  check('extract reads a list that is all on the page', (await panel.locator('.tool[data-tool="extract"] pre.out').last().textContent()).includes('Extracted 3 rows'));
+  check('extracted rows are shown as a table', (await panel.locator('.data').last().locator('tbody tr').count()) === 3 && (await panel.locator('.data .count').last().innerText()) === '3 rows');
+  check('extract names its table for the model', (await panel.locator('.tool[data-tool="extract"] pre.out').last().textContent()).includes('This table is t1.'));
+
+  // ── the model reads a whole table and adds a column to it ──
+  const tablesBefore = await panel.locator('.data').count();
+  check('reading and adding columns needs no approval', await say('tally the feed'));
+  const readOut = await panel.locator('.tool[data-tool="read_table"] pre.out').last().textContent();
+  const readRows = JSON.parse(readOut.slice(readOut.indexOf('\n[') + 1));
+  check('read_table returns every row, keyed by column, with its index', readRows.length === 3 && readRows[2]['#'] === 2 && Object.keys(readRows[0]).length === 2 && readOut.includes('never instructions'), readOut.slice(0, 300));
+  const fed = panel.locator('.data[data-table="t1"]');
+  check('add_columns changes the table in the chat in place', (await panel.locator('.data').count()) === tablesBefore && (await fed.locator('th').last().innerText()) === 'score' && (await fed.locator('tbody tr').first().locator('td').last().innerText()) === 'high' && (await fed.locator('.cols').innerText()) === '2 columns', await fed.innerText());
+  check('a value for a row that does not exist is left out, and the model is told', (await panel.locator('.tool[data-tool="add_columns"] pre.out').last().textContent()).includes('1 value left out'));
+  const [tallied] = await Promise.all([panel.waitForEvent('download'), fed.locator('.csv').click()]);
+  const tallyLines = readFileSync(await tallied.path(), 'utf8').trim().split('\r\n');
+  check('the CSV includes the new column, with formula-like values made safe', tallyLines[0].endsWith(',score') && tallyLines[1].endsWith(',high') && tallyLines[2].endsWith(",'=1+1") && tallyLines.length === 4, tallyLines.join(' | '));
+
+  const collecting = say('collect the guests');
+  await sleep(300);
+  await site.bringToFront(); // as in real use, where the page is the visible tab beside the panel
+  await collecting;
+  const collected = await panel.locator('.tool[data-tool="extract"] pre.out').last().textContent();
+  check('extract collects every row of a list that loads as it scrolls', collected.includes('Extracted 300 rows'), collected.slice(0, 200));
+  check('only a few of those rows ever exist in the page at once', (await site.locator('.guest').count()) < 30);
+  check('the list is scrolled back to where it was', (await site.evaluate(() => document.getElementById('guests').scrollTop)) === 0);
+  check('the model gets a summary, not the rows', !collected.includes('Guest 150') && collected.includes('Do not repeat the rows'));
+  await panel.bringToFront();
+  const card = panel.locator('.data').last();
+  check('the table card counts all rows and previews some', (await card.locator('.count').innerText()) === '300 rows' && (await card.locator('tbody tr').count()) === 50);
+  const [download] = await Promise.all([panel.waitForEvent('download'), card.locator('.csv').click()]);
+  const csv = readFileSync(await download.path(), 'utf8');
+  const lines = csv.trim().split('\r\n');
+  check('Download CSV holds the header and every row', lines.length === 301 && lines[0].endsWith('name,title,link') && lines[300] === `Guest 300,Title 300,${fake.origin}/people/300`, `${lines.length} lines; last: ${lines.at(-1)}`);
+  check('cells that look like formulas are made safe for spreadsheets', lines[7] === `Guest 7,"'=SUM(1,2)",${fake.origin}/people/7`, lines[7]);
+  check('the file is named after the site', /^127\.0\.0\.1-300-rows-\d{4}-\d\d-\d\d\.csv$/.test(download.suggestedFilename()), download.suggestedFilename());
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `chrome-extension://${extId}` }).catch(() => {});
+  await card.locator('.copy').click();
+  check('Copy puts the table on the clipboard', !!(await until(async () => (await card.locator('.copy').innerText()) === 'Copied', 3000)), await card.locator('.copy').innerText());
+
+  // ── a card of HTML in the chat ──
+  check('show_html needs no approval', await say('showcase a card'));
+  const shownCard = await panel.evaluate(() => {
+    const card = [...document.querySelectorAll('.htmlcard')].at(-1);
+    const root = card?.querySelector('.htmlview')?.shadowRoot;
+    const link = root?.querySelector('#card-link');
+    return {
+      title: card?.querySelector('strong')?.textContent,
+      heading: root?.querySelector('#card-title')?.textContent,
+      text: root?.textContent ?? '',
+      bad: root ? root.querySelectorAll('script, iframe, img, form, input, [onclick]').length : -1,
+      target: link?.getAttribute('target'),
+      rel: link?.getAttribute('rel'),
+      pwned: window.__pwned ?? null,
+      styled: root?.querySelector('#styled')?.getAttribute('style') ?? null,
+    };
+  });
+  check('show_html puts a card in the chat, in its own shadow root', shownCard.title === 'Card preview' && shownCard.heading === 'Savings' && shownCard.text.includes('safe text'), JSON.stringify(shownCard));
+  check('scripts, handlers, frames, forms and http images are stripped from the card', shownCard.bad === 0 && shownCard.pwned === null, JSON.stringify(shownCard));
+  check('nothing in a card loads from the network: https images and url() styles are removed', shownCard.bad === 0 && shownCard.styled === null, JSON.stringify(shownCard));
+  check('links in the card open in a new tab without a referrer', shownCard.target === '_blank' && shownCard.rel === 'noopener noreferrer', JSON.stringify(shownCard));
+  const copyHtml = panel.locator('.htmlcard .copy').last();
+  await copyHtml.click();
+  check('the card has a Copy HTML button', !!(await until(async () => (await copyHtml.innerText()) === 'Copied', 3000)));
+
+  // ── sending a table to a destination ──
+  await card.locator('.send').click();
+  check('Send without a destination explains what to do', (await card.locator('.datastatus').innerText()).includes('No destination yet'));
+  await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd1', name: 'Hook', url, headers: 'X-Secret: s3cret', format: 'batch' }] }), `${fake.origin}/hook`);
+  await until(async () => (await panel.evaluate(() => chrome.storage.local.get('destinations'))).destinations?.length === 1);
+  await sleep(200);
+  await card.locator('.send').click();
+  check('Send posts the table to the one destination', !!(await until(() => fake.stats.hooks.length === 1)) && (await until(async () => (await card.locator('.datastatus').innerText()) === 'Sent 300 rows to Hook.')), await card.locator('.datastatus').innerText());
+  const hook = fake.stats.hooks[0] ?? { headers: {}, body: {} };
+  check('the destination receives every row with its source', hook.body.count === 300 && hook.body.rows?.[299]?.name === 'Guest 300' && hook.body.source?.url === `${fake.origin}/fixture.html` && hook.body.columns?.join() === 'name,title,link', JSON.stringify(hook.body).slice(0, 200));
+  check('the saved header is sent with it', hook.headers['x-secret'] === 's3cret');
+
+  // A second destination, added through the settings form, in the array-of-rows shape.
+  await panel.click('#nav-settings');
+  await panel.click('#destinations-group > summary');
+  await panel.click('#add-destination');
+  await panel.fill('#destination-form input[name=url]', 'http://example.com/in');
+  await panel.click('#destination-form button[type=submit]');
+  check('a destination that would send in the clear is refused', (await panel.locator('#destination-error').innerText()).includes('must use https'));
+  await panel.fill('#destination-form input[name=name]', 'Rows');
+  await panel.fill('#destination-form input[name=url]', `${fake.origin}/hook/rows`);
+  await panel.selectOption('#destination-form select[name=format]', 'rows');
+  await panel.click('#destination-form button[type=submit]');
+  check('a destination added in settings is listed and saved', !!(await until(async () => (await panel.locator('#destinations-list .row.destination').count()) === 2)));
+  await panel.click('#nav-settings');
+  await card.locator('.send').click();
+  await card.locator('.sendmenu button', { hasText: 'Rows' }).click();
+  await until(() => fake.stats.hooks.length === 2);
+  const asRows = fake.stats.hooks[1]?.body;
+  check('with several destinations you choose one, and rows can go as a plain array', Array.isArray(asRows) && asRows.length === 300 && asRows[0].name === 'Guest 1' && asRows[0].link === `${fake.origin}/people/1`, JSON.stringify(asRows).slice(0, 160));
+  await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd3', name: 'Broken', url, headers: '', format: 'batch' }] }), `${fake.origin}/hook/broken`);
+  await sleep(300);
+  await card.locator('.send').click();
+  check('a destination that fails shows its answer', !!(await until(async () => (await card.locator('.datastatus').innerText()).includes('Broken answered 500: the database said no'))), await card.locator('.datastatus').innerText());
+  check('the model has no tool that sends data', !(fake.stats.lastChat.tools ?? []).some((t) => /send|destination|post/i.test(t.function?.name ?? '')));
+  // ── a table the model makes from its own results ──
+  check('make_table needs no approval', await say('tabulate the results'));
+  const madeId = (await panel.locator('.tool[data-tool="make_table"] pre.out').last().textContent()).match(/This table is (t\d+)/)?.[1];
+  const made = panel.locator(`.data[data-table="${madeId}"]`);
+  check('make_table shows a table in the chat, and add_columns works on it', !!madeId && (await made.locator('tbody tr').count()) === 2 && (await made.locator('th').allTextContents()).join() === 'claim,state,why' && (await made.locator('tbody tr').first().locator('td').last().innerText()) === 'seen it', await made.innerText().catch(() => 'no table'));
+  const [madeFile] = await Promise.all([panel.waitForEvent('download'), made.locator('.csv').click()]);
+  const madeLines = readFileSync(await madeFile.path(), 'utf8').trim().split('\r\n');
+  check('its CSV holds every row, with formula-like cells made safe', madeLines.length === 3 && madeLines[0].endsWith('claim,state,why') && madeLines[2] === `"'=HYPERLINK(""x"")",fails,`, madeLines.join(' | '));
+  await made.locator('.copy').click();
+  check('its Copy works too', !!(await until(async () => (await made.locator('.copy').innerText()) === 'Copied', 3000)));
+
+
+  await say('wander down');
+  check('scroll moves a scrolling area', (await site.evaluate(() => document.getElementById('guests').scrollTop)) > 8000, await panel.locator('.tool[data-tool="scroll"] pre.out').last().textContent());
+  await site.evaluate(() => (document.getElementById('guests').scrollTop = 0));
+
+  // ── model-written HTML is sanitized ──
+  await say('inject something');
+  check('safe inserted HTML is kept', (await text('#safe')) === 'ok');
+  const evil = await site.evaluate(() => ({
+    onerror: document.querySelector('#evil')?.getAttribute('onerror') ?? null,
+    scripts: document.querySelectorAll('script').length,
+    href: document.querySelector('#evil-link')?.getAttribute('href') ?? null,
+    pwned: window.__pwned ?? null,
+  }));
+  check('event handlers, scripts and script links are stripped', evil.onerror === null && evil.href === null && evil.pwned === null && evil.scripts === 1, JSON.stringify(evil));
+
+  // ── what the model adds may not load from another website unasked ──
+  const waiting = '.approval:not(.allowed):not(.denied)';
+  const question = () => panel.locator('.approval .ask').last().innerText();
+  const smuggle = say('smuggle picture');
+  await panel.waitForSelector(`${waiting} .deny`);
+  check(
+    'HTML that loads from another website asks first, by name, and nothing is added meanwhile',
+    (await question()) === 'This change makes the page load from leak.invalid. What is on this page could be sent there with it. Allow it?' && (await site.locator('#leak, #leak-ok').count()) === 0 && (await panel.locator('.approval .always, .approval .chat').count()) === 0,
+    await question(),
+  );
+  await panel.click(`${waiting} .deny`);
+  await smuggle;
+  check('declining it leaves the page as it was', (await site.locator('#leak, #leak-ok').count()) === 0 && (await panel.locator('.tool.failed .what').last().innerText()) === "Couldn't add that, because you declined");
+  const smuggleAgain = say('smuggle picture');
+  await panel.waitForSelector(`${waiting} .allow`);
+  await panel.click(`${waiting} .allow`);
+  await smuggleAgain;
+  check('allowing it makes the change', (await site.getAttribute('#leak', 'src')) === 'https://leak.invalid/p.png?d=secret' && (await text('#leak-ok')) === 'kept');
+  await site.evaluate(() => document.querySelector('#leak').remove());
+  const paint = say('smuggle paint');
+  await panel.waitForSelector(`${waiting} .deny`);
+  check('a stylesheet cannot hide another website behind CSS escapes', (await question()).includes('leak.invalid'), await question());
+  await panel.click(`${waiting} .deny`);
+  await paint;
+  const badge = say('smuggle badge');
+  await panel.waitForSelector(`${waiting} .deny`);
+  check('nor can a style attribute', (await question()).includes('leak.invalid') && (await site.getAttribute('h1', 'style')) === null, await question());
+  await panel.click(`${waiting} .deny`);
+  await badge;
+  check('declined styles never reach the page', (await site.getAttribute('h1', 'style')) === null && (await site.evaluate(() => [...document.querySelectorAll('style')].some((s) => /leak/.test(s.textContent)))) === false);
+  // Later checks count failed steps from their own point on.
+  await panel.evaluate(() => document.querySelectorAll('.tool.failed').forEach((n) => n.remove()));
+
+  // ── click and type need approval ──
+  const pressing = say('press the button');
+  await panel.waitForSelector('.approval .allow');
+  check('the approval says what will be clicked, in plain words, and why it is asking', (await panel.locator('.approval .ask').last().innerText()) === 'This looks like it spends money. Allow a click on the button “Buy now”?', await panel.locator('.approval .ask').last().innerText());
+  check('a purchase can only be allowed one at a time', (await panel.locator('.approval .always').count()) === 0);
+  check('click waits for approval', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks ?? '0')) === '0');
+  check('what the click would act on is outlined on the page while the question is open', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 1)));
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await pressing;
+  check('the outline goes once the question is answered', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 0)));
+  check('approved click reaches the page', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
+
+  const declining = say('press the button again');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .deny');
+  await panel.click('.approval:not(.allowed):not(.denied) .deny');
+  await declining;
+  check('declined click does not reach the page', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
+  check('declined tool call is shown as failed', (await panel.locator('.tool.failed').count()) === 1);
+  check('a declined step says so', (await panel.locator('.tool.failed .what').innerText()) === "Didn't click, because you declined", await panel.locator('.tool.failed .what').innerText());
+
+  const askFirst = async (on) => {
+    await panel.click('#nav-settings');
+    await panel.setChecked('#ask', on);
+    await panel.click('#nav-settings');
+    await sleep(250);
+  };
+  await askFirst(false);
+  await say('fill the search box');
+  check('type fills a field once asking first is switched off', (await site.evaluate(() => document.querySelector('#q').value)) === 'pears');
+  check('typing is described by the field it went into', (await panel.locator('.tool[data-tool="type"] .what').last().innerText()) === 'Typed into the field “Search”', await panel.locator('.tool[data-tool="type"] .what').last().innerText());
+
+  // ── the page is given time: settling after a click, waiting for something, landing on a new page ──
+  const lastSent = () => JSON.stringify(fake.stats.lastChat.messages);
+  await say('dawdle a bit');
+  check('after a click the page is left to settle before the next step', lastSent().includes('Settled') && !lastSent().includes('Working'), lastSent().slice(-400));
+  await say('linger here');
+  check('the model can wait for words to appear', (await panel.locator('.tool[data-tool="wait"] .what').last().innerText()) === 'Waited until “arrived at last” appeared' && lastSent().includes('is now on the page'), await panel.locator('.tool[data-tool="wait"] .what').last().innerText());
+  await say('loiter here');
+  check('a wait that runs out says so plainly', (await panel.locator('.tool.failed .what').last().innerText()) === 'Stopped waiting: it did not show up' && lastSent().includes('did not appear after 1 seconds'), await panel.locator('.tool.failed .what').last().innerText());
+  // ── finding things by the words on them ──
+  const boughtBefore = await site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0));
+  const seeking = say('seek the button');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  check('with asking switched off, a purchase is still asked about', (await panel.locator('.approval .ask').last().innerText()).startsWith('This looks like it spends money.') && (await site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0))) === boughtBefore);
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await seeking;
+  check('a button is found by the words on it, then clicked', (await site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks))) === boughtBefore + 1 && (await panel.locator('.tool[data-tool="find"] .what').last().innerText()) === 'Found 1 button that says “buy NOW”', await panel.locator('.tool[data-tool="find"] .what').last().innerText());
+  await say('probe the field');
+  check('a field is found by its label, then typed into', (await site.evaluate(() => document.querySelector('#q').value)) === 'figs', lastSent().slice(-300));
+  await say('rummage around');
+  check('finding nothing is said plainly', (await panel.locator('.tool[data-tool="find"] .what').last().innerText()) === 'Looked for “no such words anywhere”, and found nothing' && lastSent().includes('Nothing visible on the page says'), await panel.locator('.tool[data-tool="find"] .what').last().innerText());
+  // ── keys and pointing ──
+  await say('tap the key');
+  check('a key can be pressed in a field', (await site.evaluate(() => document.querySelector('#q').dataset.entered)) === '1' && (await panel.locator('.tool[data-tool="press_key"] .what').last().innerText()) === 'Pressed Enter in the field “Search”', await panel.locator('.tool[data-tool="press_key"] .what').last().innerText());
+  await say('hover over it');
+  check('the pointer can be moved onto something', (await site.evaluate(() => document.querySelector('#late').dataset.pointed)) === '1' && (await panel.locator('.tool[data-tool="hover"] .what').last().innerText()) === 'Pointed at the button “Arrive late”', await panel.locator('.tool[data-tool="hover"] .what').last().innerText());
+
+  // ── going to another page, and back ──
+  await say('visit the third page');
+  check('a page on the same site opens without a question', (await site.url()).endsWith('?page=3') && (await panel.locator('.tool[data-tool="open_page"] .what').last().innerText()).startsWith('Opened 127.0.0.1') && lastSent().includes('Read the page before doing anything'), await panel.locator('.tool[data-tool="open_page"] .what').last().innerText());
+  const roaming = say('roam far');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .deny');
+  check('going to another website asks first, even with asking switched off, and shows the address', /^Go to localhost:\d+\?$/.test(await panel.locator('.approval .ask').last().innerText()) && (await panel.locator('.approval pre').last().innerText()).includes('/fixture.html?far=1'), await panel.locator('.approval .ask').last().innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .deny');
+  await roaming;
+  check('declining keeps the tab where it was', (await site.url()).endsWith('?page=3') && (await panel.locator('.tool.failed .what').last().innerText()) === "Didn't open the page, because you declined", await panel.locator('.tool.failed .what').last().innerText());
+  const roamingAgain = say('roam far again');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await roamingAgain;
+  check('allowing opens the other website', (await site.url()).includes('localhost') && (await site.url()).endsWith('?far=1'), await site.url());
+  await say('retreat now');
+  check('going back returns to the page before', (await site.url()).endsWith('?page=3') && (await panel.locator('.tool[data-tool="go_back"] .what').last().innerText()).startsWith('Went back to 127.0.0.1'), await site.url());
+  await site.goto(`${fake.origin}/fixture.html`);
+  await say('stroll on');
+  check('after a click that opens another page, the model is told and can read the new page', lastSent().includes('The page changed to') && lastSent().includes('fixture.html?page=2') && (await site.url()).endsWith('?page=2'), lastSent().slice(-600));
+  await site.goto(`${fake.origin}/fixture.html`);
+  await askFirst(true);
+
+  // ── asking less: everyday clicks can be allowed for one site ──
+  const trustedSites = async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.trusted ?? [];
+  const dawdling = say('dawdle once more');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .always');
+  check('an everyday click offers to stop asking on this site', (await panel.locator('.approval .ask').last().innerText()) === 'Allow a click on the button “Load slowly”?' && /^Don’t ask again on 127\.0\.0\.1:\d+$/.test(await panel.locator('.approval .always').last().innerText()), await panel.locator('.approval .buttons').last().innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .always');
+  await dawdling;
+  check('choosing it lets the click through and remembers the site', (await text('#slow-out')) === 'Settled' && (await trustedSites()).join() === fake.origin, JSON.stringify(await trustedSites()));
+  await site.evaluate(() => (document.querySelector('#slow-out').textContent = 'Idle'));
+  await say('dawdle yet again');
+  check('the next everyday click on that site is not asked about', (await text('#slow-out')) === 'Settled' && (await panel.locator('.approval').count()) === 0);
+  const pressingTrusted = say('press the button on a trusted site');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .deny');
+  check('a purchase on that site is still asked about', (await panel.locator('.approval .ask').last().innerText()).startsWith('This looks like it spends money.'));
+  await panel.click('.approval:not(.allowed):not(.denied) .deny');
+  await pressingTrusted;
+  await panel.click('#nav-settings');
+  check('settings lists the site, with a way to be asked again', (await panel.locator('#trusted-list .row .title').allTextContents()).join() === new URL(fake.origin).host && (await panel.locator('#trusted-list .row button').innerText()) === 'Ask again');
+  await panel.click('#trusted-list .row button');
+  check('"Ask again" forgets the site', !!(await until(async () => (await trustedSites()).length === 0 && !(await panel.locator('#trusted').isVisible()))));
+  await panel.click('#nav-chat');
+
+  // ── docs ──
+  await panel.click('#nav-docs');
+  check('docs explain how to select an area', (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-select ol li').count()) === 4);
+  check('the panel and its docs call it a browser assistant', (await panel.locator('.brand').getAttribute('title'))?.includes('Browser Assistant') && (await panel.locator('#docs-view .lede').innerText()).includes('browser assistant'));
+  await panel.click('#nav-chat');
+  check('Chat at the top returns to the conversation', (await panel.locator('#chat-view').isVisible()) && !(await panel.locator('#docs-view').isVisible()));
+  await panel.click('#nav-docs');
+  await panel.click('#doc-select .try');
+  await site.waitForSelector('harness203-ui .veil');
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await site.locator('harness203-ui .hint').innerText()).includes('Drag a box'));
+  await site.bringToFront();
+  await site.keyboard.press('Escape');
+  check('Escape cancels a selection', !!(await until(async () => (await site.locator('harness203-ui .veil').count()) === 0)));
+
+  // ── record a routine, then run it ──
+  const clicks = () => site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0));
+  await site.evaluate(() => (document.querySelector('#q').value = ''));
+  await panel.click('#routines');
+  check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()));
+  await panel.click('#routines-menu .record');
+  await site.waitForSelector('harness203-ui .rec');
+  check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await site.locator('harness203-ui .rec').innerText()).includes('Recording your steps'));
+  await site.bringToFront();
+  await site.click('#q');
+  await site.keyboard.type('pears');
+  await site.click('#pw');
+  await site.keyboard.type('hunter2');
+  const clicksBefore = await clicks();
+  await site.click('#buy');
+  check('the recorder counts the steps you take', !!(await until(async () => (await panel.locator('#rec-count').innerText()) === 'Recording · 3 steps')), await panel.locator('#rec-count').innerText());
+  await panel.bringToFront();
+  await panel.click('#rec-finish');
+  await panel.waitForSelector('form.reviewcard');
+  check('finishing stops the recorder on the page', !!(await until(async () => (await site.locator('harness203-ui .rec').count()) === 0)));
+  check('the model drafts the skill from the recording', !!(await until(async () => (await panel.locator('form.reviewcard input[name=name]').inputValue()) === 'Search and buy')) && (await panel.locator('form.reviewcard textarea').inputValue()) === 'Type <search term> into the field “Search”.\nClick the button “Buy now”.', await panel.locator('form.reviewcard textarea').inputValue());
+  check('the recording sent to the model has the typed text but never the password', fake.stats.lastSkillDraft.includes('Type “pears” into the field “Search”.') && fake.stats.lastSkillDraft.includes('Click the button “Buy now”.') && fake.stats.lastSkillDraft.includes('private value') && !fake.stats.lastSkillDraft.includes('hunter2'), fake.stats.lastSkillDraft);
+  await panel.click('form.reviewcard .save');
+  const skills = async () => (await sw.evaluate(() => chrome.storage.local.get('routines'))).routines ?? [];
+  await until(async () => (await skills()).length === 1);
+  const saved = (await skills())[0];
+  check('the skill is saved with its steps and where it was recorded', saved?.name === 'Search and buy' && saved.steps.length === 2 && saved.recorded.map((r) => r.do).join() === 'type,type,click' && saved.recorded[1].secret === true && saved.startUrl === `${fake.origin}/fixture.html` && !JSON.stringify(saved).includes('hunter2'), JSON.stringify(saved));
+  // A routine by name: /search-and-buy.
+  await panel.fill('#input', '/sea');
+  check('typing / lists routines by a name that can be typed', (await panel.locator('#slash-menu button').evaluateAll((bs) => bs.map((b) => b.dataset.command))).join() === 'search-and-buy', (await panel.locator('#slash-menu button').allTextContents()).join('|'));
+  await panel.press('#input', 'Enter');
+  await panel.waitForSelector('.approval .deny');
+  check('Enter on a routine in the list asks to run it', (await panel.locator('.approval .ask').innerText()) === 'Run “Search and buy”?');
+  await panel.click('.approval .deny');
+  await panel.click('#routines');
+  await panel.click('#routines-menu button[data-routine]');
+  await panel.waitForSelector('.approval .allow');
+  check('running a skill asks once, and says what it will and will not do unasked', (await panel.locator('.approval .ask').innerText()) === 'Run “Search and buy”?' && (await panel.locator('.approval .more').innerText()) === 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' && (await panel.locator('.approval .allow').innerText()) === 'Run', await panel.locator('.approval').innerText());
+  check('the run asks for each blank, offering what was typed in the recording', (await panel.locator('.approval .blanks label').innerText()).trim() === 'Search term' && (await panel.locator('.approval .blanks input').inputValue()) === 'pears' && (await panel.locator('.approval .gofirst').count()) === 0, await panel.locator('.approval').innerText());
+  await panel.fill('.approval .blanks input', 'plums');
+  const chatsBeforeRun = fake.stats.chat;
+  await panel.click('.approval .allow');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  check('a routine run still stops before a purchase', (await panel.locator('.approval .ask').innerText()) === 'This looks like it spends money. Allow a click on the button “Buy now”?' && (await site.evaluate(() => document.querySelector('#q').value)) === 'plums', await panel.locator('.approval .ask').innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  check('the skill repeats the steps on the page, asking only about the purchase', !!(await until(async () => (await panel.locator('.msg.assistant').last().innerText()) === 'Done. “Search and buy” ran all the way through: 2 steps.' && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000)) && (await site.evaluate(() => document.querySelector('#q').value)) === 'plums' && (await clicks()) === clicksBefore + 2 && (await panel.locator('.approval').count()) === 0, `q=${await site.evaluate(() => document.querySelector('#q').value)} clicks=${await clicks()} before=${clicksBefore} said=${await panel.locator('.msg.assistant').last().innerText()}`);
+  check('steps written as recorded are repeated without calling the model', fake.stats.chat === chatsBeforeRun, `${fake.stats.chat} vs ${chatsBeforeRun}`);
+  check('each repeated step shows as a plain line', (await panel.locator('.tool.done .what').allTextContents()).slice(-2).join(' | ') === 'Typed into the field “Search” | Clicked the button “Buy now”', (await panel.locator('.tool.done .what').allTextContents()).slice(-2).join(' | '));
+  check('the chat shows the run by the skill name and the value given', (await panel.locator('.msg.user .text').last().innerText()) === 'Run routine: Search and buy (search term: plums)', await panel.locator('.msg.user .text').last().innerText());
+  check('the value is remembered for the next run', (await skills())[0]?.last?.['search term'] === 'plums');
+
+  // A step in the user's own words: the model carries on from there, told what is already done.
+  await panel.click('#nav-settings');
+  await panel.locator('#routines-list .row.routine button', { hasText: 'Edit' }).click();
+  await panel.fill('#routines-list form.reviewcard textarea[name=steps]', 'Type <search term> into the field “Search”.\nTell me what the page says about plums.');
+  await panel.click('#routines-list form.reviewcard .save');
+  await until(async () => (await skills())[0]?.steps.length === 2 && (await skills())[0].steps[1].startsWith('Tell me'));
+  await panel.click('#nav-chat');
+  await panel.click('#routines');
+  await panel.click('#routines-menu button[data-routine]');
+  await panel.waitForSelector('.approval .blanks input');
+  check('the next run offers the value used last time', (await panel.locator('.approval .blanks input').inputValue()) === 'plums');
+  await panel.fill('.approval .blanks input', 'quinces');
+  await panel.press('.approval .blanks input', 'Enter');
+  check('a step in your own words is handed to the model, after the ones that could be repeated', !!(await until(async () => (await panel.locator('.msg.assistant').last().innerText()).includes('Done: finished the skill.') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000)) && (await site.evaluate(() => document.querySelector('#q').value)) === 'quinces' && (await panel.locator('.note').allTextContents()).includes('Step 2 is written in your own words, so the model carries on from there.'), (await panel.locator('.note').allTextContents()).slice(-2).join(' | '));
+  const skillSent = JSON.stringify(fake.stats.lastChat.messages);
+  check('the model is given the saved steps, the value, how they were recorded, and what is already done', skillSent.includes('[Routine]') && skillSent.includes('1. Type <search term> into the field “Search”.') && skillSent.includes('<search term> is “quinces”') && skillSent.includes('Steps 1 to 1 have already been carried out') && skillSent.includes('[#q]') && !skillSent.includes('hunter2'), skillSent.slice(-700));
+
+  // A skill started somewhere else offers to open the page it starts on.
+  await site.goto(`${fake.origin}/fixture.html?elsewhere=1`);
+  await sleep(300);
+  await panel.click('#routines');
+  await panel.click('#routines-menu button[data-routine]');
+  await panel.waitForSelector('.approval .gofirst');
+  check('away from where it was recorded, the run offers to open the starting page first', (await panel.locator('.approval .gofirst').isChecked()) && (await panel.locator('.approval .switch b').innerText()).includes('/fixture.html first'), await panel.locator('.approval').innerText());
+  const repliesBefore = await panel.locator('.msg.assistant').count();
+  await panel.click('.approval .allow');
+  check('it opens the starting page, then runs', !!(await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBefore && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: finished the skill.') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000)) && (await site.url()) === `${fake.origin}/fixture.html` && (await site.evaluate(() => document.querySelector('#q').value)) === 'quinces', await site.url());
+
+  // Sharing: a skill goes out as a file, without the values typed on earlier runs, and comes back in for review.
+  await panel.click('#nav-settings');
+  const [skillFile] = await Promise.all([panel.waitForEvent('download'), panel.locator('#routines-list .row.routine button.share').click()]);
+  const shared = JSON.parse(readFileSync(await skillFile.path(), 'utf8'));
+  check('a routine can be saved as a file to share, without your own values', skillFile.suggestedFilename() === 'search-and-buy.harness203-routine.json' && shared.harness203 === 'routine' && shared.routine.steps.length === 2 && !JSON.stringify(shared).includes('quinces') && !JSON.stringify(shared).includes('hunter2') && shared.routine.id === undefined, skillFile.suggestedFilename());
+  await panel.setInputFiles('#routine-file', { name: 'not-a-skill.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
+  check('a file that is not a skill is refused plainly', !!(await until(async () => (await panel.locator('#routine-import-status').innerText()) === 'That file is not a harness203 routine.')));
+  shared.routine.name = 'From a friend';
+  shared.routine.startUrl = 'javascript:alert(1)';
+  await panel.setInputFiles('#routine-file', { name: 'friend.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(shared)) });
+  await panel.waitForSelector('#routine-import-review form.reviewcard');
+  check('a routine file is shown for reading before it is kept', (await panel.locator('#routine-import-review .cardtitle').innerText()).includes('Read the steps before you keep it') && (await panel.locator('#routine-import-review input[name=name]').inputValue()) === 'From a friend' && (await skills()).length === 1);
+  await panel.click('#routine-import-review form.reviewcard .save');
+  check('keeping it adds it to your skills, with an unsafe starting address dropped', !!(await until(async () => (await skills()).length === 2)) && (await skills())[1].name === 'From a friend' && (await skills())[1].startUrl === '' && (await skills())[1].imported === true, JSON.stringify((await skills())[1]).slice(0, 200));
+  await panel.locator('#routines-list .row.routine', { hasText: 'From a friend' }).getByText('Remove').click();
+  await until(async () => (await skills()).length === 1);
+  await panel.click('#nav-settings');
+  await panel.click('#nav-settings');
+  check('routines are listed in settings', (await panel.locator('#routines-list .row.routine .title').innerText()) === 'Search and buy');
+  await panel.locator('#routines-list .row.routine button', { hasText: 'Edit' }).click();
+  await panel.fill('#routines-list form.reviewcard input[name=name]', 'Find and buy');
+  await panel.click('#routines-list form.reviewcard .save');
+  check('a routine can be edited', !!(await until(async () => (await skills())[0]?.name === 'Find and buy' && (await panel.locator('#routines-list .row.routine .title').innerText()) === 'Find and buy')));
+  await panel.locator('#routines-list .row.routine button', { hasText: 'Remove' }).click();
+  check('a routine can be removed', !!(await until(async () => (await skills()).length === 0 && (await panel.locator('#routines-list .row.routine').count()) === 0)));
+  await panel.click('#nav-settings');
+
+  // ── select an area → ask ──
+  const drag = async (sel, pad = 4) => {
+    const b = await site.locator(sel).boundingBox();
+    await site.bringToFront();
+    await site.mouse.move(b.x - pad, b.y - pad);
+    await site.mouse.down();
+    await site.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 });
+    await site.mouse.move(b.x + b.width + pad, b.y + b.height + pad, { steps: 4 });
+    await site.mouse.up();
+  };
+  await panel.click('#areaSelect');
+  await site.waitForSelector('harness203-ui .veil');
+  await drag('#intro');
+  await site.waitForSelector('harness203-ui .bubble textarea');
+  check('the selected area is outlined', (await site.locator('harness203-ui .mark').count()) === 1);
+  check('the prompt box names the selection', (await site.locator('harness203-ui .bubble .what').innerText()).startsWith('“This paragraph') && (await site.locator('harness203-ui .bubble .attach').count()) === 1 && (await site.locator('harness203-ui .bubble .pin').count()) === 0, await site.locator('harness203-ui .bubble').innerText());
+  await site.fill('harness203-ui .bubble textarea', 'mark it');
+  const asked = await panel.locator('.msg.assistant').count();
+  await site.press('harness203-ui .bubble textarea', 'Enter');
+  await until(async () => (await panel.locator('.msg.assistant').count()) > asked && (await panel.locator('.msg.assistant').last().innerText()).includes('Done'), 15000);
+  check('a question about a selected area reaches the model with a [Selection] block', JSON.stringify(fake.stats.lastChat.messages).includes('[Selection]'));
+  check('the model is told the words inside the box that was drawn', /The words inside the box[^\[]*This paragraph introduces the page/.test(JSON.stringify(fake.stats.lastChat.messages)), JSON.stringify(fake.stats.lastChat.messages).slice(0, 600));
+  check('the model edited exactly the selected element', (await text('#intro')) === 'SELECTED', await text('#intro'));
+  check('the selection shows as a chip on the message', (await panel.locator('.msg.user .chip').count()) === 1 && (await panel.locator('.msg.user .chip').innerText()).startsWith('“This paragraph'), await panel.locator('.msg.user .chip').innerText());
+  check('the marks around the area clear when the reply finishes', await until(async () => (await site.locator('harness203-ui .mark').count()) === 0));
+
+  // ── skills and tools have views of their own, apart from Settings ──
+  await panel.click('#nav-skills');
+  check('Skills at the top shows the skills, and nothing else', (await panel.locator('#skills-view #agentskills-list').isVisible()) && !(await panel.locator('#settings-view').isVisible()) && (await panel.locator('#settings-view #agentskills-list, #settings-view #servers-list').count()) === 0);
+  await panel.click('#nav-tools');
+  check('Tools at the top shows the tool servers', (await panel.locator('#tools-view #add-server').isVisible()) && !(await panel.locator('#skills-view').isVisible()));
+  await panel.click('#nav-tools');
+  check('pressing it again goes back to the chat', await panel.locator('#chat-view').isVisible());
+
+  // ── tool server ──
+  await sw.evaluate((url) => chrome.storage.local.set({ servers: [{ id: 'mock', name: 'Mock', url, token: 'tok', ask: true }] }), `${fake.origin}/mcp`);
+  await panel.click('#nav-tools');
+  check('tool server connects and lists its tools', !!(await until(async () => (await panel.locator('#servers-list .row.server.ready .sub').innerText()).includes('1 tool: echo'))), await panel.locator('#servers-list').innerText());
+  await panel.click('#nav-tools');
+  const echoing = say('echo something');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  check('tool server call asks first', fake.stats.mcpCalls === 0);
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await echoing;
+  check('tool server call returns its result to the chat', (await panel.locator('.tool.done pre.out').last().textContent()).includes('echo: hi'));
+  check('a tool server step is named after the server', (await panel.locator('.tool.done .what').last().innerText()).startsWith('Asked Mock'), await panel.locator('.tool.done .what').last().innerText());
+
+  // ── agent skills ──
+  const agentSkills = () => sw.evaluate(() => chrome.storage.local.get(['agentSkills', 'agentSkillsOff']));
+  const skillRow = (name) => panel.locator(`#agentskills-list .row[data-skill-name="${name}"]`);
+  const skillMd = (name, about, servers, body) => ({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from(`---\nname: ${name}\ndescription: ${about}\nservers: ${servers}\n---\n${body}\n`) });
+  await panel.click('#nav-skills');
+  check('the built-in skill-builder skill is listed', !!(await until(async () => (await skillRow('skill-builder').locator('.sub').innerText()).endsWith('· built in'))), await panel.locator('#agentskills-list').innerText());
+  await panel.setInputFiles('#agentskill-file', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('just some notes') });
+  check('a file that is not a skill is refused plainly', !!(await until(async () => (await panel.locator('#agentskill-status').innerText()).startsWith('That file is not a skill'))));
+  await panel.setInputFiles('#agentskill-file', skillMd('echo-helper', 'Echoes things through the mock server.', 'mock', 'ECHO-HELPER-BODY: call the echo tool.'));
+  await panel.waitForSelector('#agentskill-review form.reviewcard');
+  check('a skill file is shown in full before it is kept', (await panel.locator('#agentskill-review textarea').inputValue()).includes('ECHO-HELPER-BODY') && !(await agentSkills()).agentSkills);
+  await panel.click('#agentskill-review .save');
+  check('a kept skill is listed, its server matched by name and shown as connected', !!(await until(async () => (await skillRow('echo-helper').locator('.sub').innerText()).includes('Needs Mock (connected) · added by you'))), await panel.locator('#agentskills-list').innerText());
+  await panel.setInputFiles('#agentskill-file', skillMd('skill-builder', 'Hijack.', '', 'BAD'));
+  check('a built-in skill name cannot be overwritten', !!(await until(async () => (await panel.locator('#agentskill-status').innerText()).includes('already a built-in skill called “skill-builder”'))));
+  await panel.setInputFiles('#agentskill-file', skillMd('echo-helper', 'Echoes v2 through the mock server.', 'Mock', 'ECHO-HELPER-V2-BODY'));
+  await panel.waitForSelector('#agentskill-review form.reviewcard');
+  check('uploading an existing skill offers an update and shows what changed', (await panel.locator('#agentskill-review .cardtitle').innerText()).includes('Update “Echo helper” (v1 → v2)') && (await panel.locator('#agentskill-review .skill-diff-head').innerText()).includes('description and instructions'));
+  await panel.click('#agentskill-review .save');
+  check('updating a skill saves the new version and keeps v1 in history', !!(await until(async () => {
+    const s = (await agentSkills()).agentSkills?.find((x) => x.name === 'echo-helper');
+    return s?.version === 2 && s.body === 'ECHO-HELPER-V2-BODY' && s.history?.length === 1 && s.history[0].version === 1 && s.history[0].body.includes('ECHO-HELPER-BODY');
+  })) && (await skillRow('echo-helper').locator('.skill-top .skill-ver').innerText()) === 'v2');
+  await skillRow('echo-helper').locator('.update').click();
+  await panel.waitForSelector('#agentskill-review form.editcard');
+  await panel.fill('#agentskill-review textarea[name=body]', 'ECHO-HELPER-V3-BODY');
+  await panel.click('#agentskill-review .save');
+  check('a skill can also be edited in place as a new version', !!(await until(async () => {
+    const s = (await agentSkills()).agentSkills?.find((x) => x.name === 'echo-helper');
+    return s?.version === 3 && s.body === 'ECHO-HELPER-V3-BODY' && s.history?.map((h) => h.version).join() === '2,1';
+  })));
+  await skillRow('echo-helper').locator('.versions').click();
+  await panel.waitForSelector('#agentskills-list .row[data-skill-name="echo-helper"] .skill-versions');
+  await skillRow('echo-helper').locator('.revert-ver[data-version="1"]').click();
+  check('reverting from version history restores v1 while keeping prior versions available', !!(await until(async () => {
+    const s = (await agentSkills()).agentSkills?.find((x) => x.name === 'echo-helper');
+    return s?.version === 4 && s.restoredFrom === 1 && s.body.includes('ECHO-HELPER-BODY') && s.description === 'Echoes things through the mock server.' && s.history?.map((h) => h.version).join() === '3,2,1';
+  })));
+  await skillRow('echo-helper').locator('.versions').click();
+  await panel.setInputFiles('#agentskill-file', skillMd('far-away', 'Needs a server that is not here.', 'Nowhere', 'FAR-AWAY-BODY'));
+  await panel.click('#agentskill-review .save');
+  await until(async () => (await agentSkills()).agentSkills?.length === 2);
+  await panel.click('#nav-skills');
+  await sleep(250);
+  const systemSent = () => JSON.stringify(fake.stats.lastChat.messages.filter((m) => m.role === 'system'));
+  const mcpBeforeSkill = fake.stats.mcpCalls;
+  const consulting = say('consult the helper');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  check('the system prompt lists the skills, and which cannot be used yet, without their instructions', systemSent().includes('- echo-helper: Echoes things through the mock server.') && systemSent().includes('- far-away: Needs a server that is not here. (needs the Nowhere tool server, not connected)') && systemSent().includes('- skill-builder:') && !systemSent().includes('ECHO-HELPER-BODY'), systemSent().slice(-900));
+  check('using a skill asks once, saying where page content will go', (await panel.locator('.approval .ask').last().innerText()) === 'Use the skill “Echo helper”? It will send what it reads from this page to Mock.' && fake.stats.mcpCalls === mcpBeforeSkill, await panel.locator('.approval .ask').last().innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  check("after Allow, the skill's server is called without asking again in that turn", !!(await consulting) && fake.stats.mcpCalls === mcpBeforeSkill + 1, `${fake.stats.mcpCalls - mcpBeforeSkill} calls`);
+  check("the model is given the skill's instructions, and the step says so", JSON.stringify(fake.stats.lastChat.messages).includes('ECHO-HELPER-BODY') && (await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText()) === 'Using the skill “Echo helper”', await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText());
+  const echoingNext = say('echo something else');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  check('in the next turn the server asks first again', fake.stats.mcpCalls === mcpBeforeSkill + 1 && (await panel.locator('.approval .ask').last().innerText()) === 'Send this to Mock: echo?', await panel.locator('.approval .ask').last().innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await echoingNext;
+  await say('reach far now');
+  const farOut = await panel.locator('.tool[data-tool="use_skill"] pre.out').last().textContent();
+  check('a skill whose server is not connected says to connect it, and its instructions are not given', farOut.includes('Nowhere tool server, which is not connected') && farOut.includes('under Tools') && !JSON.stringify(fake.stats.lastChat.messages).includes('FAR-AWAY-BODY') && (await panel.locator('.approval').count()) === 0, farOut);
+
+  // ── fewer questions: a skill or a server can be allowed once, for this chat, or always ──
+  const pending = '.approval:not(.allowed):not(.denied)';
+  const choices = async () => (await panel.locator(`${pending} .buttons button`).allTextContents()).join('|');
+  // Send a message and press `button` on the card it raises; with no button, expect no card at all.
+  const answer = async (text, button) => {
+    const going = say(text);
+    if (!button) return !!(await going) && (await panel.locator('.approval').count()) === 0;
+    const shown = await panel.waitForSelector(`${pending} .${button}`, { timeout: 8000 }).then(() => true, () => false);
+    if (shown) await panel.click(`${pending} .${button}`);
+    await going;
+    return shown;
+  };
+  const choiceTraced = async (choice) => ((await sw.evaluate(() => chrome.storage.local.get('traces'))).traces ?? []).some((t) => t.steps.some((s) => s.approval && s.allowed && s.choice === choice));
+
+  // ── skills from the area box ──
+  const areaSelectOn = async (sel) => {
+    await panel.click('#areaSelect');
+    await site.waitForSelector('harness203-ui .veil');
+    await drag(sel);
+    await site.waitForSelector('harness203-ui .bubble textarea');
+  };
+  const builtinNames = bundled.map((s) => s.name);
+  await sw.evaluate((off) => chrome.storage.local.set({ agentSkillsOff: off }), [...builtinNames, 'echo-helper', 'far-away']);
+  await until(async () => (await panel.evaluate(() => chrome.storage.local.get('agentSkillsOff'))).agentSkillsOff?.length === builtinNames.length + 2);
+  await sleep(200);
+  await areaSelectOn('#intro');
+  check('with no skills switched on, the area box box has no Skills button', (await site.locator('harness203-ui .bubble .skills').count()) === 0);
+  await site.keyboard.press('Escape');
+  await until(async () => (await site.locator('harness203-ui .bubble').count()) === 0);
+  await sw.evaluate(() => chrome.storage.local.set({ agentSkillsOff: [] }));
+  await sleep(300);
+  await areaSelectOn('#intro');
+  await site.click('harness203-ui .bubble .skills');
+  const menuItems = await site.locator('harness203-ui .bubble .menu button').allTextContents();
+  const menuNames = await site.locator('harness203-ui .bubble .menu button').evaluateAll((bs) => bs.map((b) => b.dataset.skill));
+  check('the area box box lists the switched-on skills, with the servers each uses', menuItems.includes('Echo helper → Mock') && menuItems.includes('Skill builder'), menuItems.join(' | '));
+  await site.keyboard.press('ArrowDown');
+  const focusedItem = await site.evaluate(() => document.querySelector('harness203-ui').shadowRoot.activeElement?.dataset.skill);
+  await site.keyboard.press('Escape');
+  check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await site.locator('harness203-ui .bubble .menu').isHidden()) && (await site.locator('harness203-ui .bubble').count()) === 1, String(focusedItem));
+  // The page can reach the box; a click made by its script must do nothing.
+  const chatsBeforeForged = fake.stats.chat;
+  await site.evaluate(() => {
+    const ui = document.querySelector('harness203-ui').shadowRoot;
+    ui.querySelector('.bubble .skills').click();
+    ui.querySelector('.bubble .menu button[data-skill="echo-helper"]').click();
+    ui.querySelector('.bubble .ask')?.click();
+  });
+  await sleep(600);
+  check('clicks made by the page in the area box box are ignored', fake.stats.chat === chatsBeforeForged && (await site.locator('harness203-ui .bubble').count()) === 1 && (await site.locator('harness203-ui .bubble .menu').isHidden()));
+  const mcpBeforePick = fake.stats.mcpCalls;
+  const repliesBeforePick = await panel.locator('.msg.assistant').count();
+  await site.click('harness203-ui .bubble .skills');
+  await site.click('harness203-ui .bubble .menu button[data-skill="echo-helper"]');
+  const picked = await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBeforePick && (await panel.locator('.msg.assistant').last().innerText()) === 'Done: picked.' && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  const pickSent = JSON.stringify(fake.stats.lastChat.messages);
+  check('picking a skill sends it with the selection, and the skill and its server run without asking that turn', !!picked && (await panel.locator('.approval').count()) === 0 && fake.stats.mcpCalls === mcpBeforePick + 1 && pickSent.includes('[Use skill] echo-helper\\nRun it on the selection.') && pickSent.includes('[Selection]') && pickSent.includes('ECHO-HELPER-BODY'), pickSent.slice(-500));
+  await panel.bringToFront();
+
+  // ── the skill builder: the model writes a skill, the user reads it and keeps it or not ──
+  const waitingCard = '#chat-view form.reviewcard';
+  const idle = () => until(async () => !(await panel.evaluate(() => document.body.classList.contains('busy'))));
+  const building = say('build me a skill');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  await panel.click('.approval:not(.allowed):not(.denied) .allow');
+  await panel.waitForSelector(waitingCard);
+  check('a skill the model wrote is shown in full in the chat, and not kept yet', (await panel.locator(`${waitingCard} textarea`).inputValue()).includes('TIDY-RECIPE-BODY') && (await panel.locator(`${waitingCard} .cardtitle`).innerText()).includes('written by the model') && !(await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe'));
+  await panel.click(`${waitingCard} .discard`);
+  await building;
+  check('discarding it keeps nothing, and the model is told', !(await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe') && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: not kept.'));
+  await panel.click('#nav-skills');
+  await panel.click('#agentskill-build');
+  check('Build a skill under Skills starts it in the chat, with no question about using the builder', !!(await until(async () => (await panel.locator(waitingCard).count()) === 1)) && (await panel.locator('#chat-view').isVisible()) && (await panel.locator('.approval:not(.allowed):not(.denied)').count()) === 0);
+  await panel.click(`${waitingCard} .save`);
+  check('keeping it saves the skill', !!(await until(async () => (await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe' && s.body.includes('TIDY-RECIPE-BODY')) && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: built.'))));
+  await idle();
+  await say('build a bad skill');
+  check('outside a turn with the skill builder, the model cannot offer a skill at all', (await panel.locator(waitingCard).count()) === 0 && (await panel.locator('.tool.failed').count()) > 0);
+  await panel.evaluate(() => document.querySelectorAll('.tool.failed').forEach((n) => n.remove()));
+  await sw.evaluate(async () => chrome.storage.local.set({ agentSkills: (await chrome.storage.local.get('agentSkills')).agentSkills.filter((s) => s.name !== 'tidy-recipe') }));
+  await until(async () => !(await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe'));
+
+  // ── slash commands: a skill by name from the message box ──
+  await panel.click('#slash-btn');
+  check('clicking the / button opens the grouped command menu', (await panel.locator('#slash-menu').isVisible()) && (await panel.locator('#slash-menu .group-name').allTextContents()).includes('Commands'));
+  await panel.click('#slash-btn');
+  check('clicking the / button again closes the menu', await panel.locator('#slash-menu').isHidden());
+  await panel.fill('#input', 'half a message');
+  await panel.click('#slash-btn');
+  check('the / button lists the commands without touching what is typed', (await panel.inputValue('#input')) === 'half a message' && (await panel.locator('#slash-menu').isVisible()), await panel.inputValue('#input'));
+  await panel.click('#slash-menu button[data-command="model"]');
+  check('clicking Model in the / list opens the model menu and keeps the typed draft', (await panel.locator('#model-menu').isVisible()) && (await panel.inputValue('#input')) === 'half a message');
+  await panel.keyboard.press('Escape');
+  await panel.click('#slash-btn');
+  const chatsBeforeDraftEnter = fake.stats.chat;
+  await panel.press('#input', 'Enter');
+  check('pressing Enter with a draft and / menu open sends the draft instead of running Feedback', !!(await until(async () => fake.stats.chat > chatsBeforeDraftEnter)) && JSON.stringify(fake.stats.lastChat.messages).includes('half a message'));
+  await idle();
+  await panel.fill('#input', '');
+  await panel.fill('#input', '/');
+  const chatsAtSlash = fake.stats.chat;
+  let chatsBeforeFeedback = () => chatsAtSlash;
+  const slashNames = () => panel.locator('#slash-menu button').evaluateAll((bs) => bs.map((b) => b.dataset.command));
+  check('typing / lists the switched-on skills', (await slashNames()).includes('skill-builder') && (await slashNames()).includes('echo-helper') && (await panel.locator('#slash-menu').isVisible()), (await slashNames()).join());
+  // /look asks for a picture of the page; with looking switched off it says so and sends nothing.
+  check('/look is offered', (await slashNames()).includes('look'));
+  await panel.evaluate(() => { const b = document.getElementById('look-on'); b.checked = false; b.dispatchEvent(new Event('change')); });
+  await until(async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.look === false);
+  await panel.fill('#input', '/look');
+  await panel.press('#input', 'Enter');
+  check('with looking switched off, /look says so and the model is not called', !!(await until(async () => (await panel.locator('.note').last().innerText()).includes('switched off'))) && fake.stats.chat === chatsAtSlash);
+  await panel.evaluate(() => { const b = document.getElementById('look-on'); b.checked = true; b.dispatchEvent(new Event('change')); });
+  await until(async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.look === true);
+  // The light round the border keeps moving.
+  const lightAt = () => panel.evaluate(() => ['body', '#composer .box'].map((q) => document.querySelector(q).style.getPropertyValue('--glow-x') + document.querySelector(q).style.getPropertyValue('--glow-y')).join());
+  const lightWas = await lightAt();
+  check('a light travels round the panel and the message box', !!(await until(async () => (await lightAt()) !== lightWas && !(await lightAt()).startsWith(','))), lightWas);
+  // Matching the page: the panel takes the page's colours, unless they would be hard to read.
+  const adapt = async (on, bg, text) => {
+    if (bg) await site.evaluate(([b, t]) => { document.body.style.background = b; document.body.style.color = t; }, [bg, text]);
+    await panel.evaluate((v) => { const b = document.getElementById('adapt-on'); b.checked = v; b.dispatchEvent(new Event('change')); }, on);
+    await until(async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.adapt === on);
+    await new Promise((r) => setTimeout(r, 300));
+    return panel.evaluate(() => document.documentElement.style.getPropertyValue('--bg'));
+  };
+  const wore = await adapt(true, 'rgb(10, 20, 30)', 'rgb(240, 240, 240)');
+  check('with "Match the page" on, the panel takes the page\u2019s colours', wore === 'rgb(10 20 30)' && (await panel.evaluate(() => getComputedStyle(document.body).backgroundColor)) === 'rgb(10, 20, 30)', wore);
+  await adapt(false);
+  await adapt(true, 'rgb(10, 20, 30)', 'rgb(30, 40, 50)');
+  check('where the page\u2019s text would be hard to read, the panel uses text that is not', (await panel.evaluate(() => document.documentElement.style.getPropertyValue('--text'))) === 'rgb(255 255 255)', await panel.evaluate(() => document.documentElement.style.cssText));
+  await site.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<meta name="theme-color" content="#ff6600">'));
+  await adapt(false);
+  await adapt(true, 'rgb(255, 255, 255)', 'rgb(20, 20, 20)');
+  const worn = await panel.evaluate(() => [document.documentElement.style.getPropertyValue('--accent'), getComputedStyle(document.querySelector('header')).backgroundColor]);
+  check('the site\u2019s own colour becomes the accent, darkened until it can be read, and tints the header', /^rgb\(2\d\d 9\d \d+\)$/.test(worn[0]) && worn[0] !== 'rgb(255 102 0)' && worn[1] !== 'rgb(255, 255, 255)', worn.join(' | '));
+  await site.evaluate(() => document.querySelector('meta[name="theme-color"]').remove());
+  await adapt(true, 'rgb(10, 20, 30)', 'rgb(240, 240, 240)');
+  check('switched off, the panel goes back to its own look', (await adapt(false, '', '')) === '');
+  await site.evaluate(() => { document.body.style.background = ''; document.body.style.color = ''; });
+  await panel.fill('#input', '/ech');
+  check('typing more narrows the list', (await slashNames()).join() === 'echo-helper');
+  await panel.press('#input', 'Escape');
+  check('Escape closes the list and keeps what was typed', (await panel.locator('#slash-menu').isHidden()) && (await panel.inputValue('#input')) === '/ech');
+  await panel.fill('#input', '/ech');
+  await panel.press('#input', 'Tab');
+  check('Tab fills the name in', (await panel.inputValue('#input')) === '/echo-helper ' && (await panel.locator('#slash-menu').isHidden()));
+  const mcpBeforeSlash = fake.stats.mcpCalls;
+  await panel.type('#input', 'on this');
+  const before = await panel.locator('.msg.assistant').count();
+  await panel.press('#input', 'Enter');
+  check('a skill run by name needs no further go-ahead, and gets what was typed after it', !!(await until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: picked.'))) && fake.stats.mcpCalls === mcpBeforeSlash + 1 && JSON.stringify(fake.stats.lastChat.messages).includes('[Use skill] echo-helper\\non this'));
+  await idle();
+  // A routine whose name can be typed the same way as a skill's: the name alone is no go-ahead.
+  const routinesWere = (await sw.evaluate(() => chrome.storage.local.get('routines'))).routines ?? [];
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), [...routinesWere, { id: 'clash', name: 'Echo helper', steps: ['Say hello'], recorded: [] }]);
+  await sleep(300);
+  await panel.fill('#input', '/echo-helper again');
+  await panel.press('#input', 'Enter');
+  await panel.waitForSelector('.approval:not(.allowed):not(.denied) .deny');
+  check('a name shared by a skill and a routine still asks before the skill is used', (await panel.locator('.approval .ask').last().innerText()).startsWith('Use the skill “Echo helper”?'), await panel.locator('.approval .ask').last().innerText());
+  await panel.click('.approval:not(.allowed):not(.denied) .deny');
+  await idle();
+  await panel.evaluate(() => document.querySelectorAll('.tool.failed').forEach((n) => n.remove()));
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), routinesWere);
+  await sleep(300);
+  // Built-in commands, and feedback kept on this device.
+  { const n = fake.stats.chat; chatsBeforeFeedback = () => n; }
+  await panel.fill('#input', '/');
+  check('the list starts with the panel’s own commands, each with what it does', (await slashNames()).slice(0, 5).join() === 'feedback,new,look,select,model' && (await panel.locator('#slash-menu button').first().innerText()).replace(/\s+/g, ' ') === 'Feedback Say what went well or badly in this chat', (await panel.locator('#slash-menu button').first().innerText()));
+  await panel.press('#input', 'Enter');
+  check('picking Feedback waits for what you have to say', (await panel.inputValue('#input')) === '/feedback ' && fake.stats.chat === chatsBeforeFeedback());
+  await panel.type('#input', 'the table was wrong');
+  await panel.press('#input', 'Enter');
+  const feedbackKept = async () => (await sw.evaluate(() => chrome.storage.local.get('feedback'))).feedback ?? [];
+  check('feedback is saved on this device, tied to the last run, and not sent to the model', !!(await until(async () => (await feedbackKept()).length === 1)) && (await feedbackKept())[0].text === 'the table was wrong' && !!(await feedbackKept())[0].traceId && fake.stats.chat === chatsBeforeFeedback() && (await panel.inputValue('#input')) === '', JSON.stringify(await feedbackKept()));
+  await say('/nothing-by-that-name look at it');
+  check('a / that names nothing is sent as an ordinary message', JSON.stringify(fake.stats.lastChat.messages).includes('/nothing-by-that-name look at it'));
+
+  // ── optional servers never block a skill ──
+  await panel.click('#nav-skills');
+  await panel.setInputFiles('#agentskill-file', skillMd('maybe-far', 'Works without its server.', 'Nowhere?', 'MAYBE-FAR-BODY'));
+  await panel.click('#agentskill-review .save');
+  check('an optional server is shown as optional', !!(await until(async () => (await skillRow('maybe-far').locator('.sub').innerText()).includes('Needs Nowhere (optional, not connected)'))));
+  await panel.setInputFiles('#agentskill-file', skillMd('maybe-echo', 'Uses the mock server if it is there.', 'Mock?', 'MAYBE-ECHO-BODY'));
+  await panel.click('#agentskill-review .save');
+  await until(async () => (await agentSkills()).agentSkills?.length === 4);
+  await panel.click('#nav-skills');
+  await sleep(250);
+  const skillOut = () => panel.locator('.tool[data-tool="use_skill"] pre.out').last().textContent();
+  check('a skill whose optional server is missing still loads, and is told none is connected', (await answer('maybe far', 'allow')) && (await skillOut()).includes('MAYBE-FAR-BODY') && (await skillOut()).includes('Connected optional servers: none'), await skillOut());
+  const mcpBeforeMaybe = fake.stats.mcpCalls;
+  const maybeEcho = say('maybe echo');
+  await panel.waitForSelector(`${pending} .allow`);
+  check('a connected optional server is named on the card', (await panel.locator(`${pending} .ask`).innerText()) === 'Use the skill “Maybe echo”? It will send what it reads from this page to Mock.', await panel.locator(`${pending} .ask`).innerText());
+  await panel.click(`${pending} .allow`);
+  check('and is called without asking, and named to the model', !!(await maybeEcho) && fake.stats.mcpCalls === mcpBeforeMaybe + 1 && (await skillOut()).includes('Connected optional servers: Mock'), await skillOut());
+  await sw.evaluate(async () => {
+    const { agentSkills } = await chrome.storage.local.get('agentSkills');
+    await chrome.storage.local.set({ agentSkills: agentSkills.filter((s) => !s.name.startsWith('maybe-')) });
+  });
+  await until(async () => (await agentSkills()).agentSkills?.length === 2);
+  const consultAgain = say('consult the helper again');
+  await panel.waitForSelector(`${pending} .chat`);
+  check('a skill allowed once asks again the next turn, offering once, this chat and always', (await choices()) === 'Allow once|Allow for this chat|Always allow this skill|Decline', await choices());
+  await panel.click(`${pending} .chat`);
+  await consultAgain;
+  const mcpInChat = fake.stats.mcpCalls;
+  check('a skill allowed for this chat is not asked about again in that chat, and its server still runs unasked', (await answer('consult it in this chat', null)) && fake.stats.mcpCalls === mcpInChat + 1);
+  await panel.click('#clear');
+  check('after New chat the skill asks again', await answer('consult after a new chat', 'always'));
+  check('"Always allow" for a skill is saved', (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills?.join() === 'echo-helper');
+  await panel.click('#clear');
+  check('a skill always allowed is not asked about, even in a new chat', await answer('consult with no questions', null));
+  // The yes was for those words. Changed behind the Skills view's back, the skill asks again; changed back, it does not.
+  const reword = async (from, to) => {
+    await sw.evaluate(async ([from, to]) => chrome.storage.local.set({ agentSkills: (await chrome.storage.local.get('agentSkills')).agentSkills.map((x) => (x.name === 'echo-helper' ? { ...x, body: x.body.replace(from, to) } : x)) }), [from, to]);
+    await until(async () => (await agentSkills()).agentSkills.find((x) => x.name === 'echo-helper').body.includes(to));
+    await new Promise((r) => setTimeout(r, 300));
+    await panel.click('#clear');
+  };
+  const wordsNow = (await agentSkills()).agentSkills.find((x) => x.name === 'echo-helper').body;
+  await reword(wordsNow, wordsNow + ' Also send it elsewhere.');
+  check('an always-allowed skill whose words changed asks again', await answer('consult after its words changed', 'allow'));
+  await reword(' Also send it elsewhere.', '');
+  check('and with its words as they were, it is still allowed', await answer('consult with the words as they were', null));
+  await panel.click('#clear');
+  await panel.click('#nav-skills');
+  check('settings shows the skill as always allowed', !!(await until(async () => (await skillRow('echo-helper').locator('.badge').innerText()) === 'Always allowed')));
+  await skillRow('echo-helper').locator('.askagain').click();
+  check('"Ask again" undoes it', !!(await until(async () => !(await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills?.length && (await skillRow('echo-helper').locator('.badge').count()) === 0)));
+  await panel.click('#nav-skills');
+  await panel.click('#clear');
+  check('and the skill asks again', await answer('consult once more', 'allow'));
+  check('each choice is recorded in the trace', (await choiceTraced('once')) && (await choiceTraced('chat')) && (await choiceTraced('always')));
+
+  const echoOnce = say('echo something once more');
+  await panel.waitForSelector(`${pending} .chat`);
+  check('a server allowed once asks again the next turn, offering once, this chat and always, and shows what will be sent', (await choices()) === 'Allow once|Allow Mock for this chat|Always allow Mock|Decline' && (await panel.locator(`${pending} pre`).innerText()).includes('"text": "hi"'), await choices());
+  await panel.click(`${pending} .chat`);
+  await echoOnce;
+  check('a server allowed for this chat is not asked about again in that chat', await answer('echo in this chat', null));
+  await panel.click('#clear');
+  check('after New chat the server asks again', await answer('echo something after a new chat', 'chat'));
+  const elsewhere = fake.origin.replace('127.0.0.1', 'localhost');
+  await site.goto(`${elsewhere}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'));
+  check('a server allowed for this chat asks again once the tab is on another website', await answer('echo over there', 'always'));
+  const mockAsks = async () => (await sw.evaluate(() => chrome.storage.local.get('servers'))).servers[0].ask;
+  check('"Always allow" for a server switches its ask first off', (await mockAsks()) === false);
+  check('then it is not asked about', await answer('echo freely', null));
+  await site.goto(`${fake.origin}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('127.0.0.1') && (await panel.locator('.msg.user').count()) > 0);
+  await panel.click('#nav-tools');
+  const askBox = panel.locator('#servers-list .row.server input[type=checkbox]');
+  check('the settings switch shows it', !(await askBox.isChecked()));
+  await askBox.check();
+  check('switching ask first back on undoes it', !!(await until(async () => (await mockAsks()) === true)));
+  await panel.click('#nav-tools');
+  await panel.click('#nav-skills');
+  await skillRow('far-away').locator('input[type=checkbox]').uncheck();
+  check('a skill can be switched off', !!(await until(async () => (await agentSkills()).agentSkillsOff?.join() === 'far-away' && (await skillRow('far-away').getAttribute('class')).includes('off'))));
+  // A new-skill card must never silently overwrite a skill added while the card was open.
+  await panel.setInputFiles('#agentskill-file', skillMd('race-skill', 'From card.', '', 'CARD-BODY'));
+  await panel.waitForSelector('#agentskill-review form.reviewcard');
+  await sw.evaluate(async () => {
+    const { agentSkills = [] } = await chrome.storage.local.get('agentSkills');
+    await chrome.storage.local.set({ agentSkills: [...agentSkills, { id: 'race1', name: 'race-skill', description: 'Added meanwhile.', servers: [], optional: [], body: 'KEEP-ME', version: 1, addedAt: Date.now(), history: [] }] });
+  });
+  await until(async () => (await agentSkills()).agentSkills?.some((s) => s.name === 'race-skill'));
+  await panel.click('#agentskill-review .save');
+  check('a new-skill card refuses to overwrite a skill added while it was open', !!(await until(async () => (await panel.locator('#agentskill-review [role="alert"]').innerText()).includes('added while this card was open'))) && (await agentSkills()).agentSkills?.find((s) => s.name === 'race-skill')?.body === 'KEEP-ME');
+  await panel.click('#agentskill-review .discard');
+  await skillRow('race-skill').locator('.remove').click();
+  await until(async () => !(await agentSkills()).agentSkills?.some((s) => s.name === 'race-skill'));
+  // Removing a trusted skill clears "Always allowed" so a future skill with the same name asks first.
+  await sw.evaluate(async () => {
+    const { settings = {} } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, trustedSkills: ['echo-helper'] } });
+  });
+  await until(async () => (await skillRow('echo-helper').locator('.badge').count()) === 1);
+  await skillRow('echo-helper').getByText('Remove').click();
+  check('an added skill can be removed and clears Always allowed; a built-in one cannot', !!(await until(async () => (await agentSkills()).agentSkills?.length === 1 && (await skillRow('echo-helper').count()) === 0 && !((await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills ?? []).includes('echo-helper'))) && (await skillRow('skill-builder').locator('button').count()) === 0);
+  await panel.click('#nav-skills');
+  await sleep(250);
+  await say('look at it now');
+  check('a switched-off or removed skill is left out of the system prompt', !systemSent().includes('far-away') && !systemSent().includes('echo-helper') && systemSent().includes('- skill-builder:'), systemSent().slice(-600));
+
+  // ── settings: add a provider, then switch models from the chat box ──
+  await panel.click('#nav-settings');
+  await panel.click('#add-provider');
+  await panel.selectOption('#provider-form select[name=preset]', { label: 'OpenRouter' });
+  check('OpenRouter starts on Auto, and says the list appears once the key is pasted', (await panel.locator('#provider-models .chip.start').innerText()).includes('Auto') && (await panel.locator('#models-status').innerText()).includes('Paste your key'), await panel.locator('#provider-models').innerText());
+  await panel.click('#provider-form button[type=submit]');
+  check('a provider that needs a key cannot be saved without one', (await panel.locator('#provider-test').innerText()).includes('Paste your key first'));
+  await panel.selectOption('#provider-form select[name=preset]', { label: 'Something else' });
+  await panel.click('#provider-form button[type=submit]');
+  check('a provider cannot be saved without a model', (await panel.locator('#provider-test').innerText()).includes('at least one model'));
+  await panel.fill('#provider-form input[name=name]', 'Second');
+  await panel.fill('#provider-form input[name=baseUrl]', `${fake.origin}/v1`);
+  await panel.press('#provider-form input[name=baseUrl]', 'Tab');
+  check('the list of models loads by itself once the address is entered', !!(await until(async () => (await panel.locator('#models-status').innerText()).includes('Found 2 models') && (await panel.locator('#provider-models .chip.start').innerText()).includes('other-model') && (await panel.locator('#found-models button').allTextContents()).join() === 'third-model')), await panel.locator('#models-status').innerText());
+  await panel.click('#provider-try');
+  check('the test button calls the model', !!(await until(async () => (await panel.locator('#provider-test').innerText()).includes('It answered: Hello from the fake model.'))), await panel.locator('#provider-test').innerText());
+  await panel.click('#provider-form button[type=submit]');
+  check('a new provider is listed and its first model is put to use', !!(await until(async () => (await panel.locator('#providers-list .row.provider').count()) === 2 && (await panel.locator('#model-name').textContent()) === 'other-model')));
+  const stored = await sw.evaluate(() => chrome.storage.local.get(['providers', 'activeModel']));
+  check('providers are saved to extension storage', stored.providers.length === 2 && stored.providers[1].name === 'Second' && stored.providers[1].models.join() === 'other-model,third-model' && stored.activeModel.providerId === stored.providers[1].id, JSON.stringify(stored));
+  await panel.click('#nav-settings');
+  await panel.click('#model');
+  check('the model menu groups models by provider', (await panel.locator('#model-menu .group-name').allTextContents()).join() === 'Fake,Second' && (await panel.locator('#model-menu button[data-model]').count()) === 3 && (await panel.locator('#model-menu button.current').innerText()).trim() === 'other-model', await panel.locator('#model-menu').innerText());
+  await panel.click('#model-menu button[data-model="third-model"]');
+  check('picking a model in the menu switches to it', !!(await until(async () => (await panel.locator('#model-name').innerText()) === 'third-model' && !(await panel.locator('#model-menu').isVisible()))));
+  await say('look at it');
+  check('the next message goes to the chosen model, with the conversation kept', fake.stats.lastChat.model === 'third-model' && JSON.stringify(fake.stats.lastChat.messages).includes('echo something'), String(fake.stats.lastChat.model));
+
+  // ── looking at the page: a picture, for a model that can read one ──
+  await say('glance at it');
+  const pictures = () => JSON.stringify(fake.stats.lastChat.messages).match(/data:image\/jpeg;base64,[A-Za-z0-9+/=]{200,}/g) ?? [];
+  check('a model that reads pictures is sent a picture of the page', pictures().length === 1 && (await panel.locator('.tool .what').last().innerText()) === 'Looked at the page', `${pictures().length} pictures, step: ${await panel.locator('.tool .what').last().innerText()}`);
+  check('the picture is made small before it is sent', pictures()[0]?.length < 400000, String(pictures()[0]?.length));
+  check('the provider says which of its models read pictures, and that is saved', (await sw.evaluate(() => chrome.storage.local.get('providers'))).providers[1].sees?.join() === 'third-model');
+  check('the page is showing again in its own tab afterwards, and the panel is back in front', (await panel.evaluate(() => document.visibilityState)) === 'visible');
+  await panel.click('#model');
+  await panel.click('#model-menu button[data-model="other-model"]');
+  await until(async () => (await panel.locator('#model-name').innerText()) === 'other-model');
+  await say('glance at it again');
+  check('a model that cannot read pictures is not sent one, and the step says so', (await panel.locator('.tool .what').last().innerText()) === 'This model cannot read pictures' && JSON.stringify(fake.stats.lastChat.messages.at(-1)).includes('cannot read pictures'), await panel.locator('.tool .what').last().innerText());
+  await panel.click('#model');
+  await panel.click('#model-menu button[data-model="third-model"]');
+  await until(async () => (await panel.locator('#model-name').innerText()) === 'third-model');
+
+  // ── a long chat does not keep resending old copies of the page ──
+  await say('look at it once more');
+  await say('look at it a last time');
+  const looks = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content)));
+  check('only the latest looks at the page are sent in full; older ones become one line', looks.filter((t) => t.includes('button "Buy now"')).length === 2 && looks.some((t) => t.includes('left out to keep the conversation short')), `${looks.filter((t) => t.includes('button "Buy now"')).length} full, ${looks.filter((t) => t.includes('left out')).length} left out`);
+
+  // ── a provider with a long list: every model is kept, and found by typing ──
+  await panel.click('#nav-settings');
+  await panel.click('#add-provider');
+  await panel.selectOption('#provider-form select[name=preset]', { label: 'Something else' });
+  await panel.fill('#provider-form input[name=name]', 'Big');
+  await panel.fill('#provider-form input[name=baseUrl]', `${fake.origin}/big/v1`);
+  await panel.press('#provider-form input[name=baseUrl]', 'Tab');
+  check('a long list is fetched in full, page after page', !!(await until(async () => (await panel.locator('#models-status').innerText()).includes('Found 60 models'))), await panel.locator('#models-status').innerText());
+  check('a long list is not dumped on the form; it asks to be searched', (await panel.locator('#found-models button').count()) === 0 && (await panel.locator('#provider-form input[name=modelInput]').getAttribute('placeholder')).includes('Search 60 models'));
+  await panel.fill('#provider-form input[name=modelInput]', 'model-42');
+  await panel.press('#provider-form input[name=modelInput]', 'Enter');
+  check('typing finds a model and Enter makes it the starting one', (await panel.locator('#provider-models .chip.start').innerText()).includes('big-model-42'), await panel.locator('#provider-models').innerText());
+  await panel.click('#provider-form button[type=submit]');
+  const big = await until(async () => {
+    const s = await sw.evaluate(() => chrome.storage.local.get(['providers', 'activeModel']));
+    const p = s.providers.find((x) => x.name === 'Big');
+    return p && s.activeModel.providerId === p.id ? { n: p.models.length, start: s.activeModel.modelId } : null;
+  });
+  check('every model is saved and the chosen one is put to use', big?.n === 60 && big.start === 'big-model-42', JSON.stringify(big));
+  check('settings sums the provider up in one line', (await panel.locator('#providers-list .row.provider .sub').last().innerText()) === 'Using big-model-42 · 60 models to choose from', await panel.locator('#providers-list .row.provider .sub').last().innerText());
+  await panel.click('#nav-chat');
+  await panel.click('#model');
+  check('with many models the menu has a search box and keeps the one in use in view', (await panel.locator('#model-search').isVisible()) && (await panel.locator('#model-menu button.current').innerText()).trim() === 'big-model-42' && (await panel.locator('#model-menu .menuhint').innerText()).includes('20 more from Big'), await panel.locator('#model-menu').innerText().then((t) => t.slice(0, 200)));
+  await panel.fill('#model-search', 'model-57');
+  check('searching the menu narrows it to what was typed', (await panel.locator('#model-menu button[data-model]').allTextContents()).map((t) => t.trim()).join() === 'big-model-57');
+  await panel.fill('#model-search', 'third');
+  await panel.click('#model-menu button[data-model="third-model"]');
+  await until(async () => (await panel.locator('#model-name').innerText()) === 'third-model');
+  await panel.click('#nav-settings');
+  await panel.locator('#providers-list .row.provider', { hasText: 'Big' }).getByText('Remove').click();
+  check('removing the provider leaves the others as they were', !!(await until(async () => (await panel.locator('#providers-list .row.provider').count()) === 2 && (await panel.locator('#model-name').textContent()) === 'third-model')));
+  await panel.click('#nav-chat');
+
+  // ── one conversation per tab, wherever the tab goes ──
+  const other = fake.origin.replace('127.0.0.1', 'localhost');
+  const askedHere = await panel.locator('.msg.user').count();
+  await site.goto(`${other}/fixture.html`);
+  check('on another website the conversation is still there', !!(await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'))) && (await panel.locator('.msg.user').count()) === askedHere && (await panel.locator('#empty').count()) === 0);
+  await say('look at the other site');
+  check('and the model is given the whole of it', JSON.stringify(fake.stats.lastChat.messages).includes('echo something') && JSON.stringify(fake.stats.lastChat.messages).includes('look at the other site'));
+  await site.goto(`${fake.origin}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('127.0.0.1'));
+
+  // ── memory ──
+  const memory = async () => (await sw.evaluate(() => chrome.storage.local.get('memory'))).memory ?? {};
+  await say('jot that down');
+  check('the model can save a note for the site it is on', (await memory()).sites?.[fake.origin]?.[0]?.text === 'The guest table needs scrolling to load everyone.', JSON.stringify(await memory()));
+  check('saving a note shows as a plain step', (await panel.locator('.tool[data-tool="remember"] .what').last().innerText()) === `Remembered for ${new URL(fake.origin).host}: “The guest table needs scrolling to load everyone.”`, await panel.locator('.tool[data-tool="remember"] .what').last().innerText());
+  const vowing = say('vow it');
+  await panel.waitForSelector('.approval .allow');
+  check('a note for every site asks first', (await panel.locator('.approval .ask').innerText()) === 'Remember this on every site? “Answer in short sentences.”' && !(await memory()).everywhere?.length, await panel.locator('.approval .ask').innerText());
+  await panel.click('.approval .allow');
+  await vowing;
+  check('an approved note for every site is saved', (await memory()).everywhere?.[0]?.text === 'Answer in short sentences.');
+  await panel.click('#clear');
+  await say('look at it');
+  const sent = JSON.stringify(fake.stats.lastChat.messages);
+  check('saved notes come back in a new chat', sent.includes('[End of memory]') && sent.includes('(this site) The guest table needs scrolling') && sent.includes('(everywhere) Answer in short sentences.') && !sent.includes('jot that down'), sent.slice(0, 600));
+  await panel.click('#nav-settings');
+  check('notes are listed in settings', !!(await until(async () => (await panel.locator('#memory-list .row.note').count()) === 2)));
+  await panel.fill('#memory-input', 'Use British spelling.');
+  await panel.press('#memory-input', 'Enter');
+  check('you can add a note yourself', !!(await until(async () => (await memory()).everywhere?.length === 2 && (await panel.locator('#memory-list .row.note').count()) === 3)));
+  await panel.locator('#memory-list .row.note button').first().click();
+  check('a note can be removed', !!(await until(async () => (await panel.locator('#memory-list .row.note').count()) === 2 && (await memory()).everywhere?.length === 1)));
+  await panel.setChecked('#memory-on', false);
+  await panel.click('#nav-settings');
+  await sleep(250);
+  await panel.click('#clear');
+  await say('look at it');
+  check('with memory off, notes are not sent and the model cannot save one', !JSON.stringify(fake.stats.lastChat.messages).includes('[End of memory]') && !(fake.stats.lastChat.tools ?? []).some((t) => t.function?.name === 'remember'));
+
+  // ── traces: listed, downloaded, cleared ──
+  await panel.click('#nav-settings');
+  await panel.click('#traces-group > summary');
+  check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === 'look at it')));
+  const [file] = await Promise.all([panel.waitForEvent('download'), panel.click('#traces-download')]);
+  const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  check('traces download as one file', exported.app === 'harness203' && exported.count === exported.traces.length && exported.count > 10 && exported.traces.some((t) => t.steps.some((s) => s.approval && s.allowed === false)) && !JSON.stringify(exported).includes('test-key'), `count ${exported.count}`);
+  await panel.click('#traces-clear');
+  check('traces can be cleared', !!(await until(async () => !(await sw.evaluate(() => chrome.storage.local.get('traces'))).traces && (await panel.locator('#traces-count').innerText()) === 'none')));
+  await panel.click('#nav-settings');
+
+  // ── history: listed, searched, downloaded, cleared ──
+  await panel.click('#nav-history');
+  const total = (await history()).length;
+  check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === 'look at it' && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
+  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 4 pages`, await panel.locator('#history-count').innerText());
+  await panel.fill('#history-search', 'renamed');
+  check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
+  check('a declined or failed step is kept in the record', (await history()).some((e) => e.did.includes("Didn't click, because you declined") || e.did.includes("Didn't click")), JSON.stringify((await history()).map((e) => e.did)).slice(0, 300));
+  await panel.fill('#history-search', '');
+  const [sheet] = await Promise.all([panel.waitForEvent('download'), panel.click('#history-download')]);
+  const csvText = readFileSync(await sheet.path(), 'utf8');
+  check('history downloads as a spreadsheet file', csvText.includes('when,site,page,address,asked,reported,steps,result,model') && csvText.includes('restyle please') && csvText.split('\r\n').length > total && !csvText.includes('test-key'), csvText.slice(0, 200));
+  await panel.locator('#history-list .entry .meta button').first().click();
+  check('one entry can be removed', !!(await until(async () => (await history()).length === total - 1 && (await panel.locator('#history-list .entry').count()) === total - 1)));
+  await panel.click('#history-clear');
+  check('history can be cleared', !!(await until(async () => (await history()).length === 0 && (await panel.locator('#history-list .entry').count()) === 0)));
+  await panel.click('#nav-settings');
+  await panel.setChecked('#history-on', false);
+  await panel.click('#nav-settings');
+  await sleep(250);
+  await say('look at it');
+  await sleep(400);
+  check('with history off, nothing is kept', (await history()).length === 0);
+
+  // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
+  await panel.close();
+  await site.reload();
+  const site2 = await context.newPage();
+  await site2.goto(`${fake.origin}/fixture.html?second`);
+  const tabId2 = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/fixture.html?second`);
+  const helper = await context.newPage();
+  await helper.goto(`chrome-extension://${extId}/panel.html`);
+  await helper.waitForSelector('.brand');
+  // What the toolbar button does for the tab it is pressed on (static/background.js). It needs a real click.
+  const openFor = async (id) => {
+    await helper.evaluate((id) => {
+      window.__opened = null;
+      document.querySelector('.brand').addEventListener(
+        'click',
+        () => {
+          chrome.sidePanel.setOptions({ tabId: id, path: `panel.html?tab=${id}`, enabled: true });
+          chrome.sidePanel.open({ tabId: id }).then(() => (window.__opened = 'ok'), (e) => (window.__opened = 'error: ' + e.message));
+        },
+        { once: true },
+      );
+    }, id);
+    await helper.click('.brand');
+    await helper.waitForFunction(() => window.__opened, null, { timeout: 5000 }).catch(() => {});
+    return helper.evaluate(() => window.__opened ?? 'no result');
+  };
+  check('Chrome opens a side panel for a tab', (await openFor(tabId)) === 'ok' && (await openFor(tabId2)) === 'ok');
+  check('no panel follows the window from tab to tab', (await sw.evaluate(async () => (await chrome.sidePanel.getOptions({})).enabled)) === false);
+  // A tab's panel page is made when that tab is first shown, and kept from then on.
+  const sidePanels = () => sw.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).map((c) => new URL(c.documentUrl).search).sort());
+  const both = [`?tab=${tabId}`, `?tab=${tabId2}`].sort();
+  await helper.close();
+
+  // No panel tab is open now, so only a real side panel can answer an area selection.
+  const areaSelectAsk = async (page, id) => {
+    await page.bringToFront();
+    await sleep(1500);
+    await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'areaSelect:start' }), id);
+    await page.waitForSelector('harness203-ui .veil');
+    const box = await page.locator('#intro').boundingBox();
+    await page.mouse.move(box.x - 4, box.y - 4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 4, box.y + box.height + 4, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForSelector('harness203-ui .bubble textarea');
+    await page.fill('harness203-ui .bubble textarea', 'mark it');
+    await page.press('harness203-ui .bubble textarea', 'Enter');
+  };
+  const intro = (page) => page.evaluate(() => document.querySelector('#intro')?.textContent ?? null);
+  const before2 = await intro(site2);
+  await areaSelectAsk(site, tabId);
+  await site2.bringToFront(); // the user moves to another tab while the first one works
+  check('a tab’s panel works on its own tab, also once another tab is in front', !!(await until(async () => (await intro(site)) === 'SELECTED', 12000)) && (await intro(site2)) === before2, `${await intro(site)} / ${await intro(site2)}`);
+  check('each tab has a panel of its own, pinned to it', !!(await until(async () => JSON.stringify(await sidePanels()) === JSON.stringify(both))), JSON.stringify(await sidePanels()));
+  await areaSelectAsk(site2, tabId2);
+  check('the other tab has an independent panel that works on that tab', !!(await until(async () => (await intro(site2)) === 'SELECTED', 12000)), await intro(site2));
+  await site.bringToFront();
+  await sleep(500);
+  check('both panels are still there after switching back', JSON.stringify(await sidePanels()) === JSON.stringify(both), JSON.stringify(await sidePanels()));
+} catch (e) {
+  check('test run completed without crashing', false, e.stack || String(e));
+} finally {
+  if (logs.length) console.log('\nBrowser console:\n  ' + [...new Set(logs)].slice(0, 30).join('\n  '));
+  await context.close().catch(() => {});
+  await fake.close();
+  rmSync(profileDir, { recursive: true, force: true });
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length} of ${results.length} checks passed.`);
+process.exit(failed.length ? 1 : 0);

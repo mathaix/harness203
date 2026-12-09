@@ -1,0 +1,29 @@
+node_modules/
+
+# Built by `npm run build` from ./static and ./src
+extension/
+dist/
+
+.DS_Store
+
+# Benchmark runs: npm run bench
+bench/results/
+
+# Written by build.mjs from ./tools
+src/generated/
+
+# Working notes and planning documents: kept on disk, not published
+COORD.md
+COORD-AGENTS.md
+briefs/
+compile/
+pulse/
+docs/audience-and-outreach.md
+docs/outreach-message-review.md
+docs/outreach-messages.md
+docs/product-and-marketplace-strategy.md
+
+# Local AI agent tooling
+.agents/
+.codex/
+.impeccable/config.local.json

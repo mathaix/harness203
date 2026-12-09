@@ -1,0 +1,31 @@
+{
+  "sdk": 1,
+  "name": "save_images",
+  "label": "Save pictures",
+  "description": "Save pictures from the page to the user's Downloads folder. The user is asked first. With no selector it saves every picture showing that is 150 pixels or more; scroll first if the page loads more as it scrolls. It can resize and convert them on the way.",
+  "parameters": {
+    "selector": {
+      "type": "string",
+      "description": "Optional. A CSS selector for the pictures, or for what holds them."
+    },
+    "folder": {
+      "type": "string",
+      "description": "Optional. A name for the folder inside Downloads/harness203. Default: the site's name."
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "jpeg",
+        "png",
+        "webp"
+      ],
+      "description": "Optional. Convert to this format."
+    },
+    "max_width": {
+      "type": "number",
+      "description": "Optional. Make wider pictures this many pixels wide."
+    }
+  },
+  "required": [],
+  "permission": "downloads"
+}

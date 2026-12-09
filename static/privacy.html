@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Privacy Policy — Harness203</title>
+    <link rel="stylesheet" href="panel.css" />
+    <style>
+      body { display: block; height: auto; min-height: 100%; padding: 32px 20px 64px; }
+      .legal-doc { max-width: 720px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; box-shadow: var(--shadow-sm); }
+      .legal-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+      .legal-head img { width: 32px; height: 32px; border-radius: 8px; }
+      .legal-head h1 { margin: 0; font: 700 22px/1.2 var(--display); }
+      .legal-head small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+      .legal-doc h2 { margin: 22px 0 8px; font: 700 15px/1.3 var(--display); color: var(--text); }
+      .legal-doc p, .legal-doc li { color: var(--muted); line-height: 1.65; }
+      .legal-doc p { margin: 0 0 10px; }
+      .legal-doc ul { margin: 0 0 12px; padding-left: 20px; }
+      .legal-doc li { margin-bottom: 5px; }
+      .legal-doc b, .legal-doc strong { color: var(--text); }
+      .legal-doc a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+      .legal-foot { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main class="legal-doc">
+      <div class="legal-head">
+        <img src="icons/128.png" alt="" width="32" height="32" />
+        <div>
+          <h1>Privacy Policy</h1>
+          <small>Harness203 · Last Updated: December 9, 2026</small>
+        </div>
+      </div>
+
+      <p>This Privacy Policy describes how the <strong>Harness203</strong> Google Chrome extension ("Harness203" or the "Extension") handles information when you use it.</p>
+
+      <p>Harness203 is developed and provided by <strong>Claramap LLC</strong> ("Claramap", "we", "us"), <a href="https://claramap.com" target="_blank" rel="noreferrer noopener">claramap.com</a>.</p>
+
+      <h2>1. No Server Collection or Telemetry</h2>
+      <p>Harness203 runs locally inside your browser. We do not operate backend servers, and we do not collect, track, sell, or transmit your personal data, browsing history, usage analytics, or API keys to us.</p>
+
+      <h2>2. Information Stored Locally on Your Device</h2>
+      <p>All extension data is stored locally on your device using Chrome’s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
+      <ul>
+        <li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists, and API keys you enter.</li>
+        <li><strong>Tool servers &amp; destinations:</strong> MCP server URLs/tokens and table webhook URLs/headers you configure.</li>
+        <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
+        <li><strong>Memory, routines &amp; skills:</strong> Notes you or the model save, recorded routines, and added <code>SKILL.md</code> files.</li>
+        <li><strong>History &amp; traces:</strong> Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.</li>
+      </ul>
+      <p>Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.</p>
+
+      <h2>3. Data Sent Directly to Third-Party Services You Choose</h2>
+      <p>Harness203 sends data off your device <strong>only</strong> to services that you explicitly configure:</p>
+      <ul>
+        <li><strong>AI Model Providers</strong> (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when <code>/look</code> is used and enabled.</li>
+        <li><strong>MCP Tool Servers:</strong> Receive only the tool arguments needed for calls you approve.</li>
+        <li><strong>Webhook Destinations:</strong> Receive extracted table rows and source page metadata only when you click <strong>Send</strong> on a table.</li>
+      </ul>
+      <p>Your use of any third-party provider, tool server, or destination is governed by that service’s own privacy policy and terms of service.</p>
+
+      <h2>4. Chrome Permissions</h2>
+      <ul>
+        <li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
+        <li><code>storage</code> — saves your local settings, keys, routines, skills, memory, history, and traces on your device.</li>
+        <li><code>scripting</code> &amp; <code>&lt;all_urls&gt;</code> — reads and edits the active page when you ask, enables area selection, and records routines when started by you.</li>
+        <li><code>downloads</code> — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.</li>
+      </ul>
+
+      <h2>5. Your Controls and Data Deletion</h2>
+      <ul>
+        <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in Settings.</li>
+        <li>Delete individual notes, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
+        <li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>
+      </ul>
+
+      <h2>6. Changes and Contact</h2>
+      <p>We may update this Privacy Policy by posting a revised version in the repository. Questions can be raised via <a href="https://github.com/mathaix/harness203/issues" target="_blank" rel="noreferrer noopener">GitHub Issues</a> or by email at <a href="mailto:mmathew@claramap.com">mmathew@claramap.com</a>.</p>
+
+      <div class="legal-foot">
+        Also see: <a href="terms.html">Terms of Service</a> ·
+        Structure adapted from the <a href="https://github.com/basecamp/policies" target="_blank" rel="noreferrer noopener">Basecamp open-source policies</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer noopener">CC BY 4.0</a>).
+      </div>
+    </main>
+  </body>
+</html>

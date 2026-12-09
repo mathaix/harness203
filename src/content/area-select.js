@@ -1,0 +1,302 @@
+// Selecting an area: drag a box around part of the page, then ask about it or use a skill.
+import { SKIP, isOwn, kindOf, outline, ref, sayingOf, send, shown } from './dom.js';
+import { layer, ui } from './ui.js';
+import { glow } from '../glow.js';
+import { h } from '../lib.js';
+
+export let areaSelect = null;
+
+function pick(rect) {
+  const out = [];
+  const overlap = (r) => {
+    const w = Math.min(r.right, rect.right) - Math.max(r.left, rect.left);
+    const ht = Math.min(r.bottom, rect.bottom) - Math.max(r.top, rect.top);
+    return w > 0 && ht > 0 ? w * ht : 0;
+  };
+  (function visit(el) {
+    for (const c of el.children) {
+      if (out.length >= 40) return;
+      if (SKIP.has(c.tagName) || !shown(c)) continue;
+      const r = c.getBoundingClientRect();
+      const area = r.width * r.height;
+      const inside = area ? overlap(r) : 0;
+      if (area && inside / area >= 0.6) out.push(c);
+      else if (inside > 0 || !area) visit(c);
+    }
+  })(document.body);
+  if (!out.length) {
+    const el = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    if (el && !isOwn(el) && el !== document.documentElement) out.push(el);
+  }
+  return out;
+}
+
+// The words inside the box itself, line by line. The elements picked above are whole parts of
+// the page and often reach well outside what was drawn; this is what the user actually circled.
+export function wordsIn(rect, limit = 3000) {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const inside = (r) => r.width > 0 && r.height > 0 && (r.left + r.right) / 2 >= rect.left && (r.left + r.right) / 2 <= rect.right && (r.top + r.bottom) / 2 >= rect.top && (r.top + r.bottom) / 2 <= rect.bottom;
+  const lines = [];
+  let size = 0;
+  for (let node = walker.nextNode(); node && size < limit; node = walker.nextNode()) {
+    const text = node.nodeValue.replace(/\s+/g, ' ').trim();
+    const host = node.parentElement;
+    if (!text || !host || SKIP.has(host.tagName) || isOwn(host) || !shown(host)) continue;
+    range.selectNodeContents(node);
+    // A long paragraph is many line boxes: it counts when most of them sit in the box.
+    const boxes = [...range.getClientRects()];
+    if (!boxes.length || boxes.filter(inside).length * 2 < boxes.length) continue;
+    lines.push(text);
+    size += text.length;
+  }
+  return lines.join('\n').slice(0, limit);
+}
+
+function labelFor(els) {
+  if (els.length > 1) return `${els.length} items`;
+  const says = sayingOf(els[0]);
+  if (says) return `“${says}”`;
+  const kind = kindOf(els[0]);
+  return kind ? kind[0].toUpperCase() + kind.slice(1) : 'Selected area';
+}
+
+export function clearAreaSelect() {
+  areaSelect?.cleanup();
+  areaSelect = null;
+  layer().replaceChildren();
+}
+
+export function mark(els) {
+  const marks = els.map((el) => {
+    const node = h('div', { class: 'mark' });
+    return { el, node };
+  });
+  layer().append(...marks.map((m) => m.node));
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    // Batch all layout reads before style writes to avoid layout thrashing.
+    const rects = marks.map(({ el }) => el.getBoundingClientRect());
+    for (let i = 0; i < marks.length; i++) {
+      const r = rects[i];
+      Object.assign(marks[i].node.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
+    }
+  };
+  const schedule = () => {
+    if (!raf) raf = requestAnimationFrame(sync);
+  };
+  sync();
+  addEventListener('scroll', schedule, { capture: true, passive: true });
+  addEventListener('resize', schedule, { passive: true });
+  return () => {
+    if (raf) cancelAnimationFrame(raf);
+    removeEventListener('scroll', schedule, true);
+    removeEventListener('resize', schedule);
+    for (const { node } of marks) node.remove();
+  };
+}
+
+// `skills` are the switched-on agent skills, handed over by the panel: [{ name, title, servers }].
+export function startAreaSelect(skills = []) {
+  clearAreaSelect();
+  const box = h('div', { class: 'box', hidden: '' });
+  const veil = h(
+    'div',
+    { class: 'veil' },
+    h('div', { class: 'hint', role: 'status', 'aria-live': 'polite' }, h('b', { text: 'Drag a box' }), ' around the part you mean', h('span', { text: 'Esc to cancel' })),
+    box,
+  );
+  layer().append(veil);
+
+  let start = null;
+  let dragRaf = 0;
+  let pendingRect = null;
+  const flushDrag = () => {
+    dragRaf = 0;
+    if (!pendingRect) return;
+    const r = pendingRect;
+    pendingRect = null;
+    box.hidden = false;
+    Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  };
+  const cancelDrag = () => {
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+    }
+    pendingRect = null;
+    start = null;
+    box.hidden = true;
+  };
+  const rectOf = (e) => {
+    const x1 = Math.min(start.x, e.clientX), y1 = Math.min(start.y, e.clientY);
+    const x2 = Math.max(start.x, e.clientX), y2 = Math.max(start.y, e.clientY);
+    return { left: x1, top: y1, right: x2, bottom: y2, width: x2 - x1, height: y2 - y1 };
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      if (areaSelect?.closeMenu?.()) return; // Escape closes an open Skills menu first
+      clearAreaSelect();
+    }
+  };
+  addEventListener('keydown', onKey, true);
+  areaSelect = {
+    cleanup: () => {
+      cancelDrag();
+      removeEventListener('keydown', onKey, true);
+    },
+  };
+
+  veil.addEventListener('pointerdown', (e) => {
+    if (start) return;
+    e.preventDefault();
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    try { veil.setPointerCapture(e.pointerId); } catch {}
+  });
+  veil.addEventListener('pointermove', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    pendingRect = rectOf(e);
+    if (!dragRaf) dragRaf = requestAnimationFrame(flushDrag);
+  });
+  veil.addEventListener('pointercancel', (e) => {
+    if (start && e.pointerId === start.id) cancelDrag();
+  });
+  veil.addEventListener('lostpointercapture', () => {
+    if (start) cancelDrag();
+  });
+  veil.addEventListener('pointerup', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    if (dragRaf) {
+      cancelAnimationFrame(dragRaf);
+      dragRaf = 0;
+    }
+    pendingRect = null;
+    let r = rectOf(e);
+    if (r.width < 8 || r.height < 8) r = { left: e.clientX - 1, top: e.clientY - 1, right: e.clientX + 1, bottom: e.clientY + 1, width: 2, height: 2 };
+    start = null;
+    veil.remove();
+    const els = pick(r);
+    if (!els.length) return clearAreaSelect();
+    openBubble(els, r, onKey, Array.isArray(skills) ? skills : []);
+  });
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function svgIcon(d) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+function openBubble(els, rect, onKey, skills) {
+  const stopMarks = mark(els);
+  areaSelect = {
+    cleanup: () => {
+      stopMarks();
+      removeEventListener('keydown', onKey, true);
+    },
+  };
+
+  const input = h('textarea', { rows: 2, 'aria-label': 'Ask about this area', placeholder: 'Ask about this area…' });
+  const askBtn = h('button', { type: 'button', class: 'ask', 'aria-label': 'Send', title: 'Send (Enter)' }, svgIcon('M12 19V5M5.5 11.5L12 5l6.5 6.5'));
+  const attachBtn = h('button', { type: 'button', class: 'attach', title: 'Attach this selection to the chat so you can pick more' }, svgIcon('M12 5v14M5 12h14'), 'Add to chat');
+  const cancelBtn = h('button', { type: 'button', class: 'x', 'aria-label': 'Cancel', title: 'Cancel (Esc)' }, svgIcon('M6 6l12 12M18 6L6 18'));
+  // Skills ▾ runs one of the user's agent skills on the selection. No skills, no button.
+  const skillsBtn = skills.length ? h('button', { type: 'button', class: 'skills', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Use a skill on this selection' }, 'Skills ▾') : null;
+  const items = skills.map((s) =>
+    h('button', { type: 'button', role: 'menuitem', 'data-skill': String(s.name) }, String(s.title), s.servers?.length ? h('small', { text: ` → ${s.servers.join(', ')}` }) : null),
+  );
+  const menu = h('div', { class: 'menu', role: 'menu', hidden: '' }, ...items);
+  const head = h('div', { class: 'head' }, h('div', { class: 'what', text: labelFor(els) }), cancelBtn);
+  const row = h('div', { class: 'row' }, skillsBtn, attachBtn, h('span', { class: 'grow' }), askBtn);
+  const bubble = h('div', { class: 'bubble glow sheen' }, head, input, row, menu);
+
+  const left = Math.min(Math.max(rect.left, 10), Math.max(innerWidth - 350, 10));
+  const below = rect.bottom + 12;
+  const top = below + 170 < innerHeight ? below : Math.max(rect.top - 170, 10);
+  Object.assign(bubble.style, { left: left + 'px', top: top + 'px' });
+  layer().append(bubble);
+  const clampBubble = () => {
+    const r = bubble.getBoundingClientRect();
+    const maxTop = Math.max(10, innerHeight - r.height - 10);
+    const maxLeft = Math.max(10, innerWidth - r.width - 10);
+    if (r.bottom > innerHeight - 10) bubble.style.top = maxTop + 'px';
+    if (r.right > innerWidth - 10) bubble.style.left = maxLeft + 'px';
+  };
+  clampBubble();
+  glow(ui());
+  setTimeout(() => input.focus(), 0);
+  if (!CSS.supports('field-sizing', 'content')) {
+    input.addEventListener('input', () => {
+      input.style.height = 'auto';
+      input.style.height = `${Math.min(input.scrollHeight, 140)}px`;
+    });
+  }
+
+  const selection = () => ({
+    label: labelFor(els),
+    words: wordsIn(rect),
+    items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
+  });
+
+  const ask = () => {
+    const prompt = input.value.trim();
+    bubble.remove();
+    send({ type: 'areaSelect:done', action: prompt ? 'ask' : 'attach', prompt, selection: selection() });
+  };
+
+  const openMenu = (open) => {
+    menu.hidden = !open;
+    skillsBtn?.setAttribute('aria-expanded', String(open));
+    if (open) {
+      clampBubble();
+      items[0]?.focus();
+    }
+  };
+  areaSelect.closeMenu = () => {
+    if (menu.hidden) return false;
+    openMenu(false);
+    skillsBtn.focus();
+    return true;
+  };
+  // The box sits in the page's DOM, so the page can reach it and fire synthetic events.
+  // Only a real click or key press from the user may act; isTrusted is false for script-made events.
+  const real = (fn) => (e) => e.isTrusted && fn(e);
+  skillsBtn?.addEventListener('click', real(() => openMenu(menu.hidden)));
+  menu.addEventListener('keydown', (e) => {
+    const at = items.indexOf(e.target);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    }
+  });
+  items.forEach((item, i) =>
+    item.addEventListener('click', real(() => {
+      const prompt = input.value.trim();
+      bubble.remove();
+      send({ type: 'areaSelect:done', action: 'skill', skill: skills[i].name, prompt, selection: selection() });
+    })),
+  );
+
+  const attach = () => {
+    const prompt = input.value.trim();
+    bubble.remove();
+    send({ type: 'areaSelect:done', action: 'attach', prompt, selection: selection() });
+  };
+
+  askBtn.addEventListener('click', real(ask));
+  attachBtn.addEventListener('click', real(attach));
+  cancelBtn.addEventListener('click', real(clearAreaSelect));
+  input.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    ask();
+  });
+}

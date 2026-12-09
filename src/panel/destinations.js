@@ -1,0 +1,92 @@
+// Destinations: places an extracted table can be sent, set up by the user.
+// A destination is { id, name, url, headers, format }. Sending is a plain
+// HTTPS POST of JSON, so it works with a webhook, an automation service, your
+// own server, or a database that has a REST API.
+//
+// Only a click in the panel sends data. The model has no tool for it, so a
+// page that manages to steer the model still cannot ship data anywhere.
+
+export const FORMATS = {
+  batch: 'One JSON object with all rows (webhooks, automation tools)',
+  rows: 'A JSON array of rows (database REST APIs)',
+};
+
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+const PRIVATE_NET =
+  /^(localhost|127\.0\.0\.1|\[::1\]|.*\.local|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/i;
+
+// "Name: value" on each line.
+function parseHeaders(text) {
+  const out = {};
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const i = line.indexOf(':');
+    const name = i > 0 ? line.slice(0, i).trim() : '';
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) throw new Error(`This header line is not in the form "Name: value": ${line.slice(0, 60)}`);
+    out[name] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
+export function checkDestination(dest) {
+  let url;
+  try {
+    url = new URL(dest.url);
+  } catch {
+    throw new Error('The destination address is not a valid URL.');
+  }
+  // Rows and secrets must not travel in the clear, except to this machine.
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL.test(url.hostname)))
+    throw new Error('A destination must use https. Plain http is allowed only for localhost.');
+  parseHeaders(dest.headers);
+  return url;
+}
+
+export function checkServerUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('The tool server address is not a valid URL.');
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && PRIVATE_NET.test(url.hostname)))
+    throw new Error('A tool server must use https. Plain http is allowed only on localhost or a local network.');
+  return url;
+}
+
+export function buildPayload(dest, table, source) {
+  const rows = table.rows.map((r) => Object.fromEntries(table.columns.map((c, i) => [c, r[i] ?? ''])));
+  if (dest.format === 'rows') return rows;
+  let site = '';
+  try {
+    site = new URL(source?.url).hostname;
+  } catch {}
+  return {
+    source: { url: source?.url ?? '', title: source?.title ?? '', site },
+    collected_at: new Date().toISOString(),
+    columns: table.columns,
+    count: rows.length,
+    rows,
+  };
+}
+
+export async function sendTable(dest, table, source) {
+  checkDestination(dest);
+  let res;
+  try {
+    res = await fetch(dest.url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...parseHeaders(dest.headers) },
+      body: JSON.stringify(buildPayload(dest, table, source)),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    throw new Error(`Could not reach ${dest.name}: ${e?.message || e}`, { cause: e });
+  }
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+    throw new Error(`${dest.name} answered ${res.status}${detail ? ': ' + detail : ''}`);
+  }
+  return table.rows.length;
+}

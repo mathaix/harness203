@@ -1,0 +1,16 @@
+{
+  "id": "mdn-summary",
+  "site": "developer.mozilla.org",
+  "url": "https://developer.mozilla.org/en-US/docs/Web/API/Document/querySelector",
+  "instruction": "Summarise this page in three bullet points.",
+  "expected_tools": [
+    "read_text"
+  ],
+  "checks": {
+    "answer_all": [
+      "first",
+      "selector",
+      "null"
+    ]
+  }
+}

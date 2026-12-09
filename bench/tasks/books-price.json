@@ -1,0 +1,14 @@
+{
+  "id": "books-price",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "What is the price of the book \"Sharp Objects\" on this page? Answer in one short sentence.",
+  "expected_tools": [
+    "search_page"
+  ],
+  "checks": {
+    "answer_all": [
+      "47\\.82"
+    ]
+  }
+}

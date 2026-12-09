@@ -8,7 +8,7 @@ What can go wrong when an AI model reads web pages and acts in your browser, wha
 
 Read this before you rely on Harness203 for anything that matters.
 Harness203 is provided "as is", with no warranty: see the
-[disclaimer](../README.md#licence-and-legal).
+[disclaimer](../README.md#credits-and-licence).
 
 ## The main risk
 

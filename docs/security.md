@@ -88,14 +88,14 @@ user has allowed" in [ARCHITECTURE.md](../ARCHITECTURE.md).
   - Anything the model adds to a page is scrubbed twice before it reaches the
     page, so hidden code or disguised triggers cannot run.
   - Even a picture or a styling rule can quietly send information to another
-    website in its address. Harness203 catches those hidden addresses—even when
-    disguised—and asks you before anything loads from another site.
+    website in its address. Harness203 catches those hidden addresses, even when
+    disguised, and asks you before anything loads from another site.
   - Saved pictures are fetched without your sign-in, so a page cannot trick
     Harness203 into using your logged-in session behind your back.
   - Tables you copy or download have spreadsheet formulas disarmed, so a
     website cannot slip an active formula into Excel or Google Sheets.
   - Your keys and settings are kept where web pages cannot read them, and
-    sending a table to another service only happens when you press **Send**—the
+    sending a table to another service only happens when you press **Send**: the
     model has no way to send data out on its own.
 - **Small, direct, and kept simple on purpose.** Harness203 uses no heavy
   interface frameworks and only a handful of outside libraries. Its panel is

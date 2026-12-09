@@ -62,7 +62,7 @@ close the terminal.
 ## 5. Connect a model
 
 Click the Harness203 icon. A panel opens at the side of the window. The first
-time, you will see a short **Terms & Privacy** summary—click **I agree & continue**
+time, you will see a short **Terms & Privacy** summary. Click **I agree & continue**,
 and Harness203 opens **Settings** so you can add a provider (the company or app
 that runs your model).
 

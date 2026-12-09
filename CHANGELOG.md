@@ -2,7 +2,7 @@
 
 Notable changes to Harness203. Versions follow the `version` in `static/manifest.json`.
 
-## 0.1.0 — first public release
+## 0.1.0: first public release
 
 The first version published as open source, under the Apache License 2.0.
 

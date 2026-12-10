@@ -282,6 +282,13 @@ export function startFakeServer() {
       if (step === 0) return call('upload_file', { target: '#cross-upload', frame: fid });
       return { text: 'Done: upload cross.' };
     }
+    if (user.includes('meta-brief-check')) {
+      if (step === 0) return call('read_text', {});
+      const hasMeta = user.includes('Metadata:') && user.includes('price 29 USD') && user.includes('rating 4.9/5');
+      const noCookie = !lastResult.includes('COOKIE-WALL-NOISE');
+      const hasMain = lastResult.includes('Main product review copy');
+      return { text: `Done: meta=${hasMeta}|noCookie=${noCookie}|hasMain=${hasMain}` };
+    }
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
@@ -360,6 +367,19 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/meta-page.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head>
+        <title>Widget Pro</title>
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Widget Pro","offers":{"price":"29","priceCurrency":"USD","availability":"https://schema.org/InStock"},"aggregateRating":{"ratingValue":4.9,"bestRating":5,"reviewCount":88}}</script>
+      </head><body>
+        <div class="cookie-banner">COOKIE-WALL-NOISE: Accept all tracking cookies before continuing.</div>
+        <main>
+          <h1>Widget Pro</h1>
+          <p>Main product review copy explaining why this widget works reliably for everyday tasks, with plenty of detail so main content easily clears the two-hundred-character threshold on its own without needing the cookie banner.</p>
+        </main>
+      </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/same-frame.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

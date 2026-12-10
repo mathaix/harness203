@@ -1466,6 +1466,28 @@ try {
 
   await advPanel.close();
   await adv.close();
+
+  // Bounded JSON-LD metadata appears in [Page brief] and cookie-banner boilerplate is excluded from read_text.
+  const meta = await context.newPage();
+  await meta.goto(`${fake.origin}/meta-page.html`, { waitUntil: 'domcontentloaded' });
+  const metaTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/meta-page.html`);
+  const metaPanel = await context.newPage();
+  watch(metaPanel, 'panel');
+  await metaPanel.goto(`chrome-extension://${extId}/panel.html?tab=${metaTabId}`);
+  await metaPanel.waitForSelector('#input');
+  await metaPanel.fill('#input', 'meta-brief-check');
+  await metaPanel.press('#input', 'Enter');
+  const metaReply = (await until(async () => {
+    const t = await metaPanel.locator('.msg.assistant').last().innerText().catch(() => '');
+    return t.includes('Done: meta=') && !(await metaPanel.evaluate(() => document.body.classList.contains('busy'))) && t;
+  }, 15000)) || '';
+  check(
+    'page brief includes bounded JSON-LD metadata and read_text excludes cookie-banner boilerplate',
+    metaReply.includes('meta=true|noCookie=true|hasMain=true'),
+    metaReply,
+  );
+  await metaPanel.close();
+  await meta.close();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

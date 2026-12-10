@@ -9,8 +9,35 @@ const BLOCK =
 const ACT =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,[contenteditable=""],[contenteditable="true"],' +
   '[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[role=searchbox]';
-// Menus, sidebars and footers: on the page, but not what it is about.
-const AROUND = 'nav,aside,footer,[role=navigation],[role=complementary],[role=contentinfo],[role=banner],body>header';
+// Menus, sidebars, footers, cookie banners, breadcrumbs, share bars and skip-links:
+// on the page, but not what it is about. Intentionally excludes generic dialogs/modals
+// so user-opened overlays remain readable.
+export const AROUND = [
+  'nav',
+  'aside',
+  'footer',
+  '[role=navigation]',
+  '[role=complementary]',
+  '[role=contentinfo]',
+  '[role=banner]',
+  'body>header',
+  '[aria-label*="cookie" i]',
+  '[aria-label*="consent" i]',
+  '[aria-label="breadcrumb" i]',
+  '#onetrust-banner-sdk',
+  '#CybotCookiebotDialog',
+  '.cookie-banner',
+  '.cookie-consent',
+  '.cookie-notice',
+  '.breadcrumb',
+  '.breadcrumbs',
+  '.social-share',
+  '.share-buttons',
+  '.skip-link',
+  '.skip-to-content',
+  '#sidebar',
+  '.sidebar',
+].join(',');
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
 
 const isBlock = (el) => el.matches(BLOCK) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
@@ -421,6 +448,154 @@ export function listOf(lists, el) {
   return null;
 }
 
+// ───────────────────────── structured metadata (JSON-LD & OpenGraph) ─────────────────────────
+// Compact, bounded extraction of high-signal structured facts (price, rating, author,
+// publish date, event time, recipe timing) so the model can answer common questions
+// directly from [Page brief] without an extra round trip.
+
+const tameMeta = (s, n = 80) => clip(String(s ?? '').replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim(), n);
+
+const typeNamesOf = (obj) => {
+  const t = obj?.['@type'];
+  return (Array.isArray(t) ? t : t ? [t] : []).map((x) => String(x).replace(/^https?:\/\/schema\.org\//i, ''));
+};
+
+const nameText = (v) => {
+  if (!v) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return v.map(nameText).filter(Boolean).slice(0, 2).join(', ');
+  if (typeof v === 'object') return v.name || v.title || '';
+  return '';
+};
+
+const shortDate = (v) => {
+  const s = String(v ?? '').trim();
+  const iso = s.match(/^\d{4}-\d{2}-\d{2}/);
+  return iso ? iso[0] : s.slice(0, 24);
+};
+
+const shortAvail = (v) => String(v ?? '').replace(/^https?:\/\/schema\.org\//i, '').trim();
+
+function flattenJsonLd(raw) {
+  const out = [];
+  const visit = (node) => {
+    if (!node || typeof node !== 'object' || out.length >= 40) return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (Array.isArray(node['@graph'])) visit(node['@graph']);
+    if (node['@type']) out.push(node);
+  };
+  visit(raw);
+  return out;
+}
+
+export function parsePageMetadata({ jsonLdScripts = [], metaTags = [] } = {}) {
+  const parts = [];
+  const add = (s) => {
+    const clean = tameMeta(s, 90);
+    if (clean && !parts.includes(clean)) parts.push(clean);
+  };
+
+  const nodes = [];
+  for (const raw of jsonLdScripts.slice(0, 8)) {
+    const text = String(raw ?? '').trim();
+    if (!text || text.length > 100_000) continue;
+    try {
+      nodes.push(...flattenJsonLd(JSON.parse(text)));
+    } catch {}
+  }
+
+  let hasPrice = false;
+  let hasAuthor = false;
+  let hasDate = false;
+
+  for (const obj of nodes) {
+    const types = typeNamesOf(obj);
+    if (types.some((t) => /^(Product|SoftwareApplication|MobileApplication|WebApplication)$/i.test(t))) {
+      const brand = tameMeta(nameText(obj.brand), 40);
+      const name = tameMeta(obj.name, 60);
+      if (name) add(brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name);
+      const offer = Array.isArray(obj.offers) ? obj.offers[0] : obj.offers;
+      const price = offer?.price ?? offer?.lowPrice;
+      const cur = offer?.priceCurrency ? ` ${offer.priceCurrency}` : '';
+      if (price != null && String(price).trim() !== '') {
+        add(`price ${price}${cur}`);
+        hasPrice = true;
+      }
+      const avail = shortAvail(offer?.availability);
+      if (avail) add(avail);
+      const agg = obj.aggregateRating;
+      if (agg?.ratingValue != null) {
+        const count = agg.reviewCount ?? agg.ratingCount;
+        add(`rating ${agg.ratingValue}${agg.bestRating ? `/${agg.bestRating}` : ''}${count ? ` (${count})` : ''}`);
+      }
+      break;
+    }
+    if (types.some((t) => /^(Article|NewsArticle|BlogPosting|TechArticle|Report)$/i.test(t))) {
+      const author = tameMeta(nameText(obj.author), 50);
+      if (author) {
+        add(`by ${author}`);
+        hasAuthor = true;
+      }
+      if (obj.datePublished) {
+        add(`published ${shortDate(obj.datePublished)}`);
+        hasDate = true;
+      }
+      if (obj.dateModified && shortDate(obj.dateModified) !== shortDate(obj.datePublished)) {
+        add(`updated ${shortDate(obj.dateModified)}`);
+      }
+      break;
+    }
+    if (types.some((t) => /^Recipe$/i.test(t))) {
+      if (obj.totalTime || obj.prepTime || obj.cookTime) {
+        add(`time ${obj.totalTime || [obj.prepTime, obj.cookTime].filter(Boolean).join(' + ')}`);
+      }
+      if (obj.recipeYield) add(`yield ${nameText(obj.recipeYield)}`);
+      if (obj.aggregateRating?.ratingValue != null) add(`rating ${obj.aggregateRating.ratingValue}`);
+      break;
+    }
+    if (types.some((t) => /^Event$/i.test(t))) {
+      if (obj.startDate) {
+        add(`starts ${shortDate(obj.startDate)}`);
+        hasDate = true;
+      }
+      const loc = tameMeta(nameText(obj.location), 50);
+      if (loc) add(`at ${loc}`);
+      break;
+    }
+  }
+
+  // Fill any missing high-signal facts from OpenGraph / standard meta tags.
+  const metaMap = new Map();
+  for (const m of metaTags) {
+    const key = String(m?.key ?? '').toLowerCase().trim();
+    const val = String(m?.value ?? '').trim();
+    if (key && val && !metaMap.has(key)) metaMap.set(key, val);
+  }
+  if (!hasPrice && metaMap.has('product:price:amount')) {
+    const cur = metaMap.get('product:price:currency');
+    add(`price ${metaMap.get('product:price:amount')}${cur ? ` ${cur}` : ''}`);
+  }
+  if (!hasAuthor && metaMap.has('author')) add(`by ${metaMap.get('author')}`);
+  if (!hasDate && (metaMap.has('article:published_time') || metaMap.has('date'))) {
+    add(`published ${shortDate(metaMap.get('article:published_time') || metaMap.get('date'))}`);
+  }
+
+  if (!parts.length) return '';
+  return clip(parts.join(' · '), 240);
+}
+
+export function pageMetadata(doc = document) {
+  const jsonLdScripts = [...doc.querySelectorAll('script[type="application/ld+json"]')].slice(0, 8).map((s) => s.textContent || '');
+  const metaTags = [...doc.querySelectorAll('meta[name], meta[property]')].map((m) => ({
+    key: m.getAttribute('property') || m.getAttribute('name') || '',
+    value: m.getAttribute('content') || '',
+  }));
+  return parsePageMetadata({ jsonLdScripts, metaTags });
+}
+
 // ───────────────────────── the brief ─────────────────────────
 // A few lines about the page, sent with the user's message, so the model can often go
 // straight to the right tool without a first call to find its bearings.
@@ -433,6 +608,8 @@ export function briefAndOffer(limit = 1500) {
   const { heads, chars, acts } = asMap(entries);
   const lists = findLists();
   const lines = [`${chars} characters of text; ${acts} things that can be clicked or typed into.`];
+  const meta = pageMetadata();
+  if (meta) lines.push(`Metadata: ${meta}`);
   const video = queryAllDeep(document, 'video').find((v) => shown(v) && v.getBoundingClientRect().width >= 200);
   if (video && Number.isFinite(video.duration)) lines.push(`Video: ${Math.round(video.duration)} seconds long, now at ${Math.round(video.currentTime)}${video.paused ? ', paused' : ''}. The video tool reads and moves it.`);
   const top = heads.filter((h) => h.e.level <= 3).slice(0, 14);

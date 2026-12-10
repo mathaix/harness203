@@ -557,9 +557,16 @@ real side panels on two tabs.
 `src/content/pageindex.js` walks the page once per call and builds a flat list
 of entries in page order: blocks of text (heading, paragraph, list item, table
 row, code) and things that can be acted on (by role and name). Each entry
-knows its element, the heading it sits under, and whether it is in a menu,
-sidebar or footer. The walk goes into shadow roots, open and closed, and skips
-whatever is not showing.
+knows its element, the heading it sits under, and whether it is in page chrome
+(menus, sidebars, footers, cookie/consent banners, breadcrumbs, share bars or
+skip-links — never hiding generic dialogs/modals). The walk goes into shadow
+roots, open and closed, and skips whatever is not showing. When a page carries
+Schema.org JSON-LD or OpenGraph metadata (such as product price, rating,
+author or publish date), `briefAndOffer` includes one compact, bracket-cleaned
+`Metadata:` line in `[Page brief]`. When `extract` reads `@src` from a
+lazy-loaded `<img>` whose `src` is empty or a placeholder `data:image/` URI, it
+falls back to `data-src` / `data-lazy-src` / `data-original` or the largest
+`srcset` candidate.
 
 The index never leaves the page. `search_page`, `read_text`, `page_map` and the
 default view of `read_page` are queries on it, so the model is sent only the

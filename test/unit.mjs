@@ -12,6 +12,8 @@ import { checkTools, free, routineSites, skillPrint, toolsPrint } from '../src/p
 import { state } from '../src/panel/state.js';
 import { clearTabFrames, crossOriginFrames, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, prefixFrameRefs, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
+import { AROUND, parsePageMetadata } from '../src/content/pageindex.js';
+import { resolveLazySrc } from '../src/content/tools.js';
 import { buildSkill, MAX_SKILL_VERSIONS, parseSkill, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
 import { buildPayload, checkDestination, checkServerUrl } from '../src/panel/destinations.js';
 import { INLINE, tableCells } from '../src/panel/dom.js';
@@ -576,4 +578,72 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
   );
   await wrapped.execute('id1', {});
   assert.deepEqual(seen, [{ risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', kind: 'tool', ask: 'Allow demo?' }]);
+});
+
+
+test('boilerplate chrome filter, bounded JSON-LD/OG page metadata, and lazy-image src fallback', () => {
+  // AROUND excludes cookie banners, breadcrumbs, share bars and sidebars, but never generic dialogs/modals.
+  assert.ok(AROUND.includes('#onetrust-banner-sdk'));
+  assert.ok(AROUND.includes('.cookie-banner'));
+  assert.ok(AROUND.includes('.breadcrumb'));
+  assert.equal(/\[role=dialog\]|\.modal\b/i.test(AROUND), false);
+
+  // Empty page produces zero extra metadata tokens.
+  assert.equal(parsePageMetadata({ jsonLdScripts: [], metaTags: [] }), '');
+
+  // Product JSON-LD inside @graph extracts concise price, availability, and rating with brackets tamed.
+  const prod = parsePageMetadata({
+    jsonLdScripts: [
+      JSON.stringify({
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'Product',
+            name: 'Widget [Page] Pro',
+            brand: { '@type': 'Brand', name: 'Acme' },
+            offers: { price: '29', priceCurrency: 'USD', availability: 'https://schema.org/InStock' },
+            aggregateRating: { ratingValue: 4.8, bestRating: 5, reviewCount: 142 },
+          },
+        ],
+      }),
+    ],
+  });
+  assert.ok(prod.includes('Acme Widget (Page) Pro') || prod.includes('Acme Widget Page Pro'), prod);
+  assert.equal(/[[\]]/.test(prod), false, prod);
+  assert.ok(prod.includes('price 29 USD') && prod.includes('InStock') && prod.includes('rating 4.8/5 (142)'), prod);
+  assert.ok(prod.length <= 240);
+
+  // OpenGraph / meta fallback when JSON-LD is absent or malformed.
+  const og = parsePageMetadata({
+    jsonLdScripts: ['{not valid json'],
+    metaTags: [
+      { key: 'author', value: 'Jane Doe' },
+      { key: 'article:published_time', value: '2026-03-14T10:00:00Z' },
+    ],
+  });
+  assert.equal(og, 'by Jane Doe · published 2026-03-14');
+
+  // resolveLazySrc keeps normal src, falls back to data-src / highest-width srcset on placeholders,
+  // and handles Cloudinary comma-separated URLs.
+  const mkImg = (attrs) => ({
+    tagName: 'IMG',
+    src: attrs.src ?? '',
+    getAttribute: (k) => attrs[k] ?? null,
+  });
+  assert.equal(resolveLazySrc(mkImg({ src: 'https://shop.example/a.jpg' }), 'https://shop.example/'), 'https://shop.example/a.jpg');
+  assert.equal(
+    resolveLazySrc(mkImg({ src: 'data:image/gif;base64,R0lGODlhAQAB', 'data-src': '/img/real.webp' }), 'https://shop.example/p/1'),
+    'https://shop.example/img/real.webp',
+  );
+  assert.equal(
+    resolveLazySrc(
+      mkImg({
+        src: 'data:image/svg+xml,<svg/>',
+        'data-srcset': 'https://cdn.example/c_fill,w_400/p.jpg 400w, https://cdn.example/c_fill,w_900/p.jpg 900w',
+      }),
+      'https://shop.example/',
+    ),
+    'https://cdn.example/c_fill,w_900/p.jpg',
+  );
+  assert.equal(resolveLazySrc(mkImg({ src: '', 'data-src': 'javascript:alert(1)' }), 'https://shop.example/'), '');
 });

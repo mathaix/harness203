@@ -28,6 +28,43 @@ function scrollerOf(el) {
   return pageScroller(doc);
 }
 
+// Resolve lazy-loaded image URLs when <img src> is empty or a placeholder data:image/ URI.
+export function resolveLazySrc(el, baseURI = globalThis.document?.baseURI || '') {
+  const resolveUrl = (raw) => {
+    const s = String(raw ?? '').trim();
+    if (!s || /^javascript:/i.test(s) || /^data:image\//i.test(s)) return '';
+    try {
+      return baseURI ? new URL(s, baseURI).href : s;
+    } catch {
+      return s;
+    }
+  };
+  const direct = String(el?.src || el?.getAttribute?.('src') || '').trim();
+  if (direct && !/^data:image\//i.test(direct) && !/^javascript:/i.test(direct)) return direct;
+  for (const attr of ['data-src', 'data-lazy-src', 'data-original']) {
+    const found = resolveUrl(el?.getAttribute?.(attr));
+    if (found) return found;
+  }
+  const srcset = String(el?.getAttribute?.('data-srcset') || el?.getAttribute?.('srcset') || '').trim();
+  if (srcset) {
+    let bestUrl = '';
+    let bestScore = -1;
+    for (const part of srcset.split(/,\s+(?=\S)/)) {
+      const tokens = part.trim().split(/\s+/);
+      const url = resolveUrl(tokens[0]);
+      if (!url) continue;
+      const desc = tokens[1] || '';
+      const score = desc.endsWith('w') ? parseFloat(desc) || 0 : desc.endsWith('x') ? (parseFloat(desc) || 0) * 1000 : 0;
+      if (score >= bestScore) {
+        bestScore = score;
+        bestUrl = url;
+      }
+    }
+    if (bestUrl) return bestUrl;
+  }
+  return direct;
+}
+
 // A field is "selector", "selector@attribute", "@attribute", or "" for the row's own text.
 function fieldReader(spec) {
   const raw = String(spec ?? '').trim();
@@ -40,6 +77,7 @@ function fieldReader(spec) {
   return (row) => {
     const el = own ? row : queryDeep(row, sel);
     if (!el) return '';
+    if (attr === 'src' && el.tagName === 'IMG') return resolveLazySrc(el, el.ownerDocument?.baseURI || '');
     if (attr === 'href' || attr === 'src') return String(el[attr] || el.getAttribute(attr) || ''); // full address
     if (attr) return el.getAttribute(attr) ?? '';
     if (isField(el)) return el.value;

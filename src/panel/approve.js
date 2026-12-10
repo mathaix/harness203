@@ -11,7 +11,7 @@ import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
 import { allowServer, allowSkill, free, trustSite } from './grants.js';
 import { state } from './state.js';
-import { currentTab, page } from './tab.js';
+import { currentTab, frameInfo, page, resolveFrameTarget } from './tab.js';
 import { traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
@@ -31,21 +31,25 @@ const QUESTION = {
   server: (r) => `${r.risky ? 'This tool says it can change or delete things. ' : ''}Send this to ${r.tool}?`,
   tool: (r) => r.ask,
   load: (r) => `This change makes the page load from ${r.sites.map((s) => hostOf(s)).join(' and ')}. What is on this page could be sent there with it. Allow it?`,
-  act: ({ tool, params }, seen) => {
+  act: ({ tool, params, crossOriginFrame, frameSite }, seen) => {
     const what = seen?.text || 'something on this page';
     const why = RISK_SAYS[seen?.risk] ? RISK_SAYS[seen.risk] + ' ' : '';
-    if (tool === 'click') return `${why}Allow a click on ${what}?`;
-    if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}?`;
-    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}?`;
-    return `Allow this on the page: ${tool}?`;
+    const where = crossOriginFrame && frameSite ? ` (inside embedded frame on ${hostOf(frameSite)})` : '';
+    if (tool === 'click') return `${why}Allow a click on ${what}${where}?`;
+    if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}${where}?`;
+    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}${where}?`;
+    return `Allow this on the page: ${tool}${where}?`;
   },
 };
 
 // A click or typing is looked at first: what it is on, and whether it looks risky.
-async function look({ tool, params }) {
+async function look({ tool, params }, frameId) {
   const keys = tool === 'press_key';
   try {
-    return await page({ type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter });
+    return await page(
+      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter },
+      { frameId },
+    );
   } catch {
     return null;
   }
@@ -56,13 +60,20 @@ async function look({ tool, params }) {
 export async function approve(request) {
   const { kind } = request;
   const acting = kind === 'act';
-  const seen = acting ? await look(request) : null;
-  const site = acting ? siteOf((await currentTab().catch(() => null))?.url) : '';
-  if (await free(kind, request, seen, site)) return;
-  const ask = QUESTION[kind](request, seen);
+  const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
+  const frameId = routed.frameId;
+  const seen = acting ? await look({ tool: request.tool, params: routed.params }, frameId) : null;
+  const tab = acting ? await currentTab().catch(() => null) : null;
+  const topSite = acting ? siteOf(tab?.url) : '';
+  const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
+  const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
+  const site = acting ? (frameId ? frameSite : topSite) : '';
+  const req = acting ? { ...request, crossOriginFrame, frameSite } : request;
+  if (await free(kind, req, seen, site)) return;
+  const ask = QUESTION[kind](req, seen);
   // What a click or typing would act on is outlined on the page for as long as the question is open.
-  const pointed = acting && !!request.params?.target;
-  if (pointed) page({ type: 'point', target: request.params.target }).catch(() => {});
+  const pointed = acting && !!routed.params?.target;
+  if (pointed) page({ type: 'point', target: routed.params.target }, { frameId }).catch(() => {});
 
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
@@ -80,7 +91,7 @@ export async function approve(request) {
     const settle = (ok, choice = 'once') => {
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
-      if (pointed) page({ type: 'point' }).catch(() => {});
+      if (pointed) page({ type: 'point' }, { frameId }).catch(() => {});
       if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
       if (!ok) return reject(new Error('The user declined this action.'));
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);

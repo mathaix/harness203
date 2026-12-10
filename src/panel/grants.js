@@ -57,7 +57,16 @@ export const trustSite = (site) => saveSettings({ trusted: [...new Set([...(stat
 const FREE = {
   // Everyday clicks and typing skip the question when the user switched asking off, trusts
   // this site, or approved a routine run. What looks like buying, sending or deleting always asks.
-  act: (r, seen, site) => !seen?.risk && (state.settings.autoApprove || state.runApproved || (!!site && (state.settings.trusted ?? []).includes(site))),
+  // Inside a cross-origin embedded frame, site trust and routine scope apply only to that frame's origin.
+  act: (r, seen, site) => {
+    if (seen?.risk) return false;
+    if (state.settings.autoApprove) return true;
+    if (r?.crossOriginFrame) {
+      if (state.runApproved && !!site && state.runOrigins.has(site)) return true;
+      return !!site && (state.settings.trusted ?? []).includes(site);
+    }
+    return state.runApproved || (!!site && (state.settings.trusted ?? []).includes(site));
+  },
   // Going to another website asks, except origins already recorded inside an approved routine.
   open: (r) => state.runApproved && state.runOrigins.has(siteOf(r.url)),
   server: serverAllowed,

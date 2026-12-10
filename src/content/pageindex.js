@@ -1,7 +1,7 @@
 // An index of the page: its text, block by block, and the things on it that can be acted on,
 // in the order they appear. It stays in the page. The model's reading tools are queries on
 // it, so the model is sent the part it asked for, never the whole page.
-import { SKIP, cssPath, isOwn, norm, ref, shown } from './dom.js';
+import { SKIP, cssPath, deepClosest, deepText, frameDocOf, isField, isInput, isOwn, kids, norm, parentAcross, queryAllDeep, queryDeep, ref, shadowOf, shown } from './dom.js';
 import { clip } from '../lib.js';
 
 const BLOCK =
@@ -13,29 +13,12 @@ const ACT =
 const AROUND = 'nav,aside,footer,[role=navigation],[role=complementary],[role=contentinfo],[role=banner],body>header';
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
 
-// Shadow roots are part of the page as the user sees it. chrome.dom reaches closed ones too.
-const shadowOf = (el) => {
-  if (el.shadowRoot) return el.shadowRoot;
-  // chrome.dom throws for anything that is not an HTML element, such as part of a drawing.
-  if (!(el instanceof HTMLElement)) return null;
-  try {
-    return globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el) ?? null;
-  } catch {
-    return null;
-  }
-};
-// What is drawn inside an element: its shadow tree when it has one, with slots filled in.
-function kids(node) {
-  const from = (node.nodeType === 1 && shadowOf(node)) || node;
-  const out = [];
-  for (const c of from.childNodes) {
-    if (c.nodeName === 'SLOT') out.push(...(c.assignedNodes({ flatten: true }).length ? c.assignedNodes({ flatten: true }) : c.childNodes));
-    else out.push(c);
-  }
-  return out;
-}
+const isBlock = (el) => el.matches(BLOCK) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
 
-const isBlock = (el) => el.matches(BLOCK) || !!shadowOf(el) || !!el.querySelector(BLOCK);
+function containsDeep(ancestor, node) {
+  for (let n = node; n; n = parentAcross(n, true)) if (n === ancestor) return true;
+  return false;
+}
 
 function roleOf(el) {
   const role = el.getAttribute('role');
@@ -48,15 +31,13 @@ function roleOf(el) {
   return 'textbox';
 }
 
-const isField = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
-
 // What an element is known by: its label, or failing that the words on it.
 function nameOf(el) {
-  const inside = isField(el) ? null : el.querySelector('img[alt], [aria-label], [title]');
+  const inside = isField(el) ? null : queryDeep(el, 'img[alt], [aria-label], [title]');
   const own = el.getAttribute('aria-label') || el.labels?.[0]?.textContent || el.getAttribute('placeholder') || el.getAttribute('title') || inside?.alt || inside?.getAttribute('aria-label') || inside?.getAttribute('title');
   if (own) return clip(norm(own), 80);
-  if (el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type)) return clip(norm(el.value), 80);
-  return isField(el) ? '' : clip(norm(el.textContent), 80);
+  if (isInput(el) && ['button', 'submit', 'reset'].includes(el.type)) return clip(norm(el.value), 80);
+  return isField(el) ? '' : clip(norm(deepText(el)), 80);
 }
 
 // Build the index for `root`. Entries are in page order:
@@ -65,7 +46,7 @@ function nameOf(el) {
 export function buildIndex(root = document.body) {
   const entries = [];
   let section = '';
-  const around = (el) => !!el.closest?.(AROUND);
+  const around = (el) => !!deepClosest(el, AROUND);
   const push = (el, kind, text, more) => entries.push({ el, kind, text, section, around: around(el), ...more });
 
   const act = (el) => {
@@ -198,7 +179,7 @@ export function asMap(entries) {
 // The pictures a person would count: showing, and at least 40 pixels each way. Icons and
 // tracking dots are counted apart.
 export function pictures(root = document.body) {
-  const top = [...root.querySelectorAll('img, svg, canvas, video')].filter((el) => !isOwn(el) && shown(el) && !el.parentElement?.closest('svg'));
+  const top = queryAllDeep(root, 'img, svg, canvas, video').filter((el) => !isOwn(el) && shown(el) && !el.parentElement?.closest('svg'));
   const big = top.filter((el) => {
     const r = el.getBoundingClientRect();
     return r.width >= 40 && r.height >= 40;
@@ -305,29 +286,33 @@ function fieldsOf(rows) {
     const same = found.find((f) => f.selector === selector || f.sample === shownAs);
     if (same && weight === 5 && same.weight < 5) return void Object.assign(same, { name, selector, weight });
     if (same) return;
-    if (rows.filter((r) => r.querySelector(sel)).length < rows.length * 0.6) return;
+    if (rows.filter((r) => queryDeep(r, sel)).length < rows.length * 0.6) return;
     found.push({ name, selector, sample: shownAs, weight, at: found.length });
   };
   const short = (x) => (cls(x)[0] ? `.${CSS.escape(cls(x)[0])}` : x.localName);
   // extract reads the first match in a row, so a selector must lead to this element first.
-  const lead = (el) => [short(el), `${short(el.parentElement)} > ${short(el)}`, `${short(el.parentElement)} ${el.localName}`].find((sel) => el.parentElement !== first && first.querySelector(sel) === el) ?? (first.querySelector(short(el)) === el ? short(el) : '');
-  for (const el of first.querySelectorAll('*')) {
+  const lead = (el) => {
+    const p = el.parentElement;
+    const candidates = p && p !== first ? [short(el), `${short(p)} > ${short(el)}`, `${short(p)} ${el.localName}`] : [short(el)];
+    return candidates.find((sel) => queryDeep(first, sel) === el) ?? '';
+  };
+  for (const el of queryAllDeep(first, '*')) {
     if (SKIP.has(el.tagName) || !shown(el)) continue;
     if (/^H[1-6]$/.test(el.tagName)) {
-      add('title', first.querySelector(el.localName) === el ? el.localName : lead(el) || el.localName, el.textContent, 5);
+      add('title', queryDeep(first, el.localName) === el ? el.localName : lead(el) || el.localName, deepText(el), 5);
       continue;
     }
     const sel = lead(el);
     if (!sel) continue;
     const own = norm([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(''));
-    const inTitle = !!el.closest('h1,h2,h3,h4,h5,h6');
+    const inTitle = !!deepClosest(el, 'h1,h2,h3,h4,h5,h6');
     if (own && !inTitle) {
       const price = /^[^\d\s]{0,3}\s?\d[\d.,]*\d\s?[^\d\s]{0,3}$/.test(own) && /[$£€¥₹]|usd|eur|gbp/i.test(own);
       const rating = /\bout of \d|\bstars?\b|^\d(\.\d)?$|\breviews?\b|\bratings?\b/i.test(own);
       const time = /^\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]m)?$/i.test(own);
-      add(price ? 'price' : rating ? 'rating' : time ? 'time' : cls(el)[0] || cls(el.parentElement)[0] || el.localName, sel, el.getAttribute('title') && own.endsWith('...') ? el.getAttribute('title') : own, price ? 4 : rating || time ? 3 : 1);
+      add(price ? 'price' : rating ? 'rating' : time ? 'time' : cls(el)[0] || (el.parentElement ? cls(el.parentElement)[0] : '') || el.localName, sel, el.getAttribute('title') && own.endsWith('...') ? el.getAttribute('title') : own, price ? 4 : rating || time ? 3 : 1);
     }
-    if (el.tagName === 'A' && el.getAttribute('href')) add('link', `${sel}@href`, el.getAttribute('href'), inTitle || el.querySelector('h1,h2,h3,h4,h5,h6') ? 4 : 1);
+    if (el.tagName === 'A' && el.getAttribute('href')) add('link', `${sel}@href`, el.getAttribute('href'), inTitle || queryDeep(el, 'h1,h2,h3,h4,h5,h6') ? 4 : 1);
     if (el.tagName === 'IMG' && el.alt) add('image', `${sel}@alt`, el.alt, 2);
   }
   const kept = found.sort((a, b) => b.weight - a.weight || a.at - b.at).slice(0, 10).sort((a, b) => a.at - b.at);
@@ -345,7 +330,7 @@ function fieldsOf(rows) {
 // same rows by itself.
 function briefest(root, shape, count) {
   const [tag, ...classes] = shape.split('.');
-  const one = classes.map((c) => `${tag}.${c}`).find((sel) => root.querySelectorAll(sel).length === count && root.querySelectorAll(shape).length === count);
+  const one = classes.map((c) => `${tag}.${c}`).find((sel) => queryAllDeep(root, sel).length === count && queryAllDeep(root, shape).length === count);
   return one ?? shape;
 }
 
@@ -357,11 +342,31 @@ function within(parent, shape, count) {
   return [tag, ...classes.map((c) => `${tag}.${c}`)].find((sel) => fits(sel) === count) ?? shape;
 }
 
+// Selector for one container's child rows, handling shadow root hosts cleanly.
+function containerSelector(parent, shape, count) {
+  const child = within(parent, shape, count);
+  if (parent.nodeType === 11 && parent.host) {
+    const host = cssPath(parent.host);
+    return host ? `${host} >>> ${child}` : child;
+  }
+  return `${cssPath(parent)} > ${child}`;
+}
+
 // Every list of three or more like rows, biggest first: { rows, selector, count, fields, section }.
 export function findLists(root = document.body) {
   const runs = new Map(); // shape -> [{ parent, rows }]
-  for (const parent of [root, ...root.querySelectorAll('*')]) {
-    if (SKIP.has(parent.tagName) || isOwn(parent) || parent.children.length < 3) continue;
+  const parents = [];
+  const allEls = [root, ...queryAllDeep(root, '*')];
+  for (const el of allEls) {
+    if (SKIP.has(el.tagName) || isOwn(el)) continue;
+    parents.push(el);
+    const sh = shadowOf(el);
+    if (sh) parents.push(sh);
+  }
+  const rowText = (r) => (shadowOf(r) ? deepText(r) : r.innerText ?? r.textContent ?? '').trim();
+  for (const parent of parents) {
+    if (parent.nodeType === 1 && (SKIP.has(parent.tagName) || isOwn(parent))) continue;
+    if (parent.children.length < 3) continue;
     const groups = new Map();
     for (const c of parent.children) {
       if (SKIP.has(c.tagName) || isOwn(c)) continue;
@@ -373,7 +378,7 @@ export function findLists(root = document.body) {
     for (const [shape, all] of groups) {
       if (shape === 'p' || shape === 'br') continue; // paragraphs in a row are prose, not a list
       // innerText leaves out scripts and what is hidden, which textContent would count.
-      const rows = all.filter((r) => shown(r) && (r.innerText ?? r.textContent).trim().length > 1);
+      const rows = all.filter((r) => shown(r) && rowText(r).length > 1);
       if (rows.length >= 3) {
         let bucket = runs.get(shape);
         if (!bucket) runs.set(shape, (bucket = []));
@@ -382,7 +387,8 @@ export function findLists(root = document.body) {
     }
   }
   const lists = [];
-  const inAround = (el) => !!el.closest?.(AROUND);
+  const inAround = (el) => !!deepClosest(el.nodeType === 11 ? el.host : el, AROUND);
+  const parentShape = (p) => (p.nodeType === 11 && p.host ? shapeOf(p.host) + '::shadow' : shapeOf(p));
   for (const [shape, found] of runs) {
     // Rows with a class of their own are often spread over several parents (a grid in
     // columns or multiple shelves): merge them only when they sit outside page chrome
@@ -390,20 +396,20 @@ export function findLists(root = document.body) {
     // the same parent container shape.
     const every = found.flatMap((f) => f.rows);
     const contentOnly = found.every((f) => !inAround(f.parent));
-    const sameShelf = new Set(found.map((f) => shapeOf(f.parent))).size === 1;
-    const global = shape.includes('.') ? [...root.querySelectorAll(shape)].filter((r) => shown(r) && (r.innerText ?? r.textContent).trim().length > 1) : [];
+    const sameShelf = new Set(found.map((f) => parentShape(f.parent))).size === 1;
+    const global = shape.includes('.') ? queryAllDeep(root, shape).filter((r) => shown(r) && rowText(r).length > 1) : [];
     if (contentOnly && found.length > 1 && global.length === every.length) {
       lists.push({ rows: every, selector: briefest(root, shape, every.length) });
     } else if (contentOnly && found.length > 1 && shape.includes('.') && sameShelf) {
-      const sels = found.map((f) => `${cssPath(f.parent)} > ${within(f.parent, shape, f.rows.length)}`);
+      const sels = found.map((f) => containerSelector(f.parent, shape, f.rows.length));
       const combined = sels.join(', ');
       if (combined.length <= 500) lists.push({ rows: every, selector: combined });
       else for (const [i, f] of found.entries()) lists.push({ rows: f.rows, selector: sels[i] });
     } else {
-      for (const f of found) lists.push({ rows: f.rows, selector: shape.includes('.') && root.querySelectorAll(shape).length === f.rows.length ? briefest(root, shape, f.rows.length) : `${cssPath(f.parent)} > ${within(f.parent, shape, f.rows.length)}` });
+      for (const f of found) lists.push({ rows: f.rows, selector: shape.includes('.') && queryAllDeep(root, shape).length === f.rows.length ? briefest(root, shape, f.rows.length) : containerSelector(f.parent, shape, f.rows.length) });
     }
   }
-  const size = (l) => l.rows.reduce((n, r) => n + Math.min(norm(r.textContent).length, 300), 0);
+  const size = (l) => l.rows.reduce((n, r) => n + Math.min(norm(deepText(r)).length, 300), 0);
   return lists
     .map((l) => ({ ...l, count: l.rows.length, weight: size(l) }))
     .sort((a, b) => b.weight - a.weight)
@@ -414,7 +420,7 @@ export function findLists(root = document.body) {
 // The list a given element is a row of, or sits inside a row of.
 export function listOf(lists, el) {
   for (const l of lists) {
-    const i = l.rows.findIndex((r) => r === el || r.contains(el));
+    const i = l.rows.findIndex((r) => r === el || containsDeep(r, el));
     if (i >= 0) return { list: l, at: i + 1 };
   }
   return null;
@@ -432,13 +438,13 @@ export function briefAndOffer(limit = 1500) {
   const { heads, chars, acts } = asMap(entries);
   const lists = findLists();
   const lines = [`${chars} characters of text; ${acts} things that can be clicked or typed into.`];
-  const video = [...document.querySelectorAll('video')].find((v) => shown(v) && v.getBoundingClientRect().width >= 200);
+  const video = queryAllDeep(document, 'video').find((v) => shown(v) && v.getBoundingClientRect().width >= 200);
   if (video && Number.isFinite(video.duration)) lines.push(`Video: ${Math.round(video.duration)} seconds long, now at ${Math.round(video.currentTime)}${video.paused ? ', paused' : ''}. The video tool reads and moves it.`);
   const top = heads.filter((h) => h.e.level <= 3).slice(0, 14);
   if (top.length) lines.push('Headings: ' + top.map((h) => `[${ref(h.e.el)}] ${tame(h.e.text, 50)}`).join(' · '));
   for (const l of lists.slice(0, 3)) {
-    const at = entries.findIndex((e) => e.el === l.rows[0] || l.rows[0].contains(e.el));
-    lines.push(`List: ${l.count} rows under “${tame((at > 0 ? entries[at - 1].section : '') || 'the top of the page', 50)}”, such as “${tame(l.rows[0].innerText ?? '', 60)}”. extract rows "${l.selector}"${fieldHint(l)}`);
+    const at = entries.findIndex((e) => e.el === l.rows[0] || containsDeep(l.rows[0], e.el));
+    lines.push(`List: ${l.count} rows under “${tame((at > 0 ? entries[at - 1].section : '') || 'the top of the page', 50)}”, such as “${tame(shadowOf(l.rows[0]) ? deepText(l.rows[0]) : l.rows[0].innerText ?? '', 60)}”. extract rows "${l.selector}"${fieldHint(l)}`);
   }
   let out = '';
   for (const l of lines) if (out.length + l.length < limit) out += (out ? '\n' : '') + l;

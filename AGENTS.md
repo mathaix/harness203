@@ -41,7 +41,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/grants.js` | The only place that decides what runs without a question, and the only place a lasting "yes" is saved |
 | `src/panel/approve.js` | Shows the approval card. It decides nothing |
 | `src/panel/store.js` | The only way into saved storage |
-| `src/panel/tab.js` | The only way the panel talks to the page |
+| `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
 | `src/lib.js` | `h()`, which builds interface from DOM calls |
 
@@ -130,7 +130,7 @@ Commit, push, merge or release; making the repository public; publishing to the 
 
 ## Known limits, so you do not rediscover them
 
-- Content inside embedded frames is not read or changed.
+- Closed shadow roots outside `chrome.dom` and sandboxed cross-origin frames that block scripting are not read or changed.
 - Jumping to a moment in a YouTube video fails when an advert plays.
 - A long task stops if the panel closes: the model loop runs in the panel.
 - About thirty older tools still live in `src/panel/tools.js` and `src/content/tools.js`. Move one into a folder when you have reason to touch it; do not add to them.

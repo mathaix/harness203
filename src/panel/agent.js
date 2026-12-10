@@ -8,7 +8,7 @@ import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
+import { callPageTool, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
 import { traceResult, traceStep } from './traces.js';
@@ -22,12 +22,12 @@ export function getConn() {
 }
 
 function buildTools() {
-  const tools = pageTools({ callPage: (name, args, allow) => page({ type: 'tool', name, args, allow }), approve, act: thenSettle, keepTable });
+  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
   tools.push(...browserTools({ openPage, goBack, look: lookAtPage }).filter((t) => t.name !== 'look' || canLook));
-  tools.push(...folderTools(FOLDER_TOOLS, { callPage: (name, args) => page({ type: 'tool', name, args }), approve, has: state.pageHas }));
+  tools.push(...folderTools(FOLDER_TOOLS, { callPage: (name, args) => callPageTool(name, args), approve, has: state.pageHas }));
   tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();

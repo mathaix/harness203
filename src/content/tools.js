@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, describe, human, isOwn, isOwnUi, kindOf, norm, outline, ref, resolve, shown } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepClosest, deepElementChildren, deepText, describe, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
 import { clip, h } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -15,23 +15,17 @@ export const say = (sentence) => (did = sentence);
 // list is never retyped by the model.
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const pageScroller = () => document.scrollingElement || document.documentElement;
+const pageScroller = (doc = document) => doc.scrollingElement || doc.documentElement;
 
-// The nearest element that actually scrolls, or the page itself.
+// The nearest element that actually scrolls, or the element's document itself.
 function scrollerOf(el) {
-  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
-    const o = getComputedStyle(n).overflowY;
+  const doc = el?.ownerDocument || document;
+  const win = doc.defaultView || window;
+  for (let n = el; n && n !== doc.body && n !== doc.documentElement; n = parentAcross(n, false)) {
+    const o = win.getComputedStyle(n).overflowY;
     if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 4) return n;
   }
-  return pageScroller();
-}
-
-function checkSelector(sel) {
-  try {
-    document.createDocumentFragment().querySelector(sel);
-  } catch {
-    throw new Error(`"${sel}" is not a valid CSS selector.`);
-  }
+  return pageScroller(doc);
 }
 
 // A field is "selector", "selector@attribute", "@attribute", or "" for the row's own text.
@@ -44,12 +38,12 @@ function fieldReader(spec) {
   const own = !sel || sel === '.';
   if (!own) checkSelector(sel);
   return (row) => {
-    const el = own ? row : row.querySelector(sel);
+    const el = own ? row : queryDeep(row, sel);
     if (!el) return '';
     if (attr === 'href' || attr === 'src') return String(el[attr] || el.getAttribute(attr) || ''); // full address
     if (attr) return el.getAttribute(attr) ?? '';
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return el.value;
-    return norm(el.textContent);
+    if (isField(el)) return el.value;
+    return norm(deepText(el));
   };
 }
 
@@ -92,16 +86,39 @@ const KEYS = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowL
 
 // Press and let go of one key on an element. False when the page cancelled the key.
 function pressKey(el, name) {
+  const win = viewOf(el);
   const k = { key: name === 'Space' ? ' ' : name, code: name, keyCode: KEYS[name], which: KEYS[name], bubbles: true, cancelable: true, composed: true };
-  const go = el.dispatchEvent(new KeyboardEvent('keydown', k));
-  el.dispatchEvent(new KeyboardEvent('keyup', k));
+  const go = el.dispatchEvent(new win.KeyboardEvent('keydown', k));
+  el.dispatchEvent(new win.KeyboardEvent('keyup', k));
   return go;
+}
+
+// Follow activeElement down through open shadow roots and same-origin iframes.
+function deepActiveElement(doc = document) {
+  let el = doc.activeElement;
+  for (let depth = 0; el && depth < 12; depth++) {
+    const sh = shadowOf(el);
+    if (sh?.activeElement && sh.activeElement !== el) {
+      el = sh.activeElement;
+      continue;
+    }
+    if (el.tagName === 'IFRAME') {
+      try {
+        if (el.contentDocument?.activeElement) {
+          el = el.contentDocument.activeElement;
+          continue;
+        }
+      } catch {}
+    }
+    break;
+  }
+  return el && el !== document.body ? el : document.body;
 }
 
 // The index covers what is showing. When parts of the page are folded away, say so, so
 // that "not found" is not taken as final.
 const HIDDEN_NOTE = () => {
-  const folded = document.querySelectorAll('details:not([open]), [aria-expanded="false"], [role="tab"][aria-selected="false"]').length;
+  const folded = queryAllDeep(document, 'details:not([open]), [aria-expanded="false"], [role="tab"][aria-selected="false"]').length;
   return folded ? `\n(${folded} part${folded === 1 ? ' is' : 's are'} folded away, such as a closed section, tab or menu. What is inside is not included until it is opened.)` : '';
 };
 
@@ -120,7 +137,10 @@ const TOOLS = {
       return `The page has stopped changing (waited ${secs(Date.now() - started)}).`;
     }
     const there = () => {
-      if (words) return norm(document.body?.innerText ?? '').toLowerCase().includes(words.toLowerCase());
+      if (words) {
+        const want = words.toLowerCase();
+        return norm(document.body?.innerText ?? '').toLowerCase().includes(want) || norm(deepText(document.body)).toLowerCase().includes(want);
+      }
       try {
         const el = resolve(where);
         return shown(el);
@@ -250,26 +270,25 @@ const TOOLS = {
     if (!words) throw new Error('text is required: the words to look for, as they read on the page.');
     const want = ['button', 'link', 'field', 'heading'].includes(String(kind).toLowerCase()) ? String(kind).toLowerCase() : 'any';
     const low = (s) => norm(s || '').toLowerCase();
-    const isField = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
     // What an element is known by besides its text: a label, a placeholder, a tooltip.
     const labelOf = (el) =>
-      low([el.getAttribute('aria-label'), el.labels?.[0]?.textContent, el.getAttribute('placeholder'), el.getAttribute('alt'), el.getAttribute('title'), el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type) ? el.value : ''].filter(Boolean).join(' '));
+      low([el.getAttribute('aria-label'), el.labels?.[0]?.textContent, el.getAttribute('placeholder'), el.getAttribute('alt'), el.getAttribute('title'), isInput(el) && ['button', 'submit', 'reset'].includes(el.type) ? el.value : ''].filter(Boolean).join(' '));
     let folded = false; // second pass: things that are there but not showing
     const usable = (el) => !SKIP.has(el.tagName) && !isOwnUi(el) && (folded || shown(el));
     const hits = new Set();
     const gather = () => {
-    // By text: walk down to the smallest element that still holds the words.
-    (function visit(el) {
-      let deeper = false;
-      for (const c of el.children) {
-        if (!usable(c) || isField(c) || !low(c.textContent).includes(words)) continue;
-        deeper = true;
-        visit(c);
-      }
-      if (!deeper && el !== document.body) hits.add(el);
-    })(document.body);
-    // By label: fields, images and icon buttons have no text of their own.
-    for (const el of document.body.querySelectorAll('[aria-label], [placeholder], [alt], [title], input, textarea, select')) if (usable(el) && labelOf(el).includes(words)) hits.add(el);
+      // By text: walk down to the smallest element that still holds the words (including inside open shadow roots and same-origin iframes).
+      (function visit(el) {
+        let deeper = false;
+        for (const c of deepElementChildren(el)) {
+          if (!usable(c) || isField(c) || !low(deepText(c)).includes(words)) continue;
+          deeper = true;
+          visit(c);
+        }
+        if (!deeper && el !== document.body && el !== el.ownerDocument?.body) hits.add(el);
+      })(document.body);
+      // By label: fields, images and icon buttons have no text of their own.
+      for (const el of queryAllDeep(document.body, '[aria-label], [placeholder], [alt], [title], input, textarea, select')) if (usable(el) && labelOf(el).includes(words)) hits.add(el);
     };
     gather();
     if (!hits.size) {
@@ -279,13 +298,14 @@ const TOOLS = {
     // Something inside a button or link is that button or link.
     const found = new Map();
     for (const el of hits) {
-      const top = el.closest('a[href], button, [role="button"], [role="link"], summary, label') ?? el;
+      const top = deepClosest(el, 'a[href], button, [role="button"], [role="link"], summary, label') ?? el;
       const known = top === el || isField(el) ? el : top;
       const k = kindOf(known);
       const fits = want === 'any' || (want === 'field' ? isField(known) || known.isContentEditable : k === want);
       if (!fits) continue;
-      const name = low(isField(known) || OPAQUE.has(known.tagName) ? labelOf(known) : `${known.textContent} ${labelOf(known)}`);
-      const score = (name === words || low(known.textContent) === words || labelOf(known) === words ? 4 : name.startsWith(words) ? 2 : 1) + (known !== el || isField(known) || ['button', 'link'].includes(k) ? 1 : 0);
+      const ownText = deepText(known);
+      const name = low(isField(known) || OPAQUE.has(known.tagName) ? labelOf(known) : `${ownText} ${labelOf(known)}`);
+      const score = (name === words || low(ownText) === words || labelOf(known) === words ? 4 : name.startsWith(words) ? 2 : 1) + (known !== el || isField(known) || ['button', 'link'].includes(k) ? 1 : 0);
       if ((found.get(known) ?? 0) < score) found.set(known, score);
     }
     const ranked = [...found].sort((a, b) => b[1] - a[1]).map(([el]) => el);
@@ -294,24 +314,20 @@ const TOOLS = {
     say(ranked.length ? `Found ${ranked.length} ${what}${ranked.length === 1 ? '' : 's'} that say${ranked.length === 1 ? 's' : ''} ${quoted}` : `Looked for ${quoted}, and found nothing`);
     if (!ranked.length) return `Nothing visible on the page says ${quoted}${want === 'any' ? '' : ` as a ${want}`}. Try fewer words, scroll to bring more into view, or read the page.`;
     const n = Math.min(Math.max(Number(limit) || 8, 1), 40);
-    const lines = ranked.slice(0, n).map((el) => describe(el, OPAQUE.has(el.tagName) ? '' : clip(norm(el.textContent), 120)));
+    const lines = ranked.slice(0, n).map((el) => describe(el, OPAQUE.has(el.tagName) ? '' : clip(norm(deepText(el)), 120)));
     const note = folded ? ' None of them is showing: they are folded away, often behind “more” or a menu. Clicking one directly usually still works; if it does not, open what holds it first.' : '';
     return `${ranked.length} match${ranked.length === 1 ? '' : 'es'}, best first${ranked.length > n ? ` (showing ${n})` : ''}.${note}\n${lines.join('\n')}`;
   },
 
   query({ selector, limit } = {}) {
-    let all;
-    try {
-      all = [...document.querySelectorAll(String(selector))];
-    } catch {
-      throw new Error(`"${selector}" is not a valid CSS selector.`);
-    }
-    all = all.filter((el) => !isOwnUi(el));
+    const sel = String(selector ?? '').trim();
+    checkSelector(sel);
+    const all = queryAllDeep(document, sel);
     say(all.length ? `Found ${all.length} matching part${all.length === 1 ? '' : 's'} of the page` : 'Looked, and found nothing matching');
     if (!all.length) return `No elements match "${selector}".`;
     const n = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const lines = all.slice(0, n).map((el) => {
-      const text = OPAQUE.has(el.tagName) ? '' : clip(norm(el.textContent), 160);
+      const text = OPAQUE.has(el.tagName) ? '' : clip(norm(deepText(el)), 160);
       return describe(el, text) + (shown(el) ? '' : ' (hidden)');
     });
     return `${all.length} match${all.length === 1 ? '' : 'es'}${all.length > n ? `, showing ${n}` : ''}:\n${lines.join('\n')}`;
@@ -441,11 +457,11 @@ const TOOLS = {
     const columns = Object.keys(spec).slice(0, 30);
     const readers = columns.map((c) => fieldReader(spec[c]));
     const cap = Math.min(Math.max(Number(max_rows) || 2000, 1), 10000);
-    const first = [...document.querySelectorAll(rowSel)].find((el) => !isOwn(el));
+    const first = queryAllDeep(document, rowSel).find((el) => !isOwn(el));
     if (!first) throw new Error(`No elements match "${rowSel}". Use read_page or query to find the selector for one row.`);
 
     const read = () =>
-      [...document.querySelectorAll(rowSel)]
+      queryAllDeep(document, rowSel)
         .filter((el) => !isOwn(el))
         .map((row) => readers.map((r) => r(row)))
         .filter((vals) => vals.some(Boolean));
@@ -516,47 +532,49 @@ const TOOLS = {
 
   click({ target } = {}) {
     const el = resolve(target);
+    const win = viewOf(el);
     setPeek(false);
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const r = el.getBoundingClientRect();
-    const o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-    el.dispatchEvent(new PointerEvent('pointerdown', { ...p, buttons: 1 }));
-    el.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }));
+    el.dispatchEvent(new win.PointerEvent('pointerdown', { ...p, buttons: 1 }));
+    el.dispatchEvent(new win.MouseEvent('mousedown', { ...o, buttons: 1 }));
     el.focus?.();
-    el.dispatchEvent(new PointerEvent('pointerup', p));
-    el.dispatchEvent(new MouseEvent('mouseup', o));
+    el.dispatchEvent(new win.PointerEvent('pointerup', p));
+    el.dispatchEvent(new win.MouseEvent('mouseup', o));
     el.click();
     say(`Clicked ${human(el)}`);
-    return `Clicked ${describe(el, clip(norm(el.textContent), 60))}.`;
+    return `Clicked ${describe(el, clip(norm(deepText(el)), 60))}.`;
   },
 
   // Move the pointer onto something, for menus that open when pointed at.
   hover({ target } = {}) {
     const el = resolve(target);
+    const win = viewOf(el);
     setPeek(false);
     el.scrollIntoView({ block: 'center', inline: 'center' });
     const r = el.getBoundingClientRect();
-    const o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-    el.dispatchEvent(new PointerEvent('pointerover', p));
-    el.dispatchEvent(new PointerEvent('pointerenter', { ...p, bubbles: false }));
-    el.dispatchEvent(new MouseEvent('mouseover', o));
-    el.dispatchEvent(new MouseEvent('mouseenter', { ...o, bubbles: false }));
-    el.dispatchEvent(new PointerEvent('pointermove', p));
-    el.dispatchEvent(new MouseEvent('mousemove', o));
+    el.dispatchEvent(new win.PointerEvent('pointerover', p));
+    el.dispatchEvent(new win.PointerEvent('pointerenter', { ...p, bubbles: false }));
+    el.dispatchEvent(new win.MouseEvent('mouseover', o));
+    el.dispatchEvent(new win.MouseEvent('mouseenter', { ...o, bubbles: false }));
+    el.dispatchEvent(new win.PointerEvent('pointermove', p));
+    el.dispatchEvent(new win.MouseEvent('mousemove', o));
     say(`Pointed at ${human(el)}`);
-    return `Pointed at ${describe(el, clip(norm(el.textContent), 60))}. If nothing opened, the site may only react to a real pointer: try clicking it instead.`;
+    return `Pointed at ${describe(el, clip(norm(deepText(el)), 60))}. If nothing opened, the site may only react to a real pointer: try clicking it instead.`;
   },
 
   // Press one key, in a field or wherever the page's focus is.
   press_key({ key, target } = {}) {
     const name = String(key ?? '');
     if (!(name in KEYS)) throw new Error(`key must be one of: ${Object.keys(KEYS).join(', ')}.`);
-    const el = target ? resolve(target) : document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+    const el = target ? resolve(target) : deepActiveElement();
     setPeek(false);
     if (target) el.focus?.();
-    if (pressKey(el, name) && name === 'Enter' && el instanceof HTMLInputElement && el.form) el.form.requestSubmit();
+    if (pressKey(el, name) && name === 'Enter' && isInput(el) && el.form) el.form.requestSubmit();
     const where = el === document.body ? 'on the page' : `in ${human(el)}`;
     say(`Pressed ${name} ${where}`);
     return `Pressed ${name} ${el === document.body ? 'on the page' : `in ${ref(el)}`}.`;
@@ -564,24 +582,26 @@ const TOOLS = {
 
   type({ target, text, press_enter } = {}) {
     const el = resolve(target);
+    const win = viewOf(el);
+    const doc = el.ownerDocument || document;
     setPeek(false);
     const value = String(text ?? '');
     el.scrollIntoView({ block: 'center', inline: 'center' });
     el.focus?.();
     if (el.isContentEditable) {
-      getSelection().selectAllChildren(el);
-      if (!document.execCommand('insertText', false, value)) el.textContent = value;
-    } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+      win.getSelection()?.selectAllChildren(el);
+      if (!doc.execCommand('insertText', false, value)) el.textContent = value;
+    } else if (isInput(el) || isTextArea(el)) {
+      const proto = isInput(el) ? win.HTMLInputElement.prototype : win.HTMLTextAreaElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    } else if (el instanceof HTMLSelectElement) {
+      el.dispatchEvent(new win.InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: value }));
+      el.dispatchEvent(new win.Event('change', { bubbles: true, composed: true }));
+    } else if (isSelect(el)) {
       const opt = [...el.options].find((o) => o.value === value || norm(o.textContent) === norm(value));
       if (!opt) throw new Error(`The select has no option "${value}".`);
       el.value = opt.value;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new win.Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new win.Event('change', { bubbles: true, composed: true }));
     } else {
       throw new Error(`${ref(el)} is a ${el.tagName.toLowerCase()}, which cannot be typed into.`);
     }
@@ -596,7 +616,7 @@ const TOOLS = {
 // websites to ask the user about. `allow` lists those the user has said yes to; it comes
 // from the panel, never from the model's own arguments.
 // What a tool in ./tools may use inside the page. Nothing else of the core is theirs to import.
-const SDK = { shown, isOwn, say, resolve, human, describe, ref, norm, clip };
+const SDK = { shown, isOwn, say, resolve, human, describe, ref, norm, clip, queryDeep, queryAllDeep, viewportRect };
 
 export async function runTool(name, args, allow) {
   const folder = PAGE_TOOLS[name];

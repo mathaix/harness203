@@ -59,7 +59,7 @@ Every message is an object with a `type` field. Every reply is
 | `settle` | Waits until page mutations quiet down after a click or typing |
 | `tool` | Runs one DOM tool with the model's arguments. Returns its text result for the model, and one plain sentence about what it did for the chat |
 | `describe` | Says what an element is in plain words, for an approval question |
-| `point` | Outlines the element an open approval question would act on, or clears it |
+| `point` | Outlines the element an open approval question would act on, or clears it. A tool's outline (click_at, upload_file) does not scroll the page |
 | `routine:find` | Finds a recorded routine step's element by kind, label and selector hint |
 | `areaSelect:start`, `areaSelect:clear` | Starts the drag-a-box mode; removes selection outlines |
 | `peek` | Shows the original page while held, then the edited page again |

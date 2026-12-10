@@ -142,13 +142,13 @@ const HANDLERS = {
   },
   // While the user is asked about a click or typing, what it would act on is outlined on the
   // page. With no target, the outline is taken away.
-  point: ({ target } = {}) => {
+  point: ({ target, scroll = true } = {}) => {
     unpoint?.();
     unpoint = null;
     if (!target) return {};
     try {
       const el = resolve(target);
-      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (scroll) el.scrollIntoView({ block: 'center', inline: 'nearest' });
       unpoint = mark([el]);
     } catch {
       // nothing to outline

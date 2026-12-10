@@ -405,6 +405,7 @@ export function startFakeServer() {
         <iframe id="same-frame" src="/same-frame.html"></iframe>
         <iframe id="cross-frame" src="http://localhost:${port}/cross-frame.html"></iframe>
         <iframe id="tiny-tracker" src="http://localhost:${port}/cross-frame.html?tiny=1" style="width:1px;height:1px"></iframe>
+        <div style="height:2000px"></div>
         <script>
           window.__shadowClicks = 0;
           window.__shadowVal = '';

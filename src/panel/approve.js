@@ -76,7 +76,8 @@ export async function approve(request) {
   const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
   const pointFrameId = acting ? frameId : toolPoint?.frameId ?? 0;
   const pointed = !!pointTarget;
-  if (pointed) page({ type: 'point', target: pointTarget }, { frameId: pointFrameId }).catch(() => {});
+  // A tool's outline never scrolls: click_at clicks fixed coordinates, so scrolling would move its target away.
+  if (pointed) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
 
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.

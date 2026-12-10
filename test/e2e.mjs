@@ -1446,6 +1446,24 @@ try {
     JSON.stringify({ payAtAsk, payAtRisk, payAtMarked }),
   );
 
+  // Outlining click_at's target while asking must not scroll it away from (x, y): the click goes to fixed coordinates,
+  // and the re-check after Allow would then refuse. (A real click can't land here: the test browser has no debugger permission.)
+  await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'locate', target: '#pay-btn' }, { frameId: 0 }), advTabId);
+  await adv.evaluate(() => window.scrollTo(0, 0));
+  const payBox = await adv.evaluate(() => { const r = document.getElementById('pay-btn').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });
+  await advPanel.fill('#input', `cdp-click-at-pay coords=${payBox.x},${payBox.y}`);
+  await advPanel.press('#input', 'Enter');
+  const stillAsked = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .deny').count()) > 0, 8000));
+  const stillMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  const stillThere = await adv.evaluate(({ x, y }) => ({ scrollY, id: document.elementFromPoint(x, y)?.id }), payBox);
+  if (stillAsked) await advPanel.click('.approval:not(.allowed):not(.denied) .deny');
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
+  check(
+    'outlining the click_at target while asking leaves the page where it was, so the button is still at the clicked point',
+    stillAsked && stillMarked && stillThere.scrollY === 0 && stillThere.id === 'pay-btn',
+    JSON.stringify({ stillAsked, stillMarked, ...stillThere, payBox }),
+  );
+
   await advPanel.close();
   await adv.close();
 } catch (e) {

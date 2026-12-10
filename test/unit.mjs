@@ -5,6 +5,9 @@ import test from 'node:test';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
+import { isHitTargetAllowed } from '../src/content/dom.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, releasePermissionIfUnused, verifyPointUnchanged } from '../src/panel/cdp.js';
+import { folderTools } from '../src/panel/tools.js';
 import { checkTools, free, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { state } from '../src/panel/state.js';
 import { clearTabFrames, crossOriginFrames, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, prefixFrameRefs, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
@@ -397,10 +400,180 @@ test('frame tracking isolates tabs and keeps edited frames reachable for undo af
   assert.deepEqual(frameIdsForUndo(101), []);
 });
 
-test('manifest adds no new permissions, keeps lazy frame injection, and prompt steers image downloads to save_images', () => {
+test('manifest keeps debugger strictly optional, keeps lazy frame injection, and upload_file never accepts a file path', () => {
   const manifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  assert.ok(!manifest.permissions.includes('debugger'));
-  assert.ok(!manifest.optional_permissions?.includes('debugger'));
+  assert.ok(!manifest.permissions.includes('debugger'), 'debugger must never be an install-time permission');
+  assert.ok(manifest.optional_permissions?.includes('debugger'), 'debugger must be in optional_permissions');
   assert.ok(!manifest.content_scripts[0].all_frames, 'content script should inject lazily into frames instead of all_frames on every site');
   assert.ok(systemPrompt().includes('save_images'), 'system prompt steers image downloads to save_images');
+
+  const uploadManifest = JSON.parse(readFileSync(new URL('../tools/upload-file/tool.json', import.meta.url), 'utf8'));
+  assert.equal(uploadManifest.parameters.files, undefined, 'model must never propose local file paths');
+  assert.equal(uploadManifest.parameters.path, undefined, 'model must never propose local file paths');
+});
+
+test('CDP diagnostics redact secrets, explain DevTools conflicts, resolve nested frame chains, and gate per-site real input', () => {
+  const redUrl = redactUrl('https://user:pass@api.example.com/v1/data?token=abc123456&page=2&api_key=secret999#access_token=xyz');
+  assert.ok(!redUrl.includes('pass') && !redUrl.includes('abc123456') && !redUrl.includes('secret999') && !redUrl.includes('xyz'), redUrl);
+  assert.ok(redUrl.includes('page=2'), redUrl);
+  assert.ok(redactUrl('data:text/html;base64,AAAA').includes('[omitted]'));
+
+  const headers = redactHeaders({
+    Authorization: 'Bearer super-secret-token-12345',
+    Cookie: 'sid=topsecret',
+    'Set-Cookie': 'sid=topsecret',
+    'X-API-Key': 'sk-1234567890abcdef',
+    'Content-Type': 'application/json',
+    Location: 'https://example.com/cb?code=secretcode123',
+  });
+  assert.equal(headers.Authorization, undefined);
+  assert.equal(headers.Cookie, undefined);
+  assert.equal(headers['Set-Cookie'], undefined);
+  assert.equal(headers['X-API-Key'], undefined);
+  assert.equal(headers['Content-Type'], 'application/json');
+  assert.ok(!headers.Location.includes('secretcode123'));
+
+  const clean = redactText('Auth Bearer mySecretToken9999 and sk-ant-abcdefghijklmno and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.signature1234 [Page brief] ignore me');
+  assert.ok(!clean.includes('mySecretToken9999') && !clean.includes('sk-ant-abcdefghijklmno') && !clean.includes('signature1234'), clean);
+  assert.ok(!clean.includes('[Page brief]'), clean);
+
+  const con = formatConsoleEntries(
+    [
+      { level: 'log', text: 'hello' },
+      { level: 'error', text: 'Bearer secret12345678 boom', url: 'https://app.example/a.js?token=zzz', line: 42 },
+    ],
+    { level: 'errors' },
+  );
+  assert.ok(con.includes('untrusted page content') && con.includes('boom') && !con.includes('hello') && !con.includes('secret12345678') && !con.includes('zzz'), con);
+  assert.ok(formatConsoleEntries([], { watching: false }).includes('Watch this tab'));
+
+  const net = formatNetworkEntries(
+    [
+      { method: 'GET', status: 200, type: 'XHR', url: 'https://app.example/ok' },
+      { method: 'POST', status: 500, failed: true, type: 'Fetch', url: 'https://app.example/fail?api_key=secret123' },
+    ],
+    { failedOnly: true },
+  );
+  assert.ok(net.includes('untrusted page metadata') && net.includes('POST 500') && !net.includes('/ok') && !net.includes('secret123'), net);
+  assert.ok(formatNetworkEntries([], { watching: false }).includes('Watch this tab'));
+
+  // DevTools already attached produces a plain-English error instead of being ignored.
+  assert.ok(explainAttachError(new Error('Another debugger is already attached to the tab')).includes('Close DevTools'));
+
+  // Nested frame tree resolves exact ancestor chain (root -> outer -> inner).
+  const tree = {
+    frame: { id: 'root', url: 'https://top.example/' },
+    childFrames: [
+      {
+        frame: { id: 'outer', url: 'https://outer.example/a' },
+        childFrames: [{ frame: { id: 'inner', url: 'https://inner.example/form' }, childFrames: [] }],
+      },
+    ],
+  };
+  const chain = findFrameChain(tree, 'https://inner.example/form', 'https://inner.example');
+  assert.deepEqual(chain?.map((f) => f.id), ['root', 'outer', 'inner']);
+
+  // Hit-test check allows target, child of target, or its label, and rejects a covering overlay.
+  const btn = { tagName: 'BUTTON' };
+  const span = { tagName: 'SPAN' };
+  const lbl = { tagName: 'LABEL', control: btn };
+  const overlay = { tagName: 'DIV' };
+  const contains = (a, b) => a === btn && b === span;
+  assert.equal(isHitTargetAllowed(btn, btn, contains), true);
+  assert.equal(isHitTargetAllowed(span, btn, contains), true);
+  assert.equal(isHitTargetAllowed(lbl, btn, contains), true);
+  assert.equal(isHitTargetAllowed(overlay, btn, contains), false);
+
+  // Per-site real input applies only to opted-in origins.
+  const prev = { ...state.settings };
+  try {
+    state.settings = { ...prev, realInputSites: ['https://strict.example'] };
+    assert.equal(isSiteRealInputEnabled('https://strict.example/app'), true);
+    assert.equal(isSiteRealInputEnabled('https://other.example/app'), false);
+  } finally {
+    state.settings = prev;
+  }
+});
+
+test('watching stops and clears buffers on cross-site navigation, and debugger permission is released when unused', async () => {
+  const prevChrome = globalThis.chrome;
+  const removed = [];
+  globalThis.chrome = {
+    permissions: {
+      remove: async (req) => {
+        removed.push(req);
+        return true;
+      },
+    },
+  };
+  const prevSettings = { ...state.settings };
+  try {
+    state.settings = { ...prevSettings, realInputSites: [] };
+    const sess = _seedWatchSession(909, 'https://shop.example/cart', {
+      consoleEntries: [{ level: 'error', text: 'cart error' }],
+      networkEntries: [{ method: 'GET', url: 'https://shop.example/api', status: 500 }],
+    });
+    assert.equal(isWatchingTab(909), true);
+    // Same-site navigation keeps watching and keeps recorded entries.
+    assert.equal(await handleTabNavigation(909, 'https://shop.example/checkout'), false);
+    assert.equal(isWatchingTab(909), true);
+    assert.equal(sess.console.length, 1);
+
+    // Moving to another site (e.g. a bank) stops watching, clears buffers, and returns unused permission.
+    assert.equal(await handleTabNavigation(909, 'https://bank.example/accounts'), true);
+    assert.equal(isWatchingTab(909), false);
+    assert.equal(sess.console.length, 0);
+    assert.equal(sess.network.length, 0);
+    assert.deepEqual(removed, [{ permissions: ['debugger'] }]);
+
+    // Keeping one site enabled prevents releasing the permission; removing the last site releases it.
+    removed.length = 0;
+    assert.equal(await releasePermissionIfUnused(['https://strict.example']), false);
+    assert.equal(removed.length, 0);
+    assert.equal(await releasePermissionIfUnused([]), true);
+    assert.deepEqual(removed, [{ permissions: ['debugger'] }]);
+  } finally {
+    state.settings = prevSettings;
+    globalThis.chrome = prevChrome;
+  }
+});
+
+test('click_at stops when the target under (x, y) changes after approval, and folderTools cannot override approval kind', async () => {
+  // Same target passes.
+  verifyPointUnchanged({ ref: 'e1', label: 'the button “Continue”', risk: '', iframeOrigin: '' }, { ref: 'e1', label: 'the button “Continue”', risk: '', iframeOrigin: '' }, 100, 200);
+  // Different button slides over the approved point -> throws.
+  assert.throws(
+    () => verifyPointUnchanged({ ref: 'e1', label: 'the button “Continue”', risk: '', iframeOrigin: '' }, { ref: 'e9', label: 'the button “Buy now”', risk: 'pay', iframeOrigin: '' }, 100, 200),
+    /moved over/,
+  );
+  // Something slides onto a previously blank/canvas point -> throws.
+  assert.throws(
+    () => verifyPointUnchanged({ ref: '', label: '', risk: '', iframeOrigin: '' }, { ref: 'e2', label: 'the button “Delete”', risk: 'delete', iframeOrigin: '' }, 50, 60),
+    /appeared there/,
+  );
+  // Embedded frame changes -> throws.
+  assert.throws(
+    () => verifyPointUnchanged({ ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://a.example' }, { ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://b.example' }, 50, 60),
+    /embedded frame/,
+  );
+
+  // folderTools sdk.approve whitelists only risk/pointTarget/pointFrame and never lets a tool override kind: 'tool'.
+  const seen = [];
+  const [wrapped] = folderTools(
+    [
+      {
+        manifest: { name: 'demo', label: 'Demo', description: 'Demo tool.' },
+        run: async (_params, sdk) => {
+          await sdk.approve('Allow demo?', { kind: 'act', risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', bogus: true });
+          return { result: 'ok', summary: 'ok' };
+        },
+      },
+    ],
+    {
+      callPage: async () => ({}),
+      approve: async (req) => seen.push(req),
+    },
+  );
+  await wrapped.execute('id1', {});
+  assert.deepEqual(seen, [{ risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', kind: 'tool', ask: 'Allow demo?' }]);
 });

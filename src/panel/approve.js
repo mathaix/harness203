@@ -71,9 +71,13 @@ export async function approve(request) {
   const req = acting ? { ...request, crossOriginFrame, frameSite } : request;
   if (await free(kind, req, seen, site)) return;
   const ask = QUESTION[kind](req, seen);
-  // What a click or typing would act on is outlined on the page for as long as the question is open.
-  const pointed = acting && !!routed.params?.target;
-  if (pointed) page({ type: 'point', target: routed.params.target }, { frameId }).catch(() => {});
+  // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
+  const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
+  const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
+  const pointFrameId = acting ? frameId : toolPoint?.frameId ?? 0;
+  const pointed = !!pointTarget;
+  // A tool's outline never scrolls: click_at clicks fixed coordinates, so scrolling would move its target away.
+  if (pointed) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
 
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
@@ -91,7 +95,7 @@ export async function approve(request) {
     const settle = (ok, choice = 'once') => {
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
-      if (pointed) page({ type: 'point' }, { frameId }).catch(() => {});
+      if (pointed) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
       if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
       if (!ok) return reject(new Error('The user declined this action.'));
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
@@ -147,7 +151,7 @@ export async function approve(request) {
         }),
       denyBtn,
     );
-    const risk = seen?.risk || (kind === 'load' ? 'load' : '') || (request.risky ? 'risky' : '');
+    const risk = seen?.risk || request.risk || (kind === 'load' ? 'load' : '') || (request.risky ? 'risky' : '');
     const card = append(
       h(
         'div',

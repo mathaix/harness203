@@ -3,6 +3,7 @@ import { ensureAgent, refreshAgent } from './agent.js';
 import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { approve } from './approve.js';
+import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
 import { routineSites } from './grants.js';
 import { quoted } from '../lib.js';
 import { addNote, addUser, append, clearThinking, messages, showThinking } from './chat.js';
@@ -13,7 +14,7 @@ import { loadMemory, memoryBlock } from './memory.js';
 import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
 import { renderRecBar, renderRoutines, replayRoutine, wireRoutines } from './routines-ui.js';
 import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.js';
-import { applySettings, connectServers, renderDestinations, renderMemory, renderTraces, wireSettings } from './settings.js';
+import { applySettings, connectServers, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
 import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
 import { currentTab, fixedTab, framesBrief, landed, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { addFeedback, beginTrace, endTrace, traceStep } from './traces.js';
@@ -187,6 +188,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.loadedSkills.clear();
+    detachAfterTurn(state.tab?.id).catch(() => {});
     if (state.settings.history) addEntry(historyEntry(trace, crash));
     state.lastTrace = trace.id;
     if (state.settings.traces) endTrace(trace, crash);
@@ -309,9 +311,13 @@ async function refreshTab() {
   if (state.site !== null && site !== state.site) {
     state.chatSkills.clear();
     state.chatServers.clear();
+    if (state.tab?.id) handleTabNavigation(state.tab.id, url).catch(() => {});
   }
   state.site = site;
   applyTheme();
+  renderRealInput();
+  renderWatch();
+  refreshAgent();
   if ($('empty') && url && url !== prevUrl) renderEmpty();
   const host = url ? new URL(url).host || url.split(':')[0] : 'this page';
   $('tabinfo').textContent = host;
@@ -577,6 +583,7 @@ function wire() {
 
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.storage.onChanged.addListener(onStored);
+  window.addEventListener('pagehide', () => detachAll());
   // Follow the tab: another tab coming to the front, or this one going to another address.
   if (!fixedTab) chrome.tabs.onActivated.addListener(refreshTab);
   chrome.tabs.onUpdated.addListener((id, info) => (!fixedTab || id === fixedTab) && (info.status === 'complete' || info.url) && refreshTab());

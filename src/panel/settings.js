@@ -1,6 +1,7 @@
 // The Settings view (memory, traces, destinations and switches) and the Tools view (tool servers).
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
+import { detachAfterTurn, hasDebuggerPermission, isWatchingTab, onWatchChange, releasePermissionIfUnused, requestDebuggerPermission, startWatchingTab, stopWatchingTab } from './cdp.js';
 import { checkTools } from './grants.js';
 import { FORMATS, checkDestination, checkServerUrl } from './destinations.js';
 import { $, download, h, plural, uid } from './dom.js';
@@ -161,8 +162,63 @@ function renderTrusted() {
   );
 }
 
+// Sites where the user turned on real mouse and keyboard clicks/typing.
+export function renderRealInput() {
+  const sites = state.settings.realInputSites ?? [];
+  const here = siteOf(state.tab?.url);
+  const box = $('real-input-site');
+  const label = $('real-input-site-label');
+  if (box && label) {
+    box.disabled = !here;
+    box.checked = !!here && sites.includes(here);
+    label.textContent = here ? `Use real mouse and keyboard on ${hostOf(here)}` : 'Use real mouse and keyboard on this site';
+  }
+  if ($('real-input')) {
+    $('real-input').hidden = !sites.length;
+    $('real-input-list').replaceChildren(
+      ...sites.map((site) =>
+        h(
+          'div',
+          { class: 'row' },
+          h('div', { class: 'main' }, h('div', { class: 'title', text: hostOf(site) })),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'ghost',
+              text: 'Turn off',
+              'aria-label': `Turn off real mouse and keyboard on ${hostOf(site)}`,
+              onclick: async () => {
+                const next = sites.filter((x) => x !== site);
+                await saveSettings({ realInputSites: next });
+                if (state.tab?.id && siteOf(state.tab.url) === site) await detachAfterTurn(state.tab.id);
+                await releasePermissionIfUnused(next);
+                refreshAgent();
+              },
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+export function renderWatch() {
+  const btn = $('watch-tab');
+  const count = $('watch-count');
+  if (!btn || !count) return;
+  const tabId = state.tab?.id;
+  const on = isWatchingTab(tabId);
+  btn.disabled = !tabId || !siteOf(state.tab?.url);
+  btn.textContent = on ? 'Stop watching' : 'Watch this tab';
+  btn.className = on ? 'ghost danger' : 'primary';
+  count.textContent = on ? 'watching' : 'off';
+}
+
 export function applySettings() {
   renderTrusted();
+  renderRealInput();
+  renderWatch();
   $('ask').checked = !state.settings.autoApprove;
   $('dev').checked = !!state.settings.dev;
   $('memory-on').checked = !!state.settings.memory;
@@ -180,6 +236,68 @@ export function applySettings() {
 
 export function wireSettings() {
   $('ask').addEventListener('change', (e) => saveSettings({ autoApprove: !e.target.checked }));
+  $('real-input-site')?.addEventListener('change', async (e) => {
+    const here = siteOf(state.tab?.url);
+    const status = $('real-input-status');
+    status.className = 'test';
+    status.textContent = '';
+    if (!here) {
+      e.target.checked = false;
+      return;
+    }
+    const sites = state.settings.realInputSites ?? [];
+    if (e.target.checked) {
+      const granted = (await hasDebuggerPermission()) || (await requestDebuggerPermission());
+      if (!granted) {
+        e.target.checked = false;
+        status.className = 'test bad';
+        status.textContent = 'Chrome permission was not granted, so real mouse and keyboard stays off.';
+        return;
+      }
+      await saveSettings({ realInputSites: [...new Set([...sites, here])] });
+      status.className = 'test ok';
+      status.textContent = `Real mouse and keyboard is on for ${hostOf(here)}. Chrome will show a banner while it is acting.`;
+      refreshAgent();
+    } else {
+      const next = sites.filter((x) => x !== here);
+      await saveSettings({ realInputSites: next });
+      if (state.tab?.id) await detachAfterTurn(state.tab.id);
+      await releasePermissionIfUnused(next);
+      status.textContent = `Turned off for ${hostOf(here)}.`;
+      refreshAgent();
+    }
+  });
+  $('watch-tab')?.addEventListener('click', async () => {
+    const tabId = state.tab?.id;
+    const status = $('watch-status');
+    status.className = 'test';
+    status.textContent = '';
+    if (!tabId) return;
+    if (isWatchingTab(tabId)) {
+      await stopWatchingTab(tabId);
+      status.textContent = 'Stopped watching this tab.';
+      refreshAgent();
+      return;
+    }
+    try {
+      const started = await startWatchingTab(tabId, state.tab?.url);
+      if (!started) {
+        status.className = 'test bad';
+        status.textContent = 'Chrome permission was not granted, so watching did not start.';
+        return;
+      }
+      status.className = 'test ok';
+      status.textContent = 'Watching errors and network requests on this tab. Reproduce the issue, then ask Harness203.';
+      refreshAgent();
+    } catch (err) {
+      status.className = 'test bad';
+      status.textContent = String(err?.message || err);
+    }
+  });
+  onWatchChange(() => {
+    renderWatch();
+    refreshAgent();
+  });
   $('dev').addEventListener('change', (e) => saveSettings({ dev: e.target.checked }));
   $('memory-on').addEventListener('change', (e) => saveSettings({ memory: e.target.checked }));
   $('look-on').addEventListener('change', async (e) => {
@@ -286,5 +404,16 @@ export function wireSettings() {
   });
 }
 
-for (const draw of [renderDestinations, renderMemory, renderTraces]) onView('settings', draw);
+async function syncRealInputPermission() {
+  if (!(state.settings.realInputSites ?? []).length) return;
+  if (!(await hasDebuggerPermission())) {
+    const status = $('real-input-status');
+    if (status) {
+      status.className = 'test';
+      status.textContent = 'Chrome permission for real mouse and keyboard was removed. Toggle a site back on to grant it again.';
+    }
+  }
+}
+
+for (const draw of [renderDestinations, renderMemory, renderTraces, renderRealInput, renderWatch, syncRealInputPermission]) onView('settings', draw);
 onView('tools', renderServers);

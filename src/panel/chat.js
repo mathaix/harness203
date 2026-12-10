@@ -98,6 +98,10 @@ const STEPS = {
   use_skill: ['book', 'Loading a skill', 'Using a skill', "Didn't use the skill"],
   make_table: ['table', 'Making a table', 'Made a table', "Couldn't make the table"],
   show_html: ['eye', 'Making a card', 'Showed a card', "Couldn't show the card"],
+  upload_file: ['out', 'Opening file picker', 'Opened file picker', "Couldn't open file picker"],
+  click_at: ['cursor', 'Clicking', 'Clicked', "Didn't click"],
+  read_console: ['trace', 'Reading page errors', 'Read page errors', "Couldn't read page errors"],
+  read_network: ['trace', 'Reading network requests', 'Read network requests', "Couldn't read network requests"],
 };
 
 export function stepFor(name) {

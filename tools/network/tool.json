@@ -1,0 +1,27 @@
+{
+  "sdk": 1,
+  "name": "read_network",
+  "label": "Read page network requests",
+  "description": "Read network requests recorded while watching this tab (method, address with secrets removed, status, type, errors; no cookies, sign-in headers, or bodies). Always asks first.",
+  "applies": "watching",
+  "optionalPermission": "debugger",
+  "parameters": {
+    "filter": {
+      "type": "string",
+      "description": "Optional. Substring to match against URL, method, or resource type."
+    },
+    "failed_only": {
+      "type": "boolean",
+      "description": "Optional. Only return failed requests (4xx, 5xx, or network errors)."
+    },
+    "limit": {
+      "type": "number",
+      "description": "Optional. Most recent requests to return, 1 to 100. Default 50."
+    },
+    "clear": {
+      "type": "boolean",
+      "description": "Optional. Clear recorded requests after reading."
+    }
+  },
+  "required": []
+}

@@ -1,5 +1,6 @@
 // The page in the current tab: talking to its content script (including embedded frames),
 // waiting for it, moving it.
+import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, verifyPointUnchanged } from './cdp.js';
 import { current } from './state.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
@@ -224,6 +225,91 @@ function frameBanner(frameId, meta) {
 
 const EDIT_TOOLS = new Set(['edit', 'insert_html', 'insert_css']);
 
+// Resolve top-viewport (x, y) for an element located in frameId (walking Chrome's live frame tree for subframes).
+async function resolveClickCoords(tabId, frameId, loc) {
+  if (!frameId) return { x: loc.x, y: loc.y };
+  const off = await frameViewportOffset(tabId, { url: loc.url, origin: loc.origin });
+  if (!off) throw new Error('Could not find that embedded frame’s position on screen.');
+  return { x: loc.x + off.left, y: loc.y + off.top };
+}
+
+// Click a verified element using real CDP mouse events (used by upload_file).
+// Attaches first, then re-measures & re-hit-tests live right before clicking so layout shifts
+// or overlays that appeared while the user answered the approval card can never be clicked.
+export async function clickLocatedElement({ target, frame, found } = {}) {
+  const tab = await currentTab();
+  if (!tab?.id) throw new Error('There is no tab to work on.');
+  const { frameId, params } = resolveFrameTarget({ target, frame });
+  await attach(tab.id);
+  const fresh = await page({ type: 'tool', name: 'upload_file', args: { target: params.target } }, { tabId: tab.id, frameId });
+  if (found?.origin && fresh.origin !== found.origin) {
+    throw new Error('Stopped before opening the file picker because the embedded frame changed while waiting for approval.');
+  }
+  if (!fresh?.inViewport) throw new Error(`Stopped before opening the file picker because ${fresh?.label || 'the field'} moved off screen.`);
+  if (!fresh?.hitOk) throw new Error(`Stopped before clicking ${fresh.label || 'that element'} because ${fresh.blockedBy || 'another element'} is covering it.`);
+  const { x, y } = await resolveClickCoords(tab.id, frameId, fresh);
+  await cdpClickAt(tab.id, x, y);
+}
+
+// Click at viewport (x, y) using real CDP mouse events (used by click_at).
+// Attaches first, then re-checks pointInfo right before clicking so the target cannot swap
+// underneath the user between seeing the approval prompt and clicking Allow.
+export async function clickAtVerified(x, y, { clickCount = 1, expected = null } = {}) {
+  const tab = await currentTab();
+  if (!tab?.id) throw new Error('There is no tab to work on.');
+  await attach(tab.id);
+  if (expected) {
+    const now = await page({ type: 'pointInfo', x, y }, { tabId: tab.id, frameId: 0 });
+    verifyPointUnchanged(expected, now, x, y);
+  }
+  await cdpClickAt(tab.id, x, y, { clickCount });
+}
+
+// Per-site real mouse/keyboard execution for click and type (never runs blind double-click retries).
+// Attaches first and measures + hit-tests immediately before dispatching input.
+async function runRealInputAction(tabId, name, clean, frameId, targetSite) {
+  if (name !== 'click' && name !== 'type') return null;
+  if (!(await isRealInputReadyFor(targetSite))) return null;
+
+  // Check element tag first without attaching if it's a <select> (which uses DOM directly).
+  const pre = await page({ type: 'locate', target: clean.target }, { tabId, frameId });
+  if (name === 'type' && pre.tag === 'SELECT') return null;
+
+  await attach(tabId);
+  // Re-locate and hit-test live right after attaching, immediately before clicking/typing.
+  const loc = await page({ type: 'locate', target: clean.target }, { tabId, frameId });
+  if (!loc.inViewport) throw new Error(`Could not reach ${loc.label} because it is not visible on screen.`);
+  if (!loc.hitOk) {
+    throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
+  }
+
+  const { x, y } = await resolveClickCoords(tabId, frameId, loc);
+  if (name === 'click') {
+    await cdpClickAt(tabId, x, y);
+    return { ok: true, result: `Clicked ${loc.desc}.`, summary: `Clicked ${loc.label}` };
+  }
+
+  if (!loc.isContentEditable && loc.tag !== 'INPUT' && loc.tag !== 'TEXTAREA') {
+    throw new Error(`${loc.ref} is a ${loc.tag.toLowerCase()}, which cannot be typed into.`);
+  }
+  try {
+    await cdpClickAt(tabId, x, y);
+    await page({ type: 'field:select', target: clean.target }, { tabId, frameId });
+    await cdpTypeText(tabId, clean.text, !!clean.press_enter);
+  } catch (err) {
+    // Restore previous text if real typing failed after selecting the field.
+    if (loc.prevValue != null) {
+      await page({ type: 'field:restore', target: clean.target, value: loc.prevValue }, { tabId, frameId }).catch(() => {});
+    }
+    throw err;
+  }
+  return {
+    ok: true,
+    result: `Typed into ${loc.ref}${clean.press_enter ? ' and pressed Enter' : ''}.`,
+    summary: `Typed into ${loc.label}${clean.press_enter ? ' and pressed Enter' : ''}`,
+  };
+}
+
 // Run a page tool, routing to a cross-origin embedded frame when `frame` or a `f<id>:` ref is given,
 // and augmenting top-level searches/maps with visible cross-origin frames.
 export async function callPageTool(name, params = {}, allow) {
@@ -231,9 +317,10 @@ export async function callPageTool(name, params = {}, allow) {
   const tabId = tab?.id;
   const { frameId, params: clean } = resolveFrameTarget(params);
   if (frameId > 0) {
-    const res = await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId });
-    if (tabId && EDIT_TOOLS.has(name) && !res.outside?.length) recordEditedFrame(tabId, frameId);
     const meta = tabId ? frameInfo(tabId, frameId) : null;
+    const realRes = tabId ? await runRealInputAction(tabId, name, clean, frameId, meta?.origin) : null;
+    const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId }));
+    if (tabId && EDIT_TOOLS.has(name) && !res.outside?.length) recordEditedFrame(tabId, frameId);
     const body = prefixFrameRefs(res.result, frameId);
     const label = meta?.host ? ` (in frame on ${meta.host})` : '';
     return {
@@ -243,7 +330,8 @@ export async function callPageTool(name, params = {}, allow) {
     };
   }
 
-  const res = await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId: 0 });
+  const realRes = tabId ? await runRealInputAction(tabId, name, clean, 0, siteOf(tab?.url)) : null;
+  const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId: 0 }));
   const frames = tabId ? crossOriginFrames(tabId) : [];
   if (!frames.length || clean.root) return res;
 

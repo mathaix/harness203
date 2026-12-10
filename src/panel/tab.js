@@ -98,7 +98,7 @@ export function tameTabText(text) {
 }
 
 export function tameTabTitle(title, maxLen = 80) {
-  const cleaned = tameTabText(title).replace(/\s+/g, ' ').trim();
+  const cleaned = tameTabText(title).replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim();
   return clip(cleaned, maxLen);
 }
 
@@ -473,10 +473,14 @@ export async function callPageTool(name, params = {}, allow) {
       res = await page({ type: 'tool', name, args: clean, expectOrigin: verdict.entry.origin }, { tabId: targetTabId, frameId: 0 });
     } catch (e) {
       const now = await chrome.tabs.get(targetTabId).catch(() => null);
-      if (siteOf(now?.url ?? '') !== verdict.entry.origin) {
-        state.attachedTabs.delete(targetTabId);
-        notifyAttachedTabs({ changed: true, detached: true, entry: verdict.entry, note: detachTabMessage(verdict.entry.title) });
-        throw new Error(detachTabMessage(verdict.entry.title));
+      if (!now) {
+        if (state.attachedTabs.delete(targetTabId)) notifyAttachedTabs({ changed: true, removed: true, tabId: targetTabId });
+        throw new Error('That tab was closed and is no longer attached to this chat.');
+      }
+      if (siteOf(now.url ?? '') !== verdict.entry.origin) {
+        const note = detachTabMessage(verdict.entry.title);
+        if (state.attachedTabs.delete(targetTabId)) notifyAttachedTabs({ changed: true, detached: true, entry: verdict.entry, note });
+        throw new Error(note);
       }
       throw e;
     }

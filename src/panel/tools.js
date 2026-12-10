@@ -29,11 +29,12 @@ export function pageTools({ callPage, approve, act, keepTable, multiTab = false 
     const props = multiTab && isReadOnlyTabTool(name) ? { ...properties, tab: TAB } : properties;
     return tool(name, label, description, props, required, async (params) => {
       const hasExplicitTab = params && params.tab !== undefined && params.tab !== null && String(params.tab).trim() !== '';
-      // Gated tools are never read-only: when a model passes `tab` to one, let callPage/grants refuse it
-      // immediately instead of showing an approval card for the active tab.
-      if (gated && !hasExplicitTab) await approve({ kind: 'act', tool: name, params });
+      // Gated tools act, and attached tabs are read-only: aimed at another tab, refuse here,
+      // before any question and without reaching the page.
+      if (gated && hasExplicitTab) throw new Error('Attached tabs are read-only. Switch to that tab to click, type, or edit it.');
+      if (gated) await approve({ kind: 'act', tool: name, params });
       // Clicks and typing make the page react, so they are followed by a pause for it to settle.
-      let res = gated && !hasExplicitTab && act ? await act(() => callPage(name, params)) : await callPage(name, params);
+      let res = gated && act ? await act(() => callPage(name, params)) : await callPage(name, params);
       // The page script makes no change that would load from another website until the user
       // has allowed that website. It names them; they are sent back only once allowed.
       if (res.outside?.length) {

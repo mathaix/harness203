@@ -421,6 +421,7 @@ function newChat() {
   state.chatServers = new Set();
   state.selections = [];
   clearAttachedTabs();
+  closeMenus();
   renderChips();
   renderTabInfo();
   renderEmpty();

@@ -651,6 +651,15 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
     assert.equal(hasTab, isReadOnlyTabTool(t.name), `multiTab ${t.name}`);
   }
 
+  // A click or typing aimed at another tab is refused before any question, without reaching the page.
+  const reached = [];
+  const guarded = pageTools({ ...stub, multiTab: true, callPage: async (n) => (reached.push(n), { result: 'ok' }), approve: async () => reached.push('approve') });
+  for (const name of ['click', 'type']) {
+    const t = guarded.find((x) => x.name === name);
+    await assert.rejects(() => t.execute('id', { target: 'h1', tab: 't42' }), /read-only/);
+  }
+  assert.deepEqual(reached, []);
+
   // Folder tools never receive a `tab` parameter even if one is passed by the model.
   const gotFolderArgs = [];
   const [fRun, fPage] = folderTools(

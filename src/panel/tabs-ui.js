@@ -66,7 +66,7 @@ export function renderTabChips(onChange) {
 
 let menuTurn = 0;
 
-export async function renderTabsMenu(onChange) {
+export async function renderTabsMenu(onChange, focusTabId = null) {
   const menu = $('tabs-menu');
   if (!menu) return;
   const turn = ++menuTurn;
@@ -107,7 +107,7 @@ export async function renderTabsMenu(onChange) {
               if (state.attachedTabs.has(t.tabId)) detachTab(t.tabId);
               else attachTab(t);
               onChange();
-              renderTabsMenu(onChange);
+              renderTabsMenu(onChange, t.tabId);
             },
           },
           h('span', { class: 'tab-check', 'aria-hidden': 'true' }, checked ? icon('check', 'small') : null),
@@ -129,6 +129,9 @@ export async function renderTabsMenu(onChange) {
 
   nodes.push(h('div', { class: 'tabs-foot', text: 'Read-only · detaches if moved to another site' }));
   menu.replaceChildren(...nodes);
+  if (focusTabId != null) {
+    menu.querySelector(`button.tab-opt[data-tab-id="${focusTabId}"]`)?.focus();
+  }
 }
 
 export function openTabsMenu() {

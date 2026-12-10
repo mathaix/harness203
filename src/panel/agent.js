@@ -3,12 +3,13 @@ import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
+import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant } from './chat.js';
 import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { callPageTool, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
+import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
 import { traceResult, traceStep } from './traces.js';
@@ -21,13 +22,39 @@ export function getConn() {
   return state.conn;
 }
 
+function cdpSdk() {
+  const tabId = async () => {
+    const tab = await currentTab();
+    if (!tab?.id) throw new Error('There is no tab to work on.');
+    return tab.id;
+  };
+  return {
+    console: async (opts) => readConsole(await tabId(), opts),
+    network: async (opts) => readNetwork(await tabId(), opts),
+    clickAt: (x, y, opts) => clickAtVerified(x, y, opts),
+    pointInfo: async (x, y) => page({ type: 'pointInfo', x, y }, { frameId: 0 }),
+    clickLocated: (opts) => clickLocatedElement(opts),
+  };
+}
+
 function buildTools() {
   const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
   tools.push(...browserTools({ openPage, goBack, look: lookAtPage }).filter((t) => t.name !== 'look' || canLook));
-  tools.push(...folderTools(FOLDER_TOOLS, { callPage: (name, args) => callPageTool(name, args), approve, has: state.pageHas }));
+  const realInput = isSiteRealInputEnabled(state.tab?.url);
+  const watching = isWatchingTab(state.tab?.id);
+  tools.push(
+    ...folderTools(FOLDER_TOOLS, {
+      callPage: (name, args) => callPageTool(name, args),
+      approve,
+      has: { ...state.pageHas, realInput, watching },
+      cdp: realInput || watching ? cdpSdk() : null,
+      site: hostOf(state.tab?.url),
+      topOrigin: siteOf(state.tab?.url),
+    }),
+  );
   tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();

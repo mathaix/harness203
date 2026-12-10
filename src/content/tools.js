@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepClosest, deepElementChildren, deepText, describe, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
 import { clip, h } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -616,7 +616,7 @@ const TOOLS = {
 // websites to ask the user about. `allow` lists those the user has said yes to; it comes
 // from the panel, never from the model's own arguments.
 // What a tool in ./tools may use inside the page. Nothing else of the core is theirs to import.
-const SDK = { shown, isOwn, say, resolve, human, describe, ref, norm, clip, queryDeep, queryAllDeep, viewportRect };
+const SDK = { shown, isOwn, say, resolve, human, describe, ref, norm, clip, queryDeep, queryAllDeep, viewportRect, hitCheck };
 
 export async function runTool(name, args, allow) {
   const folder = PAGE_TOOLS[name];

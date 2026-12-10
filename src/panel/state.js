@@ -3,7 +3,7 @@ import { migrateProfiles, readsPictures, resolveActive } from './providers.js';
 import { store } from './store.js';
 import { hostOf } from './urls.js';
 
-const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true };
+const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true, realInputSites: [] };
 
 export const state = {
   providers: [],

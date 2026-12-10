@@ -1,0 +1,19 @@
+{
+  "sdk": 1,
+  "name": "upload_file",
+  "label": "Choose a file to upload",
+  "description": "Open Chrome's file picker for a file upload field (<input type=\"file\">) so the user can choose a file themselves. Never accepts a file path. Always asks first and names the destination website.",
+  "applies": "realInput",
+  "optionalPermission": "debugger",
+  "parameters": {
+    "target": {
+      "type": "string",
+      "description": "Element reference (such as e12 or f42:e12) or CSS selector for the <input type=\"file\"> element."
+    },
+    "frame": {
+      "type": "string",
+      "description": "Optional. Embedded frame ID such as f42 when targeting an upload field inside a cross-origin frame."
+    }
+  },
+  "required": ["target"]
+}

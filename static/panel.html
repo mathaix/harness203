@@ -355,6 +355,12 @@
         <p class="hint">Sites where you chose not to be asked about everyday clicks and typing:</p>
         <div id="trusted-list"></div>
       </div>
+      <label class="switch" id="real-input-row"><input type="checkbox" id="real-input-site" /><span><b id="real-input-site-label">Use real mouse and keyboard on this site</b><small>Off by default. Some sites ignore script clicks or need Chrome’s file picker. Turning this on for a site asks Chrome for extra permission and shows a banner at the top of the window while Harness203 is acting.</small></span></label>
+      <div id="real-input-status" class="test" aria-live="polite"></div>
+      <div id="real-input" hidden>
+        <p class="hint">Sites where real mouse and keyboard control is turned on:</p>
+        <div id="real-input-list"></div>
+      </div>
 
       <h3>Seeing the page</h3>
       <label class="switch"><input type="checkbox" id="look-on" /><span><b>Let the model look at the page</b><small>When an answer depends on how something looks, the model can take a picture of the part of the page that is showing and read it. The picture goes to your model provider with the rest of the chat. Type <b>/look</b> to ask for one.</small></span></label>
@@ -402,6 +408,12 @@
         <label class="switch"><input type="checkbox" id="traces-on" /><span><b>Record each run</b></span></label>
         <div id="traces-list"></div>
         <div class="actions"><button id="traces-download" type="button" class="primary">Download all</button><button id="traces-clear" type="button" class="ghost danger">Clear</button></div>
+      </details>
+      <details class="group" id="watch-group">
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-trace" /></svg>Page errors &amp; requests<span class="count" id="watch-count">off</span></summary>
+        <p class="hint">Watch errors and network requests on this tab while you reproduce a problem, then ask Harness203 what went wrong. Cookies, sign-in headers, and secrets are left out; what you approve reading is sent to your model provider. Stops when you press Stop or close this panel.</p>
+        <div class="actions"><button id="watch-tab" type="button" class="primary">Watch this tab</button></div>
+        <div id="watch-status" class="test" aria-live="polite"></div>
       </details>
       <label class="switch"><input type="checkbox" id="dev" /><span><b>Show technical details in the chat</b><small>Lets you open each step to see exactly what was sent and returned.</small></span></label>
 

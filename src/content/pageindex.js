@@ -1,7 +1,7 @@
 // An index of the page: its text, block by block, and the things on it that can be acted on,
 // in the order they appear. It stays in the page. The model's reading tools are queries on
 // it, so the model is sent the part it asked for, never the whole page.
-import { SKIP, cssPath, deepClosest, deepText, frameDocOf, isField, isInput, isOwn, kids, norm, parentAcross, queryAllDeep, queryDeep, ref, shadowOf, shown } from './dom.js';
+import { SKIP, containsDeep, cssPath, deepClosest, deepText, frameDocOf, isField, isInput, isOwn, kids, norm, queryAllDeep, queryDeep, ref, shadowOf, shown } from './dom.js';
 import { clip } from '../lib.js';
 
 const BLOCK =
@@ -14,11 +14,6 @@ const AROUND = 'nav,aside,footer,[role=navigation],[role=complementary],[role=co
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
 
 const isBlock = (el) => el.matches(BLOCK) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
-
-function containsDeep(ancestor, node) {
-  for (let n = node; n; n = parentAcross(n, true)) if (n === ancestor) return true;
-  return false;
-}
 
 function roleOf(el) {
   const role = el.getAttribute('role');

@@ -86,6 +86,68 @@ export function parentAcross(el, acrossFrames = false) {
   return null;
 }
 
+export function containsDeep(ancestor, node) {
+  for (let n = node; n; n = parentAcross(n, true)) if (n === ancestor) return true;
+  return false;
+}
+
+// Find the topmost element at viewport (x, y), drilling into open shadow roots and same-origin iframes.
+export function deepElementFromPoint(x, y, startDoc = document) {
+  let doc = startDoc;
+  let cx = x;
+  let cy = y;
+  let el = doc.elementFromPoint(cx, cy);
+  for (let depth = 0; el && depth < 12; depth++) {
+    const sh = shadowOf(el);
+    if (sh?.elementFromPoint) {
+      const inner = sh.elementFromPoint(cx, cy);
+      if (inner && inner !== el) {
+        el = inner;
+        continue;
+      }
+    }
+    const fd = frameDocOf(el);
+    if (fd?.elementFromPoint) {
+      const fr = el.getBoundingClientRect();
+      cx -= fr.left;
+      cy -= fr.top;
+      const inner = fd.elementFromPoint(cx, cy);
+      if (inner && inner !== el) {
+        doc = fd;
+        el = inner;
+        continue;
+      }
+    }
+    break;
+  }
+  return el;
+}
+
+// Verify that what is visually on top at the click point is the approved target (or inside it / its label).
+export function isHitTargetAllowed(hit, target, contains = containsDeep) {
+  if (!hit || !target) return false;
+  if (hit === target || contains(target, hit)) return true;
+  if (hit.tagName === 'LABEL' && hit.control === target) return true;
+  return false;
+}
+
+// Compute viewport coordinates and verify nothing covers the target at its click point.
+export function hitCheck(el) {
+  const r = viewportRect(el);
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const inViewport = r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  let hit = null;
+  if (inViewport) {
+    try {
+      hit = deepElementFromPoint(x, y, document);
+    } catch {}
+  }
+  const hitOk = inViewport && isHitTargetAllowed(hit, el);
+  const blockedBy = !hitOk && hit && !isOwnUi(hit) ? human(hit) : '';
+  return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
+}
+
 export function isOwnUi(el) {
   for (let n = el; n; n = parentAcross(n, true)) {
     if (n.tagName === 'HARNESS203-UI' || n.closest?.('harness203-ui')) return true;

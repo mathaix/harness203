@@ -268,6 +268,25 @@ export function startFakeServer() {
       if (step === 0) return call('save_images', { selector: '#simg' });
       return { text: 'Done: shadow image.' };
     }
+    if (user.includes('cdp-tools-check')) {
+      const names = (body.tools ?? []).map((t) => t.function?.name ?? t.name).sort().join(',');
+      return { text: `Done: tools=${names}` };
+    }
+    if (user.includes('cdp-upload-top')) {
+      if (step === 0) return call('upload_file', { target: '#upload-box' });
+      return { text: 'Done: upload top.' };
+    }
+    if (user.includes('cdp-upload-cross')) {
+      const fMatch = user.match(/Frame (f\d+) \(http:\/\/localhost:/);
+      const fid = fMatch?.[1] ?? 'f1';
+      if (step === 0) return call('upload_file', { target: '#cross-upload', frame: fid });
+      return { text: 'Done: upload cross.' };
+    }
+    if (user.includes('cdp-click-at-pay')) {
+      const m = user.match(/coords=(\d+),(\d+)/);
+      if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
+      return { text: 'Done: click at pay.' };
+    }
     return { text: 'Hello from the fake model.' };
   }
 
@@ -357,6 +376,7 @@ export function startFakeServer() {
         <h2>Cross Widget</h2>
         <p>Cross-origin telemetry token alpha-99.</p>
         <button id="cross-btn" onclick="document.body.dataset.crossClicked = 'yes'">Cross Action</button>
+        <input id="cross-upload" type="file" aria-label="Receipt" />
       </body></html>`);
     }
     if (req.method === 'GET' && req.url === '/pixel.png') {
@@ -375,6 +395,13 @@ export function startFakeServer() {
       </style></head><body>
         <h1>Advanced Page</h1>
         <shadow-card id="scard"></shadow-card>
+        <input id="upload-box" type="file" aria-label="Attachment" />
+        <div style="position:relative;display:inline-block;margin:8px 0">
+          <button id="covered-btn" type="button">Covered Action</button>
+          <div id="cover-layer" aria-label="Invisible trap" style="position:absolute;inset:0;background:rgba(0,0,0,0.01)"></div>
+        </div>
+        <button id="clear-btn" type="button">Uncovered Action</button>
+        <button id="pay-btn" type="button">Pay now</button>
         <iframe id="same-frame" src="/same-frame.html"></iframe>
         <iframe id="cross-frame" src="http://localhost:${port}/cross-frame.html"></iframe>
         <iframe id="tiny-tracker" src="http://localhost:${port}/cross-frame.html?tiny=1" style="width:1px;height:1px"></iframe>

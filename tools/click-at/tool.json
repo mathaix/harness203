@@ -1,0 +1,23 @@
+{
+  "sdk": 1,
+  "name": "click_at",
+  "label": "Click at a point",
+  "description": "Send a real mouse click at viewport (x, y) coordinates, for canvas apps or visual controls spotted with look (available on sites where real mouse and keyboard control is enabled). Always asks first.",
+  "applies": "realInput",
+  "optionalPermission": "debugger",
+  "parameters": {
+    "x": {
+      "type": "number",
+      "description": "Horizontal viewport coordinate in CSS pixels from the left edge."
+    },
+    "y": {
+      "type": "number",
+      "description": "Vertical viewport coordinate in CSS pixels from the top edge."
+    },
+    "double_click": {
+      "type": "boolean",
+      "description": "Optional. Send a double-click instead of a single click."
+    }
+  },
+  "required": ["x", "y"]
+}

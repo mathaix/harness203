@@ -160,6 +160,10 @@ Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools
 | `look` | Sends the model a picture of the part of the page that is showing. Offered only while “Let the model look at the page” is on in Settings; `/look` asks for one | No |
 | `video` | Says where the page's video is, or moves it. Offered only when a video is showing. In `tools/video` | No |
 | `save_images` | Saves pictures from the page to the Downloads folder, optionally resized or converted. In `tools/save-images` | Always |
+| `upload_file` | Opens Chrome's native file picker for an `<input type="file">` so the user chooses the file directly (model never names a path). Offered only on sites with real mouse & keyboard enabled. In `tools/upload-file` | Always |
+| `click_at` | Sends a real mouse click at viewport `(x, y)` coordinates. Offered only on sites with real mouse & keyboard enabled. In `tools/click-at` | Always |
+| `read_console` | Reads redacted console messages recorded while watching this tab. Offered only while watching. In `tools/console` | Always |
+| `read_network` | Reads redacted network request metadata recorded while watching this tab (no cookies, auth headers, or bodies). Offered only while watching. In `tools/network` | Always |
 | `edit` | Sets text, HTML or an attribute on one element, or removes it | No |
 | `insert_html` | Adds HTML before, after or inside an element | No |
 | `insert_css` | Adds a stylesheet; rejected if it parses to no rules | No |
@@ -179,6 +183,30 @@ page script), listed in the page brief and `read_page`/`page_map`, addressed via
 origin and untrusted-content attribution. Frame lists and edited-frame sets are
 tracked per tab so tab switches never leak frame IDs and Undo reaches every edited
 frame.
+
+**Opt-in real mouse & keyboard control and tab watching (CDP).** Off by default and
+gated behind Chrome's `optional_permissions: ["debugger"]` (never requested at install),
+managed solely in `src/panel/cdp.js`.
+- **Per-site real input (`settings.realInputSites`):** Turned on per site in Settings →
+  Permissions. On enabled sites, `click` and `type` verify nothing covers the target
+  element (`hitCheck`), resolve exact nested-frame offsets via Chrome's live frame tree
+  (`Page.getFrameTree` + `DOM.getFrameOwner` + `DOM.getBoxModel`), and dispatch real
+  mouse/keyboard events directly (no blind double-click retry; typing never clears a
+  field before attach succeeds and restores the previous value on error). Also unlocks
+  `click_at` and `upload_file` (which opens Chrome's native file picker so the user
+  chooses the file and the model never supplies a filesystem path). Detaches at the end
+  of each turn unless the user is watching the tab.
+- **Per-tab error & network watching:** Started explicitly by the user under Settings →
+  Extras before reproducing an issue, and stopped automatically when the user presses
+  Stop, closes the panel, or navigates the tab to a different site (wiping recorded
+  buffers immediately so activity from another site is never mixed in). When no site
+  uses real input and no tab is being watched, the optional `debugger` permission is
+  returned to Chrome via `chrome.permissions.remove`. Captures bounded, redacted
+  console messages and network metadata (stripping cookies, sign-in headers, tokens,
+  JWTs, API keys, and marker-spoofing brackets) and exposes `read_console` and
+  `read_network` (each always asking approval before sending to the model).
+- If Chrome DevTools is already open on the tab, `attach` fails cleanly and tells the
+  user to close DevTools first.
 
 **Sanitizing.** HTML the model writes is untrusted, because the model may have
 been steered by the page it read. It goes through DOMPurify, with forms that
@@ -464,7 +492,7 @@ references.
 - **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
 
-Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question always ask.
+Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
 
 ## Trust boundaries
 
@@ -520,8 +548,9 @@ real side panels on two tabs.
   before it is sent. Video, and anything scrolled out of view, is not seen.
   The tool is always offered; for a model that does not read pictures it
   answers in words instead (`readsPictures` in `src/panel/providers.js`).
-- Clicks made by script are marked untrusted by the browser, and some sites
-  ignore them.
+- By default, clicks made by script are marked untrusted by the browser, and
+  some strict sites ignore them. Turning on real mouse and keyboard for a site
+  in Settings switches to real input while Chrome displays its banner.
 
 ## The page index
 
@@ -576,7 +605,7 @@ the manifest. `tools/README.md` is the guide.
 - **Its own question.** A tool asks the user in its own words. That question is
   always shown.
 
-`save_images` and `video` are in folders. Still in the two tool files, to be
+`save_images`, `video`, `upload-file`, `click-at`, `console` and `network` are in folders. Still in the two tool files, to be
 moved one at a time: lists and tables (`find_lists`, `extract`, `read_table`,
 `add_columns`, `make_table`), page edits (`edit`, `insert_html`, `insert_css`),
 `look`, `show_html`, `remember`, and the skill tools.

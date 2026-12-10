@@ -1371,6 +1371,81 @@ try {
     saveAskText,
   );
 
+  // ── #4 per-site real mouse & keyboard, hit-test check, and cross-origin native file picker ──
+  await advPanel.click('#nav-settings');
+  const realDefaultOff = !(await advPanel.locator('#real-input-site').isChecked());
+  const watchDefaultOff = (await advPanel.locator('#watch-count').innerText()) === 'off';
+  await advPanel.click('#nav-settings');
+  const toolsOffOk = await askAdv('cdp-tools-check', 'tools=');
+  const toolsOffText = await advPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'real mouse & keyboard and tab watching are off by default and hide CDP tools',
+    realDefaultOff && watchDefaultOff && toolsOffOk && !toolsOffText.includes('upload_file') && !toolsOffText.includes('click_at') && !toolsOffText.includes('read_console') && !toolsOffText.includes('read_network'),
+    toolsOffText,
+  );
+
+  // Hit-test check blocks an overlaid button and allows an uncovered button
+  const coveredLoc = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'locate', target: '#covered-btn' }, { frameId: 0 }), advTabId);
+  const clearLoc = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'locate', target: '#clear-btn' }, { frameId: 0 }), advTabId);
+  check(
+    'locate hit-test rejects a button covered by an overlay and accepts an uncovered button',
+    coveredLoc?.ok && coveredLoc.hitOk === false && clearLoc?.ok && clearLoc.hitOk === true,
+    JSON.stringify({ coveredLoc, clearLoc }),
+  );
+
+  // Enabling realInputSites for this origin exposes upload_file and click_at (while console/network stay hidden until watching)
+  await sw.evaluate((origin) => chrome.storage.local.set({ settings: { autoApprove: true, dev: false, memory: true, traces: true, history: false, realInputSites: [origin], trusted: [], termsAccepted: '2026-01-01' } }), fake.origin);
+  await sleep(300);
+  const toolsOnOk = await askAdv('cdp-tools-check', 'tools=');
+  const toolsOnText = await advPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'enabling real input for a site exposes upload_file and click_at while keeping console/network hidden until watching',
+    toolsOnOk && toolsOnText.includes('upload_file') && toolsOnText.includes('click_at') && !toolsOnText.includes('read_console') && !toolsOnText.includes('read_network'),
+    toolsOnText,
+  );
+
+  // Upload on top page always asks for Chrome's file picker naming the top host (even with autoApprove: true)
+  await advPanel.fill('#input', 'cdp-upload-top');
+  await advPanel.press('#input', 'Enter');
+  const upTopAsked = !!(await until(async () => (await advPanel.locator('.approval .deny').count()) > 0, 8000));
+  const upTopAsk = upTopAsked ? await advPanel.locator('.approval .ask').innerText() : '';
+  if (upTopAsked) await advPanel.click('.approval .deny');
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
+  check(
+    'upload_file asks to open Chrome file picker naming the top host even with autoApprove on',
+    upTopAsked && upTopAsk.includes('file picker') && upTopAsk.includes('127.0.0.1:'),
+    upTopAsk,
+  );
+
+  // Upload inside a cross-origin iframe names the embedded frame's host (localhost), NOT the parent page host!
+  await advPanel.fill('#input', 'cdp-upload-cross');
+  await advPanel.press('#input', 'Enter');
+  const upCrossAsked = !!(await until(async () => (await advPanel.locator('.approval .deny').count()) > 0, 8000));
+  const upCrossAsk = upCrossAsked ? await advPanel.locator('.approval .ask').innerText() : '';
+  if (upCrossAsked) await advPanel.click('.approval .deny');
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
+  check(
+    'upload_file inside a cross-origin iframe names the embedded frame host instead of the parent site',
+    upCrossAsked && upCrossAsk.includes('inside an embedded frame on localhost:') && !upCrossAsk.includes('127.0.0.1:'),
+    upCrossAsk,
+  );
+
+  // click_at names what sits at (x, y), warns on buying/sending/deleting risk, and outlines the target
+  const payLoc = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'locate', target: '#pay-btn' }, { frameId: 0 }), advTabId);
+  await advPanel.fill('#input', `cdp-click-at-pay coords=${Math.round(payLoc.x)},${Math.round(payLoc.y)}`);
+  await advPanel.press('#input', 'Enter');
+  const payAtAsked = !!(await until(async () => (await advPanel.locator('.approval .deny').count()) > 0, 8000));
+  const payAtAsk = payAtAsked ? await advPanel.locator('.approval .ask').innerText() : '';
+  const payAtRisk = payAtAsked ? await advPanel.locator('.approval').getAttribute('data-risk') : '';
+  const payAtMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  if (payAtAsked) await advPanel.click('.approval .deny');
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
+  check(
+    'click_at names the element at those coordinates, adds the buying risk warning, and outlines it on the page',
+    payAtAsked && payAtAsk.includes('This looks like it spends money.') && payAtAsk.includes('button “Pay now”') && payAtRisk === 'pay' && payAtMarked,
+    JSON.stringify({ payAtAsk, payAtRisk, payAtMarked }),
+  );
+
   await advPanel.close();
   await adv.close();
 } catch (e) {

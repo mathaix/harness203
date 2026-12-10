@@ -1,9 +1,10 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { hasCrossOriginFrames, human, isOwnUi, kindOf, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { journal, peeking, quietly, resetEdits, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
 import { runTool, settle } from './tools.js';
+import { clip } from '../lib.js';
 
 import { briefAndOffer } from './pageindex.js';
 
@@ -67,6 +68,69 @@ const HANDLERS = {
   // After a click or typing: give the page a moment to finish reacting.
   settle: async () => ({ waited: await settle() }),
   tool: ({ name, args, allow }) => runTool(name, args, allow),
+  // Locate an element and verify nothing covers it before sending a real mouse/keyboard action.
+  // Never clears the field here, so a failed attach never erases the user's text.
+  locate: ({ target, focus } = {}) => {
+    const el = resolve(target);
+    setPeek(false);
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    if (focus) el.focus?.();
+    const hit = hitCheck(el);
+    return {
+      ...hit,
+      tag: el.tagName,
+      type: el.type || '',
+      isContentEditable: !!el.isContentEditable,
+      prevValue: el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? el.value : el.isContentEditable ? el.textContent : null,
+      ref: ref(el),
+      label: human(el),
+      desc: describe(el, clip(norm(deepText(el)), 60)),
+      origin: location.origin,
+      host: location.host,
+      url: location.href,
+    };
+  },
+  // Select all existing text in a field right after CDP attaches so typing replaces it cleanly;
+  // or restore the previous value if real typing fails.
+  'field:select': ({ target } = {}) => {
+    const el = resolve(target);
+    el.focus?.();
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      el.select?.();
+    } else if (el.isContentEditable) {
+      el.ownerDocument?.defaultView?.getSelection()?.selectAllChildren(el);
+    }
+    return {};
+  },
+  'field:restore': ({ target, value } = {}) => {
+    const el = resolve(target);
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      const win = el.ownerDocument?.defaultView || window;
+      const proto = el.tagName === 'INPUT' ? win.HTMLInputElement.prototype : win.HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, String(value ?? ''));
+    } else if (el.isContentEditable) {
+      el.textContent = String(value ?? '');
+    }
+    return {};
+  },
+  // Check what sits at viewport (x, y) in the top frame (used by click_at to name the target,
+  // detect buying/sending/deleting risk, outline it while asking, and warn about cross-origin iframes).
+  pointInfo: ({ x, y } = {}) => {
+    const el = deepElementFromPoint(Number(x), Number(y), document);
+    if (!el || isOwnUi(el)) return { label: '', risk: '', ref: '', iframeOrigin: '', iframeHost: '' };
+    const label = el === document.body || el === document.documentElement ? '' : human(el);
+    const risk = riskOf(el, { typing: false });
+    const targetRef = label ? ref(el) : '';
+    if (el.tagName === 'IFRAME') {
+      try {
+        const u = new URL(el.getAttribute('src') || '', document.baseURI);
+        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host };
+      } catch {
+        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+      }
+    }
+    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+  },
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter }) => {
     try {

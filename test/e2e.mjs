@@ -1557,6 +1557,15 @@ try {
     JSON.stringify({ roClickOk, roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
   );
 
+  // 4b. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
+  const wrongSite = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: 'https://elsewhere.example' }, { frameId: 0 }), mtBId);
+  const rightSite = await sw.evaluate(([id, origin]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: origin }, { frameId: 0 }), [mtBId, fake.origin]);
+  check(
+    'an attached tab refuses a read when it is no longer on the site it was attached on',
+    wrongSite?.ok === false && /no longer on the site/.test(wrongSite.error) && !JSON.stringify(wrongSite).includes('Beta Pricing') && rightSite?.ok === true,
+    JSON.stringify({ wrongSite, rightOk: rightSite?.ok }),
+  );
+
   // 5. Cross-site navigation auto-detaches the tab, removes its chip, and posts the quiet detach note.
   const otherOrigin = fake.origin.replace('127.0.0.1', 'localhost');
   await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });

@@ -189,6 +189,8 @@ const HANDLERS = {
   }),
 };
 
+const MOVED = 'This tab is no longer on the site it was attached on.';
+
 // The script can arrive twice: once with the page, and again when the panel adds it to a
 // page that was open before harness203 was installed or reloaded. Only the first one answers.
 if (!window.__harness203Loaded) {
@@ -198,6 +200,9 @@ if (!window.__harness203Loaded) {
     if (!fn) return;
     (async () => {
       try {
+        // A read of an attached tab names the site the user attached. The page checks it here,
+        // at the moment of reading, so a tab that just moved to another site never answers.
+        if (msg.expectOrigin && location.origin !== msg.expectOrigin) throw new Error(MOVED);
         const r = await fn(msg);
         respond({ ok: true, ...r });
       } catch (e) {

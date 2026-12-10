@@ -466,7 +466,20 @@ export async function callPageTool(name, params = {}, allow) {
     if (live?.url) verdict.entry.url = live.url;
     if (live?.title) verdict.entry.title = live.title;
     const { params: clean } = resolveFrameTarget(rawParams);
-    const res = await page({ type: 'tool', name, args: clean }, { tabId: targetTabId, frameId: 0 });
+    // The page refuses if it is no longer on the attached site, closing the gap between the
+    // check above and the read (including a fresh content script injected after a move).
+    let res;
+    try {
+      res = await page({ type: 'tool', name, args: clean, expectOrigin: verdict.entry.origin }, { tabId: targetTabId, frameId: 0 });
+    } catch (e) {
+      const now = await chrome.tabs.get(targetTabId).catch(() => null);
+      if (siteOf(now?.url ?? '') !== verdict.entry.origin) {
+        state.attachedTabs.delete(targetTabId);
+        notifyAttachedTabs({ changed: true, detached: true, entry: verdict.entry, note: detachTabMessage(verdict.entry.title) });
+        throw new Error(detachTabMessage(verdict.entry.title));
+      }
+      throw e;
+    }
     const shortTitle = clip(tameTabTitle(verdict.entry.title || verdict.entry.origin || 'attached tab', 40), 32);
     return {
       ...res,

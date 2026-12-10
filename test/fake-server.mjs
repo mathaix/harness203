@@ -287,6 +287,42 @@ export function startFakeServer() {
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
       return { text: 'Done: click at pay.' };
     }
+    // #5 Multi-tab tests
+    if (user.includes('mt-schema-check')) {
+      const withTab = (body.tools ?? [])
+        .filter((t) => {
+          const params = t.function?.parameters ?? t.parameters;
+          return !!(params?.properties && 'tab' in params.properties);
+        })
+        .map((t) => t.function?.name ?? t.name)
+        .sort()
+        .join(',');
+      const hasBrief = user.includes('[Attached tabs]');
+      return { text: `Done: tabParam=${withTab}|brief=${hasBrief}` };
+    }
+    if (user.includes('mt-compare')) {
+      const tid = user.match(/- (t\d+) · “Beta Pricing”/)?.[1] ?? 't0';
+      if (step === 0) return call('read_text', { tab: tid });
+      if (step === 1) return call('make_table', { columns: ['Vendor', 'Price'], rows: [['Beta', '$24/seat']] });
+      const readRes = flat(msgs.slice(lastUser + 1).find((m) => m.role === 'tool') ?? {});
+      const ok = readRes.includes('$24 per seat') && readRes.includes(`[Attached tab ${tid}`);
+      return { text: `Done: compared (${tid}) ok=${ok}` };
+    }
+    if (user.includes('mt-unattached')) {
+      const tid = user.match(/unattached=(t\d+)/)?.[1] ?? 't99999';
+      if (step === 0) return call('read_text', { tab: tid });
+      return { text: `Done: unattached -> ${lastResult}` };
+    }
+    if (user.includes('mt-readonly-click')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('click', { target: '#beta-btn', tab: tid });
+      return { text: `Done: readonly-click -> ${lastResult}` };
+    }
+    if (user.includes('mt-readonly-edit')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('edit', { target: 'h1', op: 'set_text', value: 'HACKED', tab: tid });
+      return { text: `Done: readonly-edit -> ${lastResult}` };
+    }
     return { text: 'Hello from the fake model.' };
   }
 
@@ -360,6 +396,21 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-beta.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Beta Pricing</title></head><body>
+        <h1>Beta Pricing</h1>
+        <p>Beta Team plan is $24 per seat with Google SSO.</p>
+        <button id="beta-btn" type="button" onclick="document.body.dataset.clicked='yes'">Beta Buy</button>
+      </body></html>`);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-secret.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Private Vault</title></head><body>
+        <h1>Private Vault</h1>
+        <p>TOP-SECRET-UNATTACHED-TOKEN</p>
+      </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/same-frame.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

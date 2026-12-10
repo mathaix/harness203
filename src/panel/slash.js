@@ -15,6 +15,7 @@ const BUILT_IN = [
   { name: 'look', title: 'Look', about: 'Have the model look at the page as it shows now', icon: 'eye' },
   { name: 'select', title: 'Select area', about: 'Point at one part of the page', icon: 'select' },
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
+  { name: 'tabs', title: 'Tabs', about: 'Attach other open tabs to read alongside this one', icon: 'tab' },
 ];
 
 // A name shared by two commands is marked as a clash: typing it is then no go-ahead by

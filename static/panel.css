@@ -246,6 +246,14 @@ main { display: flex; flex-direction: column; }
   padding: 2px 8px; border-radius: 999px; border: 1px dashed var(--accent);
   color: var(--accent); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.chip.tab-chip {
+  border-style: solid;
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--line-strong));
+  background: var(--raised);
+  color: var(--text);
+}
+.chip.tab-chip .icon.small { color: var(--accent); }
+.chip .chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
 .chip button { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; margin: -4px -5px -4px 0; color: inherit; opacity: 0.8; }
 .chip button:hover { opacity: 1; }
 
@@ -363,19 +371,26 @@ body.busy #send { background: var(--raised); color: var(--text); }
 .bar button:hover:not(:disabled) { color: var(--text); background: var(--raised); }
 #reset { color: var(--accent); }
 #reset:hover { background: color-mix(in oklab, var(--accent) 12%, transparent); }
-#tabinfo { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 80px; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+#tabinfo { display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; flex: 0 1 auto; margin-right: auto; min-width: 60px; max-width: 100%; overflow: hidden; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--muted); border: 1px solid transparent; }
 #tabinfo::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--good); flex: none; opacity: 0.85; }
 #tabinfo:empty::before { display: none; }
+#tabinfo .tabinfo-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tabinfo .tabinfo-sep { opacity: 0.45; flex: none; }
+#tabinfo .tabinfo-plus { color: var(--accent); font-weight: 600; flex: none; }
+#tabinfo .tabinfo-count { font-weight: 600; color: var(--text); }
+#tabinfo[aria-expanded='true'] { color: var(--text); background: var(--raised); border-color: var(--line); }
+#tabinfo.has-extra { color: var(--text); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); background: color-mix(in oklab, var(--accent) 10%, var(--raised)); }
 
 .menu { position: absolute; right: 10px; bottom: 74px; z-index: 10; width: min(280px, calc(100% - 20px)); max-height: 60vh; overflow-y: auto; padding: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
 @supports (position-area: block-start) {
-  #model-menu, #routines-menu { inset: auto; margin: 0 0 6px; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+  #model-menu, #routines-menu, #tabs-menu { inset: auto; margin: 0 0 6px; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
   #model-menu { position-area: block-start span-inline-start; }
-  #routines-menu { position-area: block-start span-inline-end; }
+  #routines-menu, #tabs-menu { position-area: block-start span-inline-end; }
 }
 @supports not (position-area: block-start) {
   #model-menu { position: fixed; inset: auto 10px 74px auto; margin: 0; }
   #routines-menu { position: fixed; inset: auto auto 74px 10px; margin: 0; }
+  #tabs-menu { position: fixed; inset: auto auto 40px 10px; margin: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   [popover].menu { opacity: 0; transition: opacity 150ms ease-out, display 150ms, overlay 150ms; transition-behavior: allow-discrete; }
@@ -393,6 +408,22 @@ body.busy #send { background: var(--raised); color: var(--text); }
 #model-menu button.current .icon { visibility: visible; }
 .menu .manage { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; color: var(--muted); }
 .menu .manage .icon { visibility: visible; color: inherit; }
+
+#tabs-menu { width: min(304px, calc(100% - 20px)); }
+#tabs-menu .tabs-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+#tabs-menu .tabs-head .group-name { padding: 4px 6px; }
+#tabs-menu .tabs-count { padding-right: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#tabs-menu .tab-opt { align-items: center; gap: 8px; }
+#tabs-menu .tab-check { width: 15px; height: 15px; flex: none; display: grid; place-items: center; border-radius: 4px; border: 1.5px solid var(--border-control); color: var(--accent-ink); }
+#tabs-menu .tab-opt.on .tab-check { background: var(--accent); border-color: var(--accent); }
+#tabs-menu .tab-check .icon { width: 11px; height: 11px; stroke-width: 2.6; }
+#tabs-menu .tab-meta { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+#tabs-menu .tab-title { flex: none; font-size: 12.5px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tabs-menu .tab-host { flex: none; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+#tabs-menu .tab-host > span:first-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tabs-menu .tab-sleep { flex: none; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--raised); font-size: 10px; color: var(--muted); }
+#tabs-menu .tabs-empty { padding: 10px 8px; font-size: 12px; color: var(--muted); }
+#tabs-menu .tabs-foot { margin-top: 4px; padding: 6px 8px 2px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 
 /* ── docs and settings ── */
 section { overflow-y: auto; padding: 12px 14px 28px; }

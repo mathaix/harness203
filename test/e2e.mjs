@@ -1466,6 +1466,135 @@ try {
 
   await advPanel.close();
   await adv.close();
+
+  // ── #5 multi-tab read-only context attachments ──
+  const mtA = await context.newPage();
+  await mtA.goto(`${fake.origin}/fixture.html?mt=1`, { waitUntil: 'domcontentloaded' });
+  const mtB = await context.newPage();
+  await mtB.goto(`${fake.origin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  const mtC = await context.newPage();
+  await mtC.goto(`${fake.origin}/tab-secret.html`, { waitUntil: 'domcontentloaded' });
+  const mtTabs = await sw.evaluate(() => chrome.tabs.query({}));
+  const mtAId = mtTabs.find((t) => t.url?.includes('/fixture.html?mt=1'))?.id;
+  const mtBId = mtTabs.find((t) => t.url?.endsWith('/tab-beta.html'))?.id;
+  const mtCId = mtTabs.find((t) => t.url?.endsWith('/tab-secret.html'))?.id;
+
+  const mtPanel = await context.newPage();
+  await mtPanel.setViewportSize({ width: 360, height: 760 });
+  await mtPanel.goto(`chrome-extension://${extId}/panel.html?tab=${mtAId}`, { waitUntil: 'domcontentloaded' });
+  await mtPanel.waitForSelector('#tabinfo');
+  await until(async () => (await mtPanel.locator('#tabinfo').innerText()).includes('+ Tabs'), 5000);
+
+  const askMt = async (prompt, expectText) => {
+    const before = await mtPanel.locator('.msg.assistant').count();
+    await mtPanel.fill('#input', prompt);
+    await mtPanel.press('#input', 'Enter');
+    const ok = await until(
+      async () =>
+        (await mtPanel.locator('.msg.assistant').count()) > before &&
+        !(await mtPanel.evaluate(() => document.body.classList.contains('busy'))),
+      15000,
+    );
+    if (!ok) return false;
+    return (await mtPanel.locator('.msg.assistant').last().innerText()).includes(expectText);
+  };
+
+  // 1. Single-tab default: #tabinfo shows host + "+ Tabs" and tool schemas omit `tab`.
+  const soloTabInfo = await mtPanel.locator('#tabinfo').innerText();
+  const soloSchemaOk = await askMt('mt-schema-check', 'tabParam=|brief=false');
+  check(
+    'single-tab default shows host + Tabs and omits tab parameter and [Attached tabs] from model requests',
+    soloTabInfo.startsWith('127.0.0.1:') && soloTabInfo.includes('+ Tabs') && soloSchemaOk,
+    JSON.stringify({ soloTabInfo, reply: await mtPanel.locator('.msg.assistant').last().innerText() }),
+  );
+
+  // 2. Open #tabs-menu via #tabinfo, attach Beta Pricing, verify chip + #tabinfo + dynamic schema + cross-tab read/table.
+  await mtPanel.click('#tabinfo');
+  await until(async () => (await mtPanel.locator('#tabs-menu button.tab-opt').count()) >= 2, 4000);
+  const betaOpt = mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`);
+  await betaOpt.click();
+  const menuStayedOpen = await mtPanel.locator('#tabs-menu').isVisible();
+  const betaChecked = (await betaOpt.getAttribute('aria-checked')) === 'true';
+  await mtPanel.keyboard.press('Escape');
+  const chipText = await mtPanel.locator('#chips .chip.tab-chip').innerText();
+  const twoTabsText = await mtPanel.locator('#tabinfo').innerText();
+  const multiSchemaOk = await askMt('mt-schema-check', 'tabParam=extract,find,find_lists,page_map,query,read_page,read_text,search_page|brief=true');
+  const compareOk = await askMt('mt-compare', `compared (t${mtBId}) ok=true`);
+  const stepShowsTab = (await mtPanel.locator('.tool .what').allInnerTexts()).some((t) => t.includes('(Beta Pricing)'));
+  const tableShown = (await mtPanel.locator('.data table').count()) >= 1;
+  const chipPersisted = (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1;
+  check(
+    'attaching a tab via #tabs-menu adds a persistent chip, updates #tabinfo, adds tab only to 8 read tools, and reads across tabs',
+    menuStayedOpen && betaChecked && chipText.includes('Beta Pricing') && twoTabsText.includes('2 tabs') && multiSchemaOk && compareOk && stepShowsTab && tableShown && chipPersisted,
+    JSON.stringify({ menuStayedOpen, betaChecked, chipText, twoTabsText, multiSchemaOk, compareOk, stepShowsTab, tableShown, chipPersisted }),
+  );
+
+  // /tabs slash command opens #tabs-menu
+  await mtPanel.fill('#input', '/tabs');
+  await mtPanel.press('#input', 'Enter');
+  const slashOpenedTabs = !!(await until(async () => await mtPanel.locator('#tabs-menu').isVisible(), 3000));
+  if (slashOpenedTabs) await mtPanel.keyboard.press('Escape');
+  check('/tabs slash command opens the attach-tabs menu', slashOpenedTabs);
+
+  // 3. Unattached 3rd tab (Private Vault) is rejected immediately and never leaks content.
+  const unattOk = await askMt(`mt-unattached unattached=t${mtCId}`, 'not attached');
+  const unattReply = await mtPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'unattached tabs are rejected by grants/tab allowlist and never leak content',
+    unattOk && !unattReply.includes('TOP-SECRET-UNATTACHED-TOKEN'),
+    unattReply,
+  );
+
+  // 4. Read-only enforcement: click and edit on attached tab are refused cleanly without touching it or showing an approval card.
+  const approvalsBefore = await mtPanel.locator('.approval').count();
+  const roClickOk = await askMt(`mt-readonly-click targetTab=t${mtBId}`, 'read-only');
+  const roEditOk = await askMt(`mt-readonly-edit targetTab=t${mtBId}`, 'read-only');
+  const approvalsAfter = await mtPanel.locator('.approval').count();
+  const betaUntouched = (await mtB.locator('h1').innerText()) === 'Beta Pricing' && !(await mtB.locator('body').getAttribute('data-clicked'));
+  check(
+    'attached tabs reject click and edit cleanly without showing an approval card or touching the background tab',
+    roClickOk && roEditOk && approvalsAfter === approvalsBefore && betaUntouched,
+    JSON.stringify({ roClickOk, roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
+  );
+
+  // 5. Cross-site navigation auto-detaches the tab, removes its chip, and posts the quiet detach note.
+  const otherOrigin = fake.origin.replace('127.0.0.1', 'localhost');
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  const autoDetached = !!(await until(
+    async () =>
+      (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 &&
+      (await mtPanel.locator('#tabinfo').innerText()).includes('+ Tabs') &&
+      (await mtPanel.locator('.note').last().innerText()).includes('moved to another site'),
+    5000,
+  ));
+  const detachNoteText = autoDetached ? await mtPanel.locator('.note').last().innerText() : '';
+  check(
+    'moving an attached tab to another site auto-detaches it, removes its chip, and notes that earlier text stays',
+    autoDetached && detachNoteText.includes('Beta Pricing') && detachNoteText.includes('already read from it stays in this chat'),
+    detachNoteText,
+  );
+
+  // 6. Closing an attached tab removes its chip; New chat detaches all attached tabs.
+  await mtPanel.click('#tabinfo');
+  await until(async () => (await mtPanel.locator('#tabs-menu button.tab-opt').count()) >= 2, 4000);
+  await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).click();
+  await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtCId}"]`).click();
+  await mtPanel.keyboard.press('Escape');
+  const twoAttached = (await mtPanel.locator('#chips .chip.tab-chip').count()) === 2 && (await mtPanel.locator('#tabinfo').innerText()).includes('3 tabs');
+  await mtC.close();
+  const closedRemoved = !!(await until(async () => (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1, 4000));
+  await mtPanel.click('#clear');
+  const clearedAll = (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 && (await mtPanel.locator('#tabinfo').innerText()).includes('+ Tabs');
+  const backToSolo = await askMt('mt-schema-check', 'tabParam=|brief=false');
+  check(
+    'closing an attached tab removes its chip and New chat clears all attached tabs back to single-tab mode',
+    twoAttached && closedRemoved && clearedAll && backToSolo,
+    JSON.stringify({ twoAttached, closedRemoved, clearedAll, backToSolo }),
+  );
+
+  await mtPanel.close();
+  await mtB.close();
+  await mtA.close();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

@@ -34,7 +34,7 @@ export function openDocs(sectionId) {
 }
 
 export function closeMenus() {
-  for (const id of ['model-menu', 'routines-menu']) {
+  for (const id of ['model-menu', 'routines-menu', 'tabs-menu']) {
     const el = $(id);
     if (el?.matches(':popover-open')) el.hidePopover();
   }

@@ -119,6 +119,22 @@ website. Settings, memory, history, traces and routines are in storage and
 shared by every panel; history and traces are written under a lock
 (`navigator.locks`) so that two panels saving at once lose nothing.
 
+**Attaching other open tabs.** From the bottom-bar tab button (`+ Tabs`) or
+`/tabs`, the user can attach up to 8 other open web tabs in the current window
+as read-only reference chips (`src/panel/tabs-ui.js`). The list of open tabs is
+shown only to the user and never sent to the model. Attached tabs live in panel
+memory only (`state.attachedTabs`) and stay across turns until detached via
+their chip, closed, moved to another site (origin-pinned auto-detach with a
+quiet note in chat), or cleared by **New chat** or closing the panel. When no
+extra tab is attached, no extra tab queries run and the tool schemas and prompt
+are identical to single-tab mode. When at least one tab is attached, the 8
+read-only page tools (`read_page`, `read_text`, `search_page`, `page_map`,
+`find_lists`, `find`, `query`, `extract`) accept an optional `tab: "t<id>"`
+parameter, `content.js` is injected lazily only into tabs the model actually
+reads, and every result is cleaned with `MARKER_SPOOF` and wrapped with an
+untrusted-content banner naming the tab and its origin. Action, edit,
+navigation, and folder tools stay locked to the active pinned tab.
+
 ## Providers and models
 
 A provider is `{ id, name, api, baseUrl, apiKey, models }`: one account or app
@@ -491,6 +507,7 @@ references.
 - **A skill** is allowed "for this chat" or "always" by a fingerprint (SHA-256) of its name, description, instructions and servers. If any of those change, or another skill takes the name, the fingerprint no longer matches and the user is asked again. This holds whichever screen made the change, so no screen has to remember to withdraw trust.
 - **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
+- **An attached tab** (`mayReadTab` in `src/panel/grants.js`) is allowed only for that exact tab ID, only for the 8 read-only page tools, and only while the tab's live site matches the site it was attached on (checked on every read, not only on navigation events). Attaching the tab is the user's yes, so reading asks no question; unattached tabs, write/action tools, and tabs that moved to another site are refused.
 
 Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
 

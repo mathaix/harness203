@@ -14,7 +14,7 @@ const MAX_NETWORK = 200;
 
 const SENSITIVE_PARAM = /^(token|access_token|refresh_token|id_token|auth|authorization|key|api_key|apikey|secret|client_secret|password|passwd|pwd|session|session_id|sid|sig|signature|code|jwt|bearer|cookie|credential|private_key|x-api-key)$/i;
 const SENSITIVE_HEADER = /(authorization|cookie|set-cookie|token|secret|api[-_]?key|session|credential|passwd|password|csrf|xsrf|auth)/i;
-const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Earlier|Embedded frame[^\]]*|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
+export const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Earlier|Embedded frame[^\]]*|Attached tabs?[^\]]*|End of attached tabs|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
 
 export function redactUrl(rawUrl) {
   const s = String(rawUrl ?? '').trim();

@@ -1,5 +1,6 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
+import { isReadOnlyTabTool } from './grants.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
 
@@ -21,13 +22,18 @@ function tool(name, label, description, properties, required, run) {
 }
 const TARGET = { type: 'string', description: 'An element reference such as e12 (or f42:e12 for an embedded frame), or a CSS selector (first match is used).' };
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
+const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to read from that tab instead of the active tab.' };
 
-export function pageTools({ callPage, approve, act, keepTable }) {
-  const make = (name, label, description, properties, required, gated) =>
-    tool(name, label, description, properties, required, async (params) => {
-      if (gated) await approve({ kind: 'act', tool: name, params });
+export function pageTools({ callPage, approve, act, keepTable, multiTab = false }) {
+  const make = (name, label, description, properties, required, gated) => {
+    const props = multiTab && isReadOnlyTabTool(name) ? { ...properties, tab: TAB } : properties;
+    return tool(name, label, description, props, required, async (params) => {
+      const hasExplicitTab = params && params.tab !== undefined && params.tab !== null && String(params.tab).trim() !== '';
+      // Gated tools are never read-only: when a model passes `tab` to one, let callPage/grants refuse it
+      // immediately instead of showing an approval card for the active tab.
+      if (gated && !hasExplicitTab) await approve({ kind: 'act', tool: name, params });
       // Clicks and typing make the page react, so they are followed by a pause for it to settle.
-      let res = gated && act ? await act(() => callPage(name, params)) : await callPage(name, params);
+      let res = gated && !hasExplicitTab && act ? await act(() => callPage(name, params)) : await callPage(name, params);
       // The page script makes no change that would load from another website until the user
       // has allowed that website. It names them; they are sent back only once allowed.
       if (res.outside?.length) {
@@ -42,6 +48,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       const tableId = keepTable(res.table);
       return { result: `${res.result}\nThis table is ${tableId}. To read all its rows, call read_table; to add columns to it, call add_columns.`, summary, table: res.table, tableId };
     });
+  };
 
   return [
     make(
@@ -246,11 +253,16 @@ export function pageTools({ callPage, approve, act, keepTable }) {
 // the page, panel.js runs here. A tool with no panel.js is its page half and nothing more.
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 export function folderTools(entries, { callPage, approve, has = {}, cdp = null, site = '', topOrigin = '' }) {
+  const stripTab = (args) => {
+    if (!args || typeof args !== 'object' || !('tab' in args)) return args;
+    const { tab: _ignored, ...rest } = args;
+    return rest;
+  };
   return entries
     .filter(({ manifest: m }) => !m.applies || has[m.applies])
     .map(({ manifest: m, run }) => {
       const sdk = {
-        page: (args) => callPage(m.name, args),
+        page: (args) => callPage(m.name, stripTab(args)),
         // The tool writes its own question. Nothing switches this question off; only presentation
         // hints (risk warning and page outline) may be passed, never a different approval kind.
         approve: (ask, opts) => {
@@ -267,7 +279,7 @@ export function folderTools(entries, { callPage, approve, has = {}, cdp = null, 
         site,
         topOrigin,
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(params, sdk) : (params) => callPage(m.name, params));
+      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(stripTab(params), sdk) : (params) => callPage(m.name, stripTab(params)));
     });
 }
 

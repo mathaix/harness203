@@ -38,7 +38,7 @@ function cdpSdk() {
 }
 
 function buildTools() {
-  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable });
+  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;

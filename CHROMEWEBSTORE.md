@@ -137,6 +137,7 @@ https://github.com/mathaix/harness203
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.0 | 2026-12-10 | Open Shadow DOM and embedded frames; saving pictures; opt-in per-site real mouse and keyboard, Chrome file picker uploads, click at a point; watching a tab's errors and network requests (redacted); optional `debugger` permission; Getting started guide. | Draft |
 | 0.1.0 | 2026-12-09 | Initial Chrome Web Store release: per-tab side-panel AI assistant, area selection, table extraction & CSV/webhook export, reversible page restyling, routine recording & replay, reusable Markdown skills, MCP tool server client, multi-provider BYOK (Anthropic, OpenAI, OpenRouter, Ollama), and safety approval prompts. | Draft |
 
 ## Review Notes

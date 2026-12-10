@@ -223,6 +223,51 @@ export function startFakeServer() {
       if (step === 0) return call('mock__echo', { text: 'hi' });
       return { text: 'Done: echoed.' };
     }
+    // #2 Open Shadow DOM tests
+    if (user.includes('shadow-extract')) {
+      if (step === 0) return call('find_lists', {});
+      if (step === 1) return call('extract', { rows: '.srow', fields: { item: '.sname', price: '.sprice' } });
+      return { text: 'Done: shadow extracted.' };
+    }
+    if (user.includes('shadow-act')) {
+      if (step === 0) return call('find', { text: 'Shadow Click', kind: 'button' });
+      if (step === 1) return call('click', { target: firstRef });
+      if (step === 2) return call('find', { text: 'Shadow note', kind: 'field' });
+      if (step === 3) return call('type', { target: firstRef, text: 'hello shadow' });
+      return { text: 'Done: shadow acted.' };
+    }
+    // #3 Same-origin & cross-origin iframe tests
+    if (user.includes('same-frame-act')) {
+      if (step === 0) return call('search_page', { pattern: 'Same-origin secret phrase' });
+      if (step === 1) return call('find', { text: 'Inside Same Frame', kind: 'button' });
+      if (step === 2) return call('click', { target: firstRef });
+      return { text: 'Done: same frame acted.' };
+    }
+    if (user.includes('cross-frame-read')) {
+      const fMatch = user.match(/Frame (f\d+) \(http:\/\/localhost:/);
+      const fid = fMatch?.[1] ?? 'f1';
+      if (step === 0) return call('read_text', { frame: fid });
+      if (step === 1) return call('search_page', { pattern: 'Cross-origin telemetry token' });
+      return { text: 'Done: cross frame read.' };
+    }
+    if (user.includes('cross-frame-act')) {
+      const fMatch = user.match(/Frame (f\d+) \(http:\/\/localhost:/);
+      const fid = fMatch?.[1] ?? 'f1';
+      const frameRef = lastResult.match(/\[(f\d+:e\d+)\]/)?.[1] ?? `${fid}:#cross-btn`;
+      if (step === 0) return call('find', { text: 'Cross Action', kind: 'button', frame: fid });
+      if (step === 1) return call('click', { target: frameRef });
+      return { text: 'Done: cross frame acted.' };
+    }
+    if (user.includes('cross-frame-edit')) {
+      const fMatch = user.match(/Frame (f\d+) \(http:\/\/localhost:/);
+      const fid = fMatch?.[1] ?? 'f1';
+      if (step === 0) return call('edit', { target: 'h2', op: 'set_text', value: 'Edited Cross Widget', frame: fid });
+      return { text: 'Done: cross frame edited.' };
+    }
+    if (user.includes('shadow-save-images')) {
+      if (step === 0) return call('save_images', { selector: '#simg' });
+      return { text: 'Done: shadow image.' };
+    }
     return { text: 'Hello from the fake model.' };
   }
 
@@ -296,6 +341,66 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/same-frame.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Same Frame</title></head><body>
+        <h2>Same Frame Section</h2>
+        <p>Same-origin secret phrase inside embedded document.</p>
+        <button id="same-btn" onclick="window.top.__sameFrameClicks = (window.top.__sameFrameClicks || 0) + 1; this.dataset.clicked = 'yes'">Inside Same Frame</button>
+        <input id="same-in" placeholder="Same frame input" />
+      </body></html>`);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/cross-frame.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Cross Widget</title></head><body>
+        <h2>Cross Widget</h2>
+        <p>Cross-origin telemetry token alpha-99.</p>
+        <button id="cross-btn" onclick="document.body.dataset.crossClicked = 'yes'">Cross Action</button>
+      </body></html>`);
+    }
+    if (req.method === 'GET' && req.url === '/pixel.png') {
+      // Valid 1x1 PNG image for testing save_images inside open Shadow DOM.
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+      res.writeHead(200, { 'content-type': 'image/png' });
+      return res.end(png);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/advanced.html')) {
+      const port = server.address().port;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Advanced Harness203 Fixture</title><style>
+        body { font-family: sans-serif; padding: 16px; }
+        shadow-card { display: block; padding: 12px; border: 1px solid #ccc; margin-bottom: 12px; }
+        iframe { display: block; width: 420px; height: 140px; border: 1px solid #999; margin-bottom: 12px; }
+      </style></head><body>
+        <h1>Advanced Page</h1>
+        <shadow-card id="scard"></shadow-card>
+        <iframe id="same-frame" src="/same-frame.html"></iframe>
+        <iframe id="cross-frame" src="http://localhost:${port}/cross-frame.html"></iframe>
+        <iframe id="tiny-tracker" src="http://localhost:${port}/cross-frame.html?tiny=1" style="width:1px;height:1px"></iframe>
+        <script>
+          window.__shadowClicks = 0;
+          window.__shadowVal = '';
+          window.__sameFrameClicks = 0;
+          const host = document.getElementById('scard');
+          const sr = host.attachShadow({ mode: 'open' });
+          sr.innerHTML = \`
+            <div class="swrap">
+              <h2>Shadow Vault</h2>
+              <p id="stext">Shadow DOM secret orbiter.</p>
+              <img id="simg" src="/pixel.png" alt="Shadow photo" width="160" height="160" />
+              <ul class="slist">
+                <li class="srow"><span class="sname">Alpha</span><span class="sprice">$10</span></li>
+                <li class="srow"><span class="sname">Beta</span><span class="sprice">$20</span></li>
+                <li class="srow"><span class="sname">Gamma</span><span class="sprice">$30</span></li>
+              </ul>
+              <button id="sbtn" type="button">Shadow Click</button>
+              <input id="sinput" placeholder="Shadow note" />
+            </div>\`;
+          sr.getElementById('sbtn').addEventListener('click', () => { window.__shadowClicks++; });
+          sr.getElementById('sinput').addEventListener('input', (e) => { window.__shadowVal = e.target.value; });
+        </script>
+      </body></html>`);
     }
     let raw = '';
     req.on('data', (d) => (raw += d));

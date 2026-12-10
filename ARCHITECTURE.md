@@ -11,7 +11,7 @@ to build and test it.
 | Piece | Source | Runs in | Owns |
 |---|---|---|---|
 | **Side panel** | `static/panel.html`, `static/panel.css`, `src/panel/*.js` | An extension page in Chrome's side panel | Chat, docs and settings UI, the agent loop, the model connection, tool-server connections, approvals, sending tables to destinations, memory, routines, agent skills, history, traces |
-| **Page script** | `src/content/*.js` | The top frame of every web page, in the extension's isolated script world | DOM tools, element references, sanitizing, the undo journal, area selection, the step recorder |
+| **Page script** | `src/content/*.js` | The top frame of every web page (and injected lazily on demand into visible cross-origin frames when asked), in the extension's isolated script world | DOM tools (including open Shadow DOM & same-origin iframes), element references, sanitizing, the undo journal, area selection, the step recorder |
 | **Background worker** | `static/background.js` | The extension's service worker | Opening the panel and locking storage away from pages |
 
 ```
@@ -166,10 +166,19 @@ Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools
 | `click` | Clicks an element | Yes |
 | `type` | Fills a field, optionally pressing Enter | Yes |
 
-**Element references.** Each element a tool returns gets a short reference
+**Element references & embedded frames.** Each element a tool returns gets a short reference
 such as `e12`. References are kept in memory in the page script, never written
 into the page, and are lost when the page reloads. Tools accept a reference or
-a CSS selector.
+a CSS selector (including `>>>` shadow/frame-piercing selectors). Open Shadow DOM
+and visible same-origin iframes are traversed directly inside the top frame's page
+script (skipping hidden, tiny, and known ad-network frames). Visible cross-origin
+iframes are discovered on demand only when the top page reports having them,
+injected lazily via `chrome.scripting.executeScript` (so ad frames never load the
+page script), listed in the page brief and `read_page`/`page_map`, addressed via
+`frame: "f<id>"` or `f<id>:eN` references, and always returned with explicit
+origin and untrusted-content attribution. Frame lists and edited-frame sets are
+tracked per tab so tab switches never leak frame IDs and Undo reaches every edited
+frame.
 
 **Sanitizing.** HTML the model writes is untrusted, because the model may have
 been steered by the page it read. It goes through DOMPurify, with forms that
@@ -455,7 +464,7 @@ references.
 - **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
 
-Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Saving a note, a page change that loads from another site, and a tool's own question always ask.
+Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question always ask.
 
 ## Trust boundaries
 
@@ -502,8 +511,10 @@ real side panels on two tabs.
 
 ## Limits that follow from the design
 
-- Only the top frame of a page is read and changed. Content inside frames is
-  out of reach.
+- Same-origin iframes, open Shadow DOM, and visible cross-origin iframes are
+  supported, while Chrome's internal pages (`chrome://`, Web Store), sandboxed
+  frames that block scripting, and closed shadow roots outside `chrome.dom`
+  remain off limits.
 - The model sees pixels only through the `look` tool: one JPEG of the visible
   part of the tab (`chrome.tabs.captureVisibleTab`), scaled down in the panel
   before it is sent. Video, and anything scrolled out of view, is not seen.

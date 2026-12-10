@@ -1,12 +1,12 @@
 {
   "sdk": 1,
   "name": "save_images",
-  "label": "Save pictures",
-  "description": "Save pictures from the page to the user's Downloads folder. The user is asked first. With no selector it saves every picture showing that is 150 pixels or more; scroll first if the page loads more as it scrolls. It can resize and convert them on the way.",
+  "label": "Save images",
+  "description": "Download and save images or photos from the page directly to the user's Downloads folder (use this instead of clicking download buttons on the page). Always asks first. Omit selector to save every visible image 150px or wider; scroll first if more load on scroll. Can resize or convert format.",
   "parameters": {
     "selector": {
       "type": "string",
-      "description": "Optional. A CSS selector for the pictures, or for what holds them."
+      "description": "Optional. An element reference (such as e12) or CSS selector for the image(s), or for the container holding them."
     },
     "folder": {
       "type": "string",

@@ -13,10 +13,267 @@ const LEAF_BREAK =
 
 export const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
 
-export const isOwnUi = (el) => !!el?.closest?.('harness203-ui');
+// Realm-safe helpers: elements inside same-origin iframes come from another window's
+// constructors, so tagName and ownerDocument checks work everywhere instanceof would not.
+export const viewOf = (el) => el?.ownerDocument?.defaultView || window;
+export const isInput = (el) => el?.tagName === 'INPUT';
+export const isTextArea = (el) => el?.tagName === 'TEXTAREA';
+export const isSelect = (el) => el?.tagName === 'SELECT';
+export const isField = (el) => isInput(el) || isTextArea(el) || isSelect(el);
+export const isButton = (el) => el?.tagName === 'BUTTON';
+
+// Shadow roots are part of the page as the user sees it. chrome.dom reaches closed ones too.
+export function shadowOf(el) {
+  if (!el || el.nodeType !== 1) return null;
+  if (el.shadowRoot) return el.shadowRoot;
+  const win = viewOf(el);
+  // chrome.dom throws for anything that is not an HTML element, such as part of a drawing.
+  if (!(el instanceof win.HTMLElement)) return null;
+  try {
+    return globalThis.chrome?.dom?.openOrClosedShadowRoot?.(el) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Hidden, tiny, or known ad-network iframes add noise without content the user cares about.
+const AD_FRAME = /(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|googletagmanager\.com|googletagservices\.com|amazon-adsystem\.com|adnxs\.com|criteo\.(com|net)|taboola\.com|outbrain\.com|facebook\.com\/tr\b)/i;
+
+export function isSkippedFrame(el) {
+  if (!el || el.tagName !== 'IFRAME') return true;
+  if (el.getAttribute('aria-hidden') === 'true') return true;
+  const src = el.getAttribute('src') || '';
+  if (src && AD_FRAME.test(src)) return true;
+  const r = el.getBoundingClientRect();
+  return r.width < 40 || r.height < 20;
+}
+
+// Fast check: does this page have any visible, non-ad cross-origin iframe?
+export function hasCrossOriginFrames() {
+  for (const el of queryAllDeep(document, 'iframe')) {
+    if (!shown(el) || isSkippedFrame(el)) continue;
+    if (!frameDocOf(el)) return true;
+  }
+  return false;
+}
+
+// The document inside a visible same-origin iframe, or null when cross-origin or hidden.
+export function frameDocOf(el) {
+  if (!el || el.tagName !== 'IFRAME') return null;
+  if (!shown(el) || isSkippedFrame(el)) return null;
+  try {
+    const doc = el.contentDocument;
+    if (!doc?.body) return null;
+    if (doc.URL === 'about:blank' && !doc.body.childNodes.length) return null;
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
+// Walk up through both light DOM parents and shadow host boundaries (and same-origin frame hosts).
+export function parentAcross(el, acrossFrames = false) {
+  if (!el) return null;
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode?.();
+  if (root && root !== el.ownerDocument && root.host) return root.host;
+  if (acrossFrames) {
+    try {
+      const frame = el.ownerDocument?.defaultView?.frameElement;
+      if (frame) return frame;
+    } catch {}
+  }
+  return null;
+}
+
+export function isOwnUi(el) {
+  for (let n = el; n; n = parentAcross(n, true)) {
+    if (n.tagName === 'HARNESS203-UI' || n.closest?.('harness203-ui')) return true;
+  }
+  return false;
+}
 export const isOwn = isOwnUi;
+
 // A display:contents element has no box of its own, so checkVisibility says no, yet what is inside it shows.
-export const shown = (el) => !el.checkVisibility || el.checkVisibility({ visibilityProperty: true }) || getComputedStyle(el).display === 'contents';
+export const shown = (el) => {
+  if (!el || el.nodeType !== 1) return false;
+  if (!el.checkVisibility) return true;
+  if (el.checkVisibility({ visibilityProperty: true })) return true;
+  try {
+    return viewOf(el).getComputedStyle(el).display === 'contents';
+  } catch {
+    return false;
+  }
+};
+
+// Bounding rect in top-frame viewport coordinates, offsetting any same-origin ancestor iframes.
+export function viewportRect(el) {
+  const r = el.getBoundingClientRect();
+  let left = r.left;
+  let top = r.top;
+  try {
+    let win = el.ownerDocument?.defaultView;
+    while (win && win !== window && win.frameElement) {
+      const fr = win.frameElement.getBoundingClientRect();
+      left += fr.left;
+      top += fr.top;
+      win = win.frameElement.ownerDocument?.defaultView;
+    }
+  } catch {}
+  return { left, top, right: left + r.width, bottom: top + r.height, width: r.width, height: r.height };
+}
+
+// What is drawn inside an element: its shadow tree (with slots filled in) or same-origin iframe body.
+export function kids(node) {
+  if (!node) return [];
+  if (node.nodeType === 1) {
+    const fdoc = frameDocOf(node);
+    if (fdoc) return [fdoc.body];
+  }
+  const from = (node.nodeType === 1 && shadowOf(node)) || node;
+  const out = [];
+  for (const c of from.childNodes) {
+    if (c.nodeName === 'SLOT') {
+      const assigned = c.assignedNodes({ flatten: true });
+      out.push(...(assigned.length ? assigned : c.childNodes));
+    } else out.push(c);
+  }
+  return out;
+}
+
+// Element children of a node, stepping into open shadow roots, slots, and accessible same-origin iframes.
+export function deepElementChildren(node) {
+  const out = [];
+  for (const c of kids(node)) {
+    if (c.nodeType === 1) out.push(c);
+  }
+  return out;
+}
+
+// Like el.closest(sel), but also climbs across shadow host boundaries.
+export function deepClosest(el, sel) {
+  for (let n = el; n; n = parentAcross(n, false)) {
+    const hit = n.closest?.(sel);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Text inside an element including open shadow roots, skipping hidden/non-content tags and own UI.
+export function deepText(node) {
+  if (!node) return '';
+  if (node.nodeType === 3) return node.nodeValue || '';
+  if (node.nodeType !== 1) return '';
+  if (SKIP.has(node.tagName) || isOwnUi(node)) return '';
+  if (!shadowOf(node) && node.tagName !== 'IFRAME') {
+    // Fast path when there are no shadow roots or iframes inside.
+    let hasDeep = false;
+    for (const d of node.querySelectorAll('*')) {
+      if (shadowOf(d) || d.tagName === 'IFRAME') {
+        hasDeep = true;
+        break;
+      }
+    }
+    if (!hasDeep) return node.textContent || '';
+  }
+  let out = '';
+  for (const c of kids(node)) {
+    const part = deepText(c);
+    if (part) out += (out && !/\s$/.test(out) && !/^\s/.test(part) ? ' ' : '') + part;
+  }
+  return out;
+}
+
+// Validate a CSS selector, including optional ">>>" segments for stepping across shadow/frame boundaries.
+export function checkSelector(sel) {
+  const parts = String(sel ?? '').split('>>>').map((p) => p.trim());
+  if (!parts.length || parts.some((p) => !p)) throw new Error(`"${sel}" is not a valid CSS selector.`);
+  const frag = document.createDocumentFragment();
+  for (const part of parts) {
+    try {
+      frag.querySelector(part);
+    } catch {
+      throw new Error(`"${sel}" is not a valid CSS selector.`);
+    }
+  }
+}
+
+// Query every matching element under `root`, descending into open shadow roots and accessible same-origin iframes.
+// Supports both plain CSS selectors and "host >>> inner" shadow/frame-piercing selectors.
+export function queryAllDeep(root, sel) {
+  const raw = String(sel ?? '').trim();
+  if (!raw) return [];
+  if (raw.includes('>>>')) {
+    const parts = raw.split('>>>').map((p) => p.trim());
+    if (parts.some((p) => !p)) throw new Error(`"${sel}" is not a valid CSS selector.`);
+    let current = [root];
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const next = [];
+      const seen = new Set();
+      for (const node of current) {
+        const scopes = [];
+        if (i === 0) scopes.push(node);
+        else {
+          const sh = shadowOf(node);
+          if (sh) scopes.push(sh);
+          const fd = frameDocOf(node);
+          if (fd) scopes.push(fd);
+        }
+        for (const sc of scopes) {
+          for (const hit of queryAllDeep(sc, part)) {
+            if (!seen.has(hit)) {
+              seen.add(hit);
+              next.push(hit);
+            }
+          }
+        }
+      }
+      current = next;
+    }
+    return current;
+  }
+
+  const out = [];
+  const seen = new Set();
+  const visit = (scope) => {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    let matches;
+    try {
+      matches = scope.querySelectorAll(raw);
+    } catch {
+      throw new Error(`"${sel}" is not a valid CSS selector.`);
+    }
+    for (const el of matches) {
+      if (!seen.has(el) && !isOwnUi(el)) {
+        seen.add(el);
+        out.push(el);
+      }
+    }
+    // Descend into open shadow roots and accessible same-origin iframes inside this scope.
+    const all = scope.querySelectorAll('*');
+    for (const el of all) {
+      if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
+      const sh = shadowOf(el);
+      if (sh) visit(sh);
+      const fd = frameDocOf(el);
+      if (fd) visit(fd);
+    }
+  };
+  // If `root` itself is an element with a shadow root or same-origin iframe, include its interior too.
+  visit(root);
+  if (root?.nodeType === 1) {
+    const sh = shadowOf(root);
+    if (sh) visit(sh);
+    const fd = frameDocOf(root);
+    if (fd) visit(fd);
+  }
+  return out;
+}
+
+export function queryDeep(root, sel) {
+  return queryAllDeep(root, sel)[0] ?? null;
+}
 
 export function hash(str) {
   let x = 0x811c9dc5;
@@ -54,19 +311,31 @@ export function ref(el) {
   return r;
 }
 
+function isAlive(el) {
+  if (!el || !el.isConnected) return false;
+  try {
+    let win = el.ownerDocument?.defaultView;
+    while (win && win !== window) {
+      const frame = win.frameElement;
+      if (!frame || !frame.isConnected) return false;
+      win = frame.ownerDocument?.defaultView;
+    }
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export function resolve(target) {
   const t = typeof target === 'string' ? target.trim() : '';
   if (!t) throw new Error('target is required: an element reference like e12, or a CSS selector.');
   let el;
   if (/^e\d+$/.test(t)) {
     el = elOf.get(t)?.deref();
-    if (!el || !el.isConnected) throw new Error(`Element ${t} is no longer on the page. Call read_page or query again.`);
+    if (!isAlive(el)) throw new Error(`Element ${t} is no longer on the page. Call read_page or query again.`);
   } else {
-    try {
-      el = document.querySelector(t);
-    } catch {
-      throw new Error(`"${t}" is not a valid CSS selector.`);
-    }
+    checkSelector(t);
+    el = queryDeep(document, t);
     if (!el) throw new Error(`No element matches "${t}".`);
   }
   if (isOwnUi(el)) throw new Error('That element belongs to harness203 itself.');
@@ -125,15 +394,16 @@ export function kindOf(el) {
 
 export function sayingOf(el) {
   const own = el.getAttribute('aria-label') || el.labels?.[0]?.textContent || el.getAttribute('placeholder') || el.getAttribute('alt') || el.getAttribute('title');
-  const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
-  if (own || isField || OPAQUE.has(el.tagName)) return clip(norm(own || ''), 40);
+  if (own || isField(el) || OPAQUE.has(el.tagName)) return clip(norm(own || ''), 40);
   // A larger area is known by its heading, when it has one.
-  const title = el.children.length ? el.querySelector('h1, h2, h3, h4, h5, h6, legend, caption') : null;
-  return clip(norm((title || el).textContent), 40);
+  const hasKids = el.children.length || !!shadowOf(el);
+  const title = hasKids ? queryDeep(el, 'h1, h2, h3, h4, h5, h6, legend, caption') : null;
+  return clip(norm(deepText(title || el)), 40);
 }
 
 export function human(el) {
   if (el === document.body || el === document.documentElement) return 'the page';
+  if (el === el.ownerDocument?.body || el === el.ownerDocument?.documentElement) return 'an embedded frame';
   const says = sayingOf(el);
   const kind = kindOf(el);
   return says ? `the ${kind} “${says}”` : `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
@@ -147,19 +417,19 @@ const RISKS = [
   ['send', /\b(send|submit|post|publish|reply|tweet|confirm|sign up|register|create (an |my )?account|invite)\b/i],
 ];
 const PRIVATE = /card|cc-|cvv|cvc|iban|ssn|passport|security.?code/i;
-const fillable = (f) => (f instanceof HTMLInputElement ? !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'].includes(f.type) : f instanceof HTMLTextAreaElement || f instanceof HTMLSelectElement) && shown(f);
-const bigForm = (form) => !!form && ([...form.elements].filter(fillable).length >= 2 || !!form.querySelector('input[type="password"]'));
+const fillable = (f) => (isInput(f) ? !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'].includes(f.type) : isTextArea(f) || isSelect(f)) && shown(f);
+const bigForm = (form) => !!form && ([...form.elements].filter(fillable).length >= 2 || !!queryDeep(form, 'input[type="password"]'));
 
 export function riskOf(el, { typing, press_enter } = {}) {
   if (typing) {
     if (el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
     return press_enter && bigForm(el.form) ? 'send' : '';
   }
-  const top = el.closest('button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
-  const text = norm(top.textContent);
-  const words = `${text.length <= 60 ? text : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && top.tagName === 'INPUT' ? top.value : ''} ${top.getAttribute('title') || ''}`;
+  const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
+  const text = norm(deepText(top));
+  const words = `${text.length <= 60 ? text : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
   for (const [risk, pattern] of RISKS) if (pattern.test(words)) return risk;
-  const submits = (top instanceof HTMLButtonElement && top.type === 'submit') || (top instanceof HTMLInputElement && top.type === 'submit');
+  const submits = (isButton(top) && top.type === 'submit') || (isInput(top) && top.type === 'submit');
   return submits && bigForm(top.form) ? 'send' : '';
 }
 
@@ -167,17 +437,19 @@ export function outline(root, budget) {
   const lines = [];
   let used = 0;
   let truncated = false;
-  const rootIsLeaf = !root.querySelector(LEAF_BREAK);
+  const rootIsLeaf = !queryDeep(root, LEAF_BREAK) && !shadowOf(root) && !frameDocOf(root);
 
   (function walk(el, depth) {
     if (truncated || SKIP.has(el.tagName)) return;
     if (el !== root && !shown(el)) return;
-    const opaque = OPAQUE.has(el.tagName);
-    const leaf = opaque || !el.querySelector(LEAF_BREAK);
-    let text = opaque ? '' : leaf ? norm(el.textContent) : directText(el);
+    const sameOriginFrame = el.tagName === 'IFRAME' && !!frameDocOf(el);
+    const opaque = OPAQUE.has(el.tagName) && !sameOriginFrame;
+    const childEls = opaque ? [] : deepElementChildren(el);
+    const leaf = opaque || (!sameOriginFrame && !shadowOf(el) && !queryDeep(el, LEAF_BREAK));
+    let text = opaque || sameOriginFrame ? '' : leaf ? norm(deepText(el)) : directText(el);
     text = clip(text, el === root && rootIsLeaf ? budget : 300);
     let childDepth = depth;
-    if (text || KEEP.has(el.tagName) || el.hasAttribute('role') || el === root) {
+    if (text || KEEP.has(el.tagName) || el.hasAttribute('role') || shadowOf(el) || el === root) {
       const line = '  '.repeat(depth) + describe(el, text);
       if (used + line.length > budget) {
         truncated = true;
@@ -187,7 +459,7 @@ export function outline(root, budget) {
       used += line.length + 1;
       childDepth = depth + 1;
     }
-    if (!leaf) for (const c of el.children) walk(c, childDepth);
+    if (!leaf) for (const c of childEls) walk(c, childDepth);
   })(root, 0);
 
   if (truncated)
@@ -195,14 +467,15 @@ export function outline(root, budget) {
   return lines.join('\n');
 }
 
-export function cssPath(el) {
+function cssPathWithin(el, scope) {
   const parts = [];
-  for (let n = el; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentElement) {
-    if (n.id && /^[A-Za-z][\w-]*$/.test(n.id) && !/\d{4,}/.test(n.id) && document.querySelectorAll('#' + CSS.escape(n.id)).length === 1) {
+  const doc = el.ownerDocument;
+  for (let n = el; n && n.nodeType === 1 && n !== doc.documentElement; n = n.parentElement) {
+    if (n.id && /^[A-Za-z][\w-]*$/.test(n.id) && !/\d{4,}/.test(n.id) && scope.querySelectorAll('#' + CSS.escape(n.id)).length === 1) {
       parts.unshift('#' + CSS.escape(n.id));
       break;
     }
-    if (n === document.body) {
+    if (n === doc.body) {
       parts.unshift('body');
       break;
     }
@@ -211,4 +484,23 @@ export function cssPath(el) {
     parts.unshift(`${n.tagName.toLowerCase()}:nth-of-type(${i})`);
   }
   return parts.join(' > ');
+}
+
+export function cssPath(el) {
+  if (!el || el.nodeType !== 1) return '';
+  const root = el.getRootNode?.();
+  if (root && root !== el.ownerDocument && root.host) {
+    const hostPath = cssPath(root.host);
+    const inner = cssPathWithin(el, root);
+    return hostPath && inner ? `${hostPath} >>> ${inner}` : inner;
+  }
+  const inner = cssPathWithin(el, el.ownerDocument);
+  try {
+    const frame = el.ownerDocument?.defaultView?.frameElement;
+    if (frame && frame.ownerDocument) {
+      const framePath = cssPath(frame);
+      return framePath && inner ? `${framePath} >>> ${inner}` : inner;
+    }
+  } catch {}
+  return inner;
 }

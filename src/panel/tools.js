@@ -19,7 +19,8 @@ function tool(name, label, description, properties, required, run) {
     },
   };
 }
-const TARGET = { type: 'string', description: 'An element reference such as e12, or a CSS selector (first match is used).' };
+const TARGET = { type: 'string', description: 'An element reference such as e12 (or f42:e12 for an embedded frame), or a CSS selector (first match is used).' };
+const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
 
 export function pageTools({ callPage, approve, act, keepTable }) {
   const make = (name, label, description, properties, required, gated) =>
@@ -51,6 +52,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         root: { type: 'string', description: 'Optional. Read only this element and what is inside it: a reference or CSS selector.' },
         view: { type: 'string', enum: ['actions', 'structure'], description: 'Optional. Default actions.' },
         max_chars: { type: 'number', description: 'Optional. Size limit, 500 to 40000. Default 12000.' },
+        frame: FRAME,
       },
       [],
     ),
@@ -66,6 +68,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         limit: { type: 'number', description: 'Optional. Most matches to show. Default 20.' },
         count: { type: 'boolean', description: 'Optional. Only say how many blocks match.' },
         root: { type: 'string', description: 'Optional. Search only inside this element, or the section under this heading.' },
+        frame: FRAME,
       },
       ['pattern'],
     ),
@@ -78,6 +81,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         offset: { type: 'number', description: 'Optional. Where to start, as given by an earlier read_text that was cut off.' },
         all: { type: 'boolean', description: 'Optional. Include menus, sidebars and footers.' },
         max_chars: { type: 'number', description: 'Optional. Size limit, 500 to 40000. Default 20000.' },
+        frame: FRAME,
       },
       [],
     ),
@@ -85,7 +89,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       'page_map',
       'Map the page',
       'List the headings with how much text and how many rows sit under each, and count the pictures showing. The cheapest look at a long page; then read one section by passing its heading reference as root.',
-      {},
+      { frame: FRAME },
       [],
     ),
     make(
@@ -94,6 +98,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       'Find the runs of like items on the page: results, cards, table rows, feeds. For each: how many rows, the rows selector, the fields, and a sample row, ready to hand to extract. Only needed when the [Page brief] does not already show the list.',
       {
         root: { type: 'string', description: 'Optional. Look only inside this element: a reference or CSS selector.' },
+        frame: FRAME,
       },
       [],
     ),
@@ -105,6 +110,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         text: { type: 'string', description: 'The words to look for, as they read on the page. Upper and lower case do not matter. A few words are enough.' },
         kind: { type: 'string', enum: ['any', 'button', 'link', 'field', 'heading'], description: 'Optional. Only this kind of thing. Default any.' },
         limit: { type: 'number', description: 'Optional. Most matches to return. Default 8.' },
+        frame: FRAME,
       },
       ['text'],
     ),
@@ -115,6 +121,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       {
         selector: { type: 'string', description: 'A CSS selector.' },
         limit: { type: 'number', description: 'Optional. Most matches to return. Default 20.' },
+        frame: FRAME,
       },
       ['selector'],
     ),
@@ -127,6 +134,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         op: { type: 'string', enum: ['set_text', 'set_html', 'set_attribute', 'remove'] },
         value: { type: 'string', description: 'The new text, HTML, or attribute value. Not used by remove.' },
         name: { type: 'string', description: 'The attribute name, for set_attribute only.' },
+        frame: FRAME,
       },
       ['target', 'op'],
     ),
@@ -138,6 +146,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         target: TARGET,
         position: { type: 'string', enum: ['before', 'after', 'inside_start', 'inside_end'], description: 'Where to put it relative to the target. Default inside_end.' },
         html: { type: 'string', description: 'The HTML to insert.' },
+        frame: FRAME,
       },
       ['target', 'html'],
     ),
@@ -145,7 +154,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       'insert_css',
       'Add CSS',
       'Add a stylesheet to the page. The best way to restyle, hide, or rearrange things, because it keeps applying when the site redraws itself. Use !important where the site has strong rules. A url() or @import that points at another website asks the user first.',
-      { css: { type: 'string', description: 'CSS rules.' } },
+      { css: { type: 'string', description: 'CSS rules.' }, frame: FRAME },
       ['css'],
     ),
     make(
@@ -162,6 +171,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         },
         scroll: { type: 'boolean', description: 'Set true when the list loads more as it scrolls. The list is scrolled from top to bottom and every row is collected once.' },
         max_rows: { type: 'number', description: 'Optional. Most rows to collect. Default 2000.' },
+        frame: FRAME,
       },
       ['rows'],
     ),
@@ -172,6 +182,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       {
         target: { type: 'string', description: 'Optional. An element inside the area to scroll, or the element to bring into view. Leave out to scroll the page.' },
         to: { type: 'string', enum: ['down', 'up', 'top', 'bottom', 'into_view'], description: 'Default down. into_view centres the target on screen.' },
+        frame: FRAME,
       },
       [],
     ),
@@ -184,6 +195,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         target: { type: 'string', description: 'Optional. An element to wait for: a CSS selector, or a reference.' },
         gone: { type: 'boolean', description: 'Optional. Wait until the text or element is no longer there.' },
         seconds: { type: 'number', description: 'Optional. How long to wait at most, 1 to 30. Default 8.' },
+        frame: FRAME,
       },
       [],
     ),
@@ -191,7 +203,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       'click',
       'Click',
       'Click an element. The user is asked to approve each click unless they have switched approval off. Afterwards the page is given time to settle, and you are told if it changed to a different page.',
-      { target: TARGET },
+      { target: TARGET, frame: FRAME },
       ['target'],
       true,
     ),
@@ -199,7 +211,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       'hover',
       'Point at',
       'Move the pointer onto an element, for menus and tooltips that open when pointed at. Some sites only react to a real pointer; if nothing opens, click instead.',
-      { target: TARGET },
+      { target: TARGET, frame: FRAME },
       ['target'],
     ),
     make(
@@ -209,6 +221,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
       {
         key: { type: 'string', enum: ['Enter', 'Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Space'] },
         target: { type: 'string', description: 'Optional. The field or element to press the key in: a reference or CSS selector.' },
+        frame: FRAME,
       },
       ['key'],
       true,
@@ -221,6 +234,7 @@ export function pageTools({ callPage, approve, act, keepTable }) {
         target: TARGET,
         text: { type: 'string', description: 'The text to enter. For a select, the option to choose.' },
         press_enter: { type: 'boolean', description: 'Optional. Press Enter afterwards, which usually submits the form.' },
+        frame: FRAME,
       },
       ['target', 'text'],
       true,

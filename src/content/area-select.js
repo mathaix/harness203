@@ -1,10 +1,41 @@
 // Selecting an area: drag a box around part of the page, then ask about it or use a skill.
-import { SKIP, isOwn, kindOf, outline, ref, sayingOf, send, shown } from './dom.js';
+import { SKIP, deepElementChildren, frameDocOf, isOwn, kindOf, outline, ref, sayingOf, send, shadowOf, shown, viewportRect } from './dom.js';
 import { layer, ui } from './ui.js';
 import { glow } from '../glow.js';
 import { h } from '../lib.js';
 
 export let areaSelect = null;
+
+function deepElementFromPoint(x, y) {
+  let doc = document;
+  let cx = x;
+  let cy = y;
+  let el = doc.elementFromPoint(cx, cy);
+  for (let depth = 0; el && depth < 12; depth++) {
+    const sh = shadowOf(el);
+    if (sh?.elementFromPoint) {
+      const inner = sh.elementFromPoint(cx, cy);
+      if (inner && inner !== el) {
+        el = inner;
+        continue;
+      }
+    }
+    const fd = frameDocOf(el);
+    if (fd?.elementFromPoint) {
+      const fr = el.getBoundingClientRect();
+      cx -= fr.left;
+      cy -= fr.top;
+      const inner = fd.elementFromPoint(cx, cy);
+      if (inner && inner !== el) {
+        doc = fd;
+        el = inner;
+        continue;
+      }
+    }
+    break;
+  }
+  return el;
+}
 
 function pick(rect) {
   const out = [];
@@ -14,18 +45,18 @@ function pick(rect) {
     return w > 0 && ht > 0 ? w * ht : 0;
   };
   (function visit(el) {
-    for (const c of el.children) {
+    for (const c of deepElementChildren(el)) {
       if (out.length >= 40) return;
-      if (SKIP.has(c.tagName) || !shown(c)) continue;
-      const r = c.getBoundingClientRect();
+      if (SKIP.has(c.tagName) || isOwn(c) || !shown(c)) continue;
+      const r = viewportRect(c);
       const area = r.width * r.height;
       const inside = area ? overlap(r) : 0;
-      if (area && inside / area >= 0.6) out.push(c);
+      if (area && inside / area >= 0.6 && !frameDocOf(c)) out.push(c);
       else if (inside > 0 || !area) visit(c);
     }
   })(document.body);
   if (!out.length) {
-    const el = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    const el = deepElementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
     if (el && !isOwn(el) && el !== document.documentElement) out.push(el);
   }
   return out;
@@ -34,22 +65,55 @@ function pick(rect) {
 // The words inside the box itself, line by line. The elements picked above are whole parts of
 // the page and often reach well outside what was drawn; this is what the user actually circled.
 export function wordsIn(rect, limit = 3000) {
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  const range = document.createRange();
-  const inside = (r) => r.width > 0 && r.height > 0 && (r.left + r.right) / 2 >= rect.left && (r.left + r.right) / 2 <= rect.right && (r.top + r.bottom) / 2 >= rect.top && (r.top + r.bottom) / 2 <= rect.bottom;
   const lines = [];
   let size = 0;
-  for (let node = walker.nextNode(); node && size < limit; node = walker.nextNode()) {
-    const text = node.nodeValue.replace(/\s+/g, ' ').trim();
-    const host = node.parentElement;
-    if (!text || !host || SKIP.has(host.tagName) || isOwn(host) || !shown(host)) continue;
-    range.selectNodeContents(node);
-    // A long paragraph is many line boxes: it counts when most of them sit in the box.
-    const boxes = [...range.getClientRects()];
-    if (!boxes.length || boxes.filter(inside).length * 2 < boxes.length) continue;
-    lines.push(text);
-    size += text.length;
-  }
+  const walkScope = (root, dx, dy) => {
+    if (!root || size >= limit) return;
+    const doc = root.ownerDocument || document;
+    const range = doc.createRange();
+    const inside = (r) => {
+      const cx = (r.left + r.right) / 2 + dx;
+      const cy = (r.top + r.bottom) / 2 + dy;
+      return r.width > 0 && r.height > 0 && cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom;
+    };
+    const visit = (node) => {
+      if (size >= limit || !node) return;
+      if (node.nodeType === 3) {
+        const text = node.nodeValue.replace(/\s+/g, ' ').trim();
+        const host = node.parentElement;
+        if (!text || !host || SKIP.has(host.tagName) || isOwn(host) || !shown(host)) return;
+        range.selectNodeContents(node);
+        // A long paragraph is many line boxes: it counts when most of them sit in the box.
+        const boxes = [...range.getClientRects()];
+        if (!boxes.length || boxes.filter(inside).length * 2 < boxes.length) return;
+        lines.push(text);
+        size += text.length;
+        return;
+      }
+      if (node.nodeType === 1) {
+        if (SKIP.has(node.tagName) || isOwn(node) || !shown(node)) return;
+        const fd = frameDocOf(node);
+        if (fd) {
+          const fr = node.getBoundingClientRect();
+          walkScope(fd.body, dx + fr.left, dy + fr.top);
+          return;
+        }
+        const sh = shadowOf(node);
+        if (sh) {
+          for (const c of sh.childNodes) {
+            if (c.nodeName === 'SLOT') {
+              const assigned = c.assignedNodes({ flatten: true });
+              for (const a of assigned.length ? assigned : c.childNodes) visit(a);
+            } else visit(c);
+          }
+          return;
+        }
+      }
+      for (const c of node.childNodes) visit(c);
+    };
+    visit(root);
+  };
+  walkScope(document.body, 0, 0);
   return lines.join('\n').slice(0, limit);
 }
 
@@ -77,7 +141,7 @@ export function mark(els) {
   const sync = () => {
     raf = 0;
     // Batch all layout reads before style writes to avoid layout thrashing.
-    const rects = marks.map(({ el }) => el.getBoundingClientRect());
+    const rects = marks.map(({ el }) => viewportRect(el));
     for (let i = 0; i < marks.length; i++) {
       const r = rects[i];
       Object.assign(marks[i].node.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });

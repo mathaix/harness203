@@ -1,5 +1,5 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { human, isOwnUi, kindOf, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { hasCrossOriginFrames, human, isOwnUi, kindOf, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { journal, peeking, quietly, resetEdits, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -15,16 +15,26 @@ const safely = (fn) => {
   }
 };
 
+const isTop = window === window.top;
 let unpoint = null;
 
 const HANDLERS = {
   ping: ({ brief: wanted } = {}) => ({
     url: location.href,
+    origin: location.origin,
     title: document.title,
-    ...(wanted ? { ...(safely(briefAndOffer) || { brief: '', offer: { rows: 0, chars: 0 } }), has: { video: [...document.querySelectorAll('video')].some((v) => shown(v) && v.clientWidth >= 200) } } : {}),
+    isTop,
+    ...(wanted
+      ? {
+          ...(safely(briefAndOffer) || { brief: '', offer: { rows: 0, chars: 0 } }),
+          has: { video: queryAllDeep(document, 'video').some((v) => shown(v) && v.clientWidth >= 200) },
+          hasCrossOriginFrames: isTop && safely(hasCrossOriginFrames) === true,
+        }
+      : {}),
   }),
   // The page's own colours and typeface, for a panel set to match the page.
   theme: () => {
+    if (!isTop) return {};
     const clear = (c) => !c || c === 'transparent' || /^rgba\(.*, 0\)$/.test(c);
     const css = (el) => el && getComputedStyle(el);
     const first = (sel) => [...document.querySelectorAll(sel)].slice(0, 200).find(shown);
@@ -61,9 +71,9 @@ const HANDLERS = {
   describe: ({ target, typing, press_enter }) => {
     try {
       const el = target ? resolve(target) : document.activeElement ?? document.body;
-      return { text: human(el), risk: riskOf(el, { typing, press_enter }) };
+      return { text: human(el), risk: riskOf(el, { typing, press_enter }), origin: location.origin, url: location.href };
     } catch {
-      return { text: 'something on this page' };
+      return { text: 'something on this page', origin: location.origin, url: location.href };
     }
   },
   // While the user is asked about a click or typing, what it would act on is outlined on the
@@ -88,12 +98,12 @@ const HANDLERS = {
     const look = () => {
       if (selector) {
         try {
-          const el = document.querySelector(selector);
+          const el = queryDeep(document, selector);
           if (el && fits(el)) return el;
         } catch {}
       }
       if (!saying) return null; // "a button" could be any button
-      for (const el of document.body.querySelectorAll('a, button, input, select, textarea, label, summary, [role], [contenteditable], h1, h2, h3, h4, h5, h6, li, td, th, img, p, span, div')) if (fits(el)) return el;
+      for (const el of queryAllDeep(document.body, 'a, button, input, select, textarea, label, summary, [role], [contenteditable], h1, h2, h3, h4, h5, h6, li, td, th, img, p, span, div')) if (fits(el)) return el;
       return null;
     };
     for (const until = Date.now() + 4000; ; await new Promise((r) => setTimeout(r, 200))) {
@@ -102,9 +112,9 @@ const HANDLERS = {
       if (Date.now() > until) return { missing: true };
     }
   },
-  'rec:start': () => (startRecording(), {}),
+  'rec:start': () => (isTop && startRecording(), {}),
   'rec:stop': () => (stopRecording(), {}),
-  'areaSelect:start': ({ skills }) => (startAreaSelect(skills), {}),
+  'areaSelect:start': ({ skills }) => (isTop && startAreaSelect(skills), {}),
   'areaSelect:clear': () => (clearAreaSelect(), {}),
   peek: ({ on }) => (setPeek(on), { peeking }),
   reset: () => ({ undone: resetEdits() }),

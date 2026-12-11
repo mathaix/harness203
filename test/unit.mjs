@@ -19,6 +19,7 @@ import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { delimited } from '../src/panel/tables.js';
+import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
 
@@ -27,6 +28,64 @@ test('approval fingerprints cover every page-controlled fact shown or acted on',
   assert.equal(approvalFingerprint(original), approvalFingerprint({ ...original }));
   for (const field of ['tag', 'type', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
   assert.equal(approvalFingerprint({ tag: 'BODY', label: 'clock 12:00', root: true }), approvalFingerprint({ tag: 'BODY', label: 'clock 12:01', root: true }));
+});
+
+import { actionsText, duration, hasPicture, failedCount, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
+
+test('a simple trace divides model, tool and unaccounted time', () => {
+  const view = timeline({
+    ms: 1000,
+    steps: [
+      { at: 200, say: 'Calling a tool', usage: { input: 100, output: 20, cacheRead: 80 } },
+      { at: 200, tool: 'read_page', summary: 'Read the page', ms: 300, ok: true },
+      { at: 800, say: 'Done', usage: { input: 50, output: 10 } },
+    ],
+  });
+  assert.deepEqual(view.segments.map(({ kind, from, to }) => [kind, from, to]), [
+    ['model', 0, 200],
+    ['tool', 200, 500],
+    ['model', 500, 800],
+    ['other', 800, 1000],
+  ]);
+  assert.deepEqual({ model: view.totals.model, tool: view.totals.tool, wait: view.totals.wait, other: view.totals.other }, { model: 500, tool: 300, wait: 0, other: 200 });
+  assert.deepEqual({ calls: view.totals.modelCalls, input: view.totals.input, output: view.totals.output, cache: view.totals.cacheRead }, { calls: 2, input: 150, output: 30, cache: 80 });
+});
+
+test('an approval splits its tool into tool time and waiting for the user', () => {
+  const exact = timeline({ ms: 1000, steps: [{ at: 100, say: '' }, { at: 100, tool: 'click', ms: 500, ok: true }, { at: 400, asked: 250, approval: 'Allow it?', allowed: true }] });
+  assert.equal(exact.totals.tool, 350);
+  assert.equal(exact.totals.wait, 150);
+  assert.deepEqual(exact.segments.filter((s) => s.kind === 'wait').map(({ from, to, step }) => [from, to, step]), [[250, 400, 2]]);
+  const old = timeline({ ms: 600, steps: [{ at: 100, tool: 'click', ms: 500, ok: true }, { at: 400, approval: 'Allow it?', allowed: false }] });
+  assert.equal(old.totals.wait, 300);
+  assert.equal(old.totals.tool, 200);
+});
+
+test('parallel tools count their overlapping time once', () => {
+  const view = timeline({ ms: 700, steps: [{ at: 100, say: '' }, { at: 100, tool: 'one', ms: 400, ok: true }, { at: 150, tool: 'two', ms: 400, ok: true }, { at: 650, say: 'Done' }] });
+  assert.equal(view.totals.tool, 450);
+  assert.equal(view.totals.model, 200);
+  assert.equal(view.totals.other, 50);
+});
+
+test('a failed tool marks its segment in words and timing data', () => {
+  const view = timeline({ ms: 300, steps: [{ at: 20, tool: 'break', summary: 'Broke the thing', ms: 100, ok: false }] });
+  const failed = view.segments.find((segment) => segment.kind === 'tool');
+  assert.equal(failed.failed, true);
+  assert.equal(failed.label, 'Broke the thing');
+});
+
+test('an empty old trace is all other time and missing timing data is harmless', () => {
+  const empty = timeline({ ms: 500, steps: [] });
+  assert.deepEqual(empty.segments, [{ kind: 'other', from: 0, to: 500, step: null, label: 'Other time', failed: false }]);
+  const sparse = timeline({ ms: 100, steps: [{ at: 20, tool: 'old' }, { at: 80, say: 'Done' }] });
+  assert.equal(sparse.totals.input, 0);
+  assert.equal(sparse.totals.model + sparse.totals.tool + sparse.totals.wait + sparse.totals.other, 100);
+});
+
+test('every timeline accounts for exactly the trace length', () => {
+  const view = timeline({ ms: 937, steps: [{ at: 120, say: '' }, { at: 120, tool: 'one', ms: 500, ok: true }, { at: 180, tool: 'two', ms: 300, ok: false }, { at: 400, asked: 250, approval: 'Allow?', allowed: true }, { at: 800, say: 'Done' }] });
+  assert.equal(view.totals.model + view.totals.tool + view.totals.wait + view.totals.other, 937);
 });
 
 test('a recorded step is read back into what to do', () => {
@@ -807,4 +866,100 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
   assert.deepEqual([...builtManifest.permissions].sort(), ['debugger', 'downloads', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(builtManifest.optional_permissions ?? [], []);
+});
+
+test('trace view: short moments in milliseconds, cache reuse from everything sent', () => {
+  assert.equal(duration(15), '15 ms');
+  assert.equal(duration(999), '999 ms');
+  assert.equal(duration(1400), '1.4 s');
+  assert.equal(reusePercent({ input: 1, cacheRead: 9000, cacheWrite: 999 }), 90);
+  assert.equal(reusePercent({}), 0);
+});
+
+test('trace text is issue-ready and reports model output speed', () => {
+  const trace = {
+    id: 't1',
+    prompt: '<img src=x onerror=alert(1)> find the plums',
+    page: { url: 'https://shop.example/search?q=plums' },
+    model: { model: 'helpful-model' },
+    ms: 14_000,
+    outcome: 'ok',
+    failedSteps: 1,
+    steps: [
+      { at: 13_300, say: 'I will try it.', usage: { input: 20, output: 944 } },
+      { at: 13_300, tool: 'type', summary: 'Typed “plums” into the search field', ms: 700, ok: false, output: 'The field disappeared.' },
+    ],
+  };
+  assert.equal(modelSpeed(timeline(trace).totals), 71);
+  assert.equal(modelSpeed({ model: 499, output: 100 }), null);
+  const text = traceText(trace);
+  assert.equal(text.split('\n')[0], trace.prompt);
+  assert.match(text, /Page: shop\.example/);
+  assert.match(text, /FAILED: Typed “plums” into the search field: The field disappeared\./);
+  assert.match(text, /Model 13\.3 s · 71 tokens\/s/);
+  const clippedPrompt = traceText({ ...trace, prompt: 'x'.repeat(300) }).split('\n')[0];
+  assert.equal(clippedPrompt.length, 200);
+  assert.ok(clippedPrompt.endsWith('…'));
+});
+
+test('trace filters match failed, slow and approval runs', () => {
+  const failed = { outcome: 'ok', ms: 100, steps: [{ tool: 'click', ok: false }] };
+  const slow = { outcome: 'ok', ms: 20_001, steps: [] };
+  const asked = { outcome: 'ok', ms: 100, steps: [{ approval: 'Allow it?', allowed: true }] };
+  assert.equal(traceMatchesFilter(failed, 'failed'), true);
+  assert.equal(traceMatchesFilter(slow, 'slow'), true);
+  assert.equal(traceMatchesFilter({ ...slow, ms: 20_000 }, 'slow'), false);
+  assert.equal(traceMatchesFilter(asked, 'asked'), true);
+  assert.equal(traceMatchesFilter(asked, 'failed'), false);
+  assert.equal(traceMatchesFilter(asked, 'all'), true);
+});
+
+test('the headline says in one sentence where the time went, and a failure comes first', () => {
+  const say = (at, usage = {}) => ({ at, say: 'Thinking.', usage });
+  assert.equal(headline({ ms: 700, outcome: 'ok', steps: [say(700)] }), 'Finished in 700 ms');
+  assert.equal(headline({ ms: 13_700, outcome: 'ok', steps: [say(7_000), { at: 7_000, tool: 'click', ms: 6_700, summary: 'Clicked it', ok: true }] }), 'Mostly one slow step: Clicked it (6.7 s of 13.7 s)');
+  assert.equal(headline({ ms: 10_000, outcome: 'ok', steps: [say(8_000), { at: 8_000, tool: 'read', ms: 300, ok: true }, say(10_000)] }), 'Almost all of this was the model thinking (9.7 of 10.0 s)');
+  assert.equal(headline({ ms: 10_000, outcome: 'ok', steps: [say(7_000)] }), 'Mostly the model thinking (7.0 of 10.0 s)');
+  assert.equal(headline({ ms: 7_000, outcome: 'ok', steps: [{ at: 1_000, tool: 'click', ms: 5_000, ok: true }, { at: 4_500, asked: 1_000, approval: 'Allow it?', allowed: true }, say(7_000)] }), 'About half of this was waiting for you (3.5 of 7.0 s)');
+  assert.equal(headline({ ms: 9_000, outcome: 'ok', failedSteps: 1, steps: [say(1_000), { at: 1_000, tool: 'wait', ms: 8_000, ok: false, summary: 'Stopped waiting: it did not show up' }] }), 'One step failed: Stopped waiting: it did not show up');
+  assert.equal(headline({ ms: 9_000, outcome: 'stopped', steps: [say(9_000)] }), 'Stopped after 9.0 s');
+  assert.equal(headline({ ms: 5_000, outcome: 'error', error: 'No network', steps: [] }), 'The run failed: No network');
+});
+
+test('only tool actions are counted, and an empty run has no picture', () => {
+  const trace = { steps: [{ at: 1, say: 'x' }, { at: 2, tool: 'a' }, { at: 3, approval: 'q', allowed: true }, { at: 4, tool: 'b' }] };
+  assert.equal(actionsText(trace), '2 actions');
+  assert.equal(actionsText({ steps: [{ tool: 'a' }] }), '1 action');
+  assert.equal(actionsText({ steps: [{ at: 1, say: 'x' }] }), '');
+  assert.equal(hasPicture({ steps: [] }), false);
+  assert.equal(hasPicture(trace), true);
+});
+
+test('saying no to a question is not a failed step', () => {
+  const no = { at: 1, tool: 'click', ok: false, output: 'The user declined this action.', summary: "Didn't click" };
+  const trace = { ms: 1000, outcome: 'ok', steps: [no, { at: 2, approval: 'Allow a click on the button “Buy now”?', allowed: false }] };
+  assert.equal(headline(trace), 'You declined: Allow a click on the button “Buy now”?');
+  assert.equal(failedCount(trace), 0);
+  assert.equal(timeline(trace).segments.some((s) => s.failed), false);
+  const broke = { at: 3, tool: 'type', ok: false, output: 'Element is gone', summary: "Couldn't type" };
+  assert.equal(failedCount({ steps: [no, broke] }), 1);
+  assert.equal(headline({ ms: 1000, steps: [no, broke] }), "One step failed: Couldn't type");
+});
+
+test('many listening replies cause one read of the kept traces per change', async () => {
+  const prevChrome = globalThis.chrome;
+  let reads = 0;
+  globalThis.chrome = { storage: { local: { get: async () => (reads++, { traces: [{ id: 'a' }] }), set: async () => {}, remove: async () => {} } } };
+  const heard = [];
+  const offs = Array.from({ length: 20 }, () => subscribeKept((ids) => heard.push(ids.join())));
+  try {
+    await clearTraces();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(reads, 1);
+    assert.equal(heard.length, 20);
+    assert.equal(heard[0], 'a');
+  } finally {
+    offs.forEach((off) => off());
+    globalThis.chrome = prevChrome;
+  }
 });

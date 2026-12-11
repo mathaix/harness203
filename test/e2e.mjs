@@ -146,6 +146,9 @@ try {
   check('the chat box shows the model in use', (await panel.locator('#model-name').innerText()) === 'fake-model');
   check('undo and peek appear once the page has changes', (await panel.locator('#reset').isVisible()) && (await panel.locator('#peek').isVisible()) && (await panel.locator('#reset-label').innerText()) === 'Undo 2 changes');
   check('reply rendered as formatted text', (await panel.locator('.msg.assistant strong').count()) >= 1);
+  const firstRunSummary = panel.locator('.msg-actions .run-summary').last();
+  check('a finished reply shows a run summary with its mini strip', (await firstRunSummary.count()) === 1 && (await firstRunSummary.locator('.run-strip .run-segment').count()) > 0 && (await firstRunSummary.getAttribute('aria-label')) === null && /^Show how this run went: .*\d.*actions?/.test(await firstRunSummary.evaluate((n) => n.textContent.replace(/\s+/g, ' '))));
+  check('the reply summary counts only the tool actions it took', /^Show how this run went: (\d+ ms|\d+\.\d s) · 2 actions$/.test((await firstRunSummary.innerText()).replace(/\s+/g, ' ').trim()), await firstRunSummary.innerText());
   check('the profile key was sent to the endpoint', fake.stats.lastAuth === 'Bearer test-key', String(fake.stats.lastAuth));
   check('model received the page context line', JSON.stringify(fake.stats.lastChat.messages).includes('[Page] harness203 test page'));
   check('model was offered the page tools', (fake.stats.lastChat.tools ?? []).map((t) => t.function?.name).includes('insert_html'));
@@ -163,7 +166,7 @@ try {
   const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
   await until(async () => (await history()).length === 1);
   const first = (await history())[0];
-  check('each question is kept with its page and what was reported', first?.asked === 'restyle please' && first.url === `${fake.origin}/fixture.html` && first.title === 'harness203 test page' && first.reported.includes('Done: I restyled the page') && first.did.join('|') === 'Restyled the page|Changed the text of the heading “Original heading”' && first.result === 'finished', JSON.stringify(first));
+  check('each question is kept with its page, trace and what was reported', first?.asked === 'restyle please' && first.id === run.id && first.url === `${fake.origin}/fixture.html` && first.title === 'harness203 test page' && first.reported.includes('Done: I restyled the page') && first.did.join('|') === 'Restyled the page|Changed the text of the heading “Original heading”' && first.result === 'finished', JSON.stringify(first));
 
   // ── peek and undo ──
   await panel.dispatchEvent('#peek', 'pointerdown');
@@ -446,6 +449,11 @@ try {
   check('declined click does not reach the page', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
   check('declined tool call is shown as failed', (await panel.locator('.tool.failed').count()) === 1);
   check('a declined step says so', (await panel.locator('.tool.failed .what').innerText()) === "Didn't click, because you declined", await panel.locator('.tool.failed .what').innerText());
+  const declinedSummary = panel.locator('.msg-actions .run-summary').last();
+  await declinedSummary.click();
+  const declinedHeadline = panel.locator('.trace-inline').last().locator('.trace-headline');
+  check('a declined question is not counted or coloured as a failure', !(await declinedSummary.innerText()).includes('failed') && /^You declined: .*Allow a click on the button “.+”\?$/.test(await declinedHeadline.innerText()) && !(await declinedHeadline.getAttribute('class')).includes('bad'), `${await declinedSummary.innerText()} | ${await declinedHeadline.innerText()}`);
+  await panel.locator('.trace-inline').last().locator('.trace-close').click();
 
   // An approval is bound to the exact element the card described, even when the selector still matches.
   const bindingSite = await context.newPage();
@@ -583,6 +591,7 @@ try {
   const trustedSites = async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.trusted ?? [];
   const dawdling = say('dawdle once more');
   await panel.waitForSelector('.approval:not(.allowed):not(.denied) .always');
+  check('a run in progress shows a live strip with a segment', (await panel.locator('.trace-live .run-strip').count()) === 1 && (await panel.locator('.trace-live .run-segment').count()) >= 1);
   check('an everyday click offers to stop asking on this site', (await panel.locator('.approval .ask').last().innerText()) === 'Allow a click on the button “Load slowly”?' && /^Don’t ask again on 127\.0\.0\.1:\d+$/.test(await panel.locator('.approval .always').last().innerText()), await panel.locator('.approval .buttons').last().innerText());
   await panel.click('.approval:not(.allowed):not(.denied) .always');
   await dawdling;
@@ -1247,15 +1256,128 @@ try {
   await say('look at it');
   check('with memory off, notes are not sent and the model cannot save one', !JSON.stringify(fake.stats.lastChat.messages).includes('[End of memory]') && !(fake.stats.lastChat.tools ?? []).some((t) => t.function?.name === 'remember'));
 
+  // ── recording a run does not change what the model is sent ──
+  const randomIds = (body) => JSON.stringify(body).replace(/"(id|call_id|tool_call_id|toolCallId)":"[^"]*"/g, '"$1":"_"').replace(/(call|toolu|fc)_[A-Za-z0-9_-]+/g, 'ID');
+  const askedWith = async (recording) => {
+    await panel.click('#nav-settings');
+    await panel.evaluate((on) => Object.assign(document.getElementById('traces-on'), { checked: on }).dispatchEvent(new Event('change', { bubbles: true })), recording);
+    await sleep(200);
+    await panel.click('#nav-chat');
+    await panel.click('#clear');
+    await say('look at it');
+    return randomIds(fake.stats.lastChat);
+  };
+  const sentRecorded = await askedWith(true);
+  const sentUnrecorded = await askedWith(false);
+  check('the request sent to the model is the same with trace recording on and off', sentRecorded.length > 500 && sentRecorded.includes('look at it') && sentRecorded === sentUnrecorded, `${sentRecorded.length} vs ${sentUnrecorded.length}`);
+  await panel.click('#nav-settings');
+  await panel.evaluate(() => Object.assign(document.getElementById('traces-on'), { checked: true }).dispatchEvent(new Event('change', { bubbles: true })));
+  await sleep(200);
+  await panel.click('#nav-chat');
+
+  const unsafeTracePrompt = 'look at <img src=x onerror=window.__tracePwned=1>';
+  // Count the clocks that are running, so that a clock left running after a run shows up.
+  await panel.evaluate(() => {
+    const live = (window.__clocks = { now: new Set(), most: 0, caption: [] });
+    const [set, clear] = [window.setInterval, window.clearInterval];
+    window.setInterval = (fn, ms, ...rest) => {
+      const id = set(fn, ms, ...rest);
+      if (ms === 250) live.now.add(id), (live.most = Math.max(live.most, live.now.size));
+      return id;
+    };
+    window.clearInterval = (id) => (live.now.delete(id), clear(id));
+    new MutationObserver(() => {
+      const caption = document.querySelector('.trace-live-caption');
+      if (caption) live.caption.push({ text: caption.textContent, loud: caption.closest('[aria-live]')?.getAttribute('aria-live') !== 'off' || !!caption.closest('[role="status"], [role="alert"]') });
+    }).observe(document.getElementById('chat-view'), { subtree: true, childList: true, characterData: true });
+  });
+  await say(unsafeTracePrompt);
+  const clocks = await panel.evaluate(() => ({ most: window.__clocks.most, left: window.__clocks.now.size, caption: window.__clocks.caption }));
+  check('the ticking clock is not inside a live region, so a screen reader is not read it four times a second', clocks.caption.length > 0 && clocks.caption.every((c) => !c.loud), JSON.stringify(clocks.caption.slice(0, 3)));
+  const endedCaption = await panel.locator('.trace-live-caption').allInnerTexts();
+  await sleep(600);
+  check('the 250 ms clock runs during a run and stops once the reply is in', clocks.most >= 1 && clocks.left === 0 && (await panel.locator('.trace-live-caption').allInnerTexts()).join() === endedCaption.join(), JSON.stringify(clocks));
+  const unsafeRunSummary = panel.locator('.msg-actions .run-summary').last();
+  await unsafeRunSummary.click();
+  const inlineTrace = panel.locator('.trace-inline').last();
+  const inlineStepCount = await inlineTrace.locator('.trace-step').count();
+  check('pressing the run summary opens its trace under the reply', (await unsafeRunSummary.getAttribute('aria-expanded')) === 'true' && inlineStepCount > 0 && (await inlineTrace.locator('.trace-close').count()) === 1);
+  check('the inline trace opens with a plain headline above the bar', (await inlineTrace.locator('.trace-headline').count()) === 1 && (await inlineTrace.locator('.trace-headline').innerText()) === (await (async () => {
+    const ms = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces.findLast((t) => t.prompt === 'look at <img src=x onerror=window.__tracePwned=1>').ms;
+    return ms < 1000 ? `Finished in ${Math.round(ms)} ms` : ms < 2000 ? `Finished in ${(ms / 1000).toFixed(1)} s` : null;
+  })()) && (await inlineTrace.locator('.trace-body > :first-child').getAttribute('class')).includes('trace-headline'));
+  check('hostile trace text stays text in the inline view', (await inlineTrace.innerText()).includes(unsafeTracePrompt) && (await inlineTrace.locator('img').count()) === 0 && (await panel.evaluate(() => window.__tracePwned)) == null);
+  await panel.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text) => (window.__copied = text) }));
+  await inlineTrace.locator('.trace-copy-text').click();
+  const copiedText = await until(() => panel.evaluate(() => window.__copied));
+  check('Copy as text starts with the prompt', copiedText.split('\n')[0] === unsafeTracePrompt, copiedText);
+  await inlineTrace.locator('.trace-close').click();
+
   // ── traces: listed, downloaded, cleared ──
   await panel.click('#nav-settings');
   await panel.click('#traces-group > summary');
-  check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === 'look at it')));
+  check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === unsafeTracePrompt)));
+  await panel.getByRole('button', { name: /^Failed \d+$/ }).click();
+  const failedRows = panel.locator('#traces-list .row.trace');
+  check('the Failed filter shows only failed runs', (await failedRows.count()) > 0 && (await panel.locator('#traces-list .row.trace:not(.bad)').count()) === 0);
+  const failedRow = failedRows.first();
+  await failedRow.locator(':scope > summary').click();
+  const failedLabel = (await failedRow.locator('.trace-step.failed .step-label').first().innerText()).replace(/^Failed: /, '').split('\n')[0].trim();
+  const failedHeadline = await failedRow.locator('.trace-headline').innerText();
+  check('a failed step reads its failure phrase, not a tool name, and the headline says so first', /^[A-Z“]/.test(failedLabel) && failedHeadline.includes(failedLabel.slice(0, 20)) && /failed/.test(failedHeadline), `${failedLabel} | ${failedHeadline}`);
+  await failedRow.locator(':scope > summary').click();
+  await panel.getByRole('button', { name: /^All \d+$/ }).click();
+  const allLabel = await panel.getByRole('button', { name: /^All \d+$/ }).innerText();
+  const allCount = Number(allLabel.replace('All ', ''));
+  await panel.getByRole('button', { name: /^Show all \d+$/ }).click();
+  check('Show all reveals every match', allCount > 5 && (await panel.locator('#traces-list .row.trace').count()) === allCount, `${allLabel} vs ${await panel.locator('#traces-list .row.trace').count()}`);
+  const newestTrace = panel.locator('#traces-list .row.trace').first();
+  await newestTrace.locator(':scope > summary').click();
+  await until(async () => (await newestTrace.locator('.trace-step').count()) > 0); // the body is built when the row opens
+  check('chat and Settings show the same trace step count', (await newestTrace.locator('.trace-step').count()) === inlineStepCount, `${await newestTrace.locator('.trace-step').count()} vs ${inlineStepCount}`);
+  check('one trace opens with model and tool timing', (await newestTrace.locator('.trace-segment.model').count()) > 0 && (await newestTrace.locator('.trace-segment.tool').count()) > 0);
+  check('the trace step list shows the tool summary', (await newestTrace.locator('.trace-step .step-label').allInnerTexts()).some((text) => text.includes('Read what can be done on the page')));
+  check('trace text is text, never an element', (await newestTrace.innerText()).includes(unsafeTracePrompt) && (await newestTrace.locator('img').count()) === 0 && (await panel.evaluate(() => window.__tracePwned)) == null);
+  const newestStoredTrace = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces.at(-1);
+  const strip = newestTrace.locator('.run-strip');
+  await newestTrace.locator(':scope > summary').focus();
+  await panel.keyboard.press('Tab');
+  const firstStop = await panel.evaluate(() => document.activeElement.closest('.run-strip') != null);
+  await panel.keyboard.press('Tab');
+  check('the strip is one tab stop: two Tab presses go from the row to the button after it', firstStop && (await panel.evaluate(() => document.activeElement.classList.contains('trace-copy'))) && (await strip.locator('[tabindex="0"]').count()) === 1);
+  await panel.keyboard.press('Shift+Tab');
+  const nameA = await panel.evaluate(() => document.activeElement.getAttribute('aria-label'));
+  await panel.keyboard.press('ArrowRight');
+  const nameB = await panel.evaluate(() => document.activeElement.getAttribute('aria-label'));
+  check('arrow keys move along the strip, and each segment is named by what it shows', !!nameA && !!nameB && nameA !== nameB && /^.+ · \d+(\.\d)? s|^.+ · \d+ ms/.test(nameB) && !/segment/.test(nameA + nameB), `${nameA} | ${nameB}`);
+  await panel.keyboard.press('Home');
+  while (!(await panel.evaluate(() => document.activeElement.tagName === 'BUTTON' && document.activeElement.closest('.run-strip') != null)) && (await panel.evaluate(() => document.activeElement.closest('.run-strip') != null))) await panel.keyboard.press('ArrowRight');
+  await panel.keyboard.press('Enter');
+  check('Enter on a segment opens that step', (await newestTrace.locator('.trace-step[open]').count()) === 1);
+  await newestTrace.locator('.trace-step[open] > summary').click();
+  // Another trace is saved, then removed: the list is drawn again each time and the open row stays open.
+  const storedTraces = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces;
+  await sw.evaluate((list) => chrome.storage.local.set({ traces: list }), [...storedTraces, { ...storedTraces.at(-1), id: 'other-run', prompt: 'another run' }]);
+  check('a row stays open when another trace is saved', !!(await until(async () => (await panel.locator('#traces-list .row.trace .title').first().innerText()) === 'another run')) && (await panel.locator(`#traces-list .row.trace[data-id="${newestStoredTrace.id}"][open] .trace-step`).count()) > 0);
+  await sw.evaluate((list) => chrome.storage.local.set({ traces: list }), storedTraces);
+  check('and stays open when it is drawn again', !!(await until(async () => (await panel.locator('#traces-list .row.trace .title').first().innerText()) === unsafeTracePrompt)) && (await panel.locator(`#traces-list .row.trace[data-id="${newestStoredTrace.id}"][open] .trace-step`).count()) > 0);
+  check('a closed row has built nothing yet', (await panel.locator('#traces-list .row.trace:not([open]) .trace-body').count()) === 0);
+  // Read back through a stub: the clipboard itself is not readable from the test context.
+  await panel.evaluate(() => {
+    window.__copied = '';
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text) => (window.__copied = text) });
+  });
+  await newestTrace.locator('.trace-copy').click();
+  const copiedTrace = JSON.parse(await until(() => panel.evaluate(() => window.__copied)));
+  check('Copy puts one trace on the clipboard', copiedTrace.id === newestStoredTrace.id && Array.isArray(copiedTrace.steps) && !copiedTrace.traces && Array.isArray(copiedTrace.feedback));
   const [file] = await Promise.all([panel.waitForEvent('download'), panel.click('#traces-download')]);
   const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  check('an approval step records when its card was shown', exported.traces.some((t) => t.steps.some((s) => s.approval && Number.isFinite(s.asked) && s.asked <= s.at)));
   check('traces download as one file', exported.app === 'harness203' && exported.count === exported.traces.length && exported.count > 10 && exported.traces.some((t) => t.steps.some((s) => s.approval && s.allowed === false)) && !JSON.stringify(exported).includes('test-key'), `count ${exported.count}`);
+  const summariesBefore = await panel.locator('.msg-actions .run-summary').count();
   await panel.click('#traces-clear');
   check('traces can be cleared', !!(await until(async () => !(await sw.evaluate(() => chrome.storage.local.get('traces'))).traces && (await panel.locator('#traces-count').innerText()) === 'none')));
+  check('clearing traces removes the summaries of replies whose trace is gone', summariesBefore > 0 && !!(await until(async () => (await panel.locator('.msg-actions .run-summary').count()) === 0)), `${summariesBefore} before`);
   await panel.click('#nav-settings');
 
   // ── history: listed, searched, downloaded, cleared ──

@@ -19,6 +19,7 @@ import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
 import { currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, landed, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
 import { addFeedback, beginTrace, endTrace, traceStep } from './traces.js';
+import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
 import { applyTheme } from './theme.js';
 import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
@@ -174,6 +175,7 @@ export async function submit(text, selections = state.selections, routine = null
     }
 
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
+    showTraceProgress(trace);
     let ask = true;
     if (stopped) {
       ask = false;
@@ -223,12 +225,13 @@ export async function submit(text, selections = state.selections, routine = null
     state.loadedSkills.clear();
     detachAfterTurn(state.tab?.id).catch(() => {});
     if (trace) {
+      const saved = endTrace(trace, crash, !!state.settings.traces);
       if (state.settings.history) addEntry(historyEntry(trace, crash));
       state.lastTrace = trace.id;
-      if (state.settings.traces) endTrace(trace, crash);
+      attachTraceSummary(trace, !!state.settings.traces, saved);
     }
     setBusy(false);
-    clearThinking();
+    clearThinking(true);
     page({ type: 'areaSelect:clear' }).catch(() => {});
     refreshTab();
   }

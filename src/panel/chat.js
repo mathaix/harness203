@@ -6,6 +6,7 @@ import { state } from './state.js';
 import { OFF_LIMITS } from './tab.js';
 import { tableCard } from './tables.js';
 import { hostOf } from './urls.js';
+import { stopTraceProgress } from './trace-chat.js';
 
 export const messages = () => $('messages');
 
@@ -21,6 +22,8 @@ export function append(node, force = false) {
   const follow = force || nearBottom(el);
   $('empty')?.remove();
   el.append(node);
+  const progress = $('thinking');
+  if (progress?.classList.contains('trace-live') && progress !== node) el.append(progress);
   if (follow) el.scrollTop = el.scrollHeight;
   return node;
 }
@@ -35,8 +38,11 @@ export function showThinking() {
   append(h('div', { id: 'thinking', class: 'thinking', role: 'status', 'aria-live': 'polite' }, icon('clock', 'small'), 'Thinking…'), true);
 }
 
-export function clearThinking() {
-  $('thinking')?.remove();
+export function clearThinking(force = false) {
+  const thinking = $('thinking');
+  if (!thinking || (!force && thinking.classList.contains('trace-live'))) return;
+  stopTraceProgress();
+  thinking.remove();
 }
 
 export function renderAssistant(message, done = false) {
@@ -64,7 +70,7 @@ export function renderAssistant(message, done = false) {
         }
       },
     });
-    append(h('div', { class: 'msg-actions' }, copy), follow);
+    append(h('div', { class: 'msg-actions', 'data-trace-id': state.trace?.id }, copy), follow);
   }
   if (follow) el.scrollTop = el.scrollHeight;
 }
@@ -108,7 +114,7 @@ const STEPS = {
 export function stepFor(name) {
   if (STEPS[name]) return STEPS[name];
   const label = state.toolLabels.get(name) || 'a tool server';
-  return ['plug', `Asking ${label}`, `Asked ${label}`, `${label} didn't answer`];
+  return ['plug', `Asking ${label}`, `Asked ${label}`, `${label[0].toUpperCase()}${label.slice(1)} didn't answer`];
 }
 
 export function addToolCard(ev) {

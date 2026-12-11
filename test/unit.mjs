@@ -20,6 +20,63 @@ import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { delimited } from '../src/panel/tables.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
+import { duration, reusePercent, timeline } from '../src/panel/trace-view.js';
+
+test('a simple trace divides model, tool and unaccounted time', () => {
+  const view = timeline({
+    ms: 1000,
+    steps: [
+      { at: 200, say: 'Calling a tool', usage: { input: 100, output: 20, cacheRead: 80 } },
+      { at: 200, tool: 'read_page', summary: 'Read the page', ms: 300, ok: true },
+      { at: 800, say: 'Done', usage: { input: 50, output: 10 } },
+    ],
+  });
+  assert.deepEqual(view.segments.map(({ kind, from, to }) => [kind, from, to]), [
+    ['model', 0, 200],
+    ['tool', 200, 500],
+    ['model', 500, 800],
+    ['other', 800, 1000],
+  ]);
+  assert.deepEqual({ model: view.totals.model, tool: view.totals.tool, wait: view.totals.wait, other: view.totals.other }, { model: 500, tool: 300, wait: 0, other: 200 });
+  assert.deepEqual({ calls: view.totals.modelCalls, input: view.totals.input, output: view.totals.output, cache: view.totals.cacheRead }, { calls: 2, input: 150, output: 30, cache: 80 });
+});
+
+test('an approval splits its tool into tool time and waiting for the user', () => {
+  const exact = timeline({ ms: 1000, steps: [{ at: 100, say: '' }, { at: 100, tool: 'click', ms: 500, ok: true }, { at: 400, asked: 250, approval: 'Allow it?', allowed: true }] });
+  assert.equal(exact.totals.tool, 350);
+  assert.equal(exact.totals.wait, 150);
+  assert.deepEqual(exact.segments.filter((s) => s.kind === 'wait').map(({ from, to, step }) => [from, to, step]), [[250, 400, 2]]);
+  const old = timeline({ ms: 600, steps: [{ at: 100, tool: 'click', ms: 500, ok: true }, { at: 400, approval: 'Allow it?', allowed: false }] });
+  assert.equal(old.totals.wait, 300);
+  assert.equal(old.totals.tool, 200);
+});
+
+test('parallel tools count their overlapping time once', () => {
+  const view = timeline({ ms: 700, steps: [{ at: 100, say: '' }, { at: 100, tool: 'one', ms: 400, ok: true }, { at: 150, tool: 'two', ms: 400, ok: true }, { at: 650, say: 'Done' }] });
+  assert.equal(view.totals.tool, 450);
+  assert.equal(view.totals.model, 200);
+  assert.equal(view.totals.other, 50);
+});
+
+test('a failed tool marks its segment in words and timing data', () => {
+  const view = timeline({ ms: 300, steps: [{ at: 20, tool: 'break', summary: 'Broke the thing', ms: 100, ok: false }] });
+  const failed = view.segments.find((segment) => segment.kind === 'tool');
+  assert.equal(failed.failed, true);
+  assert.equal(failed.label, 'Broke the thing');
+});
+
+test('an empty old trace is all other time and missing timing data is harmless', () => {
+  const empty = timeline({ ms: 500, steps: [] });
+  assert.deepEqual(empty.segments, [{ kind: 'other', from: 0, to: 500, step: null, label: 'Other time', failed: false }]);
+  const sparse = timeline({ ms: 100, steps: [{ at: 20, tool: 'old' }, { at: 80, say: 'Done' }] });
+  assert.equal(sparse.totals.input, 0);
+  assert.equal(sparse.totals.model + sparse.totals.tool + sparse.totals.wait + sparse.totals.other, 100);
+});
+
+test('every timeline accounts for exactly the trace length', () => {
+  const view = timeline({ ms: 937, steps: [{ at: 120, say: '' }, { at: 120, tool: 'one', ms: 500, ok: true }, { at: 180, tool: 'two', ms: 300, ok: false }, { at: 400, asked: 250, approval: 'Allow?', allowed: true }, { at: 800, say: 'Done' }] });
+  assert.equal(view.totals.model + view.totals.tool + view.totals.wait + view.totals.other, 937);
+});
 
 test('a recorded step is read back into what to do', () => {
   assert.deepEqual(parseStep('Click the button “Buy now”.'), { do: 'click', what: 'the button “Buy now”', kind: 'button', saying: 'Buy now' });
@@ -598,4 +655,12 @@ test('reading console or network never attaches or starts recording on a tab tha
   } finally {
     globalThis.chrome = prevChrome;
   }
+});
+
+test('trace view: short moments in milliseconds, cache reuse from everything sent', () => {
+  assert.equal(duration(15), '15 ms');
+  assert.equal(duration(999), '999 ms');
+  assert.equal(duration(1400), '1.4 s');
+  assert.equal(reusePercent({ input: 1, cacheRead: 9000, cacheWrite: 999 }), 90);
+  assert.equal(reusePercent({}), 0);
 });

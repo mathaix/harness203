@@ -68,3 +68,8 @@ export async function exportTraces() {
   const traces = await loadTraces();
   return JSON.stringify({ app: 'harness203', version: chrome.runtime.getManifest().version, exportedAt: new Date().toISOString(), count: traces.length, traces, feedback: await loadFeedback() }, null, 2);
 }
+
+export async function exportTrace(trace) {
+  const notes = (await loadFeedback()).filter((note) => note.traceId === trace.id);
+  return JSON.stringify({ ...trace, feedback: notes }, null, 2);
+}

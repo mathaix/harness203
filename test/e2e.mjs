@@ -1142,12 +1142,27 @@ try {
   await say('look at it');
   check('with memory off, notes are not sent and the model cannot save one', !JSON.stringify(fake.stats.lastChat.messages).includes('[End of memory]') && !(fake.stats.lastChat.tools ?? []).some((t) => t.function?.name === 'remember'));
 
+  const unsafeTracePrompt = 'look at <img src=x onerror=window.__tracePwned=1>';
+  await say(unsafeTracePrompt);
+
   // ── traces: listed, downloaded, cleared ──
   await panel.click('#nav-settings');
   await panel.click('#traces-group > summary');
-  check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === 'look at it')));
+  check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === unsafeTracePrompt)));
+  const newestTrace = panel.locator('#traces-list .row.trace').first();
+  await newestTrace.locator(':scope > summary').click();
+  check('one trace opens with model and tool timing', (await newestTrace.locator('.trace-segment.model').count()) > 0 && (await newestTrace.locator('.trace-segment.tool').count()) > 0);
+  check('the trace step list shows the tool summary', (await newestTrace.locator('.trace-step .step-label').allInnerTexts()).some((text) => text.includes('Read what can be done on the page')));
+  check('trace text is text, never an element', (await newestTrace.innerText()).includes(unsafeTracePrompt) && (await newestTrace.locator('img').count()) === 0 && (await panel.evaluate(() => window.__tracePwned)) == null);
+  const newestStoredTrace = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces.at(-1);
+  // Read back through a stub: the clipboard itself is not readable from the test context.
+  await panel.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text) => (window.__copied = text) }));
+  await newestTrace.locator('.trace-copy').click();
+  const copiedTrace = JSON.parse(await panel.evaluate(() => window.__copied));
+  check('Copy puts one trace on the clipboard', copiedTrace.id === newestStoredTrace.id && Array.isArray(copiedTrace.steps) && !copiedTrace.traces && Array.isArray(copiedTrace.feedback));
   const [file] = await Promise.all([panel.waitForEvent('download'), panel.click('#traces-download')]);
   const exported = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  check('an approval step records when its card was shown', exported.traces.some((t) => t.steps.some((s) => s.approval && Number.isFinite(s.asked) && s.asked <= s.at)));
   check('traces download as one file', exported.app === 'harness203' && exported.count === exported.traces.length && exported.count > 10 && exported.traces.some((t) => t.steps.some((s) => s.approval && s.allowed === false)) && !JSON.stringify(exported).includes('test-key'), `count ${exported.count}`);
   await panel.click('#traces-clear');
   check('traces can be cleared', !!(await until(async () => !(await sw.evaluate(() => chrome.storage.local.get('traces'))).traces && (await panel.locator('#traces-count').innerText()) === 'none')));
@@ -1156,7 +1171,7 @@ try {
   // ── history: listed, searched, downloaded, cleared ──
   await panel.click('#nav-history');
   const total = (await history()).length;
-  check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === 'look at it' && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
+  check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === unsafeTracePrompt && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
   check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 4 pages`, await panel.locator('#history-count').innerText());
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');

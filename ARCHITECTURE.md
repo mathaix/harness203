@@ -443,15 +443,20 @@ and a list of steps:
 |---|---|
 | Tool call | name, arguments, whether it succeeded, the text returned, the sentence shown to the user, how long it took |
 | Model message | its text, why it stopped, token usage if the provider reported it, any error |
-| Approval | the question asked, whether it was allowed, and how far: `once`, `chat`, `always`, or `site` for a trusted site |
+| Approval | when the question was shown, when it was answered, the question asked, whether it was allowed, and how far: `once`, `chat`, `always`, or `site` for a trusted site |
 
 It ends with the total time, an outcome (`ok`, `error` or `stopped`) and the
 number of failed steps.
 
 Long values are cut (arguments at 2,000 characters, outputs and messages at
 4,000). The last 50 traces are kept, within about 3 MB in total. Keys and
-tokens are never written to a trace. Traces leave the device only when the
-user downloads them from settings.
+tokens are never written to a trace. Settings opens one trace in place, with
+its prompt, page, model, outcome, error, steps and a timing bar. The bar shows
+non-overlapping model, tool, approval-wait and otherwise unaccounted time;
+parallel tool calls count only once. One trace can be copied or downloaded by
+itself (with feedback tied to its id), or all traces and feedback can be
+downloaded as a bundle. Traces leave the device only when the user copies or
+downloads them from settings.
 
 ## Destinations
 

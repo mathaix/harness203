@@ -79,6 +79,8 @@ export async function approve(request) {
   // A tool's outline never scrolls: click_at clicks fixed coordinates, so scrolling would move its target away.
   if (pointed) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
 
+  let asked;
+
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
     const routine = kind === 'routine';
@@ -96,7 +98,7 @@ export async function approve(request) {
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
       if (pointed) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
-      if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
+      if (state.trace) traceStep(state.trace, { approval: ask, asked, allowed: ok, ...(ok ? { choice } : {}) });
       if (!ok) return reject(new Error('The user declined this action.'));
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
     };
@@ -167,6 +169,8 @@ export async function approve(request) {
       ),
       true,
     );
+    // This timestamp is taken after the card is in the document, so it measures only time the person could actually spend answering it.
+    asked = state.trace ? Date.now() - Date.parse(state.trace.startedAt) : undefined;
     document.addEventListener('keydown', onEsc);
     for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), settle(true)));
     if (blanks[0]) {

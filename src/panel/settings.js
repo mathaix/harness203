@@ -11,6 +11,7 @@ import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { applyTheme } from './theme.js';
 import { clearTraces, exportTraces, loadTraces } from './traces.js';
+import { traceView } from './trace-view.js';
 import { hostOf, siteOf } from './urls.js';
 import { inView, onView } from './views.js';
 
@@ -33,25 +34,11 @@ export async function renderTraces() {
   const traces = await loadTraces();
   $('traces-count').textContent = traces.length ? String(traces.length) : 'none';
   $('traces-download').disabled = $('traces-clear').disabled = !traces.length;
-  const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   $('traces-list').replaceChildren(
     ...traces
       .slice(-5)
       .toReversed()
-      .map((t) => {
-        const steps = t.steps.filter((s) => s.tool).length;
-        const result = t.outcome === 'ok' ? (t.failedSteps ? `finished, ${plural(t.failedSteps, 'step')} failed` : 'finished') : t.outcome === 'stopped' ? 'stopped' : 'failed';
-        return h(
-          'div',
-          { class: 'row trace ' + (t.outcome === 'ok' && !t.failedSteps ? 'ok' : 'bad') },
-          h(
-            'div',
-            { class: 'main' },
-            h('div', { class: 'title', text: t.prompt || '(selection only)' }),
-            h('div', { class: 'sub', text: `${when(t.startedAt)} · ${t.model?.model ?? 'no model'} · ${plural(steps, 'step')} · ${(t.ms / 1000).toFixed(1)}s · ${result}` }),
-          ),
-        );
-      }),
+      .map(traceView),
   );
 }
 

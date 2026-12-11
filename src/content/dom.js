@@ -244,28 +244,37 @@ export function deepClosest(el, sel) {
   return null;
 }
 
-// Text inside an element including open shadow roots, skipping hidden/non-content tags and own UI.
+// Elements whose text runs on into the text beside them, the way a browser draws it: <b>Wire</b>less reads "Wireless".
+const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR']);
+
+// Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
+// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: text of inline elements and bare text
+// joins as it is drawn; any other element (blocks, cells, buttons, pictures, frames, unknown tags) and <br> start and end a word.
+// Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
 export function deepText(node) {
   if (!node) return '';
   if (node.nodeType === 3) return node.nodeValue || '';
-  if (node.nodeType !== 1) return '';
-  if (SKIP.has(node.tagName) || isOwnUi(node)) return '';
-  if (!shadowOf(node) && node.tagName !== 'IFRAME') {
-    // Fast path when there are no shadow roots or iframes inside.
-    let hasDeep = false;
-    for (const d of node.querySelectorAll('*')) {
-      if (shadowOf(d) || d.tagName === 'IFRAME') {
-        hasDeep = true;
-        break;
+  if (node.nodeType !== 1 || isOwnUi(node)) return '';
+  let out = '';
+  let apart = false;
+  const walk = (n) => {
+    if (n.nodeType === 3) {
+      const t = n.nodeValue || '';
+      if (!t) return;
+      if (apart && out) out += ' ';
+      apart = false;
+      out += t;
+    } else if (n.nodeType === 1) {
+      if (n.tagName === 'BR') apart = true;
+      else if (!SKIP.has(n.tagName)) {
+        const own = !INLINE.has(n.tagName);
+        if (own) apart = true;
+        for (const c of kids(n)) walk(c);
+        if (own) apart = true;
       }
     }
-    if (!hasDeep) return node.textContent || '';
-  }
-  let out = '';
-  for (const c of kids(node)) {
-    const part = deepText(c);
-    if (part) out += (out && !/\s$/.test(out) && !/^\s/.test(part) ? ' ' : '') + part;
-  }
+  };
+  if (!SKIP.has(node.tagName)) walk(node);
   return out;
 }
 

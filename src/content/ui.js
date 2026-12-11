@@ -7,44 +7,45 @@ import { claimHost } from './dom.js';
 const UI_CSS = `
   :host {
     /* Every property important: inside a shadow root an important rule wins over the page's own important styles
-       on the host, so a page cannot move, scale, hide or fade our interface, or make it catch the pointer. */
+       on the host, so a page cannot move, scale, hide or fade our interface, or make it catch the pointer. The
+       colours too: all does not reset custom properties, so a page could otherwise set --accent to transparent. */
     all: initial !important;
     position: fixed !important;
     inset: 0 !important;
     z-index: 2147483647 !important;
     pointer-events: none !important;
     color-scheme: dark light !important;
-    --bg: #0e0d0c;
-    --panel: #161513;
-    --raised: #201e1b;
-    --line: #2f2c28;
-    --text: #f5f3ef;
-    --muted: #a8a298;
-    --accent: #f59e0b;
-    --accent-ink: #0e0d0c;
-    --cta: #f5f3ef;
-    --cta-ink: #0e0d0c;
-    --bad: #f87171;
-    --bevel: inset 0 1px 0 color-mix(in oklab, #ffffff 7%, transparent);
-    --shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.3), var(--bevel);
+    --bg: #0e0d0c !important;
+    --panel: #161513 !important;
+    --raised: #201e1b !important;
+    --line: #2f2c28 !important;
+    --text: #f5f3ef !important;
+    --muted: #a8a298 !important;
+    --accent: #f59e0b !important;
+    --accent-ink: #0e0d0c !important;
+    --cta: #f5f3ef !important;
+    --cta-ink: #0e0d0c !important;
+    --bad: #f87171 !important;
+    --bevel: inset 0 1px 0 color-mix(in oklab, #ffffff 7%, transparent) !important;
+    --shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.3), var(--bevel) !important;
     font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif !important;
     color: var(--text) !important;
   }
   @media (prefers-color-scheme: light) {
     :host {
-      --bg: #f9f7f3;
-      --panel: #ffffff;
-      --raised: #f2efe9;
-      --line: #e2ddd4;
-      --text: #1c1917;
-      --muted: #5c564f;
-      --accent: #9a3412;
-      --accent-ink: #ffffff;
-      --cta: #1c1917;
-      --cta-ink: #faf9f6;
-      --bad: #b91c1c;
-      --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      --shadow: 0 16px 42px rgba(28, 25, 23, 0.16), 0 2px 10px rgba(28, 25, 23, 0.08), var(--bevel);
+      --bg: #f9f7f3 !important;
+      --panel: #ffffff !important;
+      --raised: #f2efe9 !important;
+      --line: #e2ddd4 !important;
+      --text: #1c1917 !important;
+      --muted: #5c564f !important;
+      --accent: #9a3412 !important;
+      --accent-ink: #ffffff !important;
+      --cta: #1c1917 !important;
+      --cta-ink: #faf9f6 !important;
+      --bad: #b91c1c !important;
+      --bevel: inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+      --shadow: 0 16px 42px rgba(28, 25, 23, 0.16), 0 2px 10px rgba(28, 25, 23, 0.08), var(--bevel) !important;
     }
   }
   * { box-sizing: border-box; }

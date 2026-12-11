@@ -2602,6 +2602,7 @@ try {
   const ways = [
     ['transform', 'inline', 'translate(0, 300px)'], ['opacity', 'inline', '0'], ['display', 'inline', 'none'],
     ['transform', 'sheet', 'scale(0.5)'], ['opacity', 'sheet', '0'], ['display', 'sheet', 'none'], ['zoom', 'inline', '2'], ['ancestor', 'wrap', 'translate(0, 300px)'],
+    ['--accent', 'sheet', 'transparent'],
   ];
   const outlined = {};
   await fgMsg({ type: 'point', target: '#harmless', scroll: false });
@@ -2625,7 +2626,8 @@ try {
     const target = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
     const markBox = await inOwn(fg.page, (roots, one) => {
       const m = one('.mark');
-      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }) } : null;
+      const cs = m && getComputedStyle(m);
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }), paint: [cs.borderTopColor, cs.backgroundColor] } : null;
     });
     await fgMsg({ type: 'point' });
     await fgGet(() => {
@@ -2636,7 +2638,7 @@ try {
       document.getElementById('wrap')?.remove();
     });
     const near = (a, b) => Math.abs(a - b) <= 2;
-    outlined[`${prop} ${how}`] = !!markBox && markBox.seen && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
+    outlined[`${prop} ${how}`] = !!markBox && markBox.seen && !markBox.paint.includes('rgba(0, 0, 0, 0)') && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
   }
   check('the outline shown while asking sits on the real target and shows, whatever styles the page puts on our host or what holds it', Object.values(outlined).every((v) => v === 'ok'), JSON.stringify(outlined));
   // While the outline shows (the question is open), the page moves our host deep under a transformed element of its own.

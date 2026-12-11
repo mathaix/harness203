@@ -2530,6 +2530,32 @@ try {
   const reach = await fgGet(() => window.intoRealShadow());
   const injPoint = await fgMsg({ type: 'pointInfo', x: 430, y: 30 });
   check('a page script cannot reach into our interface to add a control of its own', reach === false && !/Checkout/.test(JSON.stringify(injPoint)), JSON.stringify({ reach, injPoint }));
+  // A host the page took away and later put back is no longer ours, whatever it still holds. Here it holds the area box's veil.
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await ours(fg.page).wait('.veil');
+  const took = await fgGet(() => window.takeHost());
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false }); // we make a new host
+  await fgGet(() => window.putBackHost());
+  const harmlessAt = await centre('#harmless');
+  const oldCover = await fgMsg({ type: 'locate', target: '#harmless' });
+  const oldPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
+  const oldRow = await fg.act('extract', { rows: '#old-host', fields: { t: '' } });
+  await fgGet(() => window.__old.remove());
+  await fg.page.keyboard.press('Escape');
+  await fgMsg({ type: 'point' });
+  check(
+    'a host the page took away and put back is not ours any more: what it holds is named as covering a button, named at its point and read',
+    took && oldCover.hitOk === false && oldCover.blockedBy.includes('Drag a box') && oldPoint.label.includes('Drag a box') && oldRow.includes('Drag a box'),
+    JSON.stringify({ took, oldCover, oldPoint, oldRow }),
+  );
+  // Nor can a page restyle our live host so that it catches the pointer over a button.
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgGet(() => window.restyleHost(true));
+  const restyled = await fgMsg({ type: 'locate', target: '#harmless' });
+  const restyledPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
+  await fgGet(() => window.restyleHost(false));
+  await fgMsg({ type: 'point' });
+  check('a page that restyles our host cannot make it catch the pointer over a button', restyled.hitOk === true && restyledPoint.label === 'the button “Show more”', JSON.stringify({ restyled, restyledPoint }));
   await fg.pane.close();
   await fg.page.close();
 

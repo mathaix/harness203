@@ -171,18 +171,20 @@ export function hitCheck(el) {
   return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
 }
 
-// Our interface is known by the very host elements ui.js made, never by a tag name, id or class: a page can write
-// <harness203-ui> itself, but it cannot reach this set, which lives in the content script's own world.
-const HOSTS = new WeakSet();
-export const claimHost = (host) => HOSTS.add(host);
+// Our interface is known by the very host element ui.js made, never by a tag name, id or class: a page can write
+// <harness203-ui> itself, but it cannot reach this variable, which lives in the content script's own world.
+// Only the live host counts. One the page took away stops being ours, even if the page puts it back later.
+let HOST = null;
+export const claimHost = (host) => (HOST = host);
+const isHost = (n) => !!n && n === HOST && n.isConnected;
 // Ours means our host, or inside its shadow root, where our interface lives. What a page puts into the host element
 // itself (its light DOM) is the page's. The walk visits every ancestor (across shadow roots and frames), so each step
-// only asks whether its node sits directly in one of our shadow roots.
+// only asks whether its node sits directly in our shadow root.
 export function isOwnUi(el) {
-  if (HOSTS.has(el)) return true;
+  if (isHost(el)) return true;
   for (let n = el; n; n = parentAcross(n, true)) {
     const up = n.parentNode;
-    if (up?.nodeType === 11 && HOSTS.has(up.host)) return true;
+    if (up?.nodeType === 11 && isHost(up.host)) return true;
   }
   return false;
 }
@@ -275,7 +277,7 @@ export function deepText(node) {
       out += t;
     } else if (n.nodeType === 1) {
       if (n.tagName === 'BR') apart = true;
-      else if (!SKIP.has(n.tagName) && !HOSTS.has(n)) {
+      else if (!SKIP.has(n.tagName) && !isHost(n)) {
         const own = !INLINE.has(n.tagName);
         if (own) apart = true;
         for (const c of kids(n)) walk(c);
@@ -549,7 +551,7 @@ export function outline(root, budget) {
   const rootIsLeaf = !queryDeep(root, LEAF_BREAK) && !shadowOf(root) && !frameDocOf(root);
 
   (function walk(el, depth) {
-    if (truncated || SKIP.has(el.tagName) || HOSTS.has(el)) return;
+    if (truncated || SKIP.has(el.tagName) || isHost(el)) return;
     if (el !== root && !shown(el)) return;
     const sameOriginFrame = el.tagName === 'IFRAME' && !!frameDocOf(el);
     const opaque = OPAQUE.has(el.tagName) && !sameOriginFrame;

@@ -7,10 +7,11 @@ import { claimHost } from './dom.js';
 const UI_CSS = `
   :host {
     all: initial;
-    position: fixed;
-    inset: 0;
-    z-index: 2147483647;
-    pointer-events: none;
+    /* Important, so a page's own styles on the host cannot move it or make it catch the pointer. */
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483647 !important;
+    pointer-events: none !important;
     color-scheme: dark light;
     --bg: #0e0d0c;
     --panel: #161513;

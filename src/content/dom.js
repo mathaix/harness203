@@ -171,9 +171,10 @@ export function hitCheck(el) {
   return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
 }
 
+// Ours means inside our host element. The walk already visits every ancestor (across shadow roots and frames), so each step only looks at its own node.
 export function isOwnUi(el) {
   for (let n = el; n; n = parentAcross(n, true)) {
-    if (n.tagName === 'HARNESS203-UI' || n.closest?.('harness203-ui')) return true;
+    if (n.localName === 'harness203-ui') return true;
   }
   return false;
 }

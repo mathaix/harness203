@@ -2356,6 +2356,15 @@ try {
   const one = Object.fromEntries(Object.entries(cost).map(([d, v]) => [d, JSON.parse(v)]));
   // One read touches each box once and scans nothing again: reads = boxes + the root, never a sweep of the whole subtree.
   check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
+  // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
+  const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
+  check('only elements inside our interface host are left out of a read: directly inside, deep inside, in a shadow root inside, and in its own shadow root; look-alikes and plain elements stay', JSON.stringify(probes) === JSON.stringify(['LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY']), JSON.stringify(probes));
+  await dtEval(`(() => { const c = Element.prototype.closest; globalThis.__closest = 0; Element.prototype.closest = function (s) { if (s === 'harness203-ui') __closest++; return c.apply(this, arguments); }; })()`);
+  await dt.evaluate(() => nest(100));
+  await dtEval('globalThis.__closest = 0');
+  await dtTool('find', { text: 'w99' });
+  const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
+  check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
   await dt.close();
 
   // A page with a strict content security policy and Trusted Types.

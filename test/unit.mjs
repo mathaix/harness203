@@ -6,7 +6,7 @@ import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { folderTools } from '../src/panel/tools.js';
 import { checkTools, free, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { state } from '../src/panel/state.js';
@@ -509,6 +509,7 @@ test('watching stops and clears buffers on cross-site navigation, and the debugg
     });
     sess.attached = true;
     assert.equal(isWatchingTab(909), true);
+    assert.deepEqual(watchCounts(909), { errors: 1, requests: 1 });
     // Same-site navigation keeps watching and keeps recorded entries.
     assert.equal(await handleTabNavigation(909, 'https://shop.example/checkout'), false);
     assert.equal(isWatchingTab(909), true);

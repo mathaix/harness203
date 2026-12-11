@@ -195,6 +195,15 @@ export function isSiteRealInputEnabled(url) {
 
 export const isWatchingTab = (tabId) => !!tabId && watchingTabs.has(tabId);
 
+export function watchCounts(tabId) {
+  const s = sessions.get(tabId);
+  if (!s) return { errors: 0, requests: 0 };
+  return {
+    errors: s.console.filter((entry) => entry.level === 'error' || entry.level === 'exception').length,
+    requests: s.network.length,
+  };
+}
+
 export async function isRealInputReadyFor(url) {
   return isSiteRealInputEnabled(url) && (await hasDebuggerPermission());
 }
@@ -249,6 +258,7 @@ function onDebuggerEvent(source, method, params) {
       url: frame?.url ? redactUrl(frame.url) : '',
       line: frame?.lineNumber != null ? frame.lineNumber + 1 : 0,
     }, MAX_CONSOLE);
+    if (watchingTabs.has(tabId) && (params?.type === 'error' || params?.type === 'exception')) notifyWatch();
   } else if (method === 'Runtime.exceptionThrown') {
     const d = params?.exceptionDetails;
     const text = d?.exception?.description || d?.text || 'Uncaught exception';
@@ -259,6 +269,7 @@ function onDebuggerEvent(source, method, params) {
       url: d?.url ? redactUrl(d.url) : '',
       line: d?.lineNumber != null ? d.lineNumber + 1 : 0,
     }, MAX_CONSOLE);
+    if (watchingTabs.has(tabId)) notifyWatch();
   } else if (method === 'Log.entryAdded') {
     const e = params?.entry;
     if (!e) return;
@@ -269,6 +280,7 @@ function onDebuggerEvent(source, method, params) {
       url: e.url ? redactUrl(e.url) : '',
       line: e.lineNumber != null ? e.lineNumber + 1 : 0,
     }, MAX_CONSOLE);
+    if (watchingTabs.has(tabId) && (e.level === 'error' || e.level === 'exception')) notifyWatch();
   } else if (method === 'Network.requestWillBeSent') {
     const req = params?.request;
     if (!req?.url) return;
@@ -286,6 +298,7 @@ function onDebuggerEvent(source, method, params) {
     };
     s.byRequestId.set(params.requestId, entry);
     pushBounded(s.network, entry, MAX_NETWORK);
+    if (watchingTabs.has(tabId)) notifyWatch();
     if (s.byRequestId.size > MAX_NETWORK * 2) {
       const oldest = s.byRequestId.keys().next().value;
       if (oldest) s.byRequestId.delete(oldest);

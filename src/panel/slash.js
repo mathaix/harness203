@@ -1,6 +1,7 @@
 // Slash commands: type / (or click the / button) in the message box to pick a command, skill, or routine.
 import { skillTitle } from './agentskills.js';
 import { skillsOn } from './agentskills-ui.js';
+import { isWatchingTab } from './cdp.js';
 import { $, h, icon } from './dom.js';
 import { state } from './state.js';
 import { closeMenus } from './views.js';
@@ -15,13 +16,14 @@ const BUILT_IN = [
   { name: 'look', title: 'Look', about: 'Have the model look at the page as it shows now', icon: 'eye' },
   { name: 'select', title: 'Select area', about: 'Point at one part of the page', icon: 'select' },
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
+  { name: 'watch', title: 'Watch this tab for errors and requests', about: 'Record page problems while you reproduce them', icon: 'trace' },
 ];
 
 // A name shared by two commands is marked as a clash: typing it is then no go-ahead by
 // itself, since it does not say which one was meant.
 const commands = () => {
   const all = [
-    ...BUILT_IN.map((c) => ({ ...c, builtin: true, group: 'Commands' })),
+    ...BUILT_IN.map((c) => ({ ...c, title: c.name === 'watch' && isWatchingTab(state.tab?.id) ? 'Stop watching this tab' : c.title, builtin: true, group: 'Commands' })),
     ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', group: 'Skills' })),
     ...state.routines.map((r) => ({ name: slug(r.name), title: r.name, about: r.description || 'Routine', icon: 'play', routine: r, group: 'Routines' })),
   ].filter((c) => c.name);

@@ -902,6 +902,7 @@ try {
   { const n = fake.stats.chat; chatsBeforeFeedback = () => n; }
   await panel.fill('#input', '/');
   check('the list starts with the panel’s own commands, each with what it does', (await slashNames()).slice(0, 5).join() === 'feedback,new,look,select,model' && (await panel.locator('#slash-menu button').first().innerText()).replace(/\s+/g, ' ') === 'Feedback Say what went well or badly in this chat', (await panel.locator('#slash-menu button').first().innerText()));
+  check('/watch appears in the slash menu', (await slashNames()).includes('watch') && (await panel.locator('#slash-menu [data-command="watch"] b').innerText()) === 'Watch this tab for errors and requests');
   await panel.press('#input', 'Enter');
   check('picking Feedback waits for what you have to say', (await panel.inputValue('#input')) === '/feedback ' && fake.stats.chat === chatsBeforeFeedback());
   await panel.type('#input', 'the table was wrong');
@@ -1382,6 +1383,31 @@ try {
     'real mouse & keyboard and tab watching are off by default and hide CDP tools',
     realDefaultOff && watchDefaultOff && toolsOffOk && !toolsOffText.includes('upload_file') && !toolsOffText.includes('click_at') && !toolsOffText.includes('read_console') && !toolsOffText.includes('read_network'),
     toolsOffText,
+  );
+
+  await advPanel.fill('#input', '/watch');
+  await advPanel.press('#input', 'Enter');
+  const watchChipShown = !!(await until(async () => await advPanel.locator('#watch-chip').isVisible(), 5000));
+  const watchStartNote = watchChipShown ? await advPanel.locator('#messages .note').last().innerText() : '';
+  await adv.evaluate(() => console.error('watch-chip-test-error'));
+  const watchChipText = await until(async () => {
+    const text = await advPanel.locator('#watch-chip').innerText();
+    return /Watching · [1-9]\d* errors?/.test(text) ? text : '';
+  }, 5000);
+  await advPanel.fill('#input', '/');
+  const watchSlashStops = (await advPanel.locator('#slash-menu [data-command="watch"] b').innerText()) === 'Stop watching this tab';
+  await advPanel.fill('#input', '');
+  await advPanel.click('#nav-settings');
+  const watchErrors = Number(String(watchChipText).match(/\d+/)?.[0] ?? 0);
+  const watchSettingsAgree = (await advPanel.locator('#watch-count').innerText()) === `watching · ${watchErrors} ${watchErrors === 1 ? 'error' : 'errors'}` && (await advPanel.locator('#watch-status').textContent()).includes(`${watchErrors} ${watchErrors === 1 ? 'error' : 'errors'} and`) && (await advPanel.locator('#watch-tab').textContent()) === 'Stop watching';
+  await advPanel.click('#nav-settings');
+  if (watchChipShown) await advPanel.click('#watch-chip');
+  const watchChipHidden = !!(await until(async () => await advPanel.locator('#watch-chip').isHidden(), 5000));
+  const watchStopNote = await advPanel.locator('#messages .note').last().innerText();
+  check(
+    '/watch starts the shared watch state, shows its note and chip, and the chip stops it',
+    watchChipShown && watchSlashStops && watchSettingsAgree && watchStartNote.startsWith('Watching this tab. Reproduce the problem') && watchChipHidden && watchStopNote.startsWith(`Stopped watching. ${watchErrors} ${watchErrors === 1 ? 'error' : 'errors'} and`) && /\d+ requests? were recorded\.$/.test(watchStopNote),
+    JSON.stringify({ watchChipShown, watchChipText, watchSlashStops, watchSettingsAgree, watchStartNote, watchChipHidden, watchStopNote }),
   );
 
   // Hit-test check blocks an overlaid button and allows an uncovered button

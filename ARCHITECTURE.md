@@ -199,8 +199,10 @@ Managed solely in `src/panel/cdp.js`.
   chooses the file and the model never supplies a filesystem path). Detaches at the end
   of each turn unless the user is watching the tab.
 - **Per-tab error & network watching:** Started explicitly by the user under Settings →
-  Extras before reproducing an issue, and stopped automatically when the user presses
-  Stop, closes the panel, or navigates the tab to a different site (wiping recorded
+  Extras or with `/watch` before reproducing an issue. The Settings control, slash command,
+  and Watching chip beside the tab name share one per-tab state; the chip shows the recorded
+  error count and stops watching when pressed. Watching also stops automatically when the user
+  presses Stop, closes the panel, or navigates the tab to a different site (wiping recorded
   buffers immediately so activity from another site is never mixed in). When no site
   uses real input and no tab is being watched, the debugger is detached from every tab
   (`detachIfUnused`), so Chrome's "debugging this browser" banner does not linger. Captures bounded, redacted

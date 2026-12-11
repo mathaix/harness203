@@ -23,6 +23,7 @@ import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, toggleView } from './views.js';
+import { toggleWatch } from './watch.js';
 
 function syncSendState() {
   const sendBtn = $('send');
@@ -461,6 +462,7 @@ function wire() {
     new: newChat,
     select: startAreaSelect,
     model: () => $('model').click(),
+    watch: toggleWatch,
     // Asks for a look in words; the model still decides nothing else.
     look: (text) => {
       if (state.settings.look === false) return addNote('Looking at the page is switched off. Turn it on in Settings.');

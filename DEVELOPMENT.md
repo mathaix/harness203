@@ -86,6 +86,17 @@ model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
 
+`test/realistic.html` and `/strict.html` (both served by the fake
+server) behave like real sites: a clock and a countdown that change by
+themselves, a button redrawn every 300 ms, controls made of several
+elements, and a page with a strict content security policy and Trusted
+Types. The browser also starts with `--host-resolver-rules=MAP
+insecure.test 127.0.0.1`, so `http://insecure.test:<port>` is a page
+that is not a secure context, which 127.0.0.1 never is. The page count
+in the History checks (how many pages questions were asked on) is
+worked out from what the test did, so adding a fixture page does not
+mean editing a number.
+
 A fake model cannot show how a real one behaves, or what a real provider
 refuses. To try the extension with a real model, put an API key in
 `~/.harness203-key` (or name another file in `HARNESS203_KEY_FILE`) and run:

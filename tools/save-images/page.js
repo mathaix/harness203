@@ -15,10 +15,11 @@ export default function ({ selector } = {}, { shown, isOwn, resolve, queryAllDee
   ].filter((img) => !isOwn(img) && shown(img));
   const best = (img) => {
     const widest = (img.srcset || '').split(',').map((s) => s.trim().split(/\s+/)).filter((p) => p[0]).sort((a, b) => parseFloat(b[1]) - parseFloat(a[1]))[0]?.[0];
-    // The address the browser loaded, or a wider one from the same place; never somewhere else a srcset names.
+    // The address the browser loaded. If its pick has not loaded (still loading or failed), the image's own src,
+    // never a srcset address on another site. A placeholder src with the real picture still loading is skipped.
     try {
       const base = img.ownerDocument?.baseURI || location.href;
-      const loaded = new URL(img.currentSrc || img.src, base);
+      const loaded = new URL(img.complete && img.naturalWidth > 0 && img.currentSrc ? img.currentSrc : img.src, base);
       const wide = widest ? new URL(widest, base) : loaded;
       return (wide.origin === loaded.origin ? wide : loaded).href;
     } catch {

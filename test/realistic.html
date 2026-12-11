@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness203 realistic page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }
+      p, div.row { margin: 6px 0; }
+      #agree { position: absolute; opacity: 0; width: 1px; height: 1px; }
+      #note { width: 300px; border: 1px solid #999; padding: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>Realistic page</h1>
+    <!-- What a real shop or login page has: a clock, a countdown, controls made of several elements, a redraw. -->
+    <p>The time is <span id="clock"></span></p>
+    <div class="row"><button id="unrelated">Save draft</button> <button id="resend">Resend in 0:29</button></div>
+    <div class="row"><button id="swap">Cancel</button></div>
+    <div class="row"><button id="nested"><span>Buy</span></button></div>
+    <div class="row"><a id="piclink" href="#pic"><img alt="Company logo" src="/pixel.png" width="48" height="48" /></a></div>
+    <div class="row"><input type="checkbox" id="agree" /><label id="agreelabel" for="agree">I agree to the terms</label></div>
+    <div class="row"><input id="q" placeholder="Search" /></div>
+    <div id="note" contenteditable="true"><p>First line</p><p>Second line</p></div>
+    <div id="redraw"></div>
+    <script>
+      window.__clicks = { unrelated: 0, resend: 0, swap: 0, nested: 0, piclink: 0, again: 0, detached: 0 };
+      window.__trusted = { nested: 0, input: 0 };
+      window.__hit = {};
+      window.__keys = [];
+      document.addEventListener('keydown', (e) => window.__keys.push(e.key));
+      const tick = () => (document.getElementById('clock').textContent = new Date().toISOString());
+      tick();
+      setInterval(tick, 100);
+      let left = 29;
+      setInterval(() => (document.getElementById('resend').textContent = 'Resend in 0:' + String(left = left > 0 ? left - 1 : 29).padStart(2, '0')), 1000);
+      document.getElementById('unrelated').addEventListener('click', () => window.__clicks.unrelated++);
+      // Reads "Cancel" until the check relabels it, so the question and the click see different words.
+      document.getElementById('swap').addEventListener('click', () => window.__clicks.swap++);
+      document.getElementById('resend').addEventListener('click', () => window.__clicks.resend++);
+      document.getElementById('nested').addEventListener('click', (e) => { window.__clicks.nested++; window.__hit.nested = e.target.tagName; if (e.isTrusted) window.__trusted.nested++; });
+      document.getElementById('piclink').addEventListener('click', (e) => { window.__clicks.piclink++; window.__hit.piclink = e.target.tagName; });
+      document.getElementById('note').addEventListener('input', (e) => { if (e.isTrusted) window.__trusted.input++; });
+      // A framework-style redraw: the button is thrown away and an identical one put in its place.
+      const draw = () => {
+        const b = document.createElement('button');
+        b.id = 'again';
+        b.textContent = 'Try again';
+        // A click on a button already thrown away still runs its listener, so say which kind it was.
+        b.addEventListener('click', () => (b.isConnected ? window.__clicks.again++ : window.__clicks.detached++));
+        document.getElementById('redraw').replaceChildren(b);
+      };
+      draw();
+      setInterval(draw, 300);
+    </script>
+  </body>
+</html>

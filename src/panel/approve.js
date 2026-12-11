@@ -8,10 +8,11 @@
 //   load     a page change that fetches from other websites  { sites }
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
+import { tameTabTitle } from './cdp.js';
 import { clip, h, icon } from './dom.js';
 import { allowServer, allowSkill, free, mayUseAttachedTabFrame, trustSite } from './grants.js';
 import { state } from './state.js';
-import { frameInfo, page, resolveFrameTarget, resolveTabTarget, tameTabTitle } from './tab.js';
+import { frameInfo, page, resolveFrameTarget, resolveTabTarget } from './tab.js';
 import { traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 

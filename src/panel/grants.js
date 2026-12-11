@@ -6,6 +6,7 @@
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { siteOf } from './urls.js';
+import { tameTabTitle } from './cdp.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -75,12 +76,18 @@ export const ATTACHED_TAB_TOOLS = new Set([
 export const isAttachedTabTool = (name) => ATTACHED_TAB_TOOLS.has(name);
 
 export const detachTabMessage = (title) =>
-  `Detached “${title || 'that tab'}” because that tab moved to another site. What was already read from it stays in this chat.`;
+  `Detached “${tameTabTitle(title || 'that tab') || 'that tab'}” because that tab moved to another site. What was already read from it stays in this chat.`;
 
-// An approved cross-site open may keep an attached tab only at the exact approved site.
+const WEB_STORE = /^https?:\/\/(chrome\.google\.com\/webstore|chromewebstore\.google\.com)(\/|$)/i;
+
+export function isAttachableUrl(url) {
+  return /^https?:\/\//i.test(String(url ?? '')) && !WEB_STORE.test(String(url ?? ''));
+}
+
+// An approved cross-site open may keep an attached tab only at an attachable exact site.
 export function isApprovedTabLanding(approvedUrl, landedUrl) {
   const approvedSite = siteOf(approvedUrl);
-  return !!approvedSite && approvedSite === siteOf(landedUrl);
+  return isAttachableUrl(landedUrl) && !!approvedSite && approvedSite === siteOf(landedUrl);
 }
 
 // Embedded frames in attached tabs are not supported. Keep this eligibility decision

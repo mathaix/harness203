@@ -1464,6 +1464,46 @@ try {
     JSON.stringify({ stillAsked, stillMarked, ...stillThere, payBox }),
   );
 
+  // Busy from the moment of sending: on a page with embedded frames, gathering the page takes a
+  // while, and a second Enter in that time must not start a second request.
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
+  const usersBefore = await advPanel.locator('.msg.user').count();
+  // Two Enters back to back, so the second certainly lands while the first is still gathering the page.
+  const { busyAtOnce, boxCleared } = await advPanel.evaluate(() => {
+    const input = document.getElementById('input');
+    const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    input.value = 'double-send check';
+    enter();
+    const state = { busyAtOnce: document.body.classList.contains('busy'), boxCleared: input.value === '' };
+    input.value = 'double-send check';
+    enter();
+    return state;
+  });
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  const usersAdded = (await advPanel.locator('.msg.user').count()) - usersBefore;
+  const notes = (await advPanel.locator('.note').allInnerTexts()).join(' | ');
+  check(
+    'the panel is busy as soon as a message is sent, and a second Enter meanwhile starts nothing',
+    busyAtOnce && boxCleared && usersAdded === 1 && !notes.includes('already processing'),
+    JSON.stringify({ busyAtOnce, boxCleared, usersAdded, notes: notes.slice(-300) }),
+  );
+
+  // Stop pressed while the page is still being gathered sends nothing.
+  const assistantsBefore = await advPanel.locator('.msg.assistant').count();
+  await advPanel.evaluate(() => {
+    const input = document.getElementById('input');
+    input.value = 'stop-early check';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    document.getElementById('send').click();
+  });
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  const stopNotes = (await advPanel.locator('.note').allInnerTexts()).join(' | ');
+  check(
+    'Stop pressed right after sending, before the request starts, sends nothing',
+    stopNotes.includes('Stopped before anything was sent.') && (await advPanel.locator('.msg.assistant').count()) === assistantsBefore,
+    stopNotes.slice(-200),
+  );
+
   await advPanel.close();
   await adv.close();
 } catch (e) {

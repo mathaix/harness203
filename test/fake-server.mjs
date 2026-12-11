@@ -701,6 +701,30 @@ export function startFakeServer() {
         <div id="snapbox">${Array.from({ length: 8 }, (_, i) => `<div id="s${i}">Section ${i}</div>`).join('')}</div>
       </body></html>`);
     }
+    // An article with the clutter sites put around one, look-alikes that are real content, and pictures that load late.
+    if (req.method === 'GET' && req.url.startsWith('/clutter.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Clutter fixture</title></head><body>
+        <a class="skip-link" href="#main">SKIP-TO-CONTENT</a>
+        <div id="onetrust-banner-sdk"><p>COOKIE-BANNER-TEXT we use cookies to improve your experience.</p><button>Accept all</button></div>
+        <ol class="breadcrumb"><li>CRUMB-HOME</li><li>CRUMB-KITCHEN</li></ol>
+        <div id="main">
+          <h1>Oat biscuits</h1>
+          <p>MAIN-TEXT These biscuits keep for a week in a tin and take twenty minutes to make from start to finish, with nothing more than oats, butter, sugar and a little syrup, and they travel well.</p>
+          <section aria-label="Cookie recipes"><h2>More to bake</h2><p>COOKIE-RECIPES-TEXT ginger snaps and shortbread.</p></section>
+          <div class="sidebar"><p>MANUAL-SIDEBAR-TEXT chapter list of this manual.</p></div>
+          <form><label><input type="checkbox" aria-label="Consent to the newsletter"> CONSENT-CHECKBOX-TEXT send me the newsletter</label></form>
+          <div class="share-buttons"><a href="#">SHARE-BAR-TEXT</a></div>
+          <ul id="pics">
+            <li class="pic"><img id="p-plain" src="/tiny.png" alt="plain"></li>
+            <li class="pic"><img id="p-lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/real-lazy.jpg" alt="lazy"></li>
+            <li class="pic"><img id="p-nosrc" data-original="https://cdn.example/original.jpg" alt="nosrc"></li>
+            <li class="pic"><img id="p-set" data-srcset="/small.jpg 320w, /large.jpg 1280w" alt="set"></li>
+            <li class="pic"><img id="p-script" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="javascript:alert(1)" alt="script"></li>
+          </ul>
+        </div>
+      </body></html>`);
+    }
     // A page with mandatory scroll snap and no smooth scrolling: scrollTop snaps past the requested step.
     if (req.method === 'GET' && req.url.startsWith('/snap.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

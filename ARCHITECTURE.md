@@ -182,7 +182,7 @@ Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools
 |---|---|---|
 | `read_page` | Lists what can be acted on, by role and name, under the page's headings. With view "structure", returns the indented outline of every part, for editing | No |
 | `search_page` | Returns only the blocks of text that match a pattern, each with a reference, its heading and its neighbours | No |
-| `read_text` | Returns the page's words as Markdown, without menus, sidebars and footers, in parts | No |
+| `read_text` | Returns the page's words as Markdown, without menus, sidebars, footers, cookie banners, breadcrumbs, share bars and skip links, in parts | No |
 | `find_lists` | Returns each run of like items with its row selector, fields and a sample row | No |
 | `page_map` | Returns the headings with how much text, how many rows and items sit under each | No |
 | `query` | Finds elements by CSS selector | No |

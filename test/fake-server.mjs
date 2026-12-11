@@ -32,7 +32,10 @@ export function startFakeServer() {
     const call = (name, args) => ({ tool: { name, args } });
 
     // The realistic-page checks: "rz-<what> <target>" names one move, so the checks do not depend on page text.
-    const rz = user.match(/rz-(\w+)(?: ([^\s\"\\]+))?/);
+    // Matched on the words themselves: `flat` turns a list of parts into JSON, where a line break becomes the two letters \n
+    // and a word boundary before "rz-" would never match.
+    const plain = (m) => (Array.isArray(m?.content) ? m.content.map((c) => c.text ?? '').join('\n') : flat(m ?? {}));
+    const rz = plain(msgs[lastUser]).match(/\brz-(click|type|key|insert)(?: ([^\s\"\\]+))?/);
     if (rz) {
       const [, what, target] = rz;
       if (step > 0) return { text: 'Done: rz.' };

@@ -2,6 +2,7 @@
 // Shares the same adaptive Alabaster & Obsidian palette and composer anatomy as the side panel.
 import { GLOW_CSS } from '../glow.js';
 import { h } from '../lib.js';
+import { claimHost } from './dom.js';
 
 const UI_CSS = `
   :host {
@@ -238,6 +239,7 @@ let uiSheet = null;
 export function ui() {
   if (uiRoot && uiRoot.host.isConnected) return uiRoot;
   const host = document.createElement('harness203-ui');
+  claimHost(host);
   uiRoot = host.attachShadow({ mode: 'open' });
   try {
     if (!uiSheet) {

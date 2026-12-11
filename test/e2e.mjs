@@ -2328,9 +2328,10 @@ try {
   check('words split by inline tags join as they are drawn, while blocks, paragraphs and a line break keep words apart', plain === 'Wireless | $19.99 | one two | blockA blockB para1 para2', JSON.stringify(plain));
   const beside = await cell('join-deep');
   check('the same joins hold when a shadow host sits in the cell', beside === 'Wireless | $19.99 | one two | blockA blockB SH2', JSON.stringify(beside));
+  // A page can write our tag name itself. What it writes that way is its own content, read like the rest; our real interface is checked on the forged-tag page below.
   const ownLight = await cell('own-light');
   const ownShadow = await cell('own');
-  check('text inside our own interface is left out of a cell, whether or not the cell holds a shadow host', ownLight === 'Mine' && ownShadow === 'Mine', JSON.stringify({ ownLight, ownShadow }));
+  check('a page-written tag with our interface’s name is read like any other, in a cell with or without a shadow host', ownLight === 'Mine OWN-LIGHT-TEXT' && ownShadow === 'Mine OWN-LIGHT-TEXT OWN-SHADOW-TEXT', JSON.stringify({ ownLight, ownShadow }));
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
   const dtEval = async (expression) => {
@@ -2358,7 +2359,7 @@ try {
   check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
   // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
   const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
-  check('only elements inside our interface host are left out of a read: directly inside, deep inside, in a shadow root inside, and in its own shadow root; look-alikes and plain elements stay', JSON.stringify(probes) === JSON.stringify(['LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY']), JSON.stringify(probes));
+  check('nothing is left out of a read for carrying our tag name, id or class: inside a page-written host, deep inside, in a shadow root inside or its own, and look-alikes', JSON.stringify(probes) === JSON.stringify(['INSIDE-DIRECT', 'INSIDE-DEEP', 'LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY', 'INSIDE-SHADOW', 'OWN-SHADOW']), JSON.stringify(probes));
   await dtEval(`(() => { const c = Element.prototype.closest; globalThis.__closest = 0; Element.prototype.closest = function (s) { if (s === 'harness203-ui') __closest++; return c.apply(this, arguments); }; })()`);
   await dt.evaluate(() => nest(100));
   await dtEval('globalThis.__closest = 0');
@@ -2366,6 +2367,102 @@ try {
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
   await dt.close();
+
+  // ── a page that writes our interface's tag name around its own buttons gets no cover from it ──
+  // Ours is only the element our content script made. Anything a page writes, whatever its tag, is read, named and asked about like the rest of the page.
+  const fgUrl = `${fake.origin}/forged.html`;
+  const fg = await open(fake.origin, 'forged.html');
+  const fgTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, fgUrl);
+  const fgMsg = (msg) => sw.evaluate(([id, msg]) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }), [fgTab, msg]);
+  const fgGet = (fn, arg) => fg.page.evaluate(fn, arg);
+  const fgSettings = async (auto) => {
+    await sw.evaluate(async ([auto, origin]) => {
+      const { settings } = await chrome.storage.local.get('settings');
+      await chrome.storage.local.set({ settings: { ...settings, autoApprove: auto, trusted: [], realInputSites: [origin] } });
+    }, [auto, fake.origin]);
+    await until(async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.autoApprove === auto, 3000);
+  };
+  const centre = (sel) => fgGet((sel) => {
+    const find = (root) => root.querySelector(sel) ?? [...root.querySelectorAll('*')].map((e) => e.shadowRoot && find(e.shadowRoot)).find(Boolean);
+    const r = find(document).getBoundingClientRect();
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+  }, sel);
+  const fgRead = await fg.act('read_page');
+  const fgFound = await Promise.all(['Buy now', 'Delete account', 'Send money', 'Remove card'].map((text) => fg.act('find', { text })));
+  const fgCell = (await fg.act('extract', { rows: '#f-buy-host', fields: { t: '' } }));
+  check(
+    'what a page wraps in our tag name is read like the rest of the page: read_page, find and extract all see it',
+    ['Buy now', 'Delete account', 'Send money', 'Remove card', 'Card number'].every((w) => fgRead.includes(w)) && fgFound.every((f) => /\[e\d+\]/.test(f)) && fgCell.includes('Buy now'),
+    JSON.stringify({ fgRead: fgRead.slice(0, 600), fgFound, fgCell }),
+  );
+  const named = {};
+  for (const [sel, typing] of [['#f-buy'], ['harness203-ui button'], ['#f-del'], ['#f-send'], ['#f-remove'], ['#f-card', true]]) named[sel] = await fgMsg({ type: 'describe', target: sel, typing });
+  check(
+    'a control inside a page-written tag is named, and judged for buying, deleting and sending, as it would be anywhere',
+    named['#f-buy'].text === 'the button “Buy now”' && named['#f-buy'].risk === 'pay' && named['harness203-ui button'].risk === 'pay' && named['#f-del'].risk === 'delete' && named['#f-send'].text === 'the button “Send money”' && named['#f-send'].risk === 'send' && named['#f-remove'].risk === 'delete' && named['#f-card'].risk === 'private',
+    JSON.stringify(named),
+  );
+  const buyAt = await centre('#f-buy');
+  const buyPoint = await fgMsg({ type: 'pointInfo', ...buyAt });
+  check('what sits at a point inside a page-written tag is named and judged as page content', buyPoint.label === 'the button “Buy now”' && buyPoint.risk === 'pay', JSON.stringify(buyPoint));
+
+  // The questions the user sees, with asking on and then with asking off.
+  await fgSettings(false);
+  const fgPrompts = {};
+  for (const p of ['rz-click #f-buy', 'rz-type #f-card']) fgPrompts[p] = await fg.ask(p);
+  fgPrompts['click_at'] = await fg.ask(`cdp-click-at-pay coords=${buyAt.x},${buyAt.y}`);
+  check(
+    'with asking on, the question about a page-written “Buy now” names it and says it spends money, for a click and a click at its point; a private field inside one is asked about as private',
+    fgPrompts['rz-click #f-buy'].cardText.includes('This looks like it spends money.') && fgPrompts['rz-click #f-buy'].cardText.includes('“Buy now”') &&
+      fgPrompts['click_at'].cardText.includes('This looks like it spends money.') && fgPrompts['click_at'].cardText.includes('button “Buy now”') &&
+      fgPrompts['rz-type #f-card'].cardText.includes('This is a private field.') && !fgPrompts['rz-type #f-card'].failed,
+    JSON.stringify(fgPrompts),
+  );
+  await fgSettings(true);
+  await fgGet(() => window.addLate());
+  const offAsks = {};
+  for (const sel of ['#f-buy', '#f-del', '#f-send', '#f-remove', '#f-late']) offAsks[sel] = await fg.ask(`rz-click ${sel}`);
+  offAsks['#f-card'] = await fg.ask('rz-type #f-card');
+  const fgClicks = await fgGet(() => window.__clicks);
+  check(
+    'with asking switched off, buying, deleting and sending inside a page-written tag still ask first, made before or after our own interface',
+    Object.values(offAsks).every((a) => a.asked && !a.failed) && fgClicks.del === 1 && fgClicks.shadow === 1 && fgClicks.nested === 1 && fgClicks.late === 1,
+    JSON.stringify({ offAsks, fgClicks }),
+  );
+  await fgSettings(false);
+
+  // A page-written tag laid over the whole window is named as what covers a button.
+  await fgGet(() => window.addCover());
+  const covered = await fgMsg({ type: 'locate', target: '#harmless' });
+  await fgGet(() => document.getElementById('cover').remove());
+  check('a page-written tag over a button is named as covering it', covered.hitOk === false && covered.blockedBy !== '', JSON.stringify(covered));
+
+  // Our real interface stays out of reading and is never named as covering a button. The area box lays a veil over the window.
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await fg.page.waitForSelector('harness203-ui .veil');
+  const veiledRead = await fg.act('read_page');
+  const veiledFind = await fg.act('find', { text: 'Drag a box' });
+  const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
+  const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
+  // A page may move our host into its own content. It is still ours, and still left out.
+  const movedTo = await fgGet(() => { const real = [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement); document.getElementById('late-row').append(real); return real.parentElement.id; });
+  const movedRead = await fg.act('read_page');
+  const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
+  await fgGet(() => document.documentElement.append(document.querySelector('#late-row > harness203-ui:last-child')));
+  await fg.page.keyboard.press('Escape');
+  await until(async () => (await fg.page.locator('harness203-ui .veil').count()) === 0, 3000);
+  check(
+    'our own interface is left out of reading (also when the page moves it into its content), never named as covering a button, and not described at its point',
+    !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && veilPoint.label === '' && veilPoint.risk === '' &&
+      movedTo === 'late-row' && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
+    JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedRow }),
+  );
+  // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.
+  const intoHost = await fgGet(() => window.intoRealHost());
+  const inLight = await fg.act('extract', { rows: '#in-light', fields: { t: '' } });
+  check('what a page puts inside our host element, outside its shadow root, is read as the page’s own', intoHost && inLight.includes('PAGE-IN-OUR-HOST'), JSON.stringify({ intoHost, inLight }));
+  await fg.pane.close();
+  await fg.page.close();
 
   // A page with a strict content security policy and Trusted Types.
   const strict = await open(fake.origin, 'strict.html');

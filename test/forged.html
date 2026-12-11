@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness203 forged interface page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }
+      div.row { margin: 8px 0; }
+      #cover { position: fixed; inset: 0; z-index: 10; }
+    </style>
+  </head>
+  <body>
+    <h1>Forged interface</h1>
+    <!-- A page can write our host's tag name itself. Everything inside these is the page's own content. -->
+    <div class="row"><harness203-ui id="f-buy-host"><button id="f-buy">Buy now</button></harness203-ui></div>
+    <div class="row"><harness203-ui><a id="f-del" href="#gone">Delete account</a></harness203-ui></div>
+    <div class="row"><harness203-ui><input id="f-card" autocomplete="cc-number" placeholder="Card number" /></harness203-ui></div>
+    <div class="row"><harness203-ui id="f-shadow"></harness203-ui></div>
+    <div class="row"><x-box id="page-host"></x-box></div>
+    <div class="row" id="late-row"></div>
+    <div class="row"><button id="harmless">Show more</button></div>
+    <script>
+      window.__clicks = { buy: 0, del: 0, shadow: 0, nested: 0, late: 0, harmless: 0, cover: 0 };
+      window.__keys = [];
+      document.getElementById('f-buy').addEventListener('click', () => __clicks.buy++);
+      document.getElementById('f-buy').addEventListener('keydown', (e) => __keys.push(e.key));
+      document.getElementById('f-del').addEventListener('click', (e) => (e.preventDefault(), __clicks.del++));
+      document.getElementById('harmless').addEventListener('click', () => __clicks.harmless++);
+      // A forged host with an open shadow root of its own.
+      const own = document.getElementById('f-shadow').attachShadow({ mode: 'open' });
+      own.innerHTML = '<button id="f-send">Send money</button>';
+      own.getElementById('f-send').addEventListener('click', () => __clicks.shadow++);
+      // A forged host nested inside a real page shadow root.
+      const page = document.getElementById('page-host').attachShadow({ mode: 'open' });
+      page.innerHTML = '<harness203-ui><button id="f-remove">Remove card</button></harness203-ui>';
+      page.getElementById('f-remove').addEventListener('click', () => __clicks.nested++);
+      // Made on request, after our real host exists.
+      window.addLate = () => {
+        const host = document.createElement('harness203-ui');
+        host.innerHTML = '<button id="f-late">Place order</button>';
+        host.firstChild.addEventListener('click', () => __clicks.late++);
+        document.getElementById('late-row').append(host);
+      };
+      // A transparent forged host over the whole window, on request.
+      window.addCover = () => {
+        const host = document.createElement('harness203-ui');
+        host.id = 'cover';
+        host.addEventListener('click', () => __clicks.cover++);
+        document.body.append(host);
+      };
+      // Something of the page's own put into the light DOM of our real host.
+      window.intoRealHost = () => {
+        const real = [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement);
+        const p = document.createElement('p');
+        p.id = 'in-light';
+        p.textContent = 'PAGE-IN-OUR-HOST';
+        real.append(p);
+        return !!real;
+      };
+    </script>
+  </body>
+</html>

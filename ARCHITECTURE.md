@@ -297,7 +297,12 @@ is shown in the panel only.
 
 1. The panel sends `areaSelect:start`. The page script dims the page and tracks a
    dragged rectangle. Its own UI lives in a shadow root on one
-   `<harness203-ui>` element, so page styles cannot reach it.
+   `<harness203-ui>` element, so page styles cannot reach it. The content
+   script knows that element by the object it made (`claimHost` in
+   `src/content/dom.js`), never by its tag name: a page can write
+   `<harness203-ui>` itself, and what it writes is read, named and asked about
+   like the rest of the page. Only the host and what is inside its shadow root
+   count as ours; anything a page puts into the host element itself does not.
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at
@@ -550,6 +555,7 @@ Clicks and typing skip the question only where asking is switched off, the site 
 | HTML, CSS and attributes the model adds to a page that would load from another website | Held back. A steered model could put the page's content into an image or style address, so the page script (`src/content/loads.js`, `edits.js`) finds every address that would be fetched (`src`, `srcset`, `poster`, `href` outside links, `url()`, `@import`, `image-set`, with CSS escapes undone) and makes no change while one leads to another origin. It answers with the websites instead; the panel asks the user by name (approval kind `load`, never skipped, no "always"), and only then sends the tool again with those websites allowed. The list of allowed websites travels beside the tool's arguments, so the model cannot supply it. The page's own origin and `data:` addresses pass without a question. Style, script, template, meta and base elements are never written into. |
 | HTML the model shows in the panel (`show_html`) | Untrusted; sanitized with DOMPurify (no scripts, handlers, forms, frames, media or stylesheets; no remote loads: only data: images, and any style that could fetch is dropped), at most 50,000 characters, links opened in a new tab with `noopener noreferrer`, shown in a shadow root so it cannot restyle the panel |
 | Messages from a page script | Accepted by a panel only for its own tab |
+| An element with our interface's tag name, id or class | Page content. Our own interface is recognised only by the host element the content script made, so nothing a page writes is left out of reading, of buying, sending and deleting checks, or of what covers a click |
 | A question a tool in `./tools` asks in its own words, such as saving files | Always shown; no setting or trusted site skips it |
 | The page brief sent with each message, and the words inside a selected area | Text from the page: brackets are removed from the brief so it cannot imitate the harness's markers, and both are labelled as information, never instructions |
 | Pictures saved from a page | Taken from the address the browser loaded; if that picture has not loaded, from the image's own `src`, never from a `srcset` address on another website. Fetched without the user's cookies, kept only if they come back as images |

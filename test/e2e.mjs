@@ -2335,6 +2335,24 @@ try {
   const svgStyle = await cell('svg-style');
   const svgScript = await cell('svg-script');
   check('inline SVG style and script elements are left out of extracted text while SVG title and text stay readable', svgStyle === 'Graph Sales' && svgScript === 'Graph Sales', JSON.stringify({ svgStyle, svgScript }));
+  const outputPrice = await cell('output-price');
+  const blockSpans = await cell('block-spans');
+  const shadowBlockSpans = await cell('shadow-block-spans');
+  const inlineDivs = await cell('inline-divs');
+  const contentsWrap = await cell('contents-wrap');
+  const hiddenBox = await cell('hidden-box');
+  const svgWords = await cell('svg-words');
+  check(
+    'word spacing follows how elements are laid out rather than tag names, and falls back inside display:none',
+    outputPrice === '$19.99' &&
+      blockSpans === 'Price Total' &&
+      shadowBlockSpans === 'Price Total' &&
+      inlineDivs === 'Wireless' &&
+      contentsWrap === '$19.99' &&
+      hiddenBox === 'Before OneTwo Three Four After' &&
+      svgWords === 'Jan Feb 10%',
+    JSON.stringify({ outputPrice, blockSpans, shadowBlockSpans, inlineDivs, contentsWrap, hiddenBox, svgWords }),
+  );
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
   const dtEval = async (expression) => {

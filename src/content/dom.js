@@ -246,12 +246,49 @@ export function deepClosest(el, sel) {
   return null;
 }
 
-// Elements whose text runs on into the text beside them, the way a browser draws it: <b>Wire</b>less reads "Wireless".
+// Fallback for elements without layout (inside display:none, detached, or without a view).
 const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR']);
 
+// Whether an element starts and ends a word, decided from how the browser lays it out.
+// Elements without layout (inside display:none, detached, or in a document with no view) fall back to INLINE.
+function breaksWord(el) {
+  const view = el.ownerDocument?.defaultView;
+  if (!view?.getComputedStyle || !el.isConnected) return !INLINE.has(el.tagName);
+  let display;
+  try {
+    display = view.getComputedStyle(el).display;
+  } catch {
+    return !INLINE.has(el.tagName);
+  }
+  if (!display || display === 'none') return !INLINE.has(el.tagName);
+  if (display === 'contents') return false;
+  if (el.checkVisibility && !el.checkVisibility()) return !INLINE.has(el.tagName);
+  return !display.startsWith('inline');
+}
+
+// Combine lazy word-break probes (false, true, an element, or a pair of probes),
+// keeping the outer element first so block containers short-circuit without checking their children.
+const joinProbe = (a, b) => (a === true || b === true ? true : !a ? b : !b ? a : [a, b]);
+
+function hasBreak(probe) {
+  if (!probe) return false;
+  if (probe === true) return true;
+  if (!Array.isArray(probe)) return breaksWord(probe);
+  const stack = [probe];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur) continue;
+    if (cur === true) return true;
+    if (Array.isArray(cur)) stack.push(cur[1], cur[0]);
+    else if (breaksWord(cur)) return true;
+  }
+  return false;
+}
+
 // Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
-// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: text of inline elements and bare text
-// joins as it is drawn; any other element (blocks, cells, buttons, pictures, frames, unknown tags) and <br> start and end a word.
+// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: elements laid out inline or with
+// display:contents join with neighbours; other display values and <br> start and end a word.
+// Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
 export function deepText(node) {
   if (!node) return '';
@@ -259,20 +296,34 @@ export function deepText(node) {
   if (node.nodeType !== 1 || isOwnUi(node)) return '';
   let out = '';
   let apart = false;
+  const pending = [];
+  const separated = () => {
+    if (apart) return true;
+    for (let i = 0; i < pending.length; i++) {
+      if (breaksWord(pending[i])) {
+        pending.length = 0;
+        return true;
+      }
+    }
+    pending.length = 0;
+    return false;
+  };
   const walk = (n) => {
     if (n.nodeType === 3) {
       const t = n.nodeValue || '';
       if (!t) return;
-      if (apart && out) out += ' ';
+      if (out && separated()) out += ' ';
       apart = false;
+      pending.length = 0;
       out += t;
     } else if (n.nodeType === 1) {
-      if (n.tagName === 'BR') apart = true;
-      else if (!SKIP.has(n.tagName)) {
-        const own = !INLINE.has(n.tagName);
-        if (own) apart = true;
+      if (n.tagName === 'BR') {
+        apart = true;
+        pending.length = 0;
+      } else if (!SKIP.has(n.tagName)) {
+        if (n !== node && out && !apart) pending.push(n);
         for (const c of kids(n)) walk(c);
-        if (own) apart = true;
+        if (n !== node && out && !apart && pending[pending.length - 1] !== n) pending.push(n);
       }
     }
   };
@@ -305,20 +356,20 @@ export function deepTextMap(node, map = new Map()) {
     for (const c of kids(n)) {
       const [ct, cl, cr] = walk(c);
       if (ct) {
-        if (text) text += trail || cl ? ' ' + ct : ct;
+        if (text) text += hasBreak(trail) || hasBreak(cl) ? ' ' + ct : ct;
         else {
           text = ct;
-          lead = lead || cl;
+          lead = joinProbe(lead, cl);
         }
         trail = cr;
-      } else if (cl || cr) {
-        if (text) trail = true;
-        else lead = true;
+      } else if (cl) {
+        if (text) trail = joinProbe(trail, cl);
+        else lead = joinProbe(lead, cl);
       }
     }
     map.set(n, text);
-    const own = !INLINE.has(n.tagName);
-    return [text, own || lead, own || trail];
+    if (n === node) return [text, false, false];
+    return [text, joinProbe(n, lead), joinProbe(n, trail)];
   };
   walk(node);
   return map;

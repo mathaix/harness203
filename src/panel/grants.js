@@ -6,7 +6,7 @@
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { siteOf } from './urls.js';
-import { tameTabTitle } from './cdp.js';
+import { tameTabTitle } from './tame.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 

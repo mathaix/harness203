@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, tameTabAddress, tameTabText, tameTabTitle, verifyPointUnchanged } from '../src/panel/cdp.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
@@ -20,6 +20,7 @@ import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { delimited } from '../src/panel/tables.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
+import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
 
 test('a recorded step is read back into what to do', () => {
   assert.deepEqual(parseStep('Click the button “Buy now”.'), { do: 'click', what: 'the button “Buy now”', kind: 'button', saying: 'Buy now' });

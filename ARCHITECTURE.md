@@ -131,10 +131,10 @@ are identical to single-tab mode. When at least one tab is attached, the 8
 read tools plus `click`, `type`, `press_key`, `hover`, `scroll`, `wait`,
 `open_page`, and `go_back` accept an optional `tab: "t<id>"` parameter.
 `content.js` is injected lazily only into tabs the model actually uses, and
-every result is cleaned with `MARKER_SPOOF` and wrapped with an untrusted-content
-banner naming the tab and its origin. Edits, file and coordinate tools,
-console and network diagnostics, and folder tools stay locked to the active
-pinned tab. Actions use the destination site's ordinary approval rules.
+every result is cleaned with `MARKER_SPOOF` (`src/panel/tame.js`) and wrapped
+with an untrusted-content banner naming the tab and its origin. Edits, file and
+coordinate tools, console and network diagnostics, and folder tools stay
+locked to the active pinned tab. Actions use the destination site's ordinary approval rules.
 After an approved cross-site `open_page`, an attached tab is re-pinned only if
 it lands on the exact approved site; any other redirect detaches it. A
 click or `go_back` that crosses sites also detaches, and its result does not

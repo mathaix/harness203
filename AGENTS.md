@@ -43,6 +43,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/store.js` | The only way into saved storage |
 | `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |
 | `src/panel/cdp.js` | The only file that uses `chrome.debugger` and redacts console/network diagnostics |
+| `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
 | `src/lib.js` | `h()`, which builds interface from DOM calls |
 

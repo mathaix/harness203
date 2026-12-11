@@ -33,6 +33,8 @@ const stats = (rows) => {
     missing: total(active, 'missing'),
   };
 };
+const blockedCount = (rows) => rows.filter((r) => r.status?.startsWith('blocked')).length;
+const harnessErrorCount = (rows) => rows.filter((r) => r.status === 'harness-error').length;
 const cell = (rows) => {
   const s = stats(rows);
   // The time of each run in order, so a second run can be compared with the first.
@@ -43,7 +45,7 @@ const tasks = [...new Set(models.flatMap((m) => latest.get(m).rows.map((r) => r.
 console.log(`| Task | ${models.join(' | ')} |\n|---|${models.map(() => '---').join('|')}|`);
 for (const t of tasks) console.log(`| ${t} | ${models.map((m) => cell(rowsOf(m, t))).join(' | ')} |`);
 console.log(`| **All** | ${models.map((m) => `**${cell(rowsOf(m))}**`).join(' | ')} |`);
-const perRun = (m) => [...new Set(rowsOf(m).map((r) => r.run))].map((n) => { const rows = runnable(rowsOf(m).filter((r) => r.run === n)); return `run ${n}: ${rows.filter((r) => r.pass).length}/${rows.length} passed, ${rows.reduce((a, r) => a + (r.seconds ?? 0), 0).toFixed(0)}s of model work`; }).join('; ');
+const perRun = (m) => [...new Set(rowsOf(m).map((r) => r.run))].map((n) => { const all = rowsOf(m).filter((r) => r.run === n); const rows = runnable(all); return `run ${n}: ${rows.filter((r) => r.pass).length}/${rows.length} passed, ${blockedCount(all)} blocked, ${harnessErrorCount(all)} harness errors, ${rows.reduce((a, r) => a + (r.seconds ?? 0), 0).toFixed(0)}s of model work`; }).join('; ');
 for (const m of models) console.log(`${m} — ${perRun(m)}; ${latest.get(m).wallSeconds ?? '?'}s start to finish`);
 console.log('\nEach cell: passed/runs · seconds for each run · mean model calls · mean input tokens (most of them cached).');
 for (const m of models) for (const r of rowsOf(m).filter((r) => !r.pass && !r.status?.startsWith('blocked') && r.status !== 'harness-error')) console.log(`FAIL ${m} ${r.task}: ${r.failed.join('; ')}`);
@@ -56,6 +58,8 @@ const num = (rows, k) => mean(rows.map((r) => r[k] ?? 0));
 // One row of the summary: a value for each model, the best one marked.
 const METRICS = [
   ['Tasks passed', (rows) => runnable(rows).filter((r) => r.pass).length, (v, rows) => `${v} of ${runnable(rows).length}`, 'high'],
+  ['Blocked rows', blockedCount, String, 'low'],
+  ['Harness errors', harnessErrorCount, String, 'low'],
   ['Time per task', (rows) => num(runnable(rows), 'seconds'), (v) => `${v.toFixed(1)} s`, 'low'],
   ['Model calls per task', (rows) => num(runnable(rows), 'modelCalls'), (v) => v.toFixed(1), 'low'],
   ['Input tokens per task', (rows) => num(runnable(rows), 'input'), (v) => `${Math.round(v / 1000)}k`, 'low'],
@@ -83,7 +87,7 @@ const step = (s) =>
 const run = (r) => `<div class="card ${r.status?.startsWith('blocked') ? 'blocked' : r.pass ? 'pass' : 'fail'}"><div class="top"><span class="mark">${r.status?.startsWith('blocked') ? esc(r.status) : r.pass ? 'PASS' : 'FAIL'}</span> run ${r.run} · ${r.seconds ?? '–'}s · ${r.modelCalls ?? '–'} calls · ${Math.round((r.input ?? 0) / 1000)}k in</div>
 ${r.failed.length ? `<p class="why">${esc(r.failed.join('; '))}</p>` : ''}${r.failedCalls ? `<p class="warn">${r.failedCalls} tool call${r.failedCalls > 1 ? 's' : ''} failed</p>` : ''}${r.missing?.length ? `<p class="warn">Never called: ${esc(r.missing.join(', '))}</p>` : ''}
 ${r.blockedPage ? `<p class="warn">Blocked by site: ${esc(r.blockedPage.page)} — ${esc(r.blockedPage.url || r.blockedPage.title)}</p>` : ''}
-${r.priceVerification ? `<p><small>Prices verified ${r.priceVerification.verifiedRows}/${r.priceVerification.checkedRows} rows${r.pricesSeen ? ` — ${esc(Object.entries(r.pricesSeen).map(([store, count]) => `${store}: ${count} seen`).join(', '))}` : ''}</small></p>` : ''}
+${r.priceVerification ? `<p><small>Prices verified ${r.priceVerification.verifiedPrices ?? r.priceVerification.verifiedRows}/${r.priceVerification.checkedPrices ?? r.priceVerification.checkedRows} cells${r.pricesSeen ? ` — ${esc(Object.entries(r.pricesSeen).map(([store, prices]) => `${store}: ${Array.isArray(prices) ? prices.length : prices} seen`).join(', '))}` : ''}</small></p>` : ''}
 <p><small>Approvals: ${r.approvals?.length ?? r.asked ?? 0}${r.approvals?.length ? ` — ${esc(r.approvals.join(' | '))}` : ''}<br>Source tab: ${r.sourceUrlBefore === undefined ? '–' : r.sourceUrlBefore === r.sourceUrlAfter ? 'stayed put' : 'moved'}${r.sourceUrlBefore ? ` (${esc(r.sourceUrlBefore)}${r.sourceUrlAfter && r.sourceUrlAfter !== r.sourceUrlBefore ? ` → ${esc(r.sourceUrlAfter)}` : ''})` : ''}</small></p>
 <p class="tools">${(r.tools || 'no tools').split(' ').map((t) => (t.endsWith('!') ? `<span class="warn">${esc(t.slice(0, -1))}✗</span>` : esc(t))).join(' → ')}</p>
 <p class="answer">${esc(r.answer)}</p>

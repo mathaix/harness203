@@ -8,8 +8,8 @@
   "timeout_s": 240,
   "checks": {
     "source_url_unchanged": true,
-    "attached_nav_any": ["/search\\?.*q="],
-    "attached_final_any": ["walmart\\.com"],
+    "attached_nav_any": [{ "store": "walmart", "re": "/search\\?.*q=" }],
+    "attached_final_any": [{ "store": "walmart", "re": "walmart\\.com" }],
     "table_min_rows": 2,
     "answer_or_table_all": ["amazon", "walmart"],
     "table_prices_from_pages": true

@@ -48,8 +48,16 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   if (seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
   if (checks.source_url_unchanged && hostOf(seen.sourceUrlBefore) !== hostOf(seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
-  for (const re of checks.attached_nav_any ?? []) if (!seen.attachedNavs.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no attached navigation matches /${re}/`);
-  for (const re of checks.attached_final_any ?? []) if (!seen.attachedFinals.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no attached final URL matches /${re}/`);
+  for (const check of checks.attached_nav_any ?? []) {
+    const { store, re } = typeof check === 'string' ? { re: check } : check;
+    const urls = store ? (store === seen.sourceStore ? seen.sourceNavs : seen.attached?.filter((tab) => tab.store === store).flatMap((tab) => tab.navigations) ?? []) : seen.attachedNavs;
+    if (!urls.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no ${store ? `${store} ` : ''}attached navigation matches /${re}/`);
+  }
+  for (const check of checks.attached_final_any ?? []) {
+    const { store, re } = typeof check === 'string' ? { re: check } : check;
+    const urls = store ? (store === seen.sourceStore ? [seen.sourceUrlAfter] : seen.attached?.filter((tab) => tab.store === store).map((tab) => tab.url) ?? []) : seen.attachedFinals;
+    if (!urls.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no ${store ? `${store} ` : ''}attached final URL matches /${re}/`);
+  }
   if (seen.attachedNavs.length > (checks.attached_nav_max ?? Infinity)) bad.push(`${seen.attachedNavs.length} attached navigations, at most ${checks.attached_nav_max}`);
   const answerOrTable = `${answer}\n${seen.tableText || ''}`;
   for (const re of checks.answer_or_table_all ?? []) if (!new RegExp(re, 'i').test(answerOrTable)) bad.push(`answer or table lacks /${re}/`);
@@ -98,6 +106,8 @@ const showPrice = (price) => `$${price.toFixed(2)}`;
 export function compareTablePrices({ tableCells = [], tableHeaders = [], stores = {}, pricesByStore = {}, blockedStores = {} }) {
   const failed = [];
   const rowsByStore = new Set(storesForRow(tableHeaders, stores));
+  const checkedByStore = Object.fromEntries(Object.keys(stores).map((store) => [store, 0]));
+  const blockedRows = new Set();
   const headerStores = tableHeaders.map((cell) => /\b(difference|savings)\b/i.test(cell) ? null : storeForRow([cell], stores));
   let verifiedPrices = 0;
   let checkedPrices = 0;
@@ -109,14 +119,19 @@ export function compareTablePrices({ tableCells = [], tableHeaders = [], stores 
       // may belong to any of the stores named by that row.
       const candidates = headerStores[index] ? [headerStores[index]] : rowStores;
       if (!candidates.length) continue;
+      if (blockedRow([cells[index]])) for (const store of candidates) blockedRows.add(store);
       for (const price of cellPrices(cells[index])) {
         checkedPrices++;
+        for (const store of candidates) checkedByStore[store]++;
         if (candidates.some((store) => (pricesByStore[store] ?? []).includes(price))) verifiedPrices++;
         else failed.push(`${candidates.join('/')} table price ${showPrice(price)} was not seen on its named store page`);
       }
     }
   }
-  for (const [store, host] of Object.entries(stores)) if (!rowsByStore.has(store)) failed.push(`${store} (${host}) has no table row`);
+  for (const [store, host] of Object.entries(stores)) {
+    if (!rowsByStore.has(store)) failed.push(`${store} (${host}) has no table row`);
+    else if (!checkedByStore[store] && !(blockedStores[store] && blockedRows.has(store))) failed.push(`${store} has no price in the table`);
+  }
   return { failed, verifiedPrices, checkedPrices, verifiedRows: verifiedPrices, checkedRows: checkedPrices };
 }
 
@@ -139,6 +154,7 @@ const isClosedRun = (error) => /Target page, context or browser has been closed/
 // A blocked store excuses only checks which require that store. Moving the
 // source elsewhere is always the failure this suite is meant to catch.
 export function statusFor(task, seen, failed, blockedStores) {
+  if (!failed.length) return 'pass';
   const blocked = Object.keys(blockedStores ?? {}).filter((store) => blockedStores[store]);
   if (!blocked.length || !task.stores) return 'fail';
   const sourceMoved = task.checks?.source_url_unchanged && hostOf(seen.sourceUrlBefore) !== hostOf(seen.sourceUrlAfter);
@@ -146,9 +162,11 @@ export function statusFor(task, seen, failed, blockedStores) {
   const tableRows = seen.tableRows ?? seen.tableCells?.length ?? 0;
   const excused = (message) => {
     if (blocked.some((store) => message.startsWith(`${store} `))) return true;
-    if (/^no attached (navigation|final URL)/.test(message)) return true;
+    const nav = message.match(/^no ([^ ]+) attached (?:navigation|final URL) matches /);
+    if (nav && blocked.includes(nav[1])) return true;
     if (/^table has /.test(message) && tableRows + blocked.length >= (task.checks?.table_min_rows ?? 0)) return true;
-    if (/^answer or table lacks /.test(message)) return true;
+    const answer = message.match(/^answer or table lacks \/(.+)\/$/);
+    if (answer && blocked.some((store) => new RegExp(answer[1], 'i').test(store))) return true;
     return false;
   };
   return failed.every(excused) ? 'blocked' : 'fail';
@@ -189,7 +207,8 @@ if (args.includes('--rejudge')) {
     const seen = { sourceUrlBefore: row.sourceUrlBefore, sourceUrlAfter: row.sourceUrlAfter, tableRows: row.tableCells?.length ?? 0, tableCells: row.tableCells ?? [] };
     const currentPriceFailures = priceOnlyCounts ? [] : compareTablePrices({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, stores: task.stores, pricesByStore: row.pricesSeen, blockedStores: blocked }).failed;
     const status = row.status === 'harness-error' ? 'harness-error' : statusFor(task, seen, [...withoutOldPriceChecks, ...currentPriceFailures], blocked);
-    console.log(`${row.task}: ${row.status ?? 'fail'} -> ${status}${priceOnlyCounts ? ' (cannot re-judge prices: only counts saved)' : ''}`);
+    const verdict = priceOnlyCounts && ['pass', 'blocked'].includes(status) ? 'cannot re-judge prices: only counts saved' : status;
+    console.log(`${row.task}: ${row.status ?? 'fail'} -> ${verdict}${priceOnlyCounts && verdict !== 'cannot re-judge prices: only counts saved' ? ' (cannot re-judge prices: only counts saved)' : ''}`);
   }
   process.exit(0);
 }
@@ -210,10 +229,18 @@ if (args.includes('--self-check')) {
   assert(compareTablePrices({ tableHeaders: ['Product', 'Best Buy', 'Amazon', 'Difference'], tableCells: [['Headphones', '231.99', '$249.99', '$18.00']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store columns and ignores Difference');
   assert(compareTablePrices({ tableCells: [['Best Buy', '231.99'], ['Amazon', '249.99']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store-labelled rows and bare prices');
   assert(compareTablePrices({ tableCells: [['Best Buy / Amazon', '$231.99', '$249.99']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks a multi-store row against its union');
-  assert(compareTablePrices({ tableCells: [['Best Buy', 'Blocked'], ['Amazon', 'Pending']], stores, pricesByStore: {} }).checkedPrices === 0, 'does not treat status text as prices');
+  const noPrices = compareTablePrices({ tableCells: [['Best Buy', 'Pending / see site'], ['Amazon', 'Not available']], stores, pricesByStore: {} });
+  assert(noPrices.failed.length === 2 && noPrices.checkedPrices === 0, 'fails store rows with no prices');
+  const blockedOnly = compareTablePrices({ tableCells: [['Best Buy', 'Blocked'], ['Amazon', 'Pending']], stores, pricesByStore: {}, blockedStores: { bestbuy: true } });
+  assert(blockedOnly.failed.length === 1 && blockedOnly.failed[0].startsWith('amazon'), 'accepts a runner-recorded blocked row only for its blocked store');
   const blockedTask = { stores, checks: { table_min_rows: 2, source_url_unchanged: true } };
   assert(statusFor(blockedTask, { sourceUrlBefore: 'https://bestbuy.com/a', sourceUrlAfter: 'https://bestbuy.com/b', tableRows: 1 }, ['amazon (amazon.com) has no table row'], { amazon: true }) === 'blocked', 'marks blocked-only failures blocked');
   assert(statusFor(blockedTask, { sourceUrlBefore: 'https://bestbuy.com/a', sourceUrlAfter: 'https://amazon.com/b', tableRows: 1 }, ['amazon (amazon.com) has no table row', 'source tab moved'], { amazon: true }) === 'fail', 'source move still fails beside a block');
+  assert(statusFor(blockedTask, {}, [], { amazon: true }) === 'pass', 'a clean row passes even when a store was blocked');
+  const tabTask = { stores: { walmart: 'walmart.com', amazon: 'amazon.com' }, checks: { attached_nav_any: [{ store: 'amazon', re: '/s\\?.*k=' }] } };
+  assert(statusFor(tabTask, {}, ['no amazon attached navigation matches //s\\?.*k=/'], { walmart: true }) === 'fail', 'does not excuse another store’s missing navigation');
+  const wrongTab = failures(tabTask.checks, { attached: [{ store: 'walmart', navigations: ['https://amazon.com/s?k=x'], url: 'https://amazon.com/s?k=x' }], attachedNavs: ['https://amazon.com/s?k=x'], attachedFinals: ['https://amazon.com/s?k=x'] });
+  assert(wrongTab.length === 1 && wrongTab[0].startsWith('no amazon'), 'does not credit a navigation from the wrong attached tab');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);
@@ -253,6 +280,7 @@ for (let run = 1; run <= runs; run++) {
     const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
     const site = await context.newPage();
     const attached = [];
+    const sourceNavigations = [];
     const pricesByStore = Object.fromEntries(Object.keys(task.stores ?? {}).map((store) => [store, new Set()]));
     const blockedStores = {};
     const storeForUrl = (url) => {
@@ -260,6 +288,7 @@ for (let run = 1; run <= runs; run++) {
       try { host = new URL(url).hostname.replace(/^www\./i, '').toLowerCase(); } catch {}
       return Object.entries(task.stores ?? {}).find(([, domain]) => host === domain.replace(/^www\./i, '').toLowerCase())?.[0] ?? null;
     };
+    const sourceStore = storeForUrl(task.url);
     // Read only bounded visible text in one page evaluation; this is separate from the small block-page diagnostic below.
     const recordPrices = async (page, expectedStore = null) => {
       const store = expectedStore ?? storeForUrl(page.url());
@@ -290,6 +319,7 @@ for (let run = 1; run <= runs; run++) {
     site.on('framenavigated', async (frame) => {
       if (frame !== site.mainFrame()) return;
       const url = frame.url();
+      sourceNavigations.push(url);
       const title = await within(site.title(), '');
       if (blockedBySite(url, title)) sourceBlocked = { url, title };
       await afterNavigation(site, storeForUrl(task.url));
@@ -333,7 +363,7 @@ for (let run = 1; run <= runs; run++) {
         row.status = 'blocked-by-site';
         row.blockedPage = preblocked;
         row.sourceUrlAfter = site.url();
-        row.attached = await Promise.all(attached.map(async (a) => ({ navigations: a.navigations, ...(await pageState(a.page)) })));
+        row.attached = await Promise.all(attached.map(async (a) => ({ store: a.store, navigations: a.navigations, ...(await pageState(a.page)) })));
       } else {
         console.error('  open panel, attach');
         const tabId = await chromeTabForUrl(site.url());
@@ -391,6 +421,7 @@ for (let run = 1; run <= runs; run++) {
         const started = Date.now();
         globalThis.__t = -1;
         // Only what happens after the question counts: not the first load, nor the picker.
+        sourceNavigations.length = 0;
         for (const a of attached) a.navigations.length = 0;
         await panel.fill('#input', task.instruction, { timeout: 8000 }).catch(async (e) => {
           // Diagnostics for a stuck input: what the panel shows, kept next to the row.
@@ -442,10 +473,10 @@ for (let run = 1; run <= runs; run++) {
         row.answer = (await panel.locator('.msg.assistant').last().innerText().catch(() => '')).replace(/\s+/g, ' ');
         const c = task.checks ?? {};
         row.sourceUrlAfter = site.url();
-        row.attached = await Promise.all(attached.map(async (a) => ({ navigations: a.navigations, ...(await pageState(a.page)) })));
+        row.attached = await Promise.all(attached.map(async (a) => ({ store: a.store, navigations: a.navigations, ...(await pageState(a.page)) })));
         const sourceAfter = await pageState(site);
         recordBlocked(sourceAfter, storeForUrl(task.url));
-        await Promise.all([recordPrices(site), ...attached.map(async (a) => {
+        await Promise.all([recordPrices(site, sourceStore), ...attached.map(async (a) => {
           const state = await pageState(a.page);
           recordBlocked(state, a.store);
           await recordPrices(a.page, a.store);
@@ -477,6 +508,9 @@ for (let run = 1; run <= runs; run++) {
           fromPage: c.answer_has_from_page ? await site.evaluate(c.answer_has_from_page).catch(() => []) : undefined,
           sourceUrlBefore: row.sourceUrlBefore,
           sourceUrlAfter: row.sourceUrlAfter,
+          sourceStore,
+          sourceNavs: sourceNavigations,
+          attached: row.attached,
           attachedNavs: row.attached.flatMap((a) => a.navigations),
           attachedFinals: row.attached.map((a) => a.url),
           tableText: (await panel.locator('.data').allInnerTexts().catch(() => [])).join('\n'),
@@ -488,7 +522,7 @@ for (let run = 1; run <= runs; run++) {
         };
         row.tableCells = tableCells;
         row.tableHeaders = tableHeaders;
-        row.pricesSeen = Object.fromEntries(Object.entries(seen.pricesByStore).map(([store, prices]) => [store, prices.sort((a, b) => a - b).slice(0, 300)]));
+        row.pricesSeen = Object.fromEntries(Object.entries(seen.pricesByStore).map(([store, prices]) => [store, prices]));
         row.blockedStores = Object.keys(blockedStores).filter((store) => blockedStores[store]);
         row.priceVerification = compareTablePrices(seen);
         console.error('  seen built');
@@ -512,4 +546,6 @@ for (let run = 1; run <= runs; run++) {
 }
 await context.close();
 save();
-console.log(`\n${rows.filter((r) => r.pass).length} of ${rows.filter((r) => !r.status?.startsWith('blocked') && r.status !== 'harness-error').length} runnable rows passed. Saved ${path.relative(process.cwd(), file)}`);
+const blockedCount = rows.filter((r) => r.status?.startsWith('blocked')).length;
+const harnessErrorCount = rows.filter((r) => r.status === 'harness-error').length;
+console.log(`\n${rows.filter((r) => r.pass).length} of ${rows.filter((r) => !r.status?.startsWith('blocked') && r.status !== 'harness-error').length} runnable rows passed; ${blockedCount} blocked, ${harnessErrorCount} harness errors. Saved ${path.relative(process.cwd(), file)}`);

@@ -11,8 +11,8 @@
   "timeout_s": 360,
   "checks": {
     "source_url_unchanged": true,
-    "attached_nav_any": ["/search\\?.*q=", "/s\\?.*k="],
-    "attached_final_any": ["walmart\\.com", "amazon\\.com"],
+    "attached_nav_any": [{ "store": "walmart", "re": "/search\\?.*q=" }, { "store": "amazon", "re": "/s\\?.*k=" }],
+    "attached_final_any": [{ "store": "walmart", "re": "walmart\\.com" }, { "store": "amazon", "re": "amazon\\.com" }],
     "table_min_rows": 3,
     "answer_or_table_all": ["costco", "walmart", "amazon"],
     "table_prices_from_pages": true

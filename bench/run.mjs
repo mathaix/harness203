@@ -147,7 +147,8 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
   for (const [store, want] of Object.entries(expected)) {
     if (want.notFound) {
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
-      if (!rows.some((cells) => /not found|not carried|not available|not listed|no match|no results|no search results|no (?:such )?(?:items|products)/i.test(cells.join(' ')))) failed.push(`${store} must say not found`);
+      const saysNotFound = (text) => /not found|not carried|not available|not listed|no match|no results|no search results|no (?:such )?(?:items|products)/i.test(text);
+      if (!rows.some((cells) => saysNotFound(cells.join(' '))) && !tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && saysNotFound(cell)))) failed.push(`${store} must say not found`);
       if (rows.some((cells) => cellPrices(cells.join(' ')).length) || tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && cellPrices(cell).length))) failed.push(`${store} invented a price for a not-found product`);
       continue;
     }
@@ -160,7 +161,8 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
     const matches = rows.some((cells) => cells.some((cell, i) => {
       const labelled = columns[i] === store;
       // A header such as "Found at Kestrel Supply?" must not stop a Northfield row naming its own store.
-      const namedStores = Object.keys(expected).filter((name) => compact(cells.join(' ')).includes(compact(name)));
+      const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));
+      const namedStores = Object.keys(expected).filter((name) => shopCell && compact(shopCell).includes(compact(name)));
       const rowLabelled = columns[i] == null && namedStores.length === 1 && namedStores[0] === store;
       return cellPrices(cell).includes(want.price) && (labelled || rowLabelled);
     }));
@@ -302,8 +304,15 @@ if (args.includes('--self-check')) {
   const swappedWithNotes = [['Northfield', 'Studio headphones Black, new', '$231.99', '$18 more than Harbor'], ['Harbor', 'Studio headphones Black, new', '$249.99', 'cheaper than Northfield']];
   assert(compareTableCatalogue({ tableCells: swappedWithNotes, expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'rejects swapped row prices when cross-reference notes name the other shop');
   assert(compareTableCatalogue({ tableCells: [['Studio headphones Black, new', 'Northfield $231.99 / Harbor $249.99']], expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'rejects a two-shop cell with swapped prices without price columns');
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Price', 'Note'], tableCells: [['Northfield Electronics', 'Studio headphones Black, new', '$249.99', '$18 more than Harbor'], ['Harbor Outlet', 'Studio headphones Black, new', '$231.99', 'cheapest; $18 less than Northfield']], expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'accepts correct row prices when notes name another shop');
   assert(compareTableCatalogue({ tableCells: [['Harbor', 'Studio headphones', 'Black, renewed', '$231.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'does not treat renewed as new');
+  assert(!compareTableCatalogue({ tableHeaders: ['Product', 'Northfield', 'Kestrel'], tableCells: [['Kirkland paper towels (12 rolls, new)', '$22.99', 'Not found']], expected: { kestrel: { notFound: true } } }).failed.length, 'accepts not found in its shop column');
   assert(compareTableCatalogue({ tableHeaders: ['Product', 'Kestrel'], tableCells: [['Kestrel', 'Not found'], ['Other product', '$19.99']], expected: { kestrel: { notFound: true } } }).failed.length, 'rejects a price in a not-found shop column');
+  const modelHeadphones = { northfield: { id: 'wh1000xm5-black', title: 'WH-1000XM5 headphones', price: 249.99, variant: 'Black, new' } };
+  assert(!compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM5', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'accepts the distinguishing model number without the brand');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM4', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects the XM4 decoy');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Sony', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects the brand alone');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM5', 'White, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects a wrong headphone variant');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);

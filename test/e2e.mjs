@@ -83,7 +83,8 @@ async function inOwn(page, fn, arg) {
     const r = await cdp.send('Runtime.evaluate', { contextId, expression, returnByValue: true }).catch(() => null);
     if (r && !r.exceptionDetails && r.result.value !== undefined) return r.result.value;
   }
-  return undefined;
+  // Never a quiet "nothing found": a count of 0 from no world at all would pass every "it is gone" check.
+  throw new Error(`No extension world answered on ${page.url()}`);
 }
 const ours = (page) => {
   const at = (sel) => inOwn(page, (roots, one, sel) => {
@@ -94,10 +95,10 @@ const ours = (page) => {
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   }, sel);
   const o = {
-    count: async (sel) => (await inOwn(page, (roots, one, sel) => roots.reduce((n, r) => n + r.querySelectorAll(sel).length, 0), sel)) ?? 0,
-    text: async (sel) => (await inOwn(page, (roots, one, sel) => one(sel)?.innerText ?? '', sel)) ?? '',
-    hidden: async (sel) => (await inOwn(page, (roots, one, sel) => !one(sel)?.checkVisibility(), sel)) ?? true,
-    all: async (sel, key) => (await inOwn(page, (roots, one, [sel, key]) => roots.flatMap((r) => [...r.querySelectorAll(sel)].map((e) => (key ? e.dataset[key] : e.textContent))), [sel, key])) ?? [],
+    count: (sel) => inOwn(page, (roots, one, sel) => roots.reduce((n, r) => n + r.querySelectorAll(sel).length, 0), sel),
+    text: (sel) => inOwn(page, (roots, one, sel) => one(sel)?.innerText ?? '', sel),
+    hidden: (sel) => inOwn(page, (roots, one, sel) => !one(sel)?.checkVisibility(), sel),
+    all: (sel, key) => inOwn(page, (roots, one, [sel, key]) => roots.flatMap((r) => [...r.querySelectorAll(sel)].map((e) => (key ? e.dataset[key] : e.textContent))), [sel, key]),
     active: async (key) => inOwn(page, (roots, one, key) => roots.map((r) => r.activeElement?.dataset[key]).find(Boolean) ?? null, key),
     wait: async (sel) => {
       if (!(await until(async () => (await o.count(sel)) > 0, 15000))) throw new Error(`Our interface never showed ${sel}`);
@@ -2435,6 +2436,11 @@ try {
   await dt.close();
 
   // ── a page that writes our interface's tag name around its own buttons gets no cover from it ──
+  // The helper that looks into our interface must say so when it cannot, or "it is gone" checks would pass on nothing.
+  const blank = await context.newPage();
+  const blankAnswer = await ours(blank).count('.veil').then((n) => `answered ${n}`, (e) => e.message);
+  await blank.close();
+  check('looking into our interface on a page without the extension fails loudly instead of finding nothing', blankAnswer.startsWith('No extension world answered'), blankAnswer);
   // Ours is only the element our content script made. Anything a page writes, whatever its tag, is read, named and asked about like the rest of the page.
   const fgUrl = `${fake.origin}/forged.html`;
   const fg = await open(fake.origin, 'forged.html');

@@ -5,6 +5,7 @@ import { textOf } from './engine.js';
 import { state } from './state.js';
 import { OFF_LIMITS } from './tab.js';
 import { tableCard } from './tables.js';
+import { hostOf } from './urls.js';
 
 export const messages = () => $('messages');
 
@@ -113,7 +114,10 @@ export function stepFor(name) {
 export function addToolCard(ev) {
   clearThinking();
   const [glyph, running] = stepFor(ev.toolName);
-  const what = h('span', { class: 'what', text: running + (ev.toolName === 'extract' && ev.args?.scroll ? ', scrolling through the list' : '') });
+  const tabId = /^t(\d+)$/i.exec(String(ev.args?.tab ?? '').trim())?.[1];
+  const attached = tabId ? state.attachedTabs.get(Number(tabId)) : null;
+  const destination = attached ? ` in ${attached.title || attached.origin} (${hostOf(attached.origin)})` : '';
+  const what = h('span', { class: 'what', text: running + destination + (ev.toolName === 'extract' && ev.args?.scroll ? ', scrolling through the list' : '') });
   const status = h('span', { class: 'status' });
   const out = h('pre', { class: 'out', text: 'running…' });
   const card = h(

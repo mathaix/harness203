@@ -51,9 +51,9 @@ export async function allowServer(id, scope) {
 // Everyday clicks and typing on this site stop asking. Undone in Settings.
 export const trustSite = (site) => saveSettings({ trusted: [...new Set([...(state.settings.trusted ?? []), site])] });
 
-// Only read-only page tools may read an attached background tab. Action, mutation,
-// navigation, and folder tools stay locked to the active pinned tab.
-export const READ_ONLY_TAB_TOOLS = new Set([
+// These are the only tools that may target an attached tab. Edits, file and coordinate
+// tools, diagnostics, and folder tools stay locked to the active pinned tab.
+export const ATTACHED_TAB_TOOLS = new Set([
   'read_page',
   'read_text',
   'search_page',
@@ -62,25 +62,33 @@ export const READ_ONLY_TAB_TOOLS = new Set([
   'find',
   'query',
   'extract',
+  'click',
+  'type',
+  'press_key',
+  'hover',
+  'scroll',
+  'wait',
+  'open_page',
+  'go_back',
 ]);
 
-export const isReadOnlyTabTool = (name) => READ_ONLY_TAB_TOOLS.has(name);
+export const isAttachedTabTool = (name) => ATTACHED_TAB_TOOLS.has(name);
 
 export const detachTabMessage = (title) =>
   `Detached “${title || 'that tab'}” because that tab moved to another site. What was already read from it stays in this chat.`;
 
-// Whether an attached tab may be read with this tool right now. Attaching a tab is
-// the user's yes for that tab on that site, so reading asks no question; the live site
-// is checked on every read so a read that races a navigation is refused.
-export function mayReadTab(tool, tabId, liveUrl, attachedTabs = state.attachedTabs) {
+// Whether an attached tab may be used with this tool right now. Attaching is the user's
+// yes to read that exact tab, but actions still use their ordinary approval rules. The
+// live site is checked on every use so a request that races a navigation is refused.
+export function mayUseAttachedTab(tool, tabId, liveUrl, attachedTabs = state.attachedTabs) {
   const entry = attachedTabs?.get(tabId);
   if (!entry) return { ok: false, reason: 'not-attached', error: 'That tab is not attached to this chat.' };
-  if (!READ_ONLY_TAB_TOOLS.has(tool)) {
+  if (!ATTACHED_TAB_TOOLS.has(tool)) {
     return {
       ok: false,
-      reason: 'read-only',
+      reason: 'unsupported',
       entry,
-      error: 'Attached tabs are read-only. Switch to that tab to click, type, or edit it.',
+      error: `The ${tool} tool cannot be used on an attached tab. Switch to that tab to use it.`,
     };
   }
   const liveSite = siteOf(liveUrl);

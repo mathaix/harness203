@@ -36,7 +36,7 @@ export function renderTabInfo() {
   btn.replaceChildren(
     h('span', { class: 'tabinfo-count', text: `${plural(total, 'tab')} ▾` }),
   );
-  btn.title = `Active: ${activeHost()}. Attached (read-only): ${names}`;
+  btn.title = `Active: ${activeHost()}. Attached: ${names}`;
 }
 
 export function renderTabChips(onChange) {
@@ -44,7 +44,7 @@ export function renderTabChips(onChange) {
     const label = entry.title || hostOf(entry.url) || `Tab ${entry.tabId}`;
     return h(
       'span',
-      { class: 'chip tab-chip', 'data-tab-id': String(entry.tabId), title: `${label} (${hostOf(entry.url)}) · Read-only attached tab` },
+      { class: 'chip tab-chip', 'data-tab-id': String(entry.tabId), title: `${label} (${hostOf(entry.url)}) · Attached tab` },
       icon('tab', 'small'),
       h('span', { class: 'chip-label', text: clip(label, 28) }),
       h(
@@ -127,7 +127,7 @@ export async function renderTabsMenu(onChange, focusTabId = null) {
     }
   }
 
-  nodes.push(h('div', { class: 'tabs-foot', text: 'Read-only · detaches if moved to another site' }));
+  nodes.push(h('div', { class: 'tabs-foot', text: 'Read or search these tabs. Actions use each site’s approval settings.' }));
   menu.replaceChildren(...nodes);
   if (focusTabId != null) {
     menu.querySelector(`button.tab-opt[data-tab-id="${focusTabId}"]`)?.focus();

@@ -1553,11 +1553,12 @@ try {
   await advPanel.close();
   await adv.close();
 
-  // ── #5 multi-tab read-only context attachments ──
+  // ── #5 multi-tab context attachments ──
+  const otherOrigin = fake.origin.replace('127.0.0.1', 'localhost');
   const mtA = await context.newPage();
   await mtA.goto(`${fake.origin}/fixture.html?mt=1`, { waitUntil: 'domcontentloaded' });
   const mtB = await context.newPage();
-  await mtB.goto(`${fake.origin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
   const mtC = await context.newPage();
   await mtC.goto(`${fake.origin}/tab-secret.html`, { waitUntil: 'domcontentloaded' });
   const mtTabs = await sw.evaluate(() => chrome.tabs.query({}));
@@ -1584,6 +1585,23 @@ try {
     if (!ok) return false;
     return (await mtPanel.locator('.msg.assistant').last().innerText()).includes(expectText);
   };
+  const askMtWithApprovals = async (prompt, approvals) => {
+    const before = await mtPanel.locator('.msg.assistant').count();
+    const asks = [];
+    await mtPanel.fill('#input', prompt);
+    await mtPanel.press('#input', 'Enter');
+    for (let i = 0; i < approvals; i++) {
+      const shown = await until(async () => (await mtPanel.locator('.approval').count()) > 0, 8000);
+      if (!shown) return { ok: false, asks };
+      asks.push(await mtPanel.locator('.approval .ask').innerText());
+      await mtPanel.locator('.approval .allow').click();
+    }
+    const ok = await until(
+      async () => (await mtPanel.locator('.msg.assistant').count()) > before && !(await mtPanel.evaluate(() => document.body.classList.contains('busy'))),
+      15000,
+    );
+    return { ok: !!ok, asks };
+  };
 
   // 1. Single-tab default: #tabinfo shows host + "+ Tabs" and tool schemas omit `tab`.
   const soloTabInfo = await mtPanel.locator('#tabinfo').innerText();
@@ -1604,9 +1622,9 @@ try {
   await mtPanel.keyboard.press('Escape');
   const chipText = await mtPanel.locator('#chips .chip.tab-chip').innerText();
   const twoTabsText = await mtPanel.locator('#tabinfo').innerText();
-  const multiSchemaOk = await askMt('mt-schema-check', 'tabParam=extract,find,find_lists,page_map,query,read_page,read_text,search_page|brief=true');
+  const multiSchemaOk = await askMt('mt-schema-check', 'tabParam=click,extract,find,find_lists,go_back,hover,open_page,page_map,press_key,query,read_page,read_text,scroll,search_page,type,wait|brief=true');
   const compareOk = await askMt('mt-compare', `compared (t${mtBId}) ok=true`);
-  const stepShowsTab = (await mtPanel.locator('.tool .what').allInnerTexts()).some((t) => t.includes('(Beta Pricing)'));
+  const stepShowsTab = (await mtPanel.locator('.tool .what').allInnerTexts()).some((t) => t.includes('Beta Pricing') && t.includes('localhost'));
   const tableShown = (await mtPanel.locator('.data table').count()) >= 1;
   const chipPersisted = (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1;
   check(
@@ -1631,21 +1649,45 @@ try {
     unattReply,
   );
 
-  // 4. Read-only enforcement: click and edit on attached tab are refused cleanly without touching it or showing an approval card.
-  const approvalsBefore = await mtPanel.locator('.approval').count();
-  const roClickOk = await askMt(`mt-readonly-click targetTab=t${mtBId}`, 'read-only');
-  const roEditOk = await askMt(`mt-readonly-edit targetTab=t${mtBId}`, 'read-only');
-  const approvalsAfter = await mtPanel.locator('.approval').count();
-  const betaUntouched = (await mtB.locator('h1').innerText()) === 'Beta Pricing' && !(await mtB.locator('body').getAttribute('data-clicked'));
+  // 4. Type and click use the attached tab's approval details and never touch the panel tab.
+  // Approvals follow the destination site: trust for the panel tab's site must not free an action on the attached site.
+  await sw.evaluate((origin) => chrome.storage.local.set({ settings: { autoApprove: false, dev: false, memory: true, traces: true, history: false, trusted: [origin], termsAccepted: '2026-01-01' } }), fake.origin);
+  const panelUrlBeforeAct = mtA.url();
+  const acted = await askMtWithApprovals(`mt-attached-act targetTab=t${mtBId}`, 2);
+  const actStepNamesTab = (await mtPanel.locator('.tool .what').allInnerTexts()).some((t) => t.includes('Beta Pricing') && t.includes('localhost'));
+  const attachedActed = mtB.url().includes('/tab-results.html?q=headphones') && (await mtB.locator('#term').innerText()) === 'headphones';
   check(
-    'attached tabs reject click and edit cleanly without showing an approval card or touching the background tab',
-    roClickOk && roEditOk && approvalsAfter === approvalsBefore && betaUntouched,
-    JSON.stringify({ roClickOk, roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
+    'typing and clicking act on the second-origin attached tab with destination approval details',
+    acted.ok && acted.asks.every((s) => s.includes('Beta Pricing tab') && s.includes('localhost')) && actStepNamesTab && attachedActed && mtA.url() === panelUrlBeforeAct,
+    JSON.stringify({ acted, actStepNamesTab, attachedActed, panelUrlBeforeAct, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
-  // 4b. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
+  // 4a. open_page with tab navigates only that attached tab.
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  const panelUrlBeforeOpen = mtA.url();
+  const openOk = await askMt(`mt-attached-open targetTab=t${mtBId}`, 'Opened Attached');
+  check(
+    'open_page with tab navigates the attached tab and leaves the panel tab alone',
+    openOk && mtB.url() === `${otherOrigin}/tab-opened.html` && mtA.url() === panelUrlBeforeOpen,
+    JSON.stringify({ openOk, panelUrlBeforeOpen, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
+  );
+
+  // 4b. Unsupported edit is refused before approval and neither tab changes.
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  const approvalsBefore = await mtPanel.locator('.approval').count();
+  const beforeEditUrls = [mtA.url(), mtB.url()];
+  const roEditOk = await askMt(`mt-readonly-edit targetTab=t${mtBId}`, 'cannot be used on an attached tab');
+  const approvalsAfter = await mtPanel.locator('.approval').count();
+  const betaUntouched = (await mtB.locator('h1').innerText()) === 'Beta Pricing' && mtA.url() === beforeEditUrls[0] && mtB.url() === beforeEditUrls[1];
+  check(
+    'attached tabs reject edit cleanly without showing an approval card or touching either tab',
+    roEditOk && approvalsAfter === approvalsBefore && betaUntouched,
+    JSON.stringify({ roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
+  );
+
+  // 4c. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
   const wrongSite = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: 'https://elsewhere.example' }, { frameId: 0 }), mtBId);
-  const rightSite = await sw.evaluate(([id, origin]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: origin }, { frameId: 0 }), [mtBId, fake.origin]);
+  const rightSite = await sw.evaluate(([id, origin]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: origin }, { frameId: 0 }), [mtBId, otherOrigin]);
   check(
     'an attached tab refuses a read when it is no longer on the site it was attached on',
     wrongSite?.ok === false && /no longer on the site/.test(wrongSite.error) && !JSON.stringify(wrongSite).includes('Beta Pricing') && rightSite?.ok === true,
@@ -1653,8 +1695,7 @@ try {
   );
 
   // 5. Cross-site navigation auto-detaches the tab, removes its chip, and posts the quiet detach note.
-  const otherOrigin = fake.origin.replace('127.0.0.1', 'localhost');
-  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  await mtB.goto(`${fake.origin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
   const autoDetached = !!(await until(
     async () =>
       (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 &&

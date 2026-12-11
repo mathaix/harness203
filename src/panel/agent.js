@@ -9,7 +9,7 @@ import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
+import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, navigateTab, page, resolveTabTarget, thenSettle } from './tab.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
 import { traceResult, traceStep } from './traces.js';
@@ -42,7 +42,7 @@ function buildTools() {
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
-  tools.push(...browserTools({ openPage, goBack, look: lookAtPage }).filter((t) => t.name !== 'look' || canLook));
+  tools.push(...browserTools({ openPage, goBack, look: lookAtPage, multiTab: state.attachedTabs.size > 0 }).filter((t) => t.name !== 'look' || canLook));
   const realInput = isSiteRealInputEnabled(state.tab?.url);
   const watching = isWatchingTab(state.tab?.id);
   tools.push(
@@ -123,8 +123,9 @@ export function onAgentEvent(ev) {
 
 // The model's open_page tool. Another website is only opened with the user's say-so,
 // because an address can carry information away with it.
-async function openPage({ url }) {
-  const tab = await currentTab();
+async function openPage({ url, tab: tabRef }) {
+  const target = await resolveTabTarget('open_page', tabRef);
+  const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
   let to;
   try {
@@ -133,10 +134,11 @@ async function openPage({ url }) {
     throw new Error(`"${url}" is not a web address. Give a full address such as https://example.com/page.`);
   }
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
-  if (siteOf(to.href) !== siteOf(tab.url)) await approve({ kind: 'open', url: to.href });
-  await chrome.tabs.update(tab.id, { url: to.href });
-  const now = await landed();
-  return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}` };
+  const changesSite = siteOf(to.href) !== siteOf(tab.url);
+  if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) });
+  const now = await navigateTab(tab.id, to.href, target.attached && changesSite);
+  const label = target.attached ? ` in your ${hostOf(now?.url || target.entry.origin)} tab` : '';
+  return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}${label}` };
 }
 
 // The model's remember tool. A note for one site is saved straight away: it can

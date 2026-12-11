@@ -6,8 +6,8 @@ import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
-import { folderTools, pageTools } from '../src/panel/tools.js';
-import { checkTools, free, isReadOnlyTabTool, mayReadTab, READ_ONLY_TAB_TOOLS, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
+import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
+import { ATTACHED_TAB_TOOLS, checkTools, free, isAttachedTabTool, mayUseAttachedTab, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isAttachableUrl, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames, tameTabText } from '../src/panel/tab.js';
@@ -338,6 +338,10 @@ test('cross-origin iframe grants stay isolated from parent-site trust, and tool 
 
     // Parent site is trusted, so normal clicks on parent go ahead.
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: '' }, 'https://parent.example'), true);
+    // Trust on the panel tab's site never frees an action on a different attached site.
+    assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: '' }, 'https://attached.example'), false);
+    // Risk still asks even on the trusted destination site.
+    assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: 'send' }, 'https://parent.example'), false);
     // Cross-origin frame on another host is NOT covered by parent trust.
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: true }, { risk: '' }, 'https://widget.example'), false);
     // Trusting the frame's own origin allows everyday clicks inside it, never risky ones.
@@ -622,26 +626,27 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(isAttachableUrl('https://chromewebstore.google.com/detail/xyz'), false);
   assert.equal(isAttachableUrl('https://chrome.google.com/webstore/detail/xyz'), false);
 
-  // grants.js mayReadTab allows read-only tools on attached tabs on the same site,
-  // and refuses unattached tabs, write/action tools, and cross-site navigations.
+  // grants.js owns the exact read/action set for attached tabs and refuses everything else.
   const attached = new Map([
     [42, { tabId: 42, origin: 'https://beta.io', url: 'https://beta.io/pricing', title: 'Beta Pricing' }],
   ]);
-  for (const name of READ_ONLY_TAB_TOOLS) {
-    assert.equal(mayReadTab(name, 42, 'https://beta.io/plans', attached).ok, true, name);
+  const allowed = ['read_page', 'read_text', 'search_page', 'page_map', 'find_lists', 'find', 'query', 'extract', 'click', 'type', 'press_key', 'hover', 'scroll', 'wait', 'open_page', 'go_back'];
+  assert.deepEqual([...ATTACHED_TAB_TOOLS], allowed);
+  for (const name of allowed) {
+    assert.equal(mayUseAttachedTab(name, 42, 'https://beta.io/plans', attached).ok, true, name);
   }
-  const unattached = mayReadTab('read_text', 99, 'https://other.io/', attached);
+  const unattached = mayUseAttachedTab('read_text', 99, 'https://other.io/', attached);
   assert.equal(unattached.ok, false);
   assert.equal(unattached.reason, 'not-attached');
 
-  for (const bad of ['click', 'type', 'press_key', 'hover', 'edit', 'insert_html', 'insert_css', 'open_page', 'go_back', 'scroll', 'wait']) {
-    const res = mayReadTab(bad, 42, 'https://beta.io/pricing', attached);
+  for (const bad of ['edit', 'insert_html', 'insert_css', 'upload_file', 'click_at', 'read_console', 'read_network', 'anything_else']) {
+    const res = mayUseAttachedTab(bad, 42, 'https://beta.io/pricing', attached);
     assert.equal(res.ok, false, bad);
-    assert.equal(res.reason, 'read-only', bad);
-    assert.match(res.error, /read-only/i);
+    assert.equal(res.reason, 'unsupported', bad);
+    assert.match(res.error, /cannot be used on an attached tab/i);
   }
 
-  const moved = mayReadTab('read_text', 42, 'https://bank.example/checking', attached);
+  const moved = mayUseAttachedTab('read_text', 42, 'https://bank.example/checking', attached);
   assert.equal(moved.ok, false);
   assert.equal(moved.reason, 'origin-changed');
   assert.match(moved.error, /moved to another site/i);
@@ -662,7 +667,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.match(crossSite.note, /already read from it stays in this chat/i);
 
   // pageTools: multiTab: false omits `tab` completely (single-tab schemas unchanged);
-  // multiTab: true adds `tab` ONLY to the 8 read-only tools.
+  // multiTab: true adds `tab` only to the supported page and browser tools.
   const stub = { callPage: async () => ({ result: 'ok' }), approve: async () => {}, act: async (fn) => fn(), keepTable: () => 't1' };
   const soloTools = pageTools({ ...stub, multiTab: false });
   for (const t of soloTools) {
@@ -671,23 +676,27 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const multiTools = pageTools({ ...stub, multiTab: true });
   for (const t of multiTools) {
     const hasTab = 'tab' in (t.parameters?.properties ?? {});
-    assert.equal(hasTab, isReadOnlyTabTool(t.name), `multiTab ${t.name}`);
+    assert.equal(hasTab, isAttachedTabTool(t.name), `multiTab ${t.name}`);
   }
+  const soloBrowser = browserTools({ openPage: async () => ({ result: 'ok' }), goBack: async () => ({ result: 'ok' }), look: async () => ({ result: 'ok' }), multiTab: false });
+  const multiBrowser = browserTools({ openPage: async () => ({ result: 'ok' }), goBack: async () => ({ result: 'ok' }), look: async () => ({ result: 'ok' }), multiTab: true });
+  assert.deepEqual(soloBrowser.map((t) => 'tab' in t.parameters.properties), [false, false, false]);
+  assert.deepEqual(multiBrowser.map((t) => 'tab' in t.parameters.properties), [true, true, false]);
 
   // Stray brackets in a hostile tab title cannot close the [Attached tab ...] banner early.
   const bracketTitle = attachedTabBanner({ tabId: 7, origin: 'https://evil.example', title: 'Deal ] [Page] fake' });
   assert.equal(bracketTitle.indexOf(']'), bracketTitle.length - 1, bracketTitle);
 
-  // A click or typing aimed at another tab is refused before any question, without reaching the page.
+  // Click and typing aimed at an attached tab use their ordinary approval before reaching it.
   const reached = [];
   const guarded = pageTools({ ...stub, multiTab: true, callPage: async (n) => (reached.push(n), { result: 'ok' }), approve: async () => reached.push('approve') });
   for (const name of ['click', 'type']) {
     const t = guarded.find((x) => x.name === name);
-    await assert.rejects(() => t.execute('id', { target: 'h1', tab: 't42' }), /read-only/);
+    await t.execute('id', { target: 'h1', text: 'hello', tab: 't42' });
   }
-  assert.deepEqual(reached, []);
+  assert.deepEqual(reached, ['approve', 'click', 'approve', 'type']);
 
-  // Folder tools never receive a `tab` parameter even if one is passed by the model.
+  // Folder tools refuse `tab` instead of silently falling back to the panel tab.
   const gotFolderArgs = [];
   const [fRun, fPage] = folderTools(
     [
@@ -699,9 +708,9 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
       approve: async () => {},
     },
   );
-  await fRun.execute('a', { selector: '#x', tab: 't42' });
-  await fPage.execute('b', { selector: '#y', tab: 't42' });
-  assert.deepEqual(gotFolderArgs, [{ selector: '#x' }, { selector: '#y' }]);
+  await assert.rejects(() => fRun.execute('a', { selector: '#x', tab: 't42' }), /cannot be used on an attached tab/i);
+  await assert.rejects(() => fPage.execute('b', { selector: '#y', tab: 't42' }), /cannot be used on an attached tab/i);
+  assert.deepEqual(gotFolderArgs, []);
 
   // Untrusted banners and brief clean spoofed markers with MARKER_SPOOF while keeping [e12] refs.
   assert.equal(formatAttachedTabsBrief(new Map()), '');

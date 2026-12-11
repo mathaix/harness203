@@ -1,6 +1,6 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
-import { isReadOnlyTabTool } from './grants.js';
+import { isAttachedTabTool } from './grants.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
 
@@ -22,19 +22,15 @@ function tool(name, label, description, properties, required, run) {
 }
 const TARGET = { type: 'string', description: 'An element reference such as e12 (or f42:e12 for an embedded frame), or a CSS selector (first match is used).' };
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
-const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to read from that tab instead of the active tab.' };
+const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to use that tab instead of the active tab.' };
 
 export function pageTools({ callPage, approve, act, keepTable, multiTab = false }) {
   const make = (name, label, description, properties, required, gated) => {
-    const props = multiTab && isReadOnlyTabTool(name) ? { ...properties, tab: TAB } : properties;
+    const props = multiTab && isAttachedTabTool(name) ? { ...properties, tab: TAB } : properties;
     return tool(name, label, description, props, required, async (params) => {
-      const hasExplicitTab = params && params.tab !== undefined && params.tab !== null && String(params.tab).trim() !== '';
-      // Gated tools act, and attached tabs are read-only: aimed at another tab, refuse here,
-      // before any question and without reaching the page.
-      if (gated && hasExplicitTab) throw new Error('Attached tabs are read-only. Switch to that tab to click, type, or edit it.');
       if (gated) await approve({ kind: 'act', tool: name, params });
       // Clicks and typing make the page react, so they are followed by a pause for it to settle.
-      let res = gated && act ? await act(() => callPage(name, params)) : await callPage(name, params);
+      let res = gated && act ? await act(() => callPage(name, params), params?.tab) : await callPage(name, params);
       // The page script makes no change that would load from another website until the user
       // has allowed that website. It names them; they are sent back only once allowed.
       if (res.outside?.length) {
@@ -256,10 +252,9 @@ export function pageTools({ callPage, approve, act, keepTable, multiTab = false 
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
 export function folderTools(entries, { callPage, approve, has = {}, live = () => ({}) }) {
-  const stripTab = (args) => {
+  const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
-    const { tab: _ignored, ...rest } = args;
-    return rest;
+    throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
   };
   return entries
     .filter(({ manifest: m }) => !m.applies || has[m.applies])
@@ -267,7 +262,7 @@ export function folderTools(entries, { callPage, approve, has = {}, live = () =>
       const sdk = () => {
         const { cdp = null, site = '', topOrigin = '' } = live();
         return {
-        page: (args) => callPage(m.name, stripTab(args)),
+        page: (args) => callPage(m.name, withoutTab(args)),
         // The tool writes its own question. Nothing switches this question off; only presentation
         // hints (risk warning and page outline) may be passed, never a different approval kind.
         approve: (ask, opts) => {
@@ -285,22 +280,22 @@ export function folderTools(entries, { callPage, approve, has = {}, live = () =>
         topOrigin,
         };
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(stripTab(params), sdk()) : (params) => callPage(m.name, stripTab(params)));
+      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(withoutTab(params), sdk()) : (params) => callPage(m.name, withoutTab(params)));
     });
 }
 
 // Tools carried out by the panel on the tab itself: going to another page, and back.
-export function browserTools({ openPage, goBack, look }) {
+export function browserTools({ openPage, goBack, look, multiTab = false }) {
   return [
     tool(
       'open_page',
       'Open a page',
       'Go to a web address in the current tab. Use it when the user asks for a page, or a task starts somewhere else. Going to a different website asks the user first. Afterwards, read the page before doing anything on it.',
-      { url: { type: 'string', description: 'The address to open, such as https://example.com/orders. An address relative to the current page also works.' } },
+      { url: { type: 'string', description: 'The address to open, such as https://example.com/orders. An address relative to the current page also works.' }, ...(multiTab ? { tab: TAB } : {}) },
       ['url'],
       openPage,
     ),
-    tool('go_back', 'Go back', 'Go back to the previous page in this tab, like the browser back button.', {}, [], goBack),
+    tool('go_back', 'Go back', 'Go back to the previous page in this tab, like the browser back button.', multiTab ? { tab: TAB } : {}, [], goBack),
     tool(
       'look',
       'Look at the page',

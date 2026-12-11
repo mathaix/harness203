@@ -326,6 +326,17 @@ export function startFakeServer() {
       if (step === 0) return call('click', { target: '#beta-btn', tab: tid });
       return { text: `Done: readonly-click -> ${lastResult}` };
     }
+    if (user.includes('mt-attached-act')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('type', { target: '#beta-search', text: 'headphones', tab: tid });
+      if (step === 1) return call('click', { target: '#beta-btn', tab: tid });
+      return { text: `Done: attached-act -> ${lastResult}` };
+    }
+    if (user.includes('mt-attached-open')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('open_page', { url: '/tab-opened.html', tab: tid });
+      return { text: `Done: attached-open -> ${lastResult}` };
+    }
     if (user.includes('mt-readonly-edit')) {
       const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
       if (step === 0) return call('edit', { target: 'h1', op: 'set_text', value: 'HACKED', tab: tid });
@@ -410,8 +421,17 @@ export function startFakeServer() {
       return res.end(`<!doctype html><html><head><title>Beta Pricing</title></head><body>
         <h1>Beta Pricing</h1>
         <p>Beta Team plan is $24 per seat with Google SSO.</p>
-        <button id="beta-btn" type="button" onclick="document.body.dataset.clicked='yes'">Beta Buy</button>
+        <label>Search <input id="beta-search" type="search"></label>
+        <button id="beta-btn" type="button" onclick="location.href='/tab-results.html?q='+encodeURIComponent(document.querySelector('#beta-search').value)">Search</button>
       </body></html>`);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-results.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html><head><title>Beta Results</title></head><body><h1>Search results</h1><p id="term"></p><script>document.querySelector("#term").textContent=new URL(location.href).searchParams.get("q")</script></body></html>');
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-opened.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html><head><title>Opened Attached</title></head><body><h1>Opened in attached tab</h1></body></html>');
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-secret.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

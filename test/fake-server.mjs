@@ -38,7 +38,7 @@ export function startFakeServer() {
     const rz = plain(msgs[lastUser]).match(/\brz-(click|type|key|insert)(?: ([^\s\"\\]+))?/);
     if (rz) {
       const [, what, target] = rz;
-      if (step > 0) return { text: 'Done: rz.' };
+      if (step > 0) return { text: `Done: rz. ${flat(msgs.filter((m) => m.role === 'tool').at(-1) ?? {})}` };
       if (what === 'click') return call('click', { target });
       if (what === 'type') return call('type', { target, text: 'hello there' });
       if (what === 'key') return call('press_key', { key: 'ArrowDown' });

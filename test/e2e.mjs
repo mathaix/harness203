@@ -1383,7 +1383,7 @@ try {
   // ── history: listed, searched, downloaded, cleared ──
   await panel.click('#nav-history');
   const total = (await history()).length;
-  check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === 'look at it' && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
+  check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === unsafeTracePrompt && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
   check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on ${askedOn.size} pages` && askedOn.size >= 5, `${await panel.locator('#history-count').innerText()}; asked on ${[...askedOn].join(' ')}`);
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
@@ -2229,6 +2229,7 @@ try {
     // Sends one scripted request, leaves any approval card open for `hold` ms, then presses Allow. Says whether a card appeared and what failed.
     const ask = async (prompt, hold = 0) => {
       const card = '.approval:not(.allowed):not(.denied)';
+      askedOn.add(`${origin}/${file}`);
       const failedBefore = await pane.locator('.tool.failed').count();
       const before = await pane.locator('.msg.assistant').count();
       await pane.fill('#input', prompt);
@@ -2242,12 +2243,14 @@ try {
       }
       await until(async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy'))), 15000);
       const failed = (await pane.locator('.tool.failed').count()) > failedBefore ? await pane.locator('.tool.failed').last().innerText() : '';
-      return { asked, cardText, failed: failed.replace(/\s+/g, ' ').trim() };
+      const reply = await pane.locator('.msg.assistant').last().innerText();
+      return { asked, cardText, reply, failed: failed.replace(/\s+/g, ' ').trim() };
     };
     return { page, pane, act, ask };
   };
 
   await rzSettings(false);
+  const RZ_REFUSED = 'The page changed after you were asked, so nothing was done. Read the page again.';
   const rz = await open(rzOrigin, 'realistic.html');
   const rzGet = (expr) => rz.page.evaluate(expr);
   check('the realistic page is open on a page that is not a secure context, as most plain http sites are', (await rzGet(() => isSecureContext)) === false && !!(await until(async () => (await rzGet(() => document.querySelector('#clock').textContent)) !== '')));
@@ -2280,20 +2283,18 @@ try {
   // Counted only for a button still on the page; a click on one the page threw away is counted apart.
   check('a click on a button the page keeps redrawing lands on the live button exactly once, never on a thrown-away one', again.asked && againClicks.again === 1 && againClicks.detached === 0, JSON.stringify({ again, againClicks }));
   const resend = await rz.ask('rz-click #resend', 1500);
-  // The click lands even though the button's words changed after the question. On main nothing stops a page from
-  // relabelling a control between the question and Allow. This check records that; it does not endorse it.
+  // Accepted cost of the approval binding: a button whose own words change (a countdown) after the question is no longer
+  // the control that was asked about, so Allow is refused and nothing is clicked. The user asks again.
   const resendCard = resend.cardText;
-  check('a click on a button whose own label counts down lands once (recorded: a relabel after the question does not stop it)', resend.asked && !resend.failed && /Resend in 0:\d\d/.test(resendCard) && (await rzGet(() => window.__clicks.resend)) === 1, JSON.stringify({ resend, resendCard: resendCard.slice(0, 200), clicks: await rzGet(() => window.__clicks.resend) }));
+  check('a click on a button whose own label counts down is refused after Allow (accepted cost of the approval binding)', resend.asked && /Resend in 0:\d\d/.test(resendCard) && resend.reply.includes(RZ_REFUSED) && (await rzGet(() => window.__clicks.resend || 0)) === 0, JSON.stringify({ resend, resendCard: resendCard.slice(0, 200), clicks: await rzGet(() => window.__clicks.resend) }));
   // The dangerous shape: asked about "Cancel", relabelled "Buy now" on the same element while the card is open, then Allow.
-  // Same record, same comment: nothing stops it today (recorded: lands). This notes it for the owner and does not endorse it.
-  // If a change makes the click refused, this check should fail and be rewritten on purpose.
+  // The approval binding closes this: the label is part of what Allow was given for, so the click is refused.
   const swapPromise = (async () => { await sleep(500); await rzGet(() => (document.getElementById('swap').textContent = 'Buy now')); })();
   const swap = await rz.ask('rz-click #swap', 1500);
   await swapPromise;
-  const swapLands = (await rzGet(() => window.__clicks.swap)) === 1;
+  const swapClicks = (await rzGet(() => window.__clicks.swap)) || 0;
   const swapCard = swap.cardText;
-  console.log(`  recorded: a click on a control relabelled from "Cancel" to "Buy now" after the question ${swapLands ? 'lands' : 'is refused'}; card said: ${swapCard.replace(/\s+/g, ' ').slice(0, 160)}`);
-  check('a control asked about as Cancel and relabelled Buy now while the card is open (recorded: lands)', swap.asked && /Cancel/.test(swapCard) && swapLands && (await rzGet(() => document.getElementById('swap').textContent)) === 'Buy now', JSON.stringify({ swap, swapLands, swapCard: swapCard.slice(0, 200) }));
+  check('a control asked about as Cancel and relabelled Buy now while the card is open is refused after Allow', swap.asked && /Cancel/.test(swapCard) && swapClicks === 0 && swap.reply.includes(RZ_REFUSED) && (await rzGet(() => document.getElementById('swap').textContent)) === 'Buy now', JSON.stringify({ swap, swapClicks, swapCard: swapCard.slice(0, 200) }));
 
   // Real mouse and keyboard on the same site.
   await rzSettings(true);

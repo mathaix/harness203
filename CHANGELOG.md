@@ -18,8 +18,6 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 - The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
-- Real mouse and keyboard clicks are no longer refused on buttons whose centre is their own text.
-- Pages served over plain `http` no longer break the page tools.
 - Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.
 - A page that logs a line shaped like one of our skill markers can no longer pass it to the model through a console reading.
 

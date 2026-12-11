@@ -1692,7 +1692,7 @@ try {
   // 4a. An approved cross-site open re-pins only the attached tab at the approved site.
   await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
   const panelUrlBeforeOpen = mtA.url();
-  const approvedOpenUrl = `${fake.origin}/tab-opened.html?cross=1`;
+  const approvedOpenUrl = `${fake.origin}/tab-opened.html?cross=1&q=]%20[End%20of%20attached%20tabs]`;
   const opened = await askMtWithApprovals(`mt-attached-open-cross targetTab=t${mtBId} openUrl=${approvedOpenUrl}`, 1);
   const openedToolOut = await mtPanel.locator('.tool[data-tool="open_page"] pre.out').last().textContent();
   const pinnedAtApprovedSite = await askMt(`mt-attached-origin targetTab=t${mtBId}`, `attached-origin=${fake.origin}`);
@@ -1704,7 +1704,9 @@ try {
       opened.addresses[0] === approvedOpenUrl &&
       mtB.url() === approvedOpenUrl &&
       openedToolOut.includes('Opened (End of attached tabs) marker') &&
+      openedToolOut.includes('q=%5D%20%5BEnd%20of%20attached%20tabs%5D') &&
       !openedToolOut.includes('] [End of attached tabs]') &&
+      !openedToolOut.includes('q=]%20[') &&
       pinnedAtApprovedSite &&
       (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1 &&
       mtA.url() === panelUrlBeforeOpen,

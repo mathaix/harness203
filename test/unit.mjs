@@ -572,6 +572,15 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
   );
   await wrapped.execute('id1', {});
   assert.deepEqual(seen, [{ risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', kind: 'tool', ask: 'Allow demo?' }]);
+
+  // A tool sees where the tab is when it runs, not where it was when the tools were built.
+  let now = { cdp: {}, site: 'a.example', topOrigin: 'https://a.example' };
+  const sawSites = [];
+  const [liveTool] = folderTools([{ manifest: { name: 'where', label: 'Where', description: 'Where.' }, run: async (_p, sdk) => (sawSites.push([sdk.site, !!sdk.cdp]), { result: 'ok', summary: 'ok' }) }], { callPage: async () => ({}), approve: async () => {}, live: () => now });
+  await liveTool.execute('id2', {});
+  now = { cdp: null, site: 'b.example', topOrigin: 'https://b.example' };
+  await liveTool.execute('id3', {});
+  assert.deepEqual(sawSites, [['a.example', true], ['b.example', false]]);
 });
 
 test('reading console or network never attaches or starts recording on a tab that is not being watched', async () => {

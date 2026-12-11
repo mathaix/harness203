@@ -50,9 +50,11 @@ function buildTools() {
       callPage: (name, args) => callPageTool(name, args),
       approve,
       has: { ...state.pageHas, realInput, watching },
-      cdp: realInput || watching ? cdpSdk() : null,
-      site: hostOf(state.tab?.url),
-      topOrigin: siteOf(state.tab?.url),
+      live: () => {
+        const url = state.tab?.url;
+        const on = isSiteRealInputEnabled(url) || isWatchingTab(state.tab?.id);
+        return { cdp: on ? cdpSdk() : null, site: hostOf(url), topOrigin: siteOf(url) };
+      },
     }),
   );
   tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));

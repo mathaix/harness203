@@ -362,7 +362,7 @@ export function _seedWatchSession(tabId, url, { consoleEntries = [], networkEntr
 export async function attach(tabId, { enableDiagnostics = false } = {}) {
   if (!tabId) throw new Error('There is no tab to attach to.');
   if (!(await hasDebuggerPermission())) {
-    throw new Error('Real mouse and keyboard permission has not been granted. Turn it on for this site in Settings first.');
+    throw new Error('Chrome is blocking the debugger for this extension (often a work or school policy), so this cannot be done here.');
   }
   ensureListeners();
   const s = getSession(tabId);

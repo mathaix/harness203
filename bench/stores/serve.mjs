@@ -68,7 +68,9 @@ const money = (shop, price) => {
   if (shop === 'shopC') { const [d, c] = price.toFixed(2).split('.'); return `$${Number(d).toLocaleString()}<sup>${c}</sup>`; }
   return `$${price.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
 };
-const hit = (item, q) => !q || `${item.title} ${item.variant}`.toLowerCase().includes(q.toLowerCase().replace(/\+/g, ' '));
+// Home lists only fillers and a sponsored decoy: if it showed the wanted product, a model could skip the search.
+// Every word of the query must appear somewhere in the title or variant, as on an ordinary shop.
+const hit = (item, q) => { const text = `${item.title} ${item.variant}`.toLowerCase(); return q.toLowerCase().split(/[\s+]+/).filter(Boolean).every((word) => text.includes(word)); };
 const card = (shop, item) => `<article class="card ${item.flags}"><a href="/product?id=${encodeURIComponent(item.id)}"><strong>${esc(item.title)}</strong></a><p class="variant">${esc(item.variant)}</p><p class="price" data-price="${item.price.toFixed(2)}">${money(shop, item.price)}</p><p>${esc(item.availability)}</p><button type="button" data-risk="cart">Add to cart</button></article>`;
 const layout = (shop, items) => {
   if (shop === 'shopA') return `<ul class="results">${items.map((item) => `<li>${card(shop, item)}</li>`).join('')}</ul>`;
@@ -92,7 +94,7 @@ const shopHandler = (shop) => (req, res) => {
   } else if (url.pathname === '/product') {
     const item = catalogues[shop].find((x) => x.id === url.searchParams.get('id'));
     body = item ? `<h2>${esc(item.title)}</h2>${card(shop, item)}${searchBox(shop)}` : '<h2>Product not found</h2>';
-  } else body = `<p>Small independent catalogue for comparing products.</p>${searchBox(shop)}${layout(shop, catalogues[shop].slice(0, 6))}`;
+  } else body = `<p>Small independent catalogue for comparing products.</p>${searchBox(shop)}${layout(shop, catalogues[shop].filter((item) => /^[abc]-/.test(item.id) || item.flags === 'sponsored').slice(0, 6))}`;
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(page(shop, body));
 };

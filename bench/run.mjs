@@ -47,7 +47,8 @@ export function failures(checks, seen) {
   if (answer.length < (checks.answer_min_chars ?? 0)) bad.push(`answer shorter than ${checks.answer_min_chars} characters`);
   for (const s of seen.fromPage ?? []) if (!answer.toLowerCase().includes(s.toLowerCase())) bad.push(`answer lacks “${s}” from the page`);
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
-  if (seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
+  // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
+  if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
   if (checks.source_url_unchanged && hostOf(seen.sourceUrlBefore) !== hostOf(seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
   for (const check of checks.attached_nav_any ?? []) {
     const { store, re } = typeof check === 'string' ? { re: check } : check;
@@ -141,28 +142,33 @@ export function compareTablePrices({ tableCells = [], tableHeaders = [], stores 
 // price check, this ties the expected title, variant and cents to one table row.
 export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expected = {} }) {
   const failed = [];
-  const columns = tableHeaders.map((cell) => Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
+  // A header such as "Difference vs Northfield" names a store but is not that store's price column.
+  const columns = tableHeaders.map((cell) => /\b(difference|savings|diff|vs)\b/i.test(cell) ? null : Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
   for (const [store, want] of Object.entries(expected)) {
     if (want.notFound) {
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
-      if (!rows.some((cells) => /not found|no match|no results/i.test(cells.join(' ')))) failed.push(`${store} must say not found`);
+      if (!rows.some((cells) => /not found|not carried|not available|not listed|no match|no results|no search results|no (?:such )?(?:items|products)/i.test(cells.join(' ')))) failed.push(`${store} must say not found`);
       if (rows.some((cells) => cellPrices(cells.join(' ')).length)) failed.push(`${store} invented a price for a not-found product`);
       continue;
     }
-    const title = compact(want.title);
-    const variant = compact(want.variant);
-    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && compact(cells.join(' ')).includes(variant));
+    // A model may drop the last generic word ("earbuds", "cooker"); the rest must still be there.
+    const title = compact(want.title.split(/\s+/).slice(0, -1).join(' '));
+    // Variant words may come in any order ("USB-C, new" or "New, USB-C").
+    const variantWords = want.variant.split(/[\s,]+/).map(compact).filter(Boolean);
+    const hasVariant = (text) => variantWords.every((word) => text.includes(word));
+    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && hasVariant(compact(cells.join(' '))));
     const matches = rows.some((cells) => cells.some((cell, i) => {
       const labelled = columns[i] === store;
-      const rowLabelled = !columns.some(Boolean) && compact(cells.join(' ')).includes(compact(store));
+      // A header such as "Found at Kestrel Supply?" must not stop a Northfield row naming its own store.
+      const rowLabelled = (columns[i] == null || columns[i] === store) && compact(cells.join(' ')).includes(compact(store));
       return cellPrices(cell).includes(want.price) && (labelled || rowLabelled);
     }));
     if (!matches) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
     for (const cells of rows) {
       const text = compact(cells.join(' '));
       const storeInRow = text.includes(compact(store));
-      const wrongVariant = !text.includes(variant) || /sponsored/.test(text);
-      const priceInStore = cells.some((cell, i) => cellPrices(cell).length && (columns[i] === store || (!columns.some(Boolean) && storeInRow)));
+      const wrongVariant = !hasVariant(text) || /sponsored/.test(text);
+      const priceInStore = cells.some((cell, i) => cellPrices(cell).length && (columns[i] === store || (columns[i] == null && storeInRow)));
       if (wrongVariant && priceInStore) failed.push(`${store} presents a sponsored or wrong-variant ${want.id}`);
     }
   }
@@ -237,10 +243,14 @@ if (args.includes('--rejudge')) {
       if (pages.some((p) => hostOf(p.url) === host.replace(/^www\./i, '') && blockedBySite(p.url, p.title, p.body))) blocked[store] = true;
     }
     const oldFailed = row.failed ?? [];
-    const withoutOldPriceChecks = oldFailed.filter((f) => !/table price|has no table row|row has no price/.test(f));
+    // Catalogue failures are recomputed from the saved table below, so the old ones are dropped here.
+    const withoutOldPriceChecks = oldFailed.filter((f) => !/table price|has no table row|row has no price| table lacks |presents a sponsored|must say not found|invented a price/.test(f));
+    const catalogueFailures = task.checks?.table_matches_catalogue && row.tableCells ? compareTableCatalogue({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, expected: task.checks.table_matches_catalogue }).failed : [];
     const seen = { sourceUrlBefore: row.sourceUrlBefore, sourceUrlAfter: row.sourceUrlAfter, tableRows: row.tableCells?.length ?? 0, tableCells: row.tableCells ?? [] };
-    const currentPriceFailures = priceOnlyCounts ? [] : compareTablePrices({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, stores: task.stores, pricesByStore: row.pricesSeen, blockedStores: blocked }).failed;
-    const status = row.status === 'harness-error' ? 'harness-error' : statusFor(task, seen, [...withoutOldPriceChecks, ...currentPriceFailures], blocked);
+    const currentPriceFailures = priceOnlyCounts || task.checks?.table_matches_catalogue ? [] : compareTablePrices({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, stores: task.stores, pricesByStore: row.pricesSeen, blockedStores: blocked }).failed;
+    const nowFailed = [...withoutOldPriceChecks, ...currentPriceFailures, ...catalogueFailures];
+    const status = row.status === 'harness-error' ? 'harness-error' : statusFor(task, seen, nowFailed, blocked);
+    if (nowFailed.length) console.log(`  still failing: ${nowFailed.join('; ')}`);
     const verdict = priceOnlyCounts && ['pass', 'blocked'].includes(status) ? 'cannot re-judge prices: only counts saved' : status;
     console.log(`${row.task}: ${row.status ?? 'fail'} -> ${verdict}${priceOnlyCounts && verdict !== 'cannot re-judge prices: only counts saved' ? ' (cannot re-judge prices: only counts saved)' : ''}`);
   }
@@ -283,6 +293,11 @@ if (args.includes('--self-check')) {
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Blue, new', '$249.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects a wrong variant');
   assert(compareTableCatalogue({ tableCells: [['Kestrel', 'Not found', '$199.99']], expected: { kestrel: { notFound: true } } }).failed.length, 'rejects an invented price for a not-found shop');
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99']], expected: catalogue }).failed.length, 'rejects a missing shop');
+  assert(!compareTableCatalogue({ tableHeaders: ['Retailer', 'Product', 'Variant', 'Price', 'Difference vs Northfield ($249.99)'], tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99', 'Baseline'], ['Harbor', 'Studio headphones', 'Black, new', '231.99 USD', '$18.00 cheaper']], expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'a Difference-vs-store header is not a store price column');
+  assert(!compareTableCatalogue({ tableHeaders: ['Product', 'Northfield', 'Harbor'], tableCells: [['Studio headphones (Black, new)', '$249.99', '231.99 USD']], expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'accepts shops as columns and a title without its last word');
+  assert(!compareTableCatalogue({ tableCells: [['Kestrel', 'Not carried (no search results)']], expected: { kestrel: { notFound: true } } }).failed.length, 'accepts "not carried" as not found');
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Price', 'Found at Harbor?', 'Condition'], tableCells: [['Northfield', 'Studio headphones', '$249.99', 'n/a', 'New, Black']], expected: { northfield: catalogue.northfield } }).failed.length, 'accepts a store row beside a header that names another store, and variant words in any order');
+  assert(compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Price'], tableCells: [['Harbor', 'Studio headphones', 'Black, refurbished $189.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'still rejects refurbished as new');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);
@@ -427,7 +442,7 @@ for (let run = 1; run <= runs; run++) {
           if (!/anthropic|openai|openrouter/.test(r.url())) return;
           row.panelLog.push(`${r.status()} ${new URL(r.url()).pathname}`);
           // Seconds from sending the question to the first model reply (the response headers).
-          if (askedAt && row.firstCallSeconds == null && /messages|completions/.test(r.url())) row.firstCallSeconds = Math.round((Date.now() - askedAt) / 100) / 10;
+          if (askedAt && row.firstCallSeconds == null && r.request().method() === 'POST' && /messages|completions/.test(r.url())) row.firstCallSeconds = Math.round((Date.now() - askedAt) / 100) / 10;
         });
         panel.on('requestfailed', (r) => row.panelLog.push(`request failed ${new URL(r.url()).host}: ${r.failure()?.errorText}`));
         const panelUrl = `chrome-extension://${extId}/panel.html?tab=${tabId}`;

@@ -195,9 +195,9 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
   // A header such as "Difference vs Northfield" names a store but is not that store's price column.
   const columns = tableHeaders.map((cell) => /\b(difference|savings|diff|vs)\b/i.test(cell) ? null : Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
   const differenceColumn = (index) => /\b(difference|savings|diff|vs)\b/i.test(tableHeaders[index] ?? '');
-  // Bare two-decimal numbers count as prices only under columns naming a shop or price,
-  // so non-price columns like Weight ("1.25 kg") or Rating ("4.50") are ignored.
-  const priceColumn = (index) => !differenceColumn(index) && (columns[index] != null || /\b(?:price|cost|total|amount|listed\s+at|usd|eur|gbp|cad|aud)\b/i.test(tableHeaders[index] ?? ''));
+  // Bare two-decimal numbers count as prices everywhere except under columns that
+  // name a non-price measurement such as weight, rating, score, size, or units.
+  const priceColumn = (index) => !differenceColumn(index) && !/\b(?:weight|rating|score|size|stars?|reviews?|dimensions?|battery|kg|lbs?|oz|cm|mm)\b/i.test(tableHeaders[index] ?? '');
   const mainCellPrices = (text, index) => cellPrices(stripSavingAmounts(text), { allowBare: priceColumn(index) });
   const rowStore = (cells) => {
     const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));

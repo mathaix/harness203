@@ -2605,6 +2605,136 @@
     ],
     "expect": "fail",
     "why": "A wrong price in the Price column still fails beside a Rating column."
+  },
+  {
+    "name": "review-wrong-bare-price-under-sale",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Sale"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A wrong bare price under a Sale column must fail."
+  },
+  {
+    "name": "review-not-found-bare-price-in-notes",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Kirkland paper towels",
+        "12 rolls, new",
+        "$22.99",
+        ""
+      ],
+      [
+        "Kestrel",
+        "Not found",
+        "",
+        "",
+        "19.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "An invented bare price under Notes for a not-found shop must fail."
+  },
+  {
+    "name": "review-not-found-headerless-bare-price",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [],
+    "rows": [
+      [
+        "Northfield",
+        "Kirkland paper towels",
+        "12 rolls, new",
+        "$22.99"
+      ],
+      [
+        "Kestrel",
+        "Not found",
+        "19.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "An invented bare price in a headerless table for a not-found shop must fail."
+  },
+  {
+    "name": "review-headerless-bare-prices",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A correct headerless table of bare two-decimal prices should pass."
+  },
+  {
+    "name": "review-now-header-bare-prices",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Now"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Bare two-decimal prices under a Now header should pass."
   }
 ]
 

@@ -1497,8 +1497,7 @@
     ],
     "expect": "pass",
     "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
-  }
-,
+  },
   {
     "name": "review-columns-not-found",
     "source": "review",
@@ -2855,6 +2854,65 @@
     ],
     "expect": "fail",
     "why": "A comparison note must not hide a wrong main price in the same cell."
+  },
+  {
+    "name": "review-note-save-a-total-of",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "You save a total of $18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Words between the saving word and its amount do not make the amount a price."
+  },
+  {
+    "name": "review-note-save-words-then-wrong-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Save today. Sale price $199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
   }
 ]
-

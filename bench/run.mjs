@@ -94,7 +94,9 @@ export function pricesFromText(text) {
 
 const NUM_GROUP = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
 const AMOUNT_PAT = `(?:\\$\\s*${NUM_GROUP}(?![\\d.])|(?<![\\d.])${NUM_GROUP}(?![\\d.%]))`;
-const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+of)?\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
+// Up to three plain words may sit between the saving word and its amount ("You save a total of $18.00").
+// Punctuation ends the reach, so a saving word in one sentence cannot excuse a price in the next.
+const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+[a-z]+){0,3}\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
 const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper|below|under|lower|higher|above)\\b`, 'gi');
 
 // Saving and comparison amounts are never the cell's main price and never excuse a wrong one.

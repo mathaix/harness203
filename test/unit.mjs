@@ -10,7 +10,7 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { ATTACHED_TAB_TOOLS, checkTools, free, isApprovedTabLanding, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
-import { attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isAttachableUrl, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames, tameTabText } from '../src/panel/tab.js';
+import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isAttachableUrl, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames, tameTabText } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
 import { buildSkill, MAX_SKILL_VERSIONS, parseSkill, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
 import { buildPayload, checkDestination, checkServerUrl } from '../src/panel/destinations.js';
@@ -664,6 +664,20 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://other.example/b'), false);
   assert.equal(isApprovedTabLanding('http://shop.example/a', 'https://shop.example/b'), false);
   assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://pay.shop.example/b'), false);
+
+  const landingEntry = { tabId: 7, origin: 'https://shop.example', url: 'https://shop.example/a', title: 'Shop' };
+  const landingTabs = new Map([[7, landingEntry]]);
+  const landingNotes = [];
+  assert.equal(attachedLandingMessage(7, landingEntry, 'https://shop.example/b', undefined, landingTabs, (ev) => landingNotes.push(ev)), '');
+  assert.equal(landingTabs.get(7), landingEntry);
+  assert.equal(attachedLandingMessage(7, landingEntry, 'https://other.example/private', undefined, landingTabs, (ev) => landingNotes.push(ev)), 'The tab went to a different site than the one approved, so it was detached.');
+  assert.equal(landingTabs.has(7), false);
+  assert.equal(landingNotes.length, 1);
+  assert.match(landingNotes[0].note, /moved to another site/i);
+  landingTabs.set(7, { ...landingEntry });
+  assert.equal(attachedLandingMessage(7, landingEntry, 'https://shop.example/c', undefined, landingTabs, (ev) => landingNotes.push(ev)), 'The tab went to a different site than the one approved, so it was detached.');
+  assert.equal(landingTabs.has(7), false);
+  assert.equal(landingNotes.length, 2);
 
   // Origin-change reconciliation keeps same-site updates and auto-detaches cross-site navigations.
   const sameSite = reconcileAttachedTabUpdate(42, { url: 'https://beta.io/enterprise', title: 'Beta Enterprise' }, attached);

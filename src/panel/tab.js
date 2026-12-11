@@ -2,7 +2,7 @@
 // waiting for it, moving it.
 import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, MARKER_SPOOF, verifyPointUnchanged } from './cdp.js';
 import { clip } from '../lib.js';
-import { detachTabMessage, isApprovedTabLanding, mayUseAttachedTab } from './grants.js';
+import { detachTabMessage, isApprovedTabLanding, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
 import { current, state } from './state.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
@@ -149,6 +149,19 @@ function notifyAttachedTabs(ev = { changed: true }) {
       fn(ev);
     } catch {}
   }
+}
+
+// Every attached navigation finishes here. Check the live entry and landed site directly,
+// detach if either changed, and reveal nothing about an unapproved landing to the model.
+export function attachedLandingMessage(tabId, attachment, landedUrl, allowedSite = attachment?.origin, attachedTabs = state.attachedTabs, notify = notifyAttachedTabs) {
+  if (!attachment) return '';
+  const live = attachedTabs?.get(tabId);
+  if (live === attachment && !!allowedSite && siteOf(landedUrl) === allowedSite) return '';
+  if (live) {
+    attachedTabs.delete(tabId);
+    notify({ changed: true, detached: true, entry: live, note: detachTabMessage(live.title) });
+  }
+  return UNAPPROVED_LANDING;
 }
 
 export function onAttachedTabsChange(fn) {
@@ -494,7 +507,8 @@ export async function callPageTool(name, params = {}, allow) {
     if (live?.url) verdict.entry.url = live.url;
     if (live?.title) verdict.entry.title = live.title;
     const { frameId, params: clean } = resolveFrameTarget(rawParams);
-    if (frameId) throw new Error('Embedded frames in attached tabs are not supported. Switch to that tab to use this tool.');
+    const attachedFrame = mayUseAttachedTabFrame(true, frameId);
+    if (!attachedFrame.ok) throw new Error(attachedFrame.error);
     // The page refuses if it is no longer on the attached site, closing the gap between the
     // check above and the read (including a fresh content script injected after a move).
     let res;
@@ -684,6 +698,8 @@ export async function goBack({ tab: tabRef } = {}) {
     throw new Error('There is no earlier page to go back to in this tab.');
   }
   const now = await landed(tab.id);
+  const detached = attachedLandingMessage(tab.id, target.attached ? target.entry : null, now?.url);
+  if (detached) return { result: detached, summary: 'Detached the tab after it moved to another site' };
   const label = target.attached ? ` in your ${hostOf(now?.url || target.entry.origin)} tab` : '';
   return { result: `Went back to “${now?.title || 'untitled'}” — ${now?.url ?? ''}. Read the page before doing anything on it.`, summary: `Went back to ${shortAddress(now?.url)}${label}` };
 }
@@ -695,41 +711,32 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
   if (repin) repinningTabs.add(tabId);
   let now;
   let detached = '';
+  let navigated = false;
   try {
     await chrome.tabs.update(tabId, { url });
+    navigated = true;
     now = await landed(tabId);
-    if (repin) {
-      if (state.attachedTabs.get(tabId) !== attachment) {
-        detached = ATTACHMENT_GONE;
-      } else if (now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
+    if (attachment) {
+      const allowedSite = repin ? siteOf(url) : attachment.origin;
+      detached = attachedLandingMessage(tabId, attachment, now?.url, allowedSite);
+      if (!detached && repin && now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
         attachment.origin = siteOf(now.url);
         attachment.url = now.url;
         attachment.title = now.title || hostOf(now.url);
         notifyAttachedTabs({ changed: true, repinned: true, entry: attachment });
-      } else {
-        if (state.attachedTabs.get(tabId) === attachment) {
-          state.attachedTabs.delete(tabId);
-          notifyAttachedTabs({ changed: true, detached: true, entry: attachment, note: detachTabMessage(attachment.title) });
-        }
-        detached = UNAPPROVED_LANDING;
       }
-    } else if (attachment && state.attachedTabs.get(tabId) !== attachment) {
-      detached = siteOf(now?.url) !== attachment.origin ? UNAPPROVED_LANDING : ATTACHMENT_GONE;
     }
   } finally {
     repinningTabs.delete(tabId);
     // Updates were held while the approved open settled. Reconcile once after reopening
     // the listener window so a move during that hold cannot leave an unapproved pin.
-    if (repin) {
+    if (repin && navigated) {
       const live = await chrome.tabs.get(tabId).catch(() => null);
-      const res = live
-        ? reconcileAttachedTabUpdate(tabId, { url: live.url, title: live.title }, state.attachedTabs)
-        : state.attachedTabs.delete(tabId)
-          ? { changed: true, removed: true, tabId }
-          : { changed: false };
-      if (res.changed) notifyAttachedTabs(res);
-      if (res.detached) detached ||= UNAPPROVED_LANDING;
-      if (state.attachedTabs.get(tabId) !== attachment) detached ||= ATTACHMENT_GONE;
+      detached ||= attachedLandingMessage(tabId, attachment, live?.url, siteOf(url));
+      if (!detached && live) {
+        attachment.url = live.url;
+        attachment.title = live.title || attachment.title;
+      }
     }
   }
   return { tab: now, detached };
@@ -789,6 +796,8 @@ export async function thenSettle(run, tabRef) {
   const before = target.tab;
   const res = await run();
   const tab = await landed(before?.id);
+  const detached = attachedLandingMessage(before?.id, target.attached ? target.entry : null, tab?.url);
+  if (detached) return { ...res, result: detached, summary: 'Detached the tab after it moved to another site' };
   if (!before?.url || !tab?.url || tab.url === before.url) return res;
   return { ...res, result: `${res.result} The page changed to “${tab.title || 'untitled'}” — ${tab.url}. References from before no longer apply: read the page again before the next step.` };
 }

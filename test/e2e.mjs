@@ -1658,10 +1658,17 @@ try {
   const acted = await askMtWithApprovals(`mt-attached-act targetTab=t${mtBId}`, 2);
   const actStepNamesTab = (await mtPanel.locator('.tool .what').allInnerTexts()).some((t) => t.includes('Beta Pricing') && t.includes('localhost'));
   const attachedActed = mtB.url().includes('/tab-results.html?q=headphones') && (await mtB.locator('#term').innerText()) === 'headphones';
+  const sameSiteClickOut = await mtPanel.locator('.tool[data-tool="click"] pre.out').last().textContent();
   check(
     'typing and clicking act on the second-origin attached tab with destination approval details',
-    acted.ok && acted.asks.every((s) => s.includes('Beta Pricing tab') && s.includes('localhost')) && actStepNamesTab && attachedActed && mtA.url() === panelUrlBeforeAct,
-    JSON.stringify({ acted, actStepNamesTab, attachedActed, panelUrlBeforeAct, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
+    acted.ok &&
+      acted.asks.every((s) => s.includes('Beta Pricing tab') && s.includes('localhost')) &&
+      actStepNamesTab &&
+      attachedActed &&
+      sameSiteClickOut.includes('Beta Results') &&
+      sameSiteClickOut.includes(`${otherOrigin}/tab-results.html?q=headphones`) &&
+      mtA.url() === panelUrlBeforeAct,
+    JSON.stringify({ acted, actStepNamesTab, attachedActed, sameSiteClickOut, panelUrlBeforeAct, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
   // 4a. An approved cross-site open re-pins only the attached tab at the approved site.
@@ -1742,6 +1749,48 @@ try {
     JSON.stringify({ redirected, redirectDetached, redirectToolOut, panelUrlBeforeRedirect, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
+  // 4d. Going back across origins detaches without reporting the unapproved history entry.
+  await mtB.goto(`${fake.origin}/tab-back-secret.html`, { waitUntil: 'domcontentloaded' });
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  await mtPanel.click('#tabinfo');
+  await until(async () => (await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).count()) === 1, 4000);
+  await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).click();
+  await mtPanel.keyboard.press('Escape');
+  const panelUrlBeforeBack = mtA.url();
+  const backCrossOk = await askMt(`mt-attached-back targetTab=t${mtBId}`, 'different site than the one approved');
+  const backCrossOut = await mtPanel.locator('.tool[data-tool="go_back"] pre.out').last().textContent();
+  check(
+    'go_back across origins detaches without exposing the landed title or address and leaves the panel tab alone',
+    backCrossOk &&
+      mtB.url() === `${fake.origin}/tab-back-secret.html` &&
+      (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 &&
+      !backCrossOut.includes('Back History Secret') &&
+      !backCrossOut.includes(`${fake.origin}/tab-back-secret.html`) &&
+      mtA.url() === panelUrlBeforeBack,
+    JSON.stringify({ backCrossOk, backCrossOut, attachedUrl: mtB.url(), panelUrlBeforeBack, panelUrlAfter: mtA.url() }),
+  );
+
+  // 4e. A normally approved click that crosses origins gets the same treatment.
+  await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  await mtPanel.click('#tabinfo');
+  await until(async () => (await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).count()) === 1, 4000);
+  await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).click();
+  await mtPanel.keyboard.press('Escape');
+  const panelUrlBeforeCrossClick = mtA.url();
+  const attachedCrossClicked = await askMtWithApprovals(`mt-attached-cross-click targetTab=t${mtBId}`, 1);
+  const crossClickOut = await mtPanel.locator('.tool[data-tool="click"] pre.out').last().textContent();
+  check(
+    'an approved attached-tab click across origins detaches without exposing the landed title or address',
+    attachedCrossClicked.ok &&
+      mtB.url() === `${fake.origin}/tab-cross-landed.html` &&
+      (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 &&
+      crossClickOut.includes('different site than the one approved') &&
+      !crossClickOut.includes('Cross Click Secret') &&
+      !crossClickOut.includes(`${fake.origin}/tab-cross-landed.html`) &&
+      mtA.url() === panelUrlBeforeCrossClick,
+    JSON.stringify({ attachedCrossClicked, crossClickOut, attachedUrl: mtB.url(), panelUrlBeforeCrossClick, panelUrlAfter: mtA.url() }),
+  );
+
   // Reattach the tab for the remaining eligibility and detach checks.
   await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
   await mtPanel.click('#tabinfo');
@@ -1749,7 +1798,7 @@ try {
   await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).click();
   await mtPanel.keyboard.press('Escape');
 
-  // 4d. Unsupported edit is refused before approval and neither tab changes.
+  // 4f. Unsupported edit is refused before approval and neither tab changes.
   const approvalsBefore = await mtPanel.locator('.approval').count();
   const beforeEditUrls = [mtA.url(), mtB.url()];
   const roEditOk = await askMt(`mt-readonly-edit targetTab=t${mtBId}`, 'cannot be used on an attached tab');
@@ -1761,7 +1810,7 @@ try {
     JSON.stringify({ roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
   );
 
-  // 4e. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
+  // 4g. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
   const wrongSite = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: 'https://elsewhere.example' }, { frameId: 0 }), mtBId);
   const rightSite = await sw.evaluate(([id, origin]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: origin }, { frameId: 0 }), [mtBId, otherOrigin]);
   check(

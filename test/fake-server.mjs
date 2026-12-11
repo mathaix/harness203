@@ -332,6 +332,16 @@ export function startFakeServer() {
       if (step === 1) return call('click', { target: '#beta-btn', tab: tid });
       return { text: `Done: attached-act -> ${lastResult}` };
     }
+    if (user.includes('mt-attached-back')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('go_back', { tab: tid });
+      return { text: `Done: attached-back -> ${lastResult}` };
+    }
+    if (user.includes('mt-attached-cross-click')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      if (step === 0) return call('click', { target: '#cross-link', tab: tid });
+      return { text: `Done: attached-cross-click -> ${lastResult}` };
+    }
     if (user.includes('mt-attached-open-cross')) {
       const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
       const url = user.match(/openUrl=([^\s"\\]+)/)?.[1] ?? '/tab-opened.html';
@@ -428,12 +438,14 @@ export function startFakeServer() {
       return res.end(fixture);
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-beta.html')) {
+      const port = server.address().port;
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(`<!doctype html><html><head><title>Beta Pricing</title></head><body>
         <h1>Beta Pricing</h1>
         <p>Beta Team plan is $24 per seat with Google SSO.</p>
         <label>Search <input id="beta-search" type="search"></label>
         <button id="beta-btn" type="button" onclick="location.href='/tab-results.html?q='+encodeURIComponent(document.querySelector('#beta-search').value)">Search</button>
+        <a id="cross-link" href="http://127.0.0.1:${port}/tab-cross-landed.html">Open another store</a>
       </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-results.html')) {
@@ -443,6 +455,14 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/tab-opened.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><html><head><title>Opened Attached</title></head><body><h1>Opened in attached tab</h1></body></html>');
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-back-secret.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html><head><title>Back History Secret</title></head><body><h1>Back history secret</h1></body></html>');
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-cross-landed.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html><head><title>Cross Click Secret</title></head><body><h1>Cross click secret</h1></body></html>');
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-redirect.html')) {
       res.writeHead(302, { location: `http://127.0.0.1:${server.address().port}/tab-redirected.html` });

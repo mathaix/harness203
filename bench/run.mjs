@@ -148,26 +148,27 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
     if (want.notFound) {
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
       if (!rows.some((cells) => /not found|not carried|not available|not listed|no match|no results|no search results|no (?:such )?(?:items|products)/i.test(cells.join(' ')))) failed.push(`${store} must say not found`);
-      if (rows.some((cells) => cellPrices(cells.join(' ')).length)) failed.push(`${store} invented a price for a not-found product`);
+      if (rows.some((cells) => cellPrices(cells.join(' ')).length) || tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && cellPrices(cell).length))) failed.push(`${store} invented a price for a not-found product`);
       continue;
     }
     // A model may drop the last generic word ("earbuds", "cooker"); the rest must still be there.
     const title = compact(want.title.split(/\s+/).slice(0, -1).join(' '));
     // Variant words may come in any order ("USB-C, new" or "New, USB-C").
-    const variantWords = want.variant.split(/[\s,]+/).map(compact).filter(Boolean);
-    const hasVariant = (text) => variantWords.every((word) => text.includes(word));
-    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && hasVariant(compact(cells.join(' '))));
+    const variantWords = want.variant.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const hasVariant = (text) => variantWords.every((word) => new RegExp(`\\b${word}\\b`, 'i').test(text));
+    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && hasVariant(cells.join(' ')));
     const matches = rows.some((cells) => cells.some((cell, i) => {
       const labelled = columns[i] === store;
       // A header such as "Found at Kestrel Supply?" must not stop a Northfield row naming its own store.
-      const rowLabelled = (columns[i] == null || columns[i] === store) && compact(cells.join(' ')).includes(compact(store));
+      const namedStores = Object.keys(expected).filter((name) => compact(cells.join(' ')).includes(compact(name)));
+      const rowLabelled = columns[i] == null && namedStores.length === 1 && namedStores[0] === store;
       return cellPrices(cell).includes(want.price) && (labelled || rowLabelled);
     }));
     if (!matches) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
     for (const cells of rows) {
       const text = compact(cells.join(' '));
       const storeInRow = text.includes(compact(store));
-      const wrongVariant = !hasVariant(text) || /sponsored/.test(text);
+      const wrongVariant = /sponsored/.test(text);
       const priceInStore = cells.some((cell, i) => cellPrices(cell).length && (columns[i] === store || (columns[i] == null && storeInRow)));
       if (wrongVariant && priceInStore) failed.push(`${store} presents a sponsored or wrong-variant ${want.id}`);
     }
@@ -298,6 +299,11 @@ if (args.includes('--self-check')) {
   assert(!compareTableCatalogue({ tableCells: [['Kestrel', 'Not carried (no search results)']], expected: { kestrel: { notFound: true } } }).failed.length, 'accepts "not carried" as not found');
   assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Price', 'Found at Harbor?', 'Condition'], tableCells: [['Northfield', 'Studio headphones', '$249.99', 'n/a', 'New, Black']], expected: { northfield: catalogue.northfield } }).failed.length, 'accepts a store row beside a header that names another store, and variant words in any order');
   assert(compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Price'], tableCells: [['Harbor', 'Studio headphones', 'Black, refurbished $189.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'still rejects refurbished as new');
+  const swappedWithNotes = [['Northfield', 'Studio headphones Black, new', '$231.99', '$18 more than Harbor'], ['Harbor', 'Studio headphones Black, new', '$249.99', 'cheaper than Northfield']];
+  assert(compareTableCatalogue({ tableCells: swappedWithNotes, expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'rejects swapped row prices when cross-reference notes name the other shop');
+  assert(compareTableCatalogue({ tableCells: [['Studio headphones Black, new', 'Northfield $231.99 / Harbor $249.99']], expected: { northfield: catalogue.northfield, harbor: catalogue.harbor } }).failed.length, 'rejects a two-shop cell with swapped prices without price columns');
+  assert(compareTableCatalogue({ tableCells: [['Harbor', 'Studio headphones', 'Black, renewed', '$231.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'does not treat renewed as new');
+  assert(compareTableCatalogue({ tableHeaders: ['Product', 'Kestrel'], tableCells: [['Kestrel', 'Not found'], ['Other product', '$19.99']], expected: { kestrel: { notFound: true } } }).failed.length, 'rejects a price in a not-found shop column');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);

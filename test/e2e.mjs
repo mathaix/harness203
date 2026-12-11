@@ -2490,8 +2490,8 @@ try {
   offAsks['#f-card'] = await fg.ask('rz-type #f-card');
   const fgClicks = await fgGet(() => window.__clicks);
   check(
-    'with asking switched off, buying, deleting and sending inside a page-written tag still ask first, made before or after our own interface',
-    Object.values(offAsks).every((a) => a.asked && !a.failed) && fgClicks.del === 1 && fgClicks.shadow === 1 && fgClicks.nested === 1 && fgClicks.late === 1,
+    'with asking switched off, buying, deleting and sending inside a page-written tag still ask first, made before or after our own interface (and every allowed click lands, the click at a point too, while its outline shows)',
+    Object.values(offAsks).every((a) => a.asked && !a.failed) && fgClicks.buy === 3 && fgClicks.del === 1 && fgClicks.shadow === 1 && fgClicks.nested === 1 && fgClicks.late === 1,
     JSON.stringify({ offAsks, fgClicks }),
   );
   await fgSettings(false);
@@ -2518,7 +2518,7 @@ try {
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
     'our own interface is left out of reading (also when the page moves it into its content), never named as covering a button, and not described at its point',
-    !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && veilPoint.label === '' && veilPoint.risk === '' &&
+    !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
       movedTo === 'late-row' && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
     JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedRow }),
   );
@@ -2556,6 +2556,20 @@ try {
   await fgGet(() => window.restyleHost(false));
   await fgMsg({ type: 'point' });
   check('a page that restyles our host cannot make it catch the pointer over a button', restyled.hitOk === true && restyledPoint.label === 'the button “Show more”', JSON.stringify({ restyled, restyledPoint }));
+  // A click at a point on our own interface is refused in plain words, with no question. The area box's veil covers the window.
+  await fgSettings(false);
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await ours(fg.page).wait('.veil');
+  const ownAtPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
+  const harmlessBefore = (await fgGet(() => window.__clicks)).harmless;
+  const ownAt = await fg.ask(`cdp-click-at-pay coords=${harmlessAt.x},${harmlessAt.y}`);
+  await fg.page.keyboard.press('Escape');
+  await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
+  check(
+    'a click at a point on our own interface is refused in plain words, without a question',
+    !ownAt.asked && ownAt.reply.includes('That point is on harness203’s own controls, not on the page. Nothing was done.') && !ownAtPoint.label && (await fgGet(() => window.__clicks)).harmless === harmlessBefore,
+    JSON.stringify({ ownAtPoint, ownAt }),
+  );
   await fg.pane.close();
   await fg.page.close();
 

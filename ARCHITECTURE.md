@@ -192,7 +192,7 @@ Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools
 | `video` | Says where the page's video is, or moves it. Offered only when a video is showing. In `tools/video` | No |
 | `save_images` | Saves pictures from the page to the Downloads folder, optionally resized or converted. In `tools/save-images` | Always |
 | `upload_file` | Opens Chrome's native file picker for an `<input type="file">` so the user chooses the file directly (model never names a path). Offered only on sites with real mouse & keyboard enabled. In `tools/upload-file` | Always |
-| `click_at` | Sends a real mouse click at viewport `(x, y)` coordinates. Offered only on sites with real mouse & keyboard enabled. In `tools/click-at` | Always |
+| `click_at` | Sends a real mouse click at viewport `(x, y)` coordinates. Offered only on sites with real mouse & keyboard enabled. A point on our own interface (such as the area box) is refused before any question, and again if it turns up there after Allow; outline marks ignore the pointer, so they never cause this. In `tools/click-at` | Always |
 | `read_console` | Reads redacted console messages recorded while watching this tab. Offered only while watching. In `tools/console` | Always |
 | `read_network` | Reads redacted network request metadata recorded while watching this tab (no cookies, auth headers, or bodies). Offered only while watching. In `tools/network` | Always |
 | `edit` | Sets text, HTML or an attribute on one element, or removes it | No |

@@ -7,7 +7,11 @@ import { state } from './state.js';
 import { siteOf } from './urls.js';
 
 const BLOCKED = 'Chrome is blocking the debugger for this extension (often a work or school policy), so watching did not start.';
-const STARTED = 'Watching this tab. Reproduce the problem, then ask what went wrong. Cookies, sign-in headers and secrets are left out. Chrome shows a “debugging” bar while this is on.';
+const STARTED = 'Watching this tab. Cookies, sign-in headers and secrets are left out. What you approve reading is sent to your model provider. Chrome shows a “debugging” bar while this is on. Reproduce the problem, then ask what went wrong while this is still on.';
+const WATCHING = 'Watching errors and network requests on this tab.';
+const STOPPED = 'Stopped watching and cleared what was recorded.';
+let shown = false;
+let busy = false;
 
 function setStatus(text, kind = '') {
   const status = $('watch-status');
@@ -48,19 +52,29 @@ export function renderWatch() {
     chip.hidden = !on;
     chip.textContent = counts.errors ? `Watching · ${plural(counts.errors, 'error')}` : 'Watching';
   }
-  if (on) setStatus(`Watching errors and network requests on this tab. ${plural(counts.errors, 'error')} and ${plural(counts.requests, 'request')} recorded.`, 'ok');
-  else setStatus('');
+  // The status is read aloud, so write it only when watching starts or stops; the count above changes freely.
+  if (on !== shown) {
+    shown = on;
+    setStatus(on ? WATCHING : '', on ? 'ok' : '');
+  }
 }
 
 export async function toggleWatch() {
   const tabId = state.tab?.id;
-  if (!tabId) return;
+  if (!tabId || busy) return;
+  busy = true;
+  try {
+    await toggle(tabId);
+  } finally {
+    busy = false;
+  }
+}
+
+async function toggle(tabId) {
   if (isWatchingTab(tabId)) {
-    const counts = watchCounts(tabId);
     await stopWatchingTab(tabId);
-    const text = `Stopped watching. ${plural(counts.errors, 'error')} and ${plural(counts.requests, 'request')} were recorded.`;
-    setStatus(text);
-    addNote(text);
+    setStatus(STOPPED);
+    addNote(STOPPED);
     return;
   }
   if (!siteOf(state.tab?.url)) return addNote('Watching works on web pages only, not on this page.');
@@ -71,7 +85,6 @@ export async function toggleWatch() {
       addNote(BLOCKED, 'error');
       return;
     }
-    setStatus('Watching errors and network requests on this tab. 0 errors and 0 requests recorded.', 'ok');
     addNote(STARTED);
   } catch (err) {
     const reason = String(err?.message || err);

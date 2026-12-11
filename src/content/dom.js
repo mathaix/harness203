@@ -303,9 +303,7 @@ const hasBreak = (p) => p === true || (Array.isArray(p) ? hasBreak(p[0]) || hasB
 // when both tag and layout are inline, or when display is contents; other elements and <br> start and end a word.
 // Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
-// `apart` ignores layout and splits at element edges, for riskOf: between two elements ("Buy" and "now" in a
-// span each), and where an element meets text unless letters meet there. A highlighted part of a word
-// ("<b>post</b>code" in a search suggestion) is one word and must stay one, or it would read as "post".
+// `apart` puts a space at every element edge, whatever the layout: see riskOf.
 function walkText(node, map, apart) {
   if (!node || node.nodeType !== 1) return '';
   if (isOwnUi(node) || SKIP.has(node.tagName)) {
@@ -329,10 +327,7 @@ function walkText(node, map, apart) {
     for (const c of kids(n)) {
       const [ct, cl, cr] = walk(c);
       if (ct) {
-        if (text) {
-          const gap = apart ? (trail && cl) || ((trail || cl) && !(/\p{L}$/u.test(text) && /^\p{L}/u.test(ct))) : hasBreak(trail) || hasBreak(cl);
-          text += gap ? ' ' + ct : ct;
-        }
+        if (text) text += hasBreak(trail) || hasBreak(cl) ? ' ' + ct : ct;
         else {
           text = ct;
           lead = joinProbe(lead, cl);
@@ -624,7 +619,9 @@ export function riskOf(el, { typing, press_enter, activates } = {}) {
   const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
   const text = norm(deepText(top));
   // The label as drawn can glue an action to what sits beside it ("Remove" and a count read "Remove2",
-  // two spans read "Buynow"), and the word would be missed. So also judge it with its elements apart.
+  // two spans read "Buynow"), and the word would be missed. So also judge it with every element apart.
+  // Known cost: a word with one part highlighted ("<b>post</b>code") is judged as "post" and gets a warning it
+  // does not need. An extra question is the safer mistake; see issue #27.
   const apart = norm(deepText(top, true));
   const words = `${text.length <= 60 ? text : ''} ${text.length <= 60 ? apart : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
   for (const [risk, pattern] of RISKS) if (pattern.test(words)) return risk;

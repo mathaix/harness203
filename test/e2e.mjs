@@ -2739,15 +2739,9 @@ try {
   // The label reads as it is drawn ("Remove2", "Buynow"), but the warning is judged with every element apart.
   const removeCard = await askDtCard('#remove-count-btn');
   const gluedCard = await askDtCard('#buy-glued-btn');
-  // A search suggestion highlights part of a word. The word is still one word: no warning, and the lasting yes is offered.
-  const postcodeCard = await askDtCard('#postcode-link');
-  const paypalCard = await askDtCard('#paypal-link');
-  const unsubCard = await askDtCard('#unsub-link');
-  check(
-    'a word with one part highlighted is judged as the whole word, not as the risky word inside it',
-    postcodeCard.asked && !/looks like/.test(postcodeCard.askText) && postcodeCard.alwaysCount === 1 && paypalCard.asked && !/looks like/.test(paypalCard.askText) && unsubCard.askText.startsWith('This looks like it deletes something.'),
-    JSON.stringify({ postcodeCard, paypalCard, unsubCard }),
-  );
+  // A word with one part highlighted is judged by the part: an extra question, never a missing one.
+  const partCard = await askDtCard('#boldbuy-link');
+  check('a risky word that is its own element inside a longer word still gets its warning', partCard.askText.startsWith('This looks like it spends money.') && partCard.alwaysCount === 0, JSON.stringify(partCard));
   check(
     'a label that glues the action to what sits beside it still gets its delete or spending warning',
     removeCard.askText === 'This looks like it deletes something. Allow a click on the button “Remove2”?' &&

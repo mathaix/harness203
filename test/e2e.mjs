@@ -174,6 +174,23 @@ try {
   check('undo puts the page back', await until(async () => (await text('h1')) === 'Original heading' && (await css('body', 'backgroundColor')) === 'rgb(255, 255, 255)'));
   check('undo and peek go away when there is nothing to undo', !!(await until(async () => !(await panel.locator('#reset').isVisible()) && !(await panel.locator('#peek').isVisible()))));
 
+  // A broad layout row with thousands of descendants used to keep the content script in
+  // list-field inference for tens of seconds, before the model received anything.
+  await site.goto(`${fake.origin}/heavy.html`);
+  const chatsBeforeHeavy = fake.stats.chat;
+  const heavyStarted = Date.now();
+  await panel.fill('#input', 'summarize the busy catalogue');
+  await panel.press('#input', 'Enter');
+  const heavyReachedModel = !!(await until(() => fake.stats.chat > chatsBeforeHeavy, 10000));
+  const heavyBrief = JSON.stringify(fake.stats.lastChat?.messages ?? []);
+  check(
+    'a heavy layout reaches the model promptly with headings and its useful small list',
+    heavyReachedModel && Date.now() - heavyStarted < 10000 && heavyBrief.includes('Busy catalogue') && heavyBrief.includes('Quick picks') && /List: 3 rows/.test(heavyBrief),
+    `${Date.now() - heavyStarted}ms ${heavyBrief.slice(-800)}`,
+  );
+  await until(async () => !(await panel.evaluate(() => document.body.classList.contains('busy'))), 10000);
+  await site.goto(`${fake.origin}/fixture.html`);
+
   // ── reading ──
   await say('look at it');
   const outline = await panel.locator('.tool[data-tool="read_page"] pre.out').last().textContent();
@@ -1279,7 +1296,8 @@ try {
   await panel.click('#nav-history');
   const total = (await history()).length;
   check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === unsafeTracePrompt && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
-  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 4 pages`, await panel.locator('#history-count').innerText());
+  // the heavy-page check above adds one more page to the record
+  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 5 pages`, await panel.locator('#history-count').innerText());
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
   check('a declined or failed step is kept in the record', (await history()).some((e) => e.did.includes("Didn't click, because you declined") || e.did.includes("Didn't click")), JSON.stringify((await history()).map((e) => e.did)).slice(0, 300));

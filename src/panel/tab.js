@@ -1,8 +1,8 @@
 // The page in the current tab: talking to its content script (including embedded frames),
 // waiting for it, moving it.
-import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, MARKER_SPOOF, verifyPointUnchanged } from './cdp.js';
+import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, tameTabAddress, tameTabText, tameTabTitle, verifyPointUnchanged } from './cdp.js';
 import { clip } from '../lib.js';
-import { detachTabMessage, isApprovedTabLanding, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
+import { detachTabMessage, isApprovedTabLanding, isAttachableUrl, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
 import { current, state } from './state.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
@@ -78,32 +78,12 @@ const editedFramesByTab = new Map(); // tabId -> Set<frameId>
 // ───────────────────────── attached tabs ─────────────────────────
 
 export const MAX_ATTACHED_TABS = 8;
-const WEB_STORE = /^https?:\/\/(chrome\.google\.com\/webstore|chromewebstore\.google\.com)(\/|$)/i;
-
 // Parse "t42" or positive integer 42 into a tabId, else 0.
 export function parseTabRef(tab) {
   if (typeof tab === 'number' && Number.isInteger(tab) && tab > 0) return tab;
   const m = /^t(\d+)$/i.exec(String(tab ?? '').trim());
   const id = m ? Number(m[1]) : 0;
   return Number.isInteger(id) && id > 0 ? id : 0;
-}
-
-export function isAttachableUrl(url) {
-  return /^https?:\/\//i.test(String(url ?? '')) && !WEB_STORE.test(String(url ?? ''));
-}
-
-// Clean untrusted tab titles and text using the shared MARKER_SPOOF list.
-export function tameTabText(text) {
-  return String(text ?? '').replace(MARKER_SPOOF, '($1)');
-}
-
-export function tameTabTitle(title, maxLen = 80) {
-  const cleaned = tameTabText(title).replace(/[[\]]/g, ' ').replace(/\s+/g, ' ').trim();
-  return clip(cleaned, maxLen);
-}
-
-export function tameTabAddress(address) {
-  return tameTabText(address).replace(/\[/g, '%5B').replace(/\]/g, '%5D');
 }
 
 export function attachedTabBanner(meta) {
@@ -725,9 +705,10 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
     navigated = true;
     now = await landed(tabId);
     if (attachment) {
-      const allowedSite = repin && !isAttachableUrl(now?.url) ? '' : repin ? siteOf(url) : attachment.origin;
+      const approvedLanding = repin && isApprovedTabLanding(url, now?.url);
+      const allowedSite = repin ? (approvedLanding ? siteOf(url) : '') : attachment.origin;
       detached = attachedLandingMessage(tabId, attachment, now?.url, allowedSite);
-      if (!detached && repin && now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
+      if (!detached && approvedLanding && now?.id) {
         attachment.origin = siteOf(now.url);
         attachment.url = now.url;
         attachment.title = now.title || hostOf(now.url);
@@ -740,7 +721,8 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
     // the listener window so a move during that hold cannot leave an unapproved pin.
     if (repin && navigated) {
       const live = await chrome.tabs.get(tabId).catch(() => null);
-      detached ||= attachedLandingMessage(tabId, attachment, live?.url, siteOf(url));
+      const allowedSite = isApprovedTabLanding(url, live?.url) ? siteOf(url) : '';
+      detached ||= attachedLandingMessage(tabId, attachment, live?.url, allowedSite);
       if (!detached && live) {
         attachment.url = live.url;
         attachment.title = live.title || attachment.title;

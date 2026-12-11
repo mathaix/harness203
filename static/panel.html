@@ -241,6 +241,7 @@
           <ul>
             <li><b>Click / (or type /)</b> in the message box for commands, skills, and routines. Press <b>Tab</b> to fill a name and add details.</li>
             <li><b>/feedback</b> saves a short note on this device about what went well or badly, tied to the chat trace under <b>Settings → Extras → Traces</b>. Nothing is sent anywhere.</li>
+            <li><b>/watch</b> watches this tab for page errors and requests while you reproduce a problem. Run it again, or press the Watching chip, to stop.</li>
             <li><b>Skills</b> teach Harness203 reusable tasks. Build one in chat with <b>Skill builder</b> or import a <b>SKILL.md</b> under <b>Skills</b>.</li>
             <li>Run a skill on one part of a page via <b>Select area → Skills ▾</b>.</li>
           </ul>
@@ -415,7 +416,7 @@
       </details>
       <details class="group" id="watch-group">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-trace" /></svg>Page errors &amp; requests<span class="count" id="watch-count">off</span></summary>
-        <p class="hint">Watch errors and network requests on this tab while you reproduce a problem, then ask Harness203 what went wrong. Cookies, sign-in headers, and secrets are left out; what you approve reading is sent to your model provider. Stops when you press Stop, close this panel, or the tab goes to another site.</p>
+        <p class="hint">Watch errors and network requests on this tab while you reproduce a problem, then ask Harness203 what went wrong. Cookies, sign-in headers, and secrets are left out; what you approve reading is sent to your model provider. Stops when you press Stop watching, close this panel, or the tab goes to another site.</p>
         <div class="actions"><button id="watch-tab" type="button" class="primary">Watch this tab</button></div>
         <div id="watch-status" class="test" aria-live="polite"></div>
       </details>

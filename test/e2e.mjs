@@ -1006,6 +1006,7 @@ try {
   { const n = fake.stats.chat; chatsBeforeFeedback = () => n; }
   await panel.fill('#input', '/');
   check('the list starts with the panel’s own commands, each with what it does', (await slashNames()).slice(0, 5).join() === 'feedback,new,look,select,model' && (await panel.locator('#slash-menu button').first().innerText()).replace(/\s+/g, ' ') === 'Feedback Say what went well or badly in this chat', (await panel.locator('#slash-menu button').first().innerText()));
+  check('/watch appears in the slash menu', (await slashNames()).includes('watch') && (await panel.locator('#slash-menu [data-command="watch"] b').innerText()) === 'Watch this tab for errors and requests');
   await panel.press('#input', 'Enter');
   check('picking Feedback waits for what you have to say', (await panel.inputValue('#input')) === '/feedback ' && fake.stats.chat === chatsBeforeFeedback());
   await panel.type('#input', 'the table was wrong');
@@ -1488,6 +1489,45 @@ try {
     realDefaultOff && watchDefaultOff && toolsOffOk && !toolsOffText.includes('upload_file') && !toolsOffText.includes('click_at') && !toolsOffText.includes('read_console') && !toolsOffText.includes('read_network'),
     toolsOffText,
   );
+
+  await advPanel.fill('#input', '/watch');
+  await advPanel.press('#input', 'Enter');
+  const watchChipShown = !!(await until(async () => await advPanel.locator('#watch-chip').isVisible(), 5000));
+  const watchStartNote = watchChipShown ? await advPanel.locator('#messages .note').last().innerText() : '';
+  await adv.evaluate(() => console.error('watch-chip-test-error'));
+  const watchChipText = await until(async () => {
+    const text = await advPanel.locator('#watch-chip').innerText();
+    return /Watching · [1-9]\d* errors?/.test(text) ? text : '';
+  }, 5000);
+  await advPanel.fill('#input', '/');
+  const watchSlashStops = (await advPanel.locator('#slash-menu [data-command="watch"] b').innerText()) === 'Stop watching this tab';
+  await advPanel.fill('#input', '');
+  await advPanel.click('#nav-settings');
+  const watchErrors = Number(String(watchChipText).match(/\d+/)?.[0] ?? 0);
+  const watchSettingsAgree = (await advPanel.locator('#watch-count').innerText()) === `watching · ${watchErrors} ${watchErrors === 1 ? 'error' : 'errors'}` && (await advPanel.locator('#watch-status').textContent()) === 'Watching errors and network requests on this tab.' && (await advPanel.locator('#watch-tab').textContent()) === 'Stop watching';
+  await advPanel.click('#nav-settings');
+  // A fresh attach only works when our own debugger is gone (the test driver does not count: it is not chrome.debugger).
+  const canAttach = () => advPanel.evaluate(async (id) => { try { await chrome.debugger.attach({ tabId: id }, '1.3'); await chrome.debugger.detach({ tabId: id }); return true; } catch { return false; } }, advTabId);
+  const watchAttachedWhileOn = !(await canAttach());
+  if (watchChipShown) await advPanel.click('#watch-chip');
+  const watchChipHidden = !!(await until(async () => await advPanel.locator('#watch-chip').isHidden(), 5000));
+  const watchDetached = !!(await until(canAttach, 5000));
+  const watchStopNote = await advPanel.locator('#messages .note').last().innerText();
+  check(
+    '/watch starts the shared watch state, shows its note and chip, and the chip stops it',
+    watchChipShown && watchSlashStops && watchSettingsAgree && watchStartNote.startsWith('Watching this tab.') && watchStartNote.includes('sent to your model provider') && watchStartNote.endsWith('ask what went wrong while this is still on.') && watchChipHidden && watchAttachedWhileOn && watchDetached && watchStopNote === 'Stopped watching and cleared what was recorded.' && (await advPanel.locator('#watch-status').textContent()) === watchStopNote,
+    JSON.stringify({ watchChipShown, watchChipText, watchSlashStops, watchSettingsAgree, watchStartNote, watchChipHidden, watchAttachedWhileOn, watchDetached, watchStopNote }),
+  );
+
+  // Two quick presses start watching once: no "already attached" error, and the chip says Watching only while it is true.
+  const notesBefore = await advPanel.locator('#messages .note.error').count();
+  await advPanel.evaluate(() => { const b = document.getElementById('watch-tab'); b.click(); b.click(); });
+  const doubleOn = !!(await until(async () => await advPanel.locator('#watch-chip').isVisible(), 5000));
+  await new Promise((r) => setTimeout(r, 500));
+  const doubleErrors = (await advPanel.locator('#messages .note.error').count()) - notesBefore;
+  await advPanel.evaluate(() => document.getElementById('watch-tab').click());
+  const doubleOff = !!(await until(async () => await advPanel.locator('#watch-chip').isHidden(), 5000));
+  check('pressing Watch twice quickly starts it once, with no error', doubleOn && doubleErrors === 0 && doubleOff, JSON.stringify({ doubleOn, doubleErrors, doubleOff }));
 
   // Hit-test check blocks an overlaid button and allows an uncovered button
   const coveredLoc = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'locate', target: '#covered-btn' }, { frameId: 0 }), advTabId);

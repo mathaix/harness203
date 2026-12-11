@@ -2,7 +2,7 @@
 // harness markers or make attached-tab labels and addresses grow without bound.
 import { clip } from '../lib.js';
 
-export const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Earlier|Embedded frame[^\]]*|Attached tabs?[^\]]*|End of attached tabs|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
+export const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Skill[^\]]*|End of skill|Earlier|Embedded frame[^\]]*|Attached tabs?[^\]]*|End of attached tabs|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
 
 export function tameTabText(text) {
   return String(text ?? '').replace(MARKER_SPOOF, '($1)');

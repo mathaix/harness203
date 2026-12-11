@@ -1,7 +1,7 @@
 // The Settings view (memory, traces, destinations and switches) and the Tools view (tool servers).
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
-import { detachAfterTurn, detachIfUnused, hasDebuggerPermission, isWatchingTab, onWatchChange, startWatchingTab, stopWatchingTab } from './cdp.js';
+import { detachAfterTurn, detachIfUnused, hasDebuggerPermission } from './cdp.js';
 import { checkTools } from './grants.js';
 import { FORMATS, checkDestination, checkServerUrl } from './destinations.js';
 import { $, download, h, plural, uid } from './dom.js';
@@ -13,6 +13,7 @@ import { applyTheme } from './theme.js';
 import { clearTraces, exportTraces, loadTraces } from './traces.js';
 import { hostOf, siteOf } from './urls.js';
 import { inView, onView } from './views.js';
+import { renderWatch, wireWatch } from './watch.js';
 
 export async function renderMemory() {
   const memory = await loadMemory();
@@ -203,17 +204,7 @@ export function renderRealInput() {
   }
 }
 
-export function renderWatch() {
-  const btn = $('watch-tab');
-  const count = $('watch-count');
-  if (!btn || !count) return;
-  const tabId = state.tab?.id;
-  const on = isWatchingTab(tabId);
-  btn.disabled = !tabId || !siteOf(state.tab?.url);
-  btn.textContent = on ? 'Stop watching' : 'Watch this tab';
-  btn.className = on ? 'ghost danger' : 'primary';
-  count.textContent = on ? 'watching' : 'off';
-}
+export { renderWatch };
 
 export function applySettings() {
   renderTrusted();
@@ -266,37 +257,7 @@ export function wireSettings() {
       refreshAgent();
     }
   });
-  $('watch-tab')?.addEventListener('click', async () => {
-    const tabId = state.tab?.id;
-    const status = $('watch-status');
-    status.className = 'test';
-    status.textContent = '';
-    if (!tabId) return;
-    if (isWatchingTab(tabId)) {
-      await stopWatchingTab(tabId);
-      status.textContent = 'Stopped watching this tab.';
-      refreshAgent();
-      return;
-    }
-    try {
-      const started = await startWatchingTab(tabId, state.tab?.url);
-      if (!started) {
-        status.className = 'test bad';
-        status.textContent = 'Chrome is blocking the debugger for this extension (often a work or school policy), so watching did not start.';
-        return;
-      }
-      status.className = 'test ok';
-      status.textContent = 'Watching errors and network requests on this tab. Reproduce the issue, then ask Harness203.';
-      refreshAgent();
-    } catch (err) {
-      status.className = 'test bad';
-      status.textContent = String(err?.message || err);
-    }
-  });
-  onWatchChange(() => {
-    renderWatch();
-    refreshAgent();
-  });
+  wireWatch();
   $('dev').addEventListener('change', (e) => saveSettings({ dev: e.target.checked }));
   $('memory-on').addEventListener('change', (e) => saveSettings({ memory: e.target.checked }));
   $('look-on').addEventListener('change', async (e) => {

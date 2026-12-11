@@ -13,6 +13,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 **Changed**
 
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
+- Finding things by their words and reading long lists is faster on deeply nested pages.
 
 **Fixed**
 
@@ -20,6 +21,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
 - Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.
 - A page that logs a line shaped like one of our skill markers can no longer pass it to the model through a console reading.
+- Prices and labels read from a page could be split across spaces or run together (for example, `$19.99` read as `$ 19 .99`, or stacked labels joined into one word). Word breaks now follow how elements are laid out on the page.
+- Styles and scripts inside inline charts and icons no longer appear in text read from a page.
 
 **Checked**
 

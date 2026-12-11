@@ -64,7 +64,7 @@
         window.__old.remove();
         return !!window.__old;
       };
-      window.putBackHost = () => document.documentElement.append(window.__old);
+      window.putBackHost = () => document.body.append(window.__old);
       // Style our live host so it would catch the pointer everywhere.
       window.restyleHost = (on) => (on ? realHost().style.setProperty('pointer-events', 'auto', 'important') : realHost().style.removeProperty('pointer-events'));
       // Something of the page's own put into the light DOM of our real host.

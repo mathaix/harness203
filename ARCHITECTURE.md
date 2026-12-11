@@ -304,8 +304,11 @@ is shown in the panel only.
    `<harness203-ui>` itself, and what it writes is read, named and asked about
    like the rest of the page. Only the host and what is inside its shadow root
    count as ours; anything a page puts into the host element itself does not.
-   Only the live host counts: if a page takes it away, a new one is made, and
-   the old element is page content even if the page puts it back. The host's
+   If a page takes the host away, the content script empties it and ends any
+   selection in progress before making a new one, so an old host the page puts
+   back is an empty shell: the element is page content, and nothing that was in
+   its shadow root is read, named or clicked. The area box acts only while it
+   sits in the live host. The host's
    position and `pointer-events: none` are set with `!important` from inside
    its shadow root, so a page's styles cannot make it catch the pointer.
 2. On release it takes two things from the rectangle. The **words inside it**,

@@ -1,10 +1,15 @@
 // Selecting an area: drag a box around part of the page, then ask about it or use a skill.
 import { SKIP, deepElementChildren, frameDocOf, isOwn, kindOf, outline, ref, sayingOf, send, shadowOf, shown, viewportRect } from './dom.js';
-import { layer, ui } from './ui.js';
+import { inLiveUi, layer, ui, whenUiGone } from './ui.js';
 import { glow } from '../glow.js';
 import { h } from '../lib.js';
 
 export let areaSelect = null;
+// Our host was taken away: the selection in it ends. Its nodes are already gone, so the layer is not touched here.
+whenUiGone(() => {
+  areaSelect?.cleanup();
+  areaSelect = null;
+});
 
 function deepElementFromPoint(x, y) {
   let doc = document;
@@ -332,7 +337,8 @@ function openBubble(els, rect, onKey, skills) {
   };
   // The box sits in the page's DOM, so the page can reach it and fire synthetic events.
   // Only a real click or key press from the user may act; isTrusted is false for script-made events.
-  const real = (fn) => (e) => e.isTrusted && fn(e);
+  // And only while the box is in our live interface, not in a host the page took away and put back.
+  const real = (fn) => (e) => e.isTrusted && inLiveUi(bubble) && fn(e);
   skillsBtn?.addEventListener('click', real(() => openMenu(menu.hidden)));
   menu.addEventListener('keydown', (e) => {
     const at = items.indexOf(e.target);
@@ -359,7 +365,7 @@ function openBubble(els, rect, onKey, skills) {
   attachBtn.addEventListener('click', real(attach));
   cancelBtn.addEventListener('click', real(clearAreaSelect));
   input.addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (!e.isTrusted || !inLiveUi(bubble) || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
     e.preventDefault();
     ask();
   });

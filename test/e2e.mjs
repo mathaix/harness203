@@ -2530,23 +2530,35 @@ try {
   const reach = await fgGet(() => window.intoRealShadow());
   const injPoint = await fgMsg({ type: 'pointInfo', x: 430, y: 30 });
   check('a page script cannot reach into our interface to add a control of its own', reach === false && !/Checkout/.test(JSON.stringify(injPoint)), JSON.stringify({ reach, injPoint }));
-  // A host the page took away and later put back is no longer ours, whatever it still holds. Here it holds the area box's veil.
+  // A host the page took away and later put back holds nothing of ours: we empty it before making a new one, so none of
+  // our controls (here the area box, with its "Add to chat" button) can be found, named or clicked as page content.
+  await fgSettings(false);
   await fgMsg({ type: 'areaSelect:start', skills: [] });
   await ours(fg.page).wait('.veil');
+  const h1 = await fg.page.locator('h1').boundingBox();
+  await fg.page.bringToFront();
+  await fg.page.mouse.move(h1.x - 4, h1.y - 4);
+  await fg.page.mouse.down();
+  await fg.page.mouse.move(h1.x + h1.width + 4, h1.y + h1.height + 4, { steps: 4 });
+  await fg.page.mouse.up();
+  await ours(fg.page).wait('.bubble .attach');
   const took = await fgGet(() => window.takeHost());
   await fgMsg({ type: 'point', target: '#harmless', scroll: false }); // we make a new host
   await fgGet(() => window.putBackHost());
+  await fgMsg({ type: 'point' });
   const harmlessAt = await centre('#harmless');
-  const oldCover = await fgMsg({ type: 'locate', target: '#harmless' });
-  const oldPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
-  const oldRow = await fg.act('extract', { rows: '#old-host', fields: { t: '' } });
+  const oldFind = await fg.act('find', { text: 'Add to chat' });
+  const oldRef = oldFind.match(/\[(e\d+)\]/)?.[1];
+  const chipsBefore = await fg.pane.locator('#chips .chip').count();
+  const oldClick = oldRef ? await fg.ask(`rz-click ${oldRef}`) : null;
+  const chipsAfter = await fg.pane.locator('#chips .chip').count();
+  const oldShell = await inOwn(fg.page, () => [...document.querySelectorAll('#old-host')].map((h) => chrome.dom.openOrClosedShadowRoot(h)?.childElementCount ?? -1));
   await fgGet(() => window.__old.remove());
   await fg.page.keyboard.press('Escape');
-  await fgMsg({ type: 'point' });
   check(
-    'a host the page took away and put back is not ours any more: what it holds is named as covering a button, named at its point and read',
-    took && oldCover.hitOk === false && oldCover.blockedBy.includes('Drag a box') && oldPoint.label.includes('Drag a box') && oldRow.includes('Drag a box'),
-    JSON.stringify({ took, oldCover, oldPoint, oldRow }),
+    'a host the page took away and put back is an empty shell: our controls that were in it cannot be found, named or clicked',
+    took && !oldRef && !oldClick && chipsAfter === chipsBefore && JSON.stringify(oldShell) === '[0]',
+    JSON.stringify({ took, oldFind, oldClick, chipsBefore, chipsAfter, oldShell }),
   );
   // Nor can a page restyle our live host so that it catches the pointer over a button.
   await fgMsg({ type: 'point', target: '#harmless', scroll: false });

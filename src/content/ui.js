@@ -236,9 +236,20 @@ const UI_CSS = `
 
 let uiRoot = null;
 let uiSheet = null;
+// What to stop when the page takes our host away, such as a selection in progress.
+const gone = new Set();
+export const whenUiGone = (fn) => gone.add(fn);
+// Whether a node of ours sits in the live interface, not in a host the page took away.
+export const inLiveUi = (node) => !!uiRoot?.host.isConnected && node.getRootNode() === uiRoot;
 
 export function ui() {
   if (uiRoot && uiRoot.host.isConnected) return uiRoot;
+  // The page took our host away. Empty it before making a new one, so that if the page puts it back it is a shell
+  // with none of our controls in it.
+  if (uiRoot) {
+    uiRoot.replaceChildren();
+    for (const fn of gone) fn();
+  }
   const host = document.createElement('harness203-ui');
   claimHost(host);
   // Closed, and held only here: a page script cannot reach in to add something that would pass as ours.

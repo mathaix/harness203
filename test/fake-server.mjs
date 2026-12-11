@@ -70,6 +70,10 @@ export function startFakeServer() {
       if (step === 1) return call('mock__echo', { text: 'picked' });
       return { text: 'Done: picked.' };
     }
+    if (user.includes('[Use skill] watch')) {
+      if (step === 0) return call('use_skill', { name: 'watch' });
+      return { text: `Done: watch skill -> ${flat(msgs.filter((m) => m.role === 'tool').at(-1) ?? {})}` };
+    }
     // Skills with only optional servers: one not connected, one connected.
     if (user.includes('maybe far')) {
       if (step === 0) return call('use_skill', { name: 'maybe-far' });

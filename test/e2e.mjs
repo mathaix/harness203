@@ -1024,6 +1024,40 @@ try {
   check('feedback is saved on this device, tied to the last run, and not sent to the model', !!(await until(async () => (await feedbackKept()).length === 1)) && (await feedbackKept())[0].text === 'the table was wrong' && !!(await feedbackKept())[0].traceId && fake.stats.chat === chatsBeforeFeedback() && (await panel.inputValue('#input')) === '', JSON.stringify(await feedbackKept()));
   await say('/nothing-by-that-name look at it');
   check('a / that names nothing is sent as an ordinary message', JSON.stringify(fake.stats.lastChat.messages).includes('/nothing-by-that-name look at it'));
+  // A user skill sharing a built-in command's name appears alongside it and says why typing runs the built-in.
+  await panel.click('#nav-skills');
+  await panel.setInputFiles('#agentskill-file', skillMd('watch', 'Watches prices on this page.', '', 'WATCH-SKILL-BODY: list prices.'));
+  await panel.click('#agentskill-review .save');
+  await until(async () => (await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
+  await panel.click('#nav-skills');
+  await sleep(250);
+  await panel.fill('#input', '/wat');
+  const watRows = await panel.locator('#slash-menu button[data-command="watch"]').evaluateAll((bs) => bs.map((b) => ({ title: b.querySelector('b')?.textContent ?? '', sub: b.querySelector('span')?.textContent ?? '' })));
+  const watHasNote = watRows.length === 2 && !watRows[0].sub.startsWith('Skill:') && watRows[1].sub.includes('Your skill') && watRows[1].sub.includes('/watch') && watRows[1].sub.includes('built-in');
+  const chatsBeforeWatchClash = fake.stats.chat;
+  await panel.fill('#input', '/watch');
+  await panel.press('#input', 'Enter');
+  const watchBuiltinRan = !!(await until(async () => await panel.locator('#watch-chip').isVisible(), 5000)) && fake.stats.chat === chatsBeforeWatchClash;
+  if (watchBuiltinRan) {
+    await panel.click('#watch-chip');
+    await until(async () => await panel.locator('#watch-chip').isHidden(), 5000);
+  }
+  await panel.fill('#input', '/wat');
+  const repliesBeforeWatchSkill = await panel.locator('.msg.assistant').count();
+  await panel.locator('#slash-menu button[data-command="watch"]').nth(1).click();
+  const watchSkillAsked = await panel.waitForSelector(`${pending} .allow`, { timeout: 8000 }).then(() => true, () => false);
+  if (watchSkillAsked) await panel.click(`${pending} .allow`);
+  const watchSkillRan = !!(await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBeforeWatchSkill && (await panel.locator('.msg.assistant').last().innerText()).includes('WATCH-SKILL-BODY') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000));
+  check(
+    'a user skill sharing a built-in command name shows both rows with a note, Enter runs the built-in, and picking the user row runs the skill',
+    watHasNote && watchBuiltinRan && watchSkillRan,
+    JSON.stringify({ watRows, watHasNote, watchBuiltinRan, watchSkillAsked, watchSkillRan }),
+  );
+  await sw.evaluate(async () => {
+    const { agentSkills } = await chrome.storage.local.get('agentSkills');
+    await chrome.storage.local.set({ agentSkills: agentSkills.filter((s) => s.name !== 'watch') });
+  });
+  await until(async () => !(await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
 
   // ── optional servers never block a skill ──
   await panel.click('#nav-skills');

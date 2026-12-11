@@ -2641,6 +2641,27 @@ try {
     outlined[`${prop} ${how}`] = !!markBox && markBox.seen && !markBox.paint.includes('rgba(0, 0, 0, 0)') && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
   }
   check('the outline shown while asking sits on the real target and shows, whatever styles the page puts on our host or what holds it', Object.values(outlined).every((v) => v === 'ok'), JSON.stringify(outlined));
+  // A transform on <html> itself carries our host and the target together. Moved or scaled, the outline is placed on the
+  // target; rotated, it cannot be, and no outline is shown rather than one in the wrong place.
+  const htmlWays = {};
+  for (const t of ['translate(0, 100px)', 'scale(0.8)', 'rotate(3deg)']) {
+    await fgGet((t) => (document.documentElement.style.transform = t), t);
+    await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+    const target = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+    const m = await inOwn(fg.page, (roots, one) => {
+      const m = one('.mark');
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }) } : null;
+    });
+    await fgMsg({ type: 'point' });
+    await fgGet(() => document.documentElement.style.removeProperty('transform'));
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    htmlWays[t] = !m || !m.seen ? 'hidden' : near(m.left + 3, target.left) && near(m.top + 3, target.top) && near(m.width - 6, target.width) && near(m.height - 6, target.height) ? 'on target' : { m, target };
+  }
+  check(
+    'with <html> moved or scaled the outline still sits on its target, and with <html> rotated no outline is shown rather than one in the wrong place',
+    htmlWays['translate(0, 100px)'] === 'on target' && htmlWays['scale(0.8)'] === 'on target' && htmlWays['rotate(3deg)'] === 'hidden',
+    JSON.stringify(htmlWays),
+  );
   // While the outline shows (the question is open), the page moves our host deep under a transformed element of its own.
   // Within one frame the host is back on <html>, and the outline still sits on the target.
   await fgMsg({ type: 'point', target: '#harmless', scroll: false });

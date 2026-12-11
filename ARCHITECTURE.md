@@ -318,9 +318,12 @@ is shown in the panel only.
    with its own transform or opacity: each time anything of ours is shown or
    an outline is placed again, a host the page moved goes back there first,
    and while an outline, the veil, the box or the recording badge is showing,
-   the document is watched so a moved host goes back at once. A transform on
-   `<html>` itself still shifts our outlines away from their targets (seen in
-   testing, not handled).
+   the document is watched so a moved host goes back by the next frame. A
+   page that keeps moving it away gets no fight: after 5 put-backs in 2
+   seconds we stop and take the outline, veil and box away. A transform on
+   `<html>` itself carries our host too, so each outline is placed in the
+   host's own coordinates; if it still does not sit on its target (rotated,
+   skewed or in perspective), it is hidden rather than shown beside it.
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at

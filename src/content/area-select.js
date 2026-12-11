@@ -145,12 +145,22 @@ export function mark(els) {
   let raf = 0;
   const sync = () => {
     raf = 0;
-    ui(); // puts our host back on <html> if the page moved it since the outline was drawn
+    const host = ui().host; // puts our host back on <html> if the page moved it since the outline was drawn
+    // A transform on <html> carries our host as well, so place each outline in the host's own coordinates.
+    const o = host.getBoundingClientRect();
+    const s = host.offsetWidth ? o.width / host.offsetWidth : 1;
     // Batch all layout reads before style writes to avoid layout thrashing.
     const rects = marks.map(({ el }) => viewportRect(el));
     for (let i = 0; i < marks.length; i++) {
       const r = rects[i];
-      Object.assign(marks[i].node.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
+      Object.assign(marks[i].node.style, { left: (r.left - o.left) / s - 3 + 'px', top: (r.top - o.top) / s - 3 + 'px', width: r.width / s + 6 + 'px', height: r.height / s + 6 + 'px', visibility: '' });
+    }
+    // Rotated, skewed or in perspective, an outline cannot be put on its target. None is honest; one beside it is not.
+    for (let i = 0; i < marks.length; i++) {
+      const b = marks[i].node.getBoundingClientRect();
+      const r = rects[i];
+      const off = Math.max(Math.abs(b.left + 3 * s - r.left), Math.abs(b.top + 3 * s - r.top), Math.abs(b.width - 6 * s - r.width), Math.abs(b.height - 6 * s - r.height));
+      if (off > 2) marks[i].node.style.visibility = 'hidden';
     }
   };
   const schedule = () => {

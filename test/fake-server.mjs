@@ -7,6 +7,9 @@
 //   /defined.html          a page that defines our old tag name as a custom element of its own
 //   /v1/chat/completions   a scripted stand-in for an OpenAI-compatible model
 //   /mcp                   a minimal tool server
+//   /mcp-key               the same, but only with the header x-api-key: k-123 (401 otherwise); records the headers it saw
+//   /mcp-page, /mcp-403    a web page where a tool server should be, and a server that refuses everyone
+//   /mcp-echo              a server that fails (500) and repeats the x-api-key it was sent in its error
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -17,7 +20,7 @@ const forged = readFileSync(new URL('./forged.html', import.meta.url));
 const defined = readFileSync(new URL('./defined.html', import.meta.url));
 
 export function startFakeServer() {
-  const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [] };
+  const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [], mcpKeyHeaders: [] };
 
   // The "model": picks its next move from the user's keyword and how many tool results it has seen.
   function nextMove(body) {
@@ -814,6 +817,14 @@ export function startFakeServer() {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end('{"ok":true}');
       }
+      if (req.url.startsWith('/mcp-key')) {
+        stats.mcpKeyHeaders.push(req.headers);
+        if (req.headers['x-api-key'] !== 'k-123') return res.writeHead(401, { 'content-type': 'text/plain' }).end('missing or wrong key');
+        return mcp(res, body);
+      }
+      if (req.url.startsWith('/mcp-page')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Welcome</title><h1>Welcome to our site</h1>');
+      if (req.url.startsWith('/mcp-403')) return res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden');
+      if (req.url.startsWith('/mcp-echo')) return res.writeHead(500, { 'content-type': 'text/plain' }).end(`broken, and you sent x-api-key=${req.headers['x-api-key'] ?? ''}`);
       if (req.url.startsWith('/mcp')) return mcp(res, body);
       res.writeHead(404).end('not found');
     });

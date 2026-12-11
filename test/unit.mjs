@@ -674,9 +674,18 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(landingTabs.has(7), false);
   assert.equal(landingNotes.length, 1);
   assert.match(landingNotes[0].note, /moved to another site/i);
-  landingTabs.set(7, { ...landingEntry });
-  assert.equal(attachedLandingMessage(7, landingEntry, 'https://shop.example/c', undefined, landingTabs, (ev) => landingNotes.push(ev)), 'The tab went to a different site than the one approved, so it was detached.');
+  const replacementEntry = { ...landingEntry };
+  landingTabs.set(7, replacementEntry);
+  assert.equal(attachedLandingMessage(7, landingEntry, 'https://shop.example/c', undefined, landingTabs, (ev) => landingNotes.push(ev)), 'That tab is no longer attached to this chat.');
+  assert.equal(landingTabs.get(7), replacementEntry);
+  assert.equal(landingNotes.length, 1);
+  const storeUrl = 'https://chromewebstore.google.com/detail/xyz';
+  assert.equal(attachedLandingMessage(7, replacementEntry, storeUrl, isAttachableUrl(storeUrl) ? new URL(storeUrl).origin : '', landingTabs, (ev) => landingNotes.push(ev)), 'The tab went to a different site than the one approved, so it was detached.');
   assert.equal(landingTabs.has(7), false);
+  assert.equal(landingNotes.length, 2);
+  assert.equal(attachedLandingMessage(7, replacementEntry, undefined, '', landingTabs, (ev) => landingNotes.push(ev)), 'That tab is no longer attached to this chat.');
+  assert.equal(landingNotes.length, 2);
+  assert.equal(attachedLandingMessage(7, replacementEntry, storeUrl, '', landingTabs, (ev) => landingNotes.push(ev)), 'The tab went to a different site than the one approved, so it was detached.');
   assert.equal(landingNotes.length, 2);
 
   // Origin-change reconciliation keeps same-site updates and auto-detaches cross-site navigations.

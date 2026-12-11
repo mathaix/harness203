@@ -9,7 +9,7 @@ import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, navigateTab, page, resolveTabTarget, thenSettle } from './tab.js';
+import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, navigateTab, page, resolveTabTarget, tameTabTitle, thenSettle } from './tab.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
 import { traceResult, traceStep } from './traces.js';
@@ -140,7 +140,8 @@ async function openPage({ url, tab: tabRef }) {
   if (moved.detached) throw new Error(moved.detached);
   const now = moved.tab;
   const label = target.attached ? ` in your ${hostOf(now?.url || target.entry.origin)} tab` : '';
-  return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}${label}` };
+  const title = target.attached ? tameTabTitle(now?.title || 'untitled') || 'untitled' : now?.title || 'untitled';
+  return { result: `Opened “${title}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}${label}` };
 }
 
 // The model's remember tool. A note for one site is saved straight away: it can

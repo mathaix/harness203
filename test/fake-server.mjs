@@ -333,6 +333,10 @@ export function startFakeServer() {
       if (step === 0) return call('scroll', { to: 'bottom' });
       return { text: `Done: smooth scroll bottom -> ${lastResult}` };
     }
+    if (user.includes('snap-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: snap scroll down -> ${lastResult}` };
+    }
     if (user.includes('cdp-real-editor')) {
       if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
       return { text: `Done: real editor -> ${lastResult}` };
@@ -663,6 +667,17 @@ export function startFakeServer() {
             else window.__far.other++;
           }, true);
         </script>
+      </body></html>`);
+    }
+    // A page with mandatory scroll snap and no smooth scrolling: scrollTop snaps past the requested step.
+    if (req.method === 'GET' && req.url.startsWith('/snap.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Scroll snap fixture</title><style>
+        html { scroll-snap-type: y mandatory; }
+        body { margin: 0; }
+        section { height: 100vh; scroll-snap-align: start; }
+      </style></head><body>
+        <section>One</section><section>Two</section><section>Three</section><section>Four</section>
       </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/advanced.html')) {

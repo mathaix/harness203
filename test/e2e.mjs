@@ -1831,6 +1831,28 @@ try {
   await smoothPanel.close();
   await smooth.close();
 
+  // On a mandatory scroll-snap page without smooth scrolling, scroll must report the snapped scrollTop.
+  const snap = await context.newPage();
+  await snap.goto(`${fake.origin}/snap.html`);
+  const snapTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/snap.html`);
+  const snapPanel = await context.newPage();
+  await snapPanel.goto(`chrome-extension://${extId}/panel.html?tab=${snapTabId}`);
+  await snapPanel.waitForSelector('#input');
+  askedOn.add(snap.url());
+  await snapPanel.fill('#input', 'snap-scroll-down');
+  await snapPanel.press('#input', 'Enter');
+  await until(async () => (await snapPanel.locator('.msg.assistant').last().innerText().catch(() => '')).includes('snap scroll down') && !(await snapPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  const snapReply = await snapPanel.locator('.msg.assistant').last().innerText();
+  const snapReportedPx = Number(snapReply.match(/\((\d+)px of \d+px\)/)?.[1] ?? -1);
+  const snapRealPx = await snap.evaluate(() => Math.round(document.scrollingElement.scrollTop));
+  check(
+    'scroll on a scroll-snap page reports the real snapped scrollTop',
+    snapRealPx > 0 && snapReportedPx === snapRealPx,
+    JSON.stringify({ snapReply, snapReportedPx, snapRealPx }),
+  );
+  await snapPanel.close();
+  await snap.close();
+
   // 2. click_at, once allowed, lands a real click on the button it named.
   await adv.evaluate(() => window.scrollTo(0, 0));
   const payPoint = await adv.evaluate(() => { const r = document.getElementById('pay-btn').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });

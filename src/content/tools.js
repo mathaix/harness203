@@ -420,13 +420,14 @@ const TOOLS = {
     const end = Math.max(0, box.scrollHeight - box.clientHeight);
     const old = box.scrollTop;
     const step = Math.max(80, box.clientHeight * 0.85);
-    // Compute the landing position first: with CSS smooth scrolling, reading scrollTop
-    // right after setting it still returns where the scroll started.
     const next = dir === 'top' ? 0 : dir === 'bottom' ? end : Math.min(end, Math.max(0, old + (dir === 'up' ? -step : step)));
     box.scrollTop = next;
+    // With CSS smooth scrolling, reading scrollTop immediately still returns where the scroll started;
+    // otherwise read back the real position so scroll-snap and page clamps are reported accurately.
+    const landed = getComputedStyle(box === pageScroller() ? document.documentElement : box).scrollBehavior === 'smooth' ? next : box.scrollTop;
     say(box === pageScroller() ? 'Scrolled the page' : `Scrolled ${human(box)}`);
-    const where = next >= end - 2 ? 'at the bottom' : next <= 0 ? 'at the top' : `${Math.round((next / (end || 1)) * 100)}% of the way down`;
-    return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(next)}px of ${Math.round(end)}px).`;
+    const where = landed >= end - 2 ? 'at the bottom' : landed <= 0 ? 'at the top' : `${Math.round((landed / (end || 1)) * 100)}% of the way down`;
+    return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(landed)}px of ${Math.round(end)}px).`;
   },
 
   async extract({ rows, fields, scroll, max_rows } = {}) {

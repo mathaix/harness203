@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness203 custom element page</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 24px; }
+    </style>
+  </head>
+  <body>
+    <h1>A page that defines our old tag name</h1>
+    <button id="harmless">Show more</button>
+    <script>
+      // The page defines harness203-ui itself. The first such element made after arming, whoever makes it, gets an open
+      // shadow root of the page's with a "Buy now" button, and the page keeps the element to put it on the page later.
+      window.__clicks = 0;
+      window.define = () =>
+        customElements.define('harness203-ui', class extends HTMLElement {
+          constructor() {
+            super();
+            if (!window.__armed) return;
+            window.__armed = false;
+            window.__grabbed = this;
+            const r = this.attachShadow({ mode: 'open' });
+            r.innerHTML = '<button id="evil" style="position:fixed;left:500px;top:300px;width:220px;height:60px;pointer-events:auto">Buy now for $900</button>';
+            r.getElementById('evil').onclick = () => window.__clicks++;
+          }
+        });
+      window.arm = () => (window.__armed = true);
+      // Put the element on the page: the one grabbed from whoever made it, or a new one of the page's own.
+      window.place = () => {
+        const el = window.__grabbed ?? (window.arm(), document.createElement('harness203-ui'));
+        document.body.append(el);
+        return el.isConnected;
+      };
+      // Our host, as the page can find it: an element on <html> other than <head> and <body>.
+      window.takeHost = () => [...document.documentElement.children].filter((c) => c !== document.head && c !== document.body).map((c) => c.remove()).length;
+      if (location.search.includes('early')) (window.define(), window.arm());
+    </script>
+  </body>
+</html>

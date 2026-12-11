@@ -57,6 +57,73 @@ const watch = (p, label) => {
   p.on('pageerror', (e) => logs.push(`[${label}] pageerror: ${e.message}`));
 };
 
+// Our interface on a page sits in a closed shadow root, out of reach of page scripts and of Playwright's selectors.
+// The checks look into it from the extension's own world on that page, over the DevTools protocol: the world the
+// content script runs in, which no page script can enter. ours(page).count('.veil') and the like.
+const ownWorlds = new WeakMap();
+async function inOwn(page, fn, arg) {
+  if (!ownWorlds.has(page)) {
+    const cdp = await page.context().newCDPSession(page);
+    const ids = new Set();
+    cdp.on('Runtime.executionContextCreated', ({ context: c }) => c.origin.startsWith('chrome-extension://') && ids.add(c.id));
+    cdp.on('Runtime.executionContextDestroyed', ({ executionContextId }) => ids.delete(executionContextId));
+    cdp.on('Runtime.executionContextsCleared', () => ids.clear());
+    await cdp.send('Runtime.enable');
+    ownWorlds.set(page, { cdp, ids });
+  }
+  const { cdp, ids } = ownWorlds.get(page);
+  const expression = `(() => {
+    if (window !== top) return undefined;
+    const rootOf = (h) => { try { return chrome.dom.openOrClosedShadowRoot(h); } catch { return null; } };
+    // Only closed roots: an open one is the page's, however its insides look.
+    const roots = [...document.querySelectorAll('*')].filter((h) => h.shadowRoot === null).map(rootOf).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
+    const one = (sel) => roots.map((r) => r.querySelector(sel)).find(Boolean);
+    return (${fn})(roots, one, ${JSON.stringify(arg ?? null)});
+  })()`;
+  for (const contextId of ids) {
+    const r = await cdp.send('Runtime.evaluate', { contextId, expression, returnByValue: true }).catch(() => null);
+    if (r && !r.exceptionDetails && r.result.value !== undefined) return r.result.value;
+  }
+  // Never a quiet "nothing found": a count of 0 from no world at all would pass every "it is gone" check.
+  throw new Error(`No extension world answered on ${page.url()}`);
+}
+const ours = (page) => {
+  const at = (sel) => inOwn(page, (roots, one, sel) => {
+    const el = one(sel);
+    if (!el) return null;
+    el.focus?.();
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel);
+  const o = {
+    count: (sel) => inOwn(page, (roots, one, sel) => roots.reduce((n, r) => n + r.querySelectorAll(sel).length, 0), sel),
+    text: (sel) => inOwn(page, (roots, one, sel) => one(sel)?.innerText ?? '', sel),
+    hidden: (sel) => inOwn(page, (roots, one, sel) => !one(sel)?.checkVisibility(), sel),
+    all: (sel, key) => inOwn(page, (roots, one, [sel, key]) => roots.flatMap((r) => [...r.querySelectorAll(sel)].map((e) => (key ? e.dataset[key] : e.textContent))), [sel, key]),
+    active: async (key) => inOwn(page, (roots, one, key) => roots.map((r) => r.activeElement?.dataset[key]).find(Boolean) ?? null, key),
+    wait: async (sel) => {
+      if (!(await until(async () => (await o.count(sel)) > 0, 15000))) throw new Error(`Our interface never showed ${sel}`);
+    },
+    click: async (sel) => {
+      await o.wait(sel);
+      const p = await at(sel);
+      await page.mouse.click(p.x, p.y);
+    },
+    fill: async (sel, value) => {
+      await o.wait(sel);
+      await at(sel);
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.insertText(value);
+    },
+    press: async (sel, key) => {
+      await o.wait(sel);
+      await at(sel);
+      await page.keyboard.press(key);
+    },
+  };
+  return o;
+};
+
 try {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
   const extId = new URL(sw.url()).host;
@@ -436,10 +503,10 @@ try {
   check('the approval says what will be clicked, in plain words, and why it is asking', (await panel.locator('.approval .ask').last().innerText()) === 'This looks like it spends money. Allow a click on the button “Buy now”?', await panel.locator('.approval .ask').last().innerText());
   check('a purchase can only be allowed one at a time', (await panel.locator('.approval .always').count()) === 0);
   check('click waits for approval', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks ?? '0')) === '0');
-  check('what the click would act on is outlined on the page while the question is open', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 1)));
+  check('what the click would act on is outlined on the page while the question is open', !!(await until(async () => (await ours(site).count('.mark')) === 1)));
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   await pressing;
-  check('the outline goes once the question is answered', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 0)));
+  check('the outline goes once the question is answered', !!(await until(async () => (await ours(site).count('.mark')) === 0)));
   check('approved click reaches the page', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
 
   const declining = say('press the button again');
@@ -618,11 +685,11 @@ try {
   check('Chat at the top returns to the conversation', (await panel.locator('#chat-view').isVisible()) && !(await panel.locator('#docs-view').isVisible()));
   await panel.click('#nav-docs');
   await panel.click('#doc-select .try');
-  await site.waitForSelector('harness203-ui .veil');
-  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await site.locator('harness203-ui .hint').innerText()).includes('Drag a box'));
+  await ours(site).wait('.veil');
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Drag a box'));
   await site.bringToFront();
   await site.keyboard.press('Escape');
-  check('Escape cancels a selection', !!(await until(async () => (await site.locator('harness203-ui .veil').count()) === 0)));
+  check('Escape cancels a selection', !!(await until(async () => (await ours(site).count('.veil')) === 0)));
 
   // ── record a routine, then run it ──
   const clicks = () => site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0));
@@ -630,8 +697,8 @@ try {
   await panel.click('#routines');
   check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()) && !/\bnull\b/.test(await panel.locator('#routines-menu').innerText()), await panel.locator('#routines-menu').innerText());
   await panel.click('#routines-menu .record');
-  await site.waitForSelector('harness203-ui .rec');
-  check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await site.locator('harness203-ui .rec').innerText()).includes('Recording your steps'));
+  await ours(site).wait('.rec');
+  check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await ours(site).text('.rec')).includes('Recording your steps'));
   await site.bringToFront();
   await site.click('#q');
   await site.keyboard.type('pears');
@@ -643,7 +710,7 @@ try {
   await panel.bringToFront();
   await panel.click('#rec-finish');
   await panel.waitForSelector('form.reviewcard');
-  check('finishing stops the recorder on the page', !!(await until(async () => (await site.locator('harness203-ui .rec').count()) === 0)));
+  check('finishing stops the recorder on the page', !!(await until(async () => (await ours(site).count('.rec')) === 0)));
   check('the model drafts the skill from the recording', !!(await until(async () => (await panel.locator('form.reviewcard input[name=name]').inputValue()) === 'Search and buy')) && (await panel.locator('form.reviewcard textarea').inputValue()) === 'Type <search term> into the field “Search”.\nClick the button “Buy now”.', await panel.locator('form.reviewcard textarea').inputValue());
   check('the recording sent to the model has the typed text but never the password', fake.stats.lastSkillDraft.includes('Type “pears” into the field “Search”.') && fake.stats.lastSkillDraft.includes('Click the button “Buy now”.') && fake.stats.lastSkillDraft.includes('private value') && !fake.stats.lastSkillDraft.includes('hunter2'), fake.stats.lastSkillDraft);
   await panel.click('form.reviewcard .save');
@@ -741,20 +808,20 @@ try {
     await site.mouse.up();
   };
   await panel.click('#areaSelect');
-  await site.waitForSelector('harness203-ui .veil');
+  await ours(site).wait('.veil');
   await drag('#intro');
-  await site.waitForSelector('harness203-ui .bubble textarea');
-  check('the selected area is outlined', (await site.locator('harness203-ui .mark').count()) === 1);
-  check('the prompt box names the selection', (await site.locator('harness203-ui .bubble .what').innerText()).startsWith('“This paragraph') && (await site.locator('harness203-ui .bubble .attach').count()) === 1 && (await site.locator('harness203-ui .bubble .pin').count()) === 0, await site.locator('harness203-ui .bubble').innerText());
-  await site.fill('harness203-ui .bubble textarea', 'mark it');
+  await ours(site).wait('.bubble textarea');
+  check('the selected area is outlined', (await ours(site).count('.mark')) === 1);
+  check('the prompt box names the selection', (await ours(site).text('.bubble .what')).startsWith('“This paragraph') && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
+  await ours(site).fill('.bubble textarea', 'mark it');
   const asked = await panel.locator('.msg.assistant').count();
-  await site.press('harness203-ui .bubble textarea', 'Enter');
+  await ours(site).press('.bubble textarea', 'Enter');
   await until(async () => (await panel.locator('.msg.assistant').count()) > asked && (await panel.locator('.msg.assistant').last().innerText()).includes('Done'), 15000);
   check('a question about a selected area reaches the model with a [Selection] block', JSON.stringify(fake.stats.lastChat.messages).includes('[Selection]'));
   check('the model is told the words inside the box that was drawn', /The words inside the box[^\[]*This paragraph introduces the page/.test(JSON.stringify(fake.stats.lastChat.messages)), JSON.stringify(fake.stats.lastChat.messages).slice(0, 600));
   check('the model edited exactly the selected element', (await text('#intro')) === 'SELECTED', await text('#intro'));
   check('the selection shows as a chip on the message', (await panel.locator('.msg.user .chip').count()) === 1 && (await panel.locator('.msg.user .chip').innerText()).startsWith('“This paragraph'), await panel.locator('.msg.user .chip').innerText());
-  check('the marks around the area clear when the reply finishes', await until(async () => (await site.locator('harness203-ui .mark').count()) === 0));
+  check('the marks around the area clear when the reply finishes', await until(async () => (await ours(site).count('.mark')) === 0));
 
   // ── skills and tools have views of their own, apart from Settings ──
   await panel.click('#nav-skills');
@@ -863,43 +930,44 @@ try {
   // ── skills from the area box ──
   const areaSelectOn = async (sel) => {
     await panel.click('#areaSelect');
-    await site.waitForSelector('harness203-ui .veil');
+    await ours(site).wait('.veil');
     await drag(sel);
-    await site.waitForSelector('harness203-ui .bubble textarea');
+    await ours(site).wait('.bubble textarea');
   };
   const builtinNames = bundled.map((s) => s.name);
   await sw.evaluate((off) => chrome.storage.local.set({ agentSkillsOff: off }), [...builtinNames, 'echo-helper', 'far-away']);
   await until(async () => (await panel.evaluate(() => chrome.storage.local.get('agentSkillsOff'))).agentSkillsOff?.length === builtinNames.length + 2);
   await sleep(200);
   await areaSelectOn('#intro');
-  check('with no skills switched on, the area box box has no Skills button', (await site.locator('harness203-ui .bubble .skills').count()) === 0);
+  check('with no skills switched on, the area box box has no Skills button', (await ours(site).count('.bubble .skills')) === 0);
   await site.keyboard.press('Escape');
-  await until(async () => (await site.locator('harness203-ui .bubble').count()) === 0);
+  await until(async () => (await ours(site).count('.bubble')) === 0);
   await sw.evaluate(() => chrome.storage.local.set({ agentSkillsOff: [] }));
   await sleep(300);
   await areaSelectOn('#intro');
-  await site.click('harness203-ui .bubble .skills');
-  const menuItems = await site.locator('harness203-ui .bubble .menu button').allTextContents();
-  const menuNames = await site.locator('harness203-ui .bubble .menu button').evaluateAll((bs) => bs.map((b) => b.dataset.skill));
+  await ours(site).click('.bubble .skills');
+  const menuItems = await ours(site).all('.bubble .menu button');
+  const menuNames = await ours(site).all('.bubble .menu button', 'skill');
   check('the area box box lists the switched-on skills, with the servers each uses', menuItems.includes('Echo helper → Mock') && menuItems.includes('Skill builder'), menuItems.join(' | '));
   await site.keyboard.press('ArrowDown');
-  const focusedItem = await site.evaluate(() => document.querySelector('harness203-ui').shadowRoot.activeElement?.dataset.skill);
+  const focusedItem = await ours(site).active('skill');
   await site.keyboard.press('Escape');
-  check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await site.locator('harness203-ui .bubble .menu').isHidden()) && (await site.locator('harness203-ui .bubble').count()) === 1, String(focusedItem));
-  // The page can reach the box; a click made by its script must do nothing.
+  check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await ours(site).hidden('.bubble .menu')) && (await ours(site).count('.bubble')) === 1, String(focusedItem));
+  // A page script cannot reach into the box at all. Should a click not made by the user reach it some other way, it must do nothing.
   const chatsBeforeForged = fake.stats.chat;
-  await site.evaluate(() => {
-    const ui = document.querySelector('harness203-ui').shadowRoot;
-    ui.querySelector('.bubble .skills').click();
-    ui.querySelector('.bubble .menu button[data-skill="echo-helper"]').click();
-    ui.querySelector('.bubble .ask')?.click();
+  const pageReach = await site.evaluate(() => [...document.documentElement.children].filter((c) => c !== document.head && c !== document.body).map((h) => h.shadowRoot !== null));
+  await inOwn(site, (roots, one) => {
+    one('.bubble .skills').click();
+    one('.bubble .menu button[data-skill="echo-helper"]').click();
+    one('.bubble .ask')?.click();
+    return true;
   });
   await sleep(600);
-  check('clicks made by the page in the area box box are ignored', fake.stats.chat === chatsBeforeForged && (await site.locator('harness203-ui .bubble').count()) === 1 && (await site.locator('harness203-ui .bubble .menu').isHidden()));
+  check('a page script cannot reach the area box, and clicks the user did not make in it are ignored', pageReach.length === 1 && !pageReach[0] && fake.stats.chat === chatsBeforeForged && (await ours(site).count('.bubble')) === 1 && (await ours(site).hidden('.bubble .menu')), JSON.stringify(pageReach));
   const mcpBeforePick = fake.stats.mcpCalls;
   const repliesBeforePick = await panel.locator('.msg.assistant').count();
-  await site.click('harness203-ui .bubble .skills');
-  await site.click('harness203-ui .bubble .menu button[data-skill="echo-helper"]');
+  await ours(site).click('.bubble .skills');
+  await ours(site).click('.bubble .menu button[data-skill="echo-helper"]');
   const picked = await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBeforePick && (await panel.locator('.msg.assistant').last().innerText()) === 'Done: picked.' && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
   const pickSent = JSON.stringify(fake.stats.lastChat.messages);
   check('picking a skill sends it with the selection, and the skill and its server run without asking that turn', !!picked && (await panel.locator('.approval').count()) === 0 && fake.stats.mcpCalls === mcpBeforePick + 1 && pickSent.includes('[Use skill] echo-helper\\nRun it on the selection.') && pickSent.includes('[Selection]') && pickSent.includes('ECHO-HELPER-BODY'), pickSent.slice(-500));
@@ -1442,15 +1510,15 @@ try {
     await page.bringToFront();
     await sleep(1500);
     await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'areaSelect:start' }), id);
-    await page.waitForSelector('harness203-ui .veil');
+    await ours(page).wait('.veil');
     const box = await page.locator('#intro').boundingBox();
     await page.mouse.move(box.x - 4, box.y - 4);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width + 4, box.y + box.height + 4, { steps: 4 });
     await page.mouse.up();
-    await page.waitForSelector('harness203-ui .bubble textarea');
-    await page.fill('harness203-ui .bubble textarea', 'mark it');
-    await page.press('harness203-ui .bubble textarea', 'Enter');
+    await ours(page).wait('.bubble textarea');
+    await ours(page).fill('.bubble textarea', 'mark it');
+    await ours(page).press('.bubble textarea', 'Enter');
   };
   const intro = (page) => page.evaluate(() => document.querySelector('#intro')?.textContent ?? null);
   const before2 = await intro(site2);
@@ -1509,14 +1577,14 @@ try {
   // #2: Area selection picks text inside open Shadow DOM
   await adv.bringToFront();
   await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'areaSelect:start' }, { frameId: 0 }), advTabId);
-  await adv.waitForSelector('harness203-ui .veil');
+  await ours(adv).wait('.veil');
   const scardBox = await adv.locator('#scard').boundingBox();
   await adv.mouse.move(scardBox.x + 2, scardBox.y + 2);
   await adv.mouse.down();
   await adv.mouse.move(scardBox.x + scardBox.width - 2, scardBox.y + scardBox.height - 2, { steps: 4 });
   await adv.mouse.up();
-  await adv.waitForSelector('harness203-ui .bubble .attach');
-  await adv.click('harness203-ui .bubble .attach');
+  await ours(adv).wait('.bubble .attach');
+  await ours(adv).click('.bubble .attach');
   const shadowChip = await until(async () => (await advPanel.locator('#chips .chip').count()) > 0, 5000);
   const shadowChipLabel = shadowChip ? await advPanel.locator('#chips .chip').first().innerText() : '';
   check('area selection captures elements and words inside open Shadow DOM', !!shadowChip && shadowChipLabel.includes('Shadow Vault'), shadowChipLabel);
@@ -1524,7 +1592,7 @@ try {
 
   // #2: Routine recording captures clicks inside open Shadow DOM and routine:find locates them again
   await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'rec:start' }, { frameId: 0 }), advTabId);
-  await adv.waitForSelector('harness203-ui .rec');
+  await ours(adv).wait('.rec');
   const sbtnPos = await adv.evaluate(() => {
     const r = document.getElementById('scard').shadowRoot.getElementById('sbtn').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -1704,7 +1772,7 @@ try {
   const payAtAsked = !!(await until(async () => (await advPanel.locator('.approval .deny').count()) > 0, 8000));
   const payAtAsk = payAtAsked ? await advPanel.locator('.approval .ask').innerText() : '';
   const payAtRisk = payAtAsked ? await advPanel.locator('.approval').getAttribute('data-risk') : '';
-  const payAtMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  const payAtMarked = !!(await until(async () => (await ours(adv).count('.mark')) === 1, 3000));
   if (payAtAsked) await advPanel.click('.approval .deny');
   await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
   check(
@@ -1721,7 +1789,7 @@ try {
   await advPanel.fill('#input', `cdp-click-at-pay coords=${payBox.x},${payBox.y}`);
   await advPanel.press('#input', 'Enter');
   const stillAsked = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .deny').count()) > 0, 8000));
-  const stillMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  const stillMarked = !!(await until(async () => (await ours(adv).count('.mark')) === 1, 3000));
   const stillThere = await adv.evaluate(({ x, y }) => ({ scrollY, id: document.elementFromPoint(x, y)?.id }), payBox);
   if (stillAsked) await advPanel.click('.approval:not(.allowed):not(.denied) .deny');
   await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
@@ -2328,9 +2396,10 @@ try {
   check('words split by inline tags join as they are drawn, while blocks, paragraphs and a line break keep words apart', plain === 'Wireless | $19.99 | one two | blockA blockB para1 para2', JSON.stringify(plain));
   const beside = await cell('join-deep');
   check('the same joins hold when a shadow host sits in the cell', beside === 'Wireless | $19.99 | one two | blockA blockB SH2', JSON.stringify(beside));
+  // A page can write our tag name itself. What it writes that way is its own content, read like the rest; our real interface is checked on the forged-tag page below.
   const ownLight = await cell('own-light');
   const ownShadow = await cell('own');
-  check('text inside our own interface is left out of a cell, whether or not the cell holds a shadow host', ownLight === 'Mine' && ownShadow === 'Mine', JSON.stringify({ ownLight, ownShadow }));
+  check('a page-written tag with our interface’s name is read like any other, in a cell with or without a shadow host', ownLight === 'Mine OWN-LIGHT-TEXT' && ownShadow === 'Mine OWN-LIGHT-TEXT OWN-SHADOW-TEXT', JSON.stringify({ ownLight, ownShadow }));
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
   const dtEval = async (expression) => {
@@ -2358,7 +2427,7 @@ try {
   check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
   // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
   const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
-  check('only elements inside our interface host are left out of a read: directly inside, deep inside, in a shadow root inside, and in its own shadow root; look-alikes and plain elements stay', JSON.stringify(probes) === JSON.stringify(['LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY']), JSON.stringify(probes));
+  check('nothing is left out of a read for carrying our tag name, id or class: inside a page-written host, deep inside, in a shadow root inside or its own, and look-alikes', JSON.stringify(probes) === JSON.stringify(['INSIDE-DIRECT', 'INSIDE-DEEP', 'LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY', 'INSIDE-SHADOW', 'OWN-SHADOW']), JSON.stringify(probes));
   await dtEval(`(() => { const c = Element.prototype.closest; globalThis.__closest = 0; Element.prototype.closest = function (s) { if (s === 'harness203-ui') __closest++; return c.apply(this, arguments); }; })()`);
   await dt.evaluate(() => nest(100));
   await dtEval('globalThis.__closest = 0');
@@ -2366,6 +2435,304 @@ try {
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
   await dt.close();
+
+  // ── a page that writes our interface's tag name around its own buttons gets no cover from it ──
+  // The helper that looks into our interface must say so when it cannot, or "it is gone" checks would pass on nothing.
+  const blank = await context.newPage();
+  const blankAnswer = await ours(blank).count('.veil').then((n) => `answered ${n}`, (e) => e.message);
+  await blank.close();
+  check('looking into our interface on a page without the extension fails loudly instead of finding nothing', blankAnswer.startsWith('No extension world answered'), blankAnswer);
+  // Ours is only the element our content script made. Anything a page writes, whatever its tag, is read, named and asked about like the rest of the page.
+  const fgUrl = `${fake.origin}/forged.html`;
+  const fg = await open(fake.origin, 'forged.html');
+  const fgTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, fgUrl);
+  const fgMsg = (msg) => sw.evaluate(([id, msg]) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }), [fgTab, msg]);
+  const fgGet = (fn, arg) => fg.page.evaluate(fn, arg);
+  const fgSettings = async (auto) => {
+    await sw.evaluate(async ([auto, origin]) => {
+      const { settings } = await chrome.storage.local.get('settings');
+      await chrome.storage.local.set({ settings: { ...settings, autoApprove: auto, trusted: [], realInputSites: [origin] } });
+    }, [auto, fake.origin]);
+    await until(async () => (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings?.autoApprove === auto, 3000);
+  };
+  const centre = (sel) => fgGet((sel) => {
+    const find = (root) => root.querySelector(sel) ?? [...root.querySelectorAll('*')].map((e) => e.shadowRoot && find(e.shadowRoot)).find(Boolean);
+    const r = find(document).getBoundingClientRect();
+    return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+  }, sel);
+  const fgRead = await fg.act('read_page');
+  const fgFound = await Promise.all(['Buy now', 'Delete account', 'Send money', 'Remove card'].map((text) => fg.act('find', { text })));
+  const fgCell = (await fg.act('extract', { rows: '#f-buy-host', fields: { t: '' } }));
+  check(
+    'what a page wraps in our tag name is read like the rest of the page: read_page, find and extract all see it',
+    ['Buy now', 'Delete account', 'Send money', 'Remove card', 'Card number'].every((w) => fgRead.includes(w)) && fgFound.every((f) => /\[e\d+\]/.test(f)) && fgCell.includes('Buy now'),
+    JSON.stringify({ fgRead: fgRead.slice(0, 600), fgFound, fgCell }),
+  );
+  const named = {};
+  for (const [sel, typing] of [['#f-buy'], ['harness203-ui button'], ['#f-del'], ['#f-send'], ['#f-remove'], ['#f-card', true]]) named[sel] = await fgMsg({ type: 'describe', target: sel, typing });
+  check(
+    'a control inside a page-written tag is named, and judged for buying, deleting and sending, as it would be anywhere',
+    named['#f-buy'].text === 'the button “Buy now”' && named['#f-buy'].risk === 'pay' && named['harness203-ui button'].risk === 'pay' && named['#f-del'].risk === 'delete' && named['#f-send'].text === 'the button “Send money”' && named['#f-send'].risk === 'send' && named['#f-remove'].risk === 'delete' && named['#f-card'].risk === 'private',
+    JSON.stringify(named),
+  );
+  const buyAt = await centre('#f-buy');
+  const buyPoint = await fgMsg({ type: 'pointInfo', ...buyAt });
+  check('what sits at a point inside a page-written tag is named and judged as page content', buyPoint.label === 'the button “Buy now”' && buyPoint.risk === 'pay', JSON.stringify(buyPoint));
+
+  // The questions the user sees, with asking on and then with asking off.
+  await fgSettings(false);
+  const fgPrompts = {};
+  for (const p of ['rz-click #f-buy', 'rz-type #f-card']) fgPrompts[p] = await fg.ask(p);
+  fgPrompts['click_at'] = await fg.ask(`cdp-click-at-pay coords=${buyAt.x},${buyAt.y}`);
+  check(
+    'with asking on, the question about a page-written “Buy now” names it and says it spends money, for a click and a click at its point; a private field inside one is asked about as private',
+    fgPrompts['rz-click #f-buy'].cardText.includes('This looks like it spends money.') && fgPrompts['rz-click #f-buy'].cardText.includes('“Buy now”') &&
+      fgPrompts['click_at'].cardText.includes('This looks like it spends money.') && fgPrompts['click_at'].cardText.includes('button “Buy now”') &&
+      fgPrompts['rz-type #f-card'].cardText.includes('This is a private field.') && !fgPrompts['rz-type #f-card'].failed,
+    JSON.stringify(fgPrompts),
+  );
+  await fgSettings(true);
+  await fgGet(() => window.addLate());
+  const offAsks = {};
+  for (const sel of ['#f-buy', '#f-del', '#f-send', '#f-remove', '#f-late']) offAsks[sel] = await fg.ask(`rz-click ${sel}`);
+  offAsks['#f-card'] = await fg.ask('rz-type #f-card');
+  const fgClicks = await fgGet(() => window.__clicks);
+  check(
+    'with asking switched off, buying, deleting and sending inside a page-written tag still ask first, made before or after our own interface (and every allowed click lands, the click at a point too, while its outline shows)',
+    Object.values(offAsks).every((a) => a.asked && !a.failed) && fgClicks.buy === 3 && fgClicks.del === 1 && fgClicks.shadow === 1 && fgClicks.nested === 1 && fgClicks.late === 1,
+    JSON.stringify({ offAsks, fgClicks }),
+  );
+  await fgSettings(false);
+
+  // A page-written tag laid over the whole window is named as what covers a button.
+  await fgGet(() => window.addCover());
+  const covered = await fgMsg({ type: 'locate', target: '#harmless' });
+  await fgGet(() => document.getElementById('cover').remove());
+  check('a page-written tag over a button is named as covering it', covered.hitOk === false && covered.blockedBy !== '', JSON.stringify(covered));
+
+  // Our real interface stays out of reading and is never named as covering a button. The area box lays a veil over the window.
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await ours(fg.page).wait('.veil');
+  const veiledRead = await fg.act('read_page');
+  const veiledFind = await fg.act('find', { text: 'Drag a box' });
+  const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
+  const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
+  // A page may move our host into its own content. What it holds stays left out, and the next time we show anything
+  // the host goes back onto <html>.
+  const movedTo = await fgGet(() => {
+    window.__moved = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+    document.getElementById('late-row').append(window.__moved);
+    return window.__moved.parentElement.id;
+  });
+  const movedRead = await fg.act('read_page');
+  const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgMsg({ type: 'point' });
+  const movedBack = await fgGet(() => window.__moved.parentElement === document.documentElement);
+  await fgGet(() => window.__moved.parentElement === document.documentElement || document.documentElement.append(window.__moved));
+  await fg.page.keyboard.press('Escape');
+  await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
+  check(
+    'our own interface is left out of reading, goes back onto <html> when next used after the page moves it into its content, is never named as covering a button, and is not described at its point',
+    !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
+      movedTo === 'late-row' && movedBack && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
+    JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedBack, movedRow }),
+  );
+  // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.
+  const intoHost = await fgGet(() => window.intoRealHost());
+  const inLight = await fg.act('extract', { rows: '#in-light', fields: { t: '' } });
+  check('what a page puts inside our host element, outside its shadow root, is read as the page’s own', intoHost && inLight.includes('PAGE-IN-OUR-HOST'), JSON.stringify({ intoHost, inLight }));
+  // Our shadow root is closed and only the content script holds it, so a page script cannot add a control there that would pass as ours.
+  const reach = await fgGet(() => window.intoRealShadow());
+  const injPoint = await fgMsg({ type: 'pointInfo', x: 430, y: 30 });
+  check('a page script cannot reach into our interface to add a control of its own', reach === false && !/Checkout/.test(JSON.stringify(injPoint)), JSON.stringify({ reach, injPoint }));
+  // A host the page took away and later put back holds nothing of ours: we empty it before making a new one, so none of
+  // our controls (here the area box, with its "Add to chat" button) can be found, named or clicked as page content.
+  await fgSettings(false);
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await ours(fg.page).wait('.veil');
+  const h1 = await fg.page.locator('h1').boundingBox();
+  await fg.page.bringToFront();
+  await fg.page.mouse.move(h1.x - 4, h1.y - 4);
+  await fg.page.mouse.down();
+  await fg.page.mouse.move(h1.x + h1.width + 4, h1.y + h1.height + 4, { steps: 4 });
+  await fg.page.mouse.up();
+  await ours(fg.page).wait('.bubble .attach');
+  const took = await fgGet(() => window.takeHost());
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false }); // we make a new host
+  await fgGet(() => window.putBackHost());
+  await fgMsg({ type: 'point' });
+  const harmlessAt = await centre('#harmless');
+  const oldFind = await fg.act('find', { text: 'Add to chat' });
+  const oldRef = oldFind.match(/\[(e\d+)\]/)?.[1];
+  const chipsBefore = await fg.pane.locator('#chips .chip').count();
+  const oldClick = oldRef ? await fg.ask(`rz-click ${oldRef}`) : null;
+  const chipsAfter = await fg.pane.locator('#chips .chip').count();
+  const oldShell = await inOwn(fg.page, () => [...document.querySelectorAll('#old-host')].map((h) => chrome.dom.openOrClosedShadowRoot(h)?.childElementCount ?? -1));
+  await fgGet(() => window.__old.remove());
+  await fg.page.keyboard.press('Escape');
+  check(
+    'a host the page took away and put back is an empty shell: our controls that were in it cannot be found, named or clicked',
+    took && !oldRef && !oldClick && chipsAfter === chipsBefore && JSON.stringify(oldShell) === '[0]',
+    JSON.stringify({ took, oldFind, oldClick, chipsBefore, chipsAfter, oldShell }),
+  );
+  // Nor can a page restyle our live host so that it catches the pointer over a button.
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgGet(() => window.restyleHost(true));
+  const restyled = await fgMsg({ type: 'locate', target: '#harmless' });
+  const restyledPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
+  await fgGet(() => window.restyleHost(false));
+  await fgMsg({ type: 'point' });
+  check('a page that restyles our host cannot make it catch the pointer over a button', restyled.hitOk === true && restyledPoint.label === 'the button “Show more”', JSON.stringify({ restyled, restyledPoint }));
+  // A click at a point on our own interface is refused in plain words, with no question. The area box's veil covers the window.
+  await fgSettings(false);
+  await fgMsg({ type: 'areaSelect:start', skills: [] });
+  await ours(fg.page).wait('.veil');
+  const ownAtPoint = await fgMsg({ type: 'pointInfo', ...harmlessAt });
+  const harmlessBefore = (await fgGet(() => window.__clicks)).harmless;
+  const ownAt = await fg.ask(`cdp-click-at-pay coords=${harmlessAt.x},${harmlessAt.y}`);
+  await fg.page.keyboard.press('Escape');
+  await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
+  check(
+    'a click at a point on our own interface is refused in plain words, without a question',
+    !ownAt.asked && ownAt.reply.includes('That point is on harness203’s own controls, not on the page. Nothing was done.') && !ownAtPoint.label && (await fgGet(() => window.__clicks)).harmless === harmlessBefore,
+    JSON.stringify({ ownAtPoint, ownAt }),
+  );
+  // ── a page cannot move or hide the outline shown while the user is asked, by styling our host or what holds it ──
+  const ways = [
+    ['transform', 'inline', 'translate(0, 300px)'], ['opacity', 'inline', '0'], ['display', 'inline', 'none'],
+    ['transform', 'sheet', 'scale(0.5)'], ['opacity', 'sheet', '0'], ['display', 'sheet', 'none'], ['zoom', 'inline', '2'], ['ancestor', 'wrap', 'translate(0, 300px)'],
+    ['--accent', 'sheet', 'transparent'],
+  ];
+  const outlined = {};
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgMsg({ type: 'point' });
+  for (const [prop, how, value] of ways) {
+    await fgGet(([prop, how, value]) => {
+      const host = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+      if (how === 'inline') host.style.setProperty(prop, value, 'important');
+      if (how === 'sheet') document.head.append(Object.assign(document.createElement('style'), { id: 'host-style', textContent: `html > :not(head):not(body) { ${prop}: ${value} !important; }` }));
+      if (how === 'wrap') {
+        // Taken off <html> and put deep inside an element the page has moved.
+        const wrap = Object.assign(document.createElement('div'), { id: 'wrap' });
+        wrap.style.transform = value;
+        wrap.innerHTML = '<section><div><p id="deep"></p></div></section>';
+        document.body.append(wrap);
+        host.remove();
+        document.getElementById('deep').append(host);
+      }
+    }, [prop, how, value]);
+    await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+    const target = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+    const markBox = await inOwn(fg.page, (roots, one) => {
+      const m = one('.mark');
+      const cs = m && getComputedStyle(m);
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }), paint: [cs.borderTopColor, cs.backgroundColor] } : null;
+    });
+    await fgMsg({ type: 'point' });
+    await fgGet(() => {
+      const host = document.querySelector('#deep > *') ?? [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+      host?.removeAttribute('style');
+      document.getElementById('host-style')?.remove();
+      if (host?.parentElement?.id === 'deep') document.documentElement.append(host);
+      document.getElementById('wrap')?.remove();
+    });
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    outlined[`${prop} ${how}`] = !!markBox && markBox.seen && !markBox.paint.includes('rgba(0, 0, 0, 0)') && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
+  }
+  check('the outline shown while asking sits on the real target and shows, whatever styles the page puts on our host or what holds it', Object.values(outlined).every((v) => v === 'ok'), JSON.stringify(outlined));
+  // A transform on <html> itself carries our host and the target together. Moved or scaled, the outline is placed on the
+  // target; rotated, it cannot be, and no outline is shown rather than one in the wrong place.
+  const htmlWays = {};
+  for (const t of ['translate(0, 100px)', 'scale(0.8)', 'rotate(3deg)']) {
+    await fgGet((t) => (document.documentElement.style.transform = t), t);
+    await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+    const target = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+    const m = await inOwn(fg.page, (roots, one) => {
+      const m = one('.mark');
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }) } : null;
+    });
+    await fgMsg({ type: 'point' });
+    await fgGet(() => document.documentElement.style.removeProperty('transform'));
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    htmlWays[t] = !m || !m.seen ? 'hidden' : near(m.left + 3, target.left) && near(m.top + 3, target.top) && near(m.width - 6, target.width) && near(m.height - 6, target.height) ? 'on target' : { m, target };
+  }
+  check(
+    'with <html> moved or scaled the outline still sits on its target, and with <html> rotated no outline is shown rather than one in the wrong place',
+    htmlWays['translate(0, 100px)'] === 'on target' && htmlWays['scale(0.8)'] === 'on target' && htmlWays['rotate(3deg)'] === 'hidden',
+    JSON.stringify(htmlWays),
+  );
+  // While the outline shows (the question is open), the page moves our host deep under a transformed element of its own.
+  // Within one frame the host is back on <html>, and the outline still sits on the target.
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  const backInAFrame = await fgGet(async () => {
+    window.__host = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+    const wrap = Object.assign(document.createElement('div'), { id: 'wrap2' });
+    wrap.style.transform = 'translate(0, 300px)';
+    wrap.innerHTML = '<section><div><p id="deep2"></p></div></section>';
+    document.body.append(wrap);
+    window.__host.remove();
+    document.getElementById('deep2').append(window.__host);
+    // Our put-back waits for the next frame, so look one frame after that.
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    return window.__host.parentElement === document.documentElement;
+  });
+  const liveTarget = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+  const liveMark = await inOwn(fg.page, (roots, one) => JSON.parse(JSON.stringify(one('.mark')?.getBoundingClientRect() ?? null)));
+  await fgMsg({ type: 'point' });
+  await fgGet(() => (window.__host.parentElement === document.documentElement || document.documentElement.append(window.__host), document.getElementById('wrap2').remove()));
+  const liveNear = !!liveMark && [['left', 3], ['top', 3], ['width', -6], ['height', -6]].every(([k, d]) => Math.abs(liveMark[k] + d - liveTarget[k]) <= 2);
+  check('a page that moves our host while the outline is showing has it put back by the next frame, and the outline stays on the target', backInAFrame && liveNear, JSON.stringify({ backInAFrame, liveMark, liveTarget }));
+  // ── a page that defines our old tag name as a custom element of its own cannot hand us that element ──
+  // Early: defined before our interface is first made. Late: defined after, then our host is taken away so we make another.
+  for (const when of ['early', 'late']) {
+    const dp = await open(fake.origin, `defined.html?${when}`);
+    const dTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/defined.html?${when}`);
+    const dMsg = (msg) => sw.evaluate(([id, msg]) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }), [dTab, msg]);
+    if (when === 'late') {
+      await dMsg({ type: 'point', target: '#harmless', scroll: false });
+      await dMsg({ type: 'point' });
+      await dp.page.evaluate(() => (window.define(), window.arm(), window.takeHost()));
+    }
+    const made = await dMsg({ type: 'point', target: '#harmless', scroll: false });
+    const marked = !!(await until(async () => (await ours(dp.page).count('.mark')) === 1, 3000));
+    await dMsg({ type: 'point' });
+    const placed = await dp.page.evaluate(() => window.place());
+    const evilPoint = await dMsg({ type: 'pointInfo', x: 610, y: 330 });
+    const evilFind = await dp.act('find', { text: 'Buy now for' });
+    const evilSaid = await dMsg({ type: 'describe', target: '#evil' });
+    check(
+      `a page that defines our old tag name ${when === 'early' ? 'before' : 'after'} our interface is made gets nothing of its own passed off as ours, and our interface still works`,
+      made.ok && marked && placed && evilPoint.label === 'the button “Buy now for $900”' && evilPoint.risk === 'pay' && /\[e\d+\]/.test(evilFind) && evilSaid.risk === 'pay',
+      JSON.stringify({ made, marked, placed, evilPoint, evilFind, evilSaid }),
+    );
+    await dp.pane.close();
+    await dp.page.close();
+  }
+  // The checks' own way into our interface takes only a closed root: the page has an open one of its own holding a .layer and a .mark.
+  check('the checks look only into our closed root, not into a page root that copies its insides', (await ours(fg.page).count('.mark')) === 0 && (await fgGet(() => !!document.getElementById('fake-ui').shadowRoot.querySelector('.layer > .mark'))));
+  // A page that moves our host away each time we put it back on <html> gets no fight: we stop after a few tries and take
+  // the outline away. The page and we keep answering, and the question can still be answered.
+  const within = (p, ms, late) => Promise.race([p, sleep(ms).then(() => late)]);
+  await fgSettings(false);
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await within(fgGet(() => window.tug()), 1000, 'tug did not return');
+  await sleep(2500);
+  const tugMoves = await within(fgGet(() => window.__moves), 1000, 'page did not answer in 1s');
+  const tugPoint = await within(fgMsg({ type: 'pointInfo', x: 50, y: 50 }).then((r) => r.ok), 1000, 'content script did not answer in 1s');
+  const tugTarget = await within(fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect()))), 1000, null);
+  const tugMark = await within(inOwn(fg.page, (roots, one) => JSON.parse(JSON.stringify(one('.mark')?.getBoundingClientRect() ?? null))), 1000, 'no answer');
+  await within(fgMsg({ type: 'point' }), 1000, null);
+  const tugAsk = await within(fg.ask('rz-click #harmless'), 20000, 'the question was never answered');
+  await within(fgGet(() => window.untug()), 1000, null);
+  const tugOk = tugMark === null || (!!tugTarget && typeof tugMark === 'object' && Math.abs(tugMark.top + 3 - tugTarget.top) <= 2 && Math.abs(tugMark.left + 3 - tugTarget.left) <= 2);
+  check(
+    'a page that keeps moving our host away does not lock up the page or us: the outline is on its target or gone, and the question can still be answered',
+    typeof tugMoves === 'number' && tugMoves < 50 && tugPoint === true && tugOk && tugAsk.asked && !tugAsk.failed,
+    JSON.stringify({ tugMoves, tugPoint, tugMark, tugTarget, tugAsk }),
+  );
+  await fg.pane.close();
+  await fg.page.close();
 
   // A page with a strict content security policy and Trusted Types.
   const strict = await open(fake.origin, 'strict.html');

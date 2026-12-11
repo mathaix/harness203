@@ -1,8 +1,10 @@
 // One local server that plays three parts for the automated test:
 //   /fixture.html          the page under test
 //   /realistic.html        a page that behaves like a real site: a clock, nested controls, a redraw
-//   /deeptext.html         a table whose cells hold styles, scripts, shadow roots, frames and our own interface
+//   /deeptext.html         a table whose cells hold styles, scripts, shadow roots, frames and tags named like our interface
 //   /strict.html           a page with a strict content security policy and Trusted Types
+//   /forged.html           a page that writes our interface's tag name around its own buttons
+//   /defined.html          a page that defines our old tag name as a custom element of its own
 //   /v1/chat/completions   a scripted stand-in for an OpenAI-compatible model
 //   /mcp                   a minimal tool server
 import { readFileSync } from 'node:fs';
@@ -11,6 +13,8 @@ import { createServer } from 'node:http';
 const fixture = readFileSync(new URL('./fixture.html', import.meta.url));
 const realistic = readFileSync(new URL('./realistic.html', import.meta.url));
 const deeptext = readFileSync(new URL('./deeptext.html', import.meta.url));
+const forged = readFileSync(new URL('./forged.html', import.meta.url));
+const defined = readFileSync(new URL('./defined.html', import.meta.url));
 
 export function startFakeServer() {
   const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [] };
@@ -344,7 +348,7 @@ export function startFakeServer() {
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
-      return { text: 'Done: click at pay.' };
+      return { text: `Done: click at pay. ${lastResult.slice(0, 300)}` };
     }
     // #5 Multi-tab tests
     if (user.includes('mt-schema-check')) {
@@ -574,6 +578,14 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/deeptext.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(deeptext);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/defined.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(defined);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/forged.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(forged);
     }
     if (req.method === 'GET' && req.url.startsWith('/strict.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; script-src 'self'; require-trusted-types-for 'script'" });

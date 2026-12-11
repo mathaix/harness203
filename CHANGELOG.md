@@ -20,6 +20,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
 - Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.
 - A page that logs a line shaped like one of our skill markers can no longer pass it to the model through a console reading.
+- A page could write our own interface's tag around its content to hide that content from the model and to leave the click-at-a-point question without the name of the control or its buying warning. Our interface is now recognised only by the element the extension itself created.
 
 **Checked**
 

@@ -1,7 +1,7 @@
 // Reading the page: element references, and describing elements to the model and to the user.
 import { clip } from '../lib.js';
 
-export const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR', 'HARNESS203-UI']);
+export const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR']);
 const KEEP = new Set([
   'A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'NAV', 'MAIN', 'HEADER',
   'FOOTER', 'SECTION', 'ARTICLE', 'ASIDE', 'FORM', 'TABLE', 'TR', 'UL', 'OL', 'LI', 'LABEL', 'SUMMARY', 'DIALOG',
@@ -171,10 +171,25 @@ export function hitCheck(el) {
   return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
 }
 
-// Ours means inside our host element. The walk already visits every ancestor (across shadow roots and frames), so each step only looks at its own node.
+// Our interface is known by the very host elements ui.js made, never by a tag name, id or class: a page can write
+// <harness203-ui> (our old tag) or any other, but it cannot reach these, which live in the content script's own world.
+// HOSTS is every host we made; HOST is the live one. A page may take a host away and put it back later.
+const HOSTS = new WeakSet();
+let HOST = null;
+export const claimHost = (host) => {
+  HOSTS.add(host);
+  HOST = host;
+};
+const isLiveHost = (n) => !!n && n === HOST && n.isConnected;
+// Ours means anything inside the shadow root of a host we made, live or not (the page cannot add to a closed root),
+// and the live host element itself. An old host element, and what a page puts into any host's light DOM, are the
+// page's. The walk visits every ancestor (across shadow roots and frames), so each step only asks whether its node
+// sits directly in one of our shadow roots.
 export function isOwnUi(el) {
+  if (isLiveHost(el)) return true;
   for (let n = el; n; n = parentAcross(n, true)) {
-    if (n.localName === 'harness203-ui') return true;
+    const up = n.parentNode;
+    if (up?.nodeType === 11 && HOSTS.has(up.host)) return true;
   }
   return false;
 }
@@ -249,7 +264,7 @@ export function deepClosest(el, sel) {
 const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR']);
 
 // Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
-// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: text of inline elements and bare text
+// Left out: styles, scripts, templates (SKIP) and our own interface. Spacing: text of inline elements and bare text
 // joins as it is drawn; any other element (blocks, cells, buttons, pictures, frames, unknown tags) and <br> start and end a word.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
 export function deepText(node) {
@@ -267,7 +282,7 @@ export function deepText(node) {
       out += t;
     } else if (n.nodeType === 1) {
       if (n.tagName === 'BR') apart = true;
-      else if (!SKIP.has(n.tagName)) {
+      else if (!SKIP.has(n.tagName) && !HOSTS.has(n)) {
         const own = !INLINE.has(n.tagName);
         if (own) apart = true;
         for (const c of kids(n)) walk(c);
@@ -541,7 +556,7 @@ export function outline(root, budget) {
   const rootIsLeaf = !queryDeep(root, LEAF_BREAK) && !shadowOf(root) && !frameDocOf(root);
 
   (function walk(el, depth) {
-    if (truncated || SKIP.has(el.tagName)) return;
+    if (truncated || SKIP.has(el.tagName) || HOSTS.has(el)) return;
     if (el !== root && !shown(el)) return;
     const sameOriginFrame = el.tagName === 'IFRAME' && !!frameDocOf(el);
     const opaque = OPAQUE.has(el.tagName) && !sameOriginFrame;

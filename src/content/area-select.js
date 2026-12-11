@@ -1,10 +1,15 @@
 // Selecting an area: drag a box around part of the page, then ask about it or use a skill.
 import { SKIP, deepElementChildren, frameDocOf, isOwn, kindOf, outline, ref, sayingOf, send, shadowOf, shown, viewportRect } from './dom.js';
-import { layer, ui } from './ui.js';
+import { inLiveUi, layer, ui, whenUiGone } from './ui.js';
 import { glow } from '../glow.js';
 import { h } from '../lib.js';
 
 export let areaSelect = null;
+// Our host was taken away: the selection in it ends. Its nodes are already gone, so the layer is not touched here.
+whenUiGone(() => {
+  areaSelect?.cleanup();
+  areaSelect = null;
+});
 
 function deepElementFromPoint(x, y) {
   let doc = document;
@@ -140,11 +145,22 @@ export function mark(els) {
   let raf = 0;
   const sync = () => {
     raf = 0;
+    const host = ui().host; // puts our host back on <html> if the page moved it since the outline was drawn
+    // A transform on <html> carries our host as well, so place each outline in the host's own coordinates.
+    const o = host.getBoundingClientRect();
+    const s = host.offsetWidth ? o.width / host.offsetWidth : 1;
     // Batch all layout reads before style writes to avoid layout thrashing.
     const rects = marks.map(({ el }) => viewportRect(el));
     for (let i = 0; i < marks.length; i++) {
       const r = rects[i];
-      Object.assign(marks[i].node.style, { left: r.left - 3 + 'px', top: r.top - 3 + 'px', width: r.width + 6 + 'px', height: r.height + 6 + 'px' });
+      Object.assign(marks[i].node.style, { left: (r.left - o.left) / s - 3 + 'px', top: (r.top - o.top) / s - 3 + 'px', width: r.width / s + 6 + 'px', height: r.height / s + 6 + 'px', visibility: '' });
+    }
+    // Rotated, skewed or in perspective, an outline cannot be put on its target. None is honest; one beside it is not.
+    for (let i = 0; i < marks.length; i++) {
+      const b = marks[i].node.getBoundingClientRect();
+      const r = rects[i];
+      const off = Math.max(Math.abs(b.left + 3 * s - r.left), Math.abs(b.top + 3 * s - r.top), Math.abs(b.width - 6 * s - r.width), Math.abs(b.height - 6 * s - r.height));
+      if (off > 2) marks[i].node.style.visibility = 'hidden';
     }
   };
   const schedule = () => {
@@ -332,7 +348,8 @@ function openBubble(els, rect, onKey, skills) {
   };
   // The box sits in the page's DOM, so the page can reach it and fire synthetic events.
   // Only a real click or key press from the user may act; isTrusted is false for script-made events.
-  const real = (fn) => (e) => e.isTrusted && fn(e);
+  // And only while the box is in our live interface, not in a host the page took away and put back.
+  const real = (fn) => (e) => e.isTrusted && inLiveUi(bubble) && fn(e);
   skillsBtn?.addEventListener('click', real(() => openMenu(menu.hidden)));
   menu.addEventListener('keydown', (e) => {
     const at = items.indexOf(e.target);
@@ -359,7 +376,7 @@ function openBubble(els, rect, onKey, skills) {
   attachBtn.addEventListener('click', real(attach));
   cancelBtn.addEventListener('click', real(clearAreaSelect));
   input.addEventListener('keydown', (e) => {
-    if (!e.isTrusted || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (!e.isTrusted || !inLiveUi(bubble) || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
     e.preventDefault();
     ask();
   });

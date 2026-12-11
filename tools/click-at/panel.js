@@ -13,6 +13,7 @@ export default async function ({ x, y, double_click = false } = {}, { approve, c
   const cy = Math.round(Number(y));
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cy < 0) throw new Error('x and y must be non-negative viewport coordinates.');
   const info = (await cdp.pointInfo(cx, cy).catch(() => null)) || {};
+  if (info.own) throw new Error(info.own);
   const crossFrame = !!info.iframeOrigin && !!topOrigin && info.iframeOrigin !== topOrigin;
   const verb = double_click ? 'double-click' : 'click';
   const why = RISK_SAYS[info.risk] || '';

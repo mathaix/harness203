@@ -2650,7 +2650,8 @@ try {
     document.body.append(wrap);
     window.__host.remove();
     document.getElementById('deep2').append(window.__host);
-    await new Promise((r) => requestAnimationFrame(r));
+    // Our put-back waits for the next frame, so look one frame after that.
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
     return window.__host.parentElement === document.documentElement;
   });
   const liveTarget = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
@@ -2658,7 +2659,7 @@ try {
   await fgMsg({ type: 'point' });
   await fgGet(() => (window.__host.parentElement === document.documentElement || document.documentElement.append(window.__host), document.getElementById('wrap2').remove()));
   const liveNear = !!liveMark && [['left', 3], ['top', 3], ['width', -6], ['height', -6]].every(([k, d]) => Math.abs(liveMark[k] + d - liveTarget[k]) <= 2);
-  check('a page that moves our host while the outline is showing has it put back within a frame, and the outline stays on the target', backInAFrame && liveNear, JSON.stringify({ backInAFrame, liveMark, liveTarget }));
+  check('a page that moves our host while the outline is showing has it put back by the next frame, and the outline stays on the target', backInAFrame && liveNear, JSON.stringify({ backInAFrame, liveMark, liveTarget }));
   // ── a page that defines our old tag name as a custom element of its own cannot hand us that element ──
   // Early: defined before our interface is first made. Late: defined after, then our host is taken away so we make another.
   for (const when of ['early', 'late']) {
@@ -2687,6 +2688,26 @@ try {
   }
   // The checks' own way into our interface takes only a closed root: the page has an open one of its own holding a .layer and a .mark.
   check('the checks look only into our closed root, not into a page root that copies its insides', (await ours(fg.page).count('.mark')) === 0 && (await fgGet(() => !!document.getElementById('fake-ui').shadowRoot.querySelector('.layer > .mark'))));
+  // A page that moves our host away each time we put it back on <html> gets no fight: we stop after a few tries and take
+  // the outline away. The page and we keep answering, and the question can still be answered.
+  const within = (p, ms, late) => Promise.race([p, sleep(ms).then(() => late)]);
+  await fgSettings(false);
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await within(fgGet(() => window.tug()), 1000, 'tug did not return');
+  await sleep(2500);
+  const tugMoves = await within(fgGet(() => window.__moves), 1000, 'page did not answer in 1s');
+  const tugPoint = await within(fgMsg({ type: 'pointInfo', x: 50, y: 50 }).then((r) => r.ok), 1000, 'content script did not answer in 1s');
+  const tugTarget = await within(fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect()))), 1000, null);
+  const tugMark = await within(inOwn(fg.page, (roots, one) => JSON.parse(JSON.stringify(one('.mark')?.getBoundingClientRect() ?? null))), 1000, 'no answer');
+  await within(fgMsg({ type: 'point' }), 1000, null);
+  const tugAsk = await within(fg.ask('rz-click #harmless'), 20000, 'the question was never answered');
+  await within(fgGet(() => window.untug()), 1000, null);
+  const tugOk = tugMark === null || (!!tugTarget && typeof tugMark === 'object' && Math.abs(tugMark.top + 3 - tugTarget.top) <= 2 && Math.abs(tugMark.left + 3 - tugTarget.left) <= 2);
+  check(
+    'a page that keeps moving our host away does not lock up the page or us: the outline is on its target or gone, and the question can still be answered',
+    typeof tugMoves === 'number' && tugMoves < 50 && tugPoint === true && tugOk && tugAsk.asked && !tugAsk.failed,
+    JSON.stringify({ tugMoves, tugPoint, tugMark, tugTarget, tugAsk }),
+  );
   await fg.pane.close();
   await fg.page.close();
 

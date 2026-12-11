@@ -254,13 +254,31 @@ const placeHost = () => {
 // watch stops at the page's next change.
 const showing = () => !!uiRoot?.host.isConnected && !!uiRoot.querySelector('.layer > *, .rec');
 let watching = false;
+let placing = 0;
+let putBacks = [];
 const watch = new MutationObserver(() => {
   if (!showing()) {
     watch.disconnect();
     watching = false;
     return;
   }
-  placeHost();
+  // Never put it back from inside this callback: a page observer that moves it away again would fight ours in
+  // microtasks forever. One put-back a frame, and after 5 in 2 seconds we stop and take away what we show
+  // (outline, veil, box): no outline is honest, a fight is not.
+  if (placing || uiRoot.host.parentNode === document.documentElement) return;
+  placing = requestAnimationFrame(() => {
+    placing = 0;
+    const now = performance.now();
+    putBacks = putBacks.filter((t) => now - t < 2000);
+    if (putBacks.length < 5) {
+      putBacks.push(now);
+      return placeHost();
+    }
+    watch.disconnect();
+    watching = false;
+    uiRoot.querySelector('.layer')?.replaceChildren();
+    for (const fn of gone) fn();
+  });
 });
 
 // Every outline, veil, box and badge is shown through here, so the host's place is checked each time it is used.

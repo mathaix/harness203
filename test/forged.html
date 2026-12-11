@@ -70,6 +70,26 @@
       window.restyleHost = (on) => (on ? realHost().style.setProperty('pointer-events', 'auto', 'important') : realHost().style.removeProperty('pointer-events'));
       // A page root that copies the insides of ours.
       document.getElementById('fake-ui').attachShadow({ mode: 'open' }).innerHTML = '<div class="layer"><div class="mark"></div></div>';
+      // Move our host into a box of the page's each time it leaves it.
+      window.tug = () => {
+        const box = Object.assign(document.createElement('section'), { id: 'trap' });
+        document.body.append(box);
+        const host = (window.__tugHost = realHost());
+        window.__moves = 0;
+        window.__tugObs = new MutationObserver(() => {
+          if (host.parentNode !== box) {
+            window.__moves++;
+            box.append(host);
+          }
+        });
+        window.__tugObs.observe(document, { childList: true, subtree: true });
+        box.append(host);
+      };
+      window.untug = () => {
+        window.__tugObs.disconnect();
+        document.documentElement.append(window.__tugHost);
+        document.getElementById('trap').remove();
+      };
       // Something of the page's own put into the light DOM of our real host.
       window.intoRealHost = () => {
         const real = realHost();

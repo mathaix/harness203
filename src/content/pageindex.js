@@ -267,12 +267,33 @@ export function asActions(entries, budget) {
 const cls = (el) => [...el.classList].filter((c) => /^[A-Za-z_][\w-]*$/.test(c) && !/\d{3,}/.test(c)); // not generated names
 const shapeOf = (el) => el.localName + cls(el).sort().map((c) => '.' + CSS.escape(c)).join('');
 
+function moreThan(root, limit) {
+  let count = 0;
+  const pending = [...kids(root)];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.nodeType !== 1) continue;
+    if (++count > limit) return true;
+    pending.push(...kids(node));
+  }
+  return false;
+}
+
 // Where each value sits inside a row, read off the first row and kept if most rows have it.
 // A dense row (a shop result) has dozens of bits of text, so the likeliest fields are kept:
 // the heading, anything that reads as a price or a rating, links and pictures.
-function fieldsOf(rows) {
+function fieldsOf(rows, deadline) {
   const first = rows[0];
   const found = [];
+  const firstFor = new Map();
+  const rowsFor = new Map();
+  const lookup = (root, selector) => {
+    const cache = root === first ? firstFor : null;
+    if (cache?.has(selector)) return cache.get(selector);
+    const match = queryDeep(root, selector);
+    cache?.set(selector, match);
+    return match;
+  };
   const add = (name, selector, sample, weight) => {
     const shownAs = clip(norm(sample), 50);
     const sel = selector.split('@')[0];
@@ -281,7 +302,16 @@ function fieldsOf(rows) {
     const same = found.find((f) => f.selector === selector || f.sample === shownAs);
     if (same && weight === 5 && same.weight < 5) return void Object.assign(same, { name, selector, weight });
     if (same) return;
-    if (rows.filter((r) => queryDeep(r, sel)).length < rows.length * 0.6) return;
+    let present = rowsFor.get(sel);
+    if (present == null) {
+      present = 0;
+      for (const row of rows) {
+        if (performance.now() >= deadline) return;
+        if (lookup(row, sel)) present++;
+      }
+      rowsFor.set(sel, present);
+    }
+    if (present < rows.length * 0.6) return;
     found.push({ name, selector, sample: shownAs, weight, at: found.length });
   };
   const short = (x) => (cls(x)[0] ? `.${CSS.escape(cls(x)[0])}` : x.localName);
@@ -289,12 +319,15 @@ function fieldsOf(rows) {
   const lead = (el) => {
     const p = el.parentElement;
     const candidates = p && p !== first ? [short(el), `${short(p)} > ${short(el)}`, `${short(p)} ${el.localName}`] : [short(el)];
-    return candidates.find((sel) => queryDeep(first, sel) === el) ?? '';
+    return candidates.find((sel) => lookup(first, sel) === el) ?? '';
   };
-  for (const el of queryAllDeep(first, '*')) {
+  // ponytail: field inference inspects only the first 300 descendants of a row. If useful
+  // fields routinely appear later, replace selector probing with a single-pass field index.
+  for (const el of queryAllDeep(first, '*').slice(0, 300)) {
+    if (performance.now() >= deadline) break;
     if (SKIP.has(el.tagName) || !shown(el)) continue;
     if (/^H[1-6]$/.test(el.tagName)) {
-      add('title', queryDeep(first, el.localName) === el ? el.localName : lead(el) || el.localName, deepText(el), 5);
+      add('title', lookup(first, el.localName) === el ? el.localName : lead(el) || el.localName, deepText(el), 5);
       continue;
     }
     const sel = lead(el);
@@ -348,7 +381,11 @@ function containerSelector(parent, shape, count) {
 }
 
 // Every list of three or more like rows, biggest first: { rows, selector, count, fields, section }.
-export function findLists(root = document.body) {
+export function findLists(root = document.body, budget = 4000) {
+  // ponytail: deliberate list searches stop after four seconds by default and return completed
+  // lists. If callers need exhaustive discovery, move it off the page's main thread.
+  const deadline = performance.now() + budget;
+  const outOfTime = () => performance.now() >= deadline;
   const runs = new Map(); // shape -> [{ parent, rows }]
   const parents = [];
   const allEls = [root, ...queryAllDeep(root, '*')];
@@ -358,8 +395,18 @@ export function findLists(root = document.body) {
     const sh = shadowOf(el);
     if (sh) parents.push(sh);
   }
-  const rowText = (r) => (shadowOf(r) ? deepText(r) : r.innerText ?? r.textContent ?? '').trim();
+  const rowTexts = new WeakMap();
+  const rowVisibility = new WeakMap();
+  const rowText = (r) => {
+    if (!rowTexts.has(r)) rowTexts.set(r, (shadowOf(r) ? deepText(r) : r.innerText ?? r.textContent ?? '').trim());
+    return rowTexts.get(r);
+  };
+  const rowShown = (r) => {
+    if (!rowVisibility.has(r)) rowVisibility.set(r, shown(r));
+    return rowVisibility.get(r);
+  };
   for (const parent of parents) {
+    if (outOfTime()) break;
     if (parent.nodeType === 1 && (SKIP.has(parent.tagName) || isOwn(parent))) continue;
     if (parent.children.length < 3) continue;
     const groups = new Map();
@@ -371,9 +418,18 @@ export function findLists(root = document.body) {
       list.push(c);
     }
     for (const [shape, all] of groups) {
+      if (outOfTime()) break;
       if (shape === 'p' || shape === 'br') continue; // paragraphs in a row are prose, not a list
       // innerText leaves out scripts and what is hidden, which textContent would count.
-      const rows = all.filter((r) => shown(r) && rowText(r).length > 1);
+      // ponytail: a row over 1,500 descendants is page layout, not a useful record. If a
+      // real list reaches this size, teach the finder a cheaper way to identify its fields.
+      const first = all.find((r) => rowShown(r) && rowText(r).length > 1);
+      if (!first || moreThan(first, 1500)) continue;
+      const rows = [];
+      for (const r of all) {
+        if (outOfTime()) break;
+        if (rowShown(r) && rowText(r).length > 1) rows.push(r);
+      }
       if (rows.length >= 3) {
         let bucket = runs.get(shape);
         if (!bucket) runs.set(shape, (bucket = []));
@@ -385,6 +441,7 @@ export function findLists(root = document.body) {
   const inAround = (el) => !!deepClosest(el.nodeType === 11 ? el.host : el, AROUND);
   const parentShape = (p) => (p.nodeType === 11 && p.host ? shapeOf(p.host) + '::shadow' : shapeOf(p));
   for (const [shape, found] of runs) {
+    if (outOfTime()) break;
     // Rows with a class of their own are often spread over several parents (a grid in
     // columns or multiple shelves): merge them only when they sit outside page chrome
     // (never merging header/footer/sidebar menus) and share either a page-wide class or
@@ -392,7 +449,7 @@ export function findLists(root = document.body) {
     const every = found.flatMap((f) => f.rows);
     const contentOnly = found.every((f) => !inAround(f.parent));
     const sameShelf = new Set(found.map((f) => parentShape(f.parent))).size === 1;
-    const global = shape.includes('.') ? queryAllDeep(root, shape).filter((r) => shown(r) && rowText(r).length > 1) : [];
+    const global = shape.includes('.') ? queryAllDeep(root, shape).filter((r) => rowShown(r) && rowText(r).length > 1) : [];
     if (contentOnly && found.length > 1 && global.length === every.length) {
       lists.push({ rows: every, selector: briefest(root, shape, every.length) });
     } else if (contentOnly && found.length > 1 && shape.includes('.') && sameShelf) {
@@ -404,12 +461,20 @@ export function findLists(root = document.body) {
       for (const f of found) lists.push({ rows: f.rows, selector: shape.includes('.') && queryAllDeep(root, shape).length === f.rows.length ? briefest(root, shape, f.rows.length) : containerSelector(f.parent, shape, f.rows.length) });
     }
   }
-  const size = (l) => l.rows.reduce((n, r) => n + Math.min(norm(deepText(r)).length, 300), 0);
-  return lists
-    .map((l) => ({ ...l, count: l.rows.length, weight: size(l) }))
+  const weighted = [];
+  for (const l of lists) {
+    let weight = 0;
+    for (const r of l.rows) {
+      if (outOfTime()) break;
+      weight += Math.min(norm(deepText(r)).length, 300);
+    }
+    if (outOfTime()) break;
+    weighted.push({ ...l, count: l.rows.length, weight });
+  }
+  return weighted
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 12)
-    .map((l) => ({ ...l, fields: fieldsOf(l.rows) }));
+    .map((l) => ({ ...l, fields: outOfTime() ? [] : fieldsOf(l.rows, deadline) }));
 }
 
 // The list a given element is a row of, or sits inside a row of.
@@ -431,7 +496,9 @@ export function briefAndOffer(limit = 1500) {
   const tame = (s, n) => clip(String(s).replace(/[[\]]/g, ' ').replace(/\s+/g, ' '), n);
   const entries = buildIndex();
   const { heads, chars, acts } = asMap(entries);
-  const lists = findLists();
+  // ponytail: the automatic brief spends at most one second finding lists and returns those
+  // completed by then. If this hides useful lists, move discovery off the page's main thread.
+  const lists = findLists(document.body, 1000);
   const lines = [`${chars} characters of text; ${acts} things that can be clicked or typed into.`];
   const video = queryAllDeep(document, 'video').find((v) => shown(v) && v.getBoundingClientRect().width >= 200);
   if (video && Number.isFinite(video.duration)) lines.push(`Video: ${Math.round(video.duration)} seconds long, now at ${Math.round(video.currentTime)}${video.paused ? ', paused' : ''}. The video tool reads and moves it.`);

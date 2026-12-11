@@ -2735,6 +2735,126 @@
     ],
     "expect": "pass",
     "why": "Bare two-decimal prices under a Now header should pass."
+  },
+  {
+    "name": "review-note-cheaper-than-store",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Cheaper than Northfield ($249.99)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A comparison note naming the other store's price after than should pass."
+  },
+  {
+    "name": "review-note-difference",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Difference: $18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A Difference note in a Notes column should pass."
+  },
+  {
+    "name": "review-note-cheaper-by",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Cheaper by $18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A Cheaper by note in a Notes column should pass."
+  },
+  {
+    "name": "review-note-wrong-price-with-comparison",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$199.99, cheaper than Northfield ($249.99)"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A comparison note must not hide a wrong main price in the same cell."
   }
 ]
 

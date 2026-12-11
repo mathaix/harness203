@@ -99,8 +99,8 @@ const CURRENCY_PRICE_RE = new RegExp(
   'gi',
 );
 const AMOUNT_PAT = `(?:[$€£¥]\\s*(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.])|\\b${CURRENCY_CODE}\\s*(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.])|(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?\\s*${CURRENCY_CODE}\\b|(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.%]))`;
-const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus)(?:\\s+of)?\\s*:?\\s*${AMOUNT_PAT}`, 'gi');
-const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper)\\b`, 'gi');
+const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$€£¥\\d]{0,40}?)(?:\\s+of)?\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
+const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper|below|under|lower|higher|above)\\b`, 'gi');
 
 function currencyPrices(text) {
   const prices = new Set();
@@ -407,7 +407,7 @@ if (args.includes('--self-check')) {
   }
   assert(!corpusFailures.length, `${corpusFailures.length} catalogue corpus case(s) failed`);
   const crossExpected = tasksById['local-tabs-cross-site'].checks.table_matches_catalogue;
-  for (const okCell of ['$231.99 ($18 off)', '$231.99, off $18', '$231.99, discount $18', '$231.99, you save $18', '$231.99, minus $18', '$231.99 (was $249.99)']) {
+  for (const okCell of ['$231.99 ($18 off)', '$231.99, off $18', '$231.99, discount $18', '$231.99, you save $18', '$231.99, minus $18', '$231.99 (was $249.99)', '$231.99 ($18 below Northfield)', '$231.99 (vs. $249.99)', '$231.99 ($18 lower)']) {
     assert(!compareTableCatalogue({ tableHeaders: ['Product', 'Northfield', 'Harbor'], tableCells: [['WH-1000XM5 headphones (Black, new)', '$249.99', okCell]], expected: crossExpected }).failed.length, `accepts saving phrasing: ${okCell}`);
   }
   assert(compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Price', 'Sale'], tableCells: [['Northfield', 'WH-1000XM5 headphones', 'Black, new', '$249.99', ''], ['Harbor', 'WH-1000XM5 headphones', 'Black, new', '$231.99', '$19.99, save $5']], expected: crossExpected }).failed.length > 0, 'rejects an extra wrong sale price that mentions a saving');

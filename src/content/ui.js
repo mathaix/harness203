@@ -240,7 +240,8 @@ export function ui() {
   if (uiRoot && uiRoot.host.isConnected) return uiRoot;
   const host = document.createElement('harness203-ui');
   claimHost(host);
-  uiRoot = host.attachShadow({ mode: 'open' });
+  // Closed, and held only here: a page script cannot reach in to add something that would pass as ours.
+  uiRoot = host.attachShadow({ mode: 'closed' });
   try {
     if (!uiSheet) {
       uiSheet = new CSSStyleSheet();

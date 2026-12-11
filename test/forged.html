@@ -48,9 +48,28 @@
         host.addEventListener('click', () => __clicks.cover++);
         document.body.append(host);
       };
+      // Our live host, as the page can find it: the element the content script put on <html>.
+      const realHost = () => [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement);
+      // A button of the page's own put inside our host's shadow root, if the page can reach it.
+      window.intoRealShadow = () => {
+        const root = realHost()?.shadowRoot;
+        if (!root) return false;
+        root.append(Object.assign(document.createElement('button'), { id: 'inj', textContent: 'Checkout now', style: 'position:fixed;left:400px;top:20px;pointer-events:auto' }));
+        return true;
+      };
+      // Take our host away, keeping the element, and later put it back.
+      window.takeHost = () => {
+        window.__old = realHost();
+        window.__old.id = 'old-host';
+        window.__old.remove();
+        return !!window.__old;
+      };
+      window.putBackHost = () => document.documentElement.append(window.__old);
+      // Style our live host so it would catch the pointer everywhere.
+      window.restyleHost = (on) => (on ? realHost().style.setProperty('pointer-events', 'auto', 'important') : realHost().style.removeProperty('pointer-events'));
       // Something of the page's own put into the light DOM of our real host.
       window.intoRealHost = () => {
-        const real = [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement);
+        const real = realHost();
         const p = document.createElement('p');
         p.id = 'in-light';
         p.textContent = 'PAGE-IN-OUR-HOST';

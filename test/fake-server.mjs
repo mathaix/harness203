@@ -346,7 +346,7 @@ export function startFakeServer() {
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
-      return { text: 'Done: click at pay.' };
+      return { text: `Done: click at pay. ${lastResult.slice(0, 300)}` };
     }
     // #5 Multi-tab tests
     if (user.includes('mt-schema-check')) {

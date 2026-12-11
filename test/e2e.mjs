@@ -57,6 +57,70 @@ const watch = (p, label) => {
   p.on('pageerror', (e) => logs.push(`[${label}] pageerror: ${e.message}`));
 };
 
+// Our interface on a page sits in a closed shadow root, out of reach of page scripts and of Playwright's selectors.
+// The checks look into it from the extension's own world on that page, over the DevTools protocol: the world the
+// content script runs in, which no page script can enter. ours(page).count('.veil') and the like.
+const ownWorlds = new WeakMap();
+async function inOwn(page, fn, arg) {
+  if (!ownWorlds.has(page)) {
+    const cdp = await page.context().newCDPSession(page);
+    const ids = new Set();
+    cdp.on('Runtime.executionContextCreated', ({ context: c }) => c.origin.startsWith('chrome-extension://') && ids.add(c.id));
+    cdp.on('Runtime.executionContextDestroyed', ({ executionContextId }) => ids.delete(executionContextId));
+    cdp.on('Runtime.executionContextsCleared', () => ids.clear());
+    await cdp.send('Runtime.enable');
+    ownWorlds.set(page, { cdp, ids });
+  }
+  const { cdp, ids } = ownWorlds.get(page);
+  const expression = `(() => {
+    if (window !== top) return undefined;
+    const roots = [...document.querySelectorAll('harness203-ui')].map((h) => chrome.dom.openOrClosedShadowRoot(h)).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
+    const one = (sel) => roots.map((r) => r.querySelector(sel)).find(Boolean);
+    return (${fn})(roots, one, ${JSON.stringify(arg ?? null)});
+  })()`;
+  for (const contextId of ids) {
+    const r = await cdp.send('Runtime.evaluate', { contextId, expression, returnByValue: true }).catch(() => null);
+    if (r && !r.exceptionDetails && r.result.value !== undefined) return r.result.value;
+  }
+  return undefined;
+}
+const ours = (page) => {
+  const at = (sel) => inOwn(page, (roots, one, sel) => {
+    const el = one(sel);
+    if (!el) return null;
+    el.focus?.();
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel);
+  const o = {
+    count: async (sel) => (await inOwn(page, (roots, one, sel) => roots.reduce((n, r) => n + r.querySelectorAll(sel).length, 0), sel)) ?? 0,
+    text: async (sel) => (await inOwn(page, (roots, one, sel) => one(sel)?.innerText ?? '', sel)) ?? '',
+    hidden: async (sel) => (await inOwn(page, (roots, one, sel) => !one(sel)?.checkVisibility(), sel)) ?? true,
+    all: async (sel, key) => (await inOwn(page, (roots, one, [sel, key]) => roots.flatMap((r) => [...r.querySelectorAll(sel)].map((e) => (key ? e.dataset[key] : e.textContent))), [sel, key])) ?? [],
+    active: async (key) => inOwn(page, (roots, one, key) => roots.map((r) => r.activeElement?.dataset[key]).find(Boolean) ?? null, key),
+    wait: async (sel) => {
+      if (!(await until(async () => (await o.count(sel)) > 0, 15000))) throw new Error(`Our interface never showed ${sel}`);
+    },
+    click: async (sel) => {
+      await o.wait(sel);
+      const p = await at(sel);
+      await page.mouse.click(p.x, p.y);
+    },
+    fill: async (sel, value) => {
+      await o.wait(sel);
+      await at(sel);
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.insertText(value);
+    },
+    press: async (sel, key) => {
+      await o.wait(sel);
+      await at(sel);
+      await page.keyboard.press(key);
+    },
+  };
+  return o;
+};
+
 try {
   const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
   const extId = new URL(sw.url()).host;
@@ -436,10 +500,10 @@ try {
   check('the approval says what will be clicked, in plain words, and why it is asking', (await panel.locator('.approval .ask').last().innerText()) === 'This looks like it spends money. Allow a click on the button “Buy now”?', await panel.locator('.approval .ask').last().innerText());
   check('a purchase can only be allowed one at a time', (await panel.locator('.approval .always').count()) === 0);
   check('click waits for approval', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks ?? '0')) === '0');
-  check('what the click would act on is outlined on the page while the question is open', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 1)));
+  check('what the click would act on is outlined on the page while the question is open', !!(await until(async () => (await ours(site).count('.mark')) === 1)));
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   await pressing;
-  check('the outline goes once the question is answered', !!(await until(async () => (await site.locator('harness203-ui .mark').count()) === 0)));
+  check('the outline goes once the question is answered', !!(await until(async () => (await ours(site).count('.mark')) === 0)));
   check('approved click reaches the page', (await site.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
 
   const declining = say('press the button again');
@@ -618,11 +682,11 @@ try {
   check('Chat at the top returns to the conversation', (await panel.locator('#chat-view').isVisible()) && !(await panel.locator('#docs-view').isVisible()));
   await panel.click('#nav-docs');
   await panel.click('#doc-select .try');
-  await site.waitForSelector('harness203-ui .veil');
-  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await site.locator('harness203-ui .hint').innerText()).includes('Drag a box'));
+  await ours(site).wait('.veil');
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Drag a box'));
   await site.bringToFront();
   await site.keyboard.press('Escape');
-  check('Escape cancels a selection', !!(await until(async () => (await site.locator('harness203-ui .veil').count()) === 0)));
+  check('Escape cancels a selection', !!(await until(async () => (await ours(site).count('.veil')) === 0)));
 
   // ── record a routine, then run it ──
   const clicks = () => site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0));
@@ -630,8 +694,8 @@ try {
   await panel.click('#routines');
   check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()) && !/\bnull\b/.test(await panel.locator('#routines-menu').innerText()), await panel.locator('#routines-menu').innerText());
   await panel.click('#routines-menu .record');
-  await site.waitForSelector('harness203-ui .rec');
-  check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await site.locator('harness203-ui .rec').innerText()).includes('Recording your steps'));
+  await ours(site).wait('.rec');
+  check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await ours(site).text('.rec')).includes('Recording your steps'));
   await site.bringToFront();
   await site.click('#q');
   await site.keyboard.type('pears');
@@ -643,7 +707,7 @@ try {
   await panel.bringToFront();
   await panel.click('#rec-finish');
   await panel.waitForSelector('form.reviewcard');
-  check('finishing stops the recorder on the page', !!(await until(async () => (await site.locator('harness203-ui .rec').count()) === 0)));
+  check('finishing stops the recorder on the page', !!(await until(async () => (await ours(site).count('.rec')) === 0)));
   check('the model drafts the skill from the recording', !!(await until(async () => (await panel.locator('form.reviewcard input[name=name]').inputValue()) === 'Search and buy')) && (await panel.locator('form.reviewcard textarea').inputValue()) === 'Type <search term> into the field “Search”.\nClick the button “Buy now”.', await panel.locator('form.reviewcard textarea').inputValue());
   check('the recording sent to the model has the typed text but never the password', fake.stats.lastSkillDraft.includes('Type “pears” into the field “Search”.') && fake.stats.lastSkillDraft.includes('Click the button “Buy now”.') && fake.stats.lastSkillDraft.includes('private value') && !fake.stats.lastSkillDraft.includes('hunter2'), fake.stats.lastSkillDraft);
   await panel.click('form.reviewcard .save');
@@ -741,20 +805,20 @@ try {
     await site.mouse.up();
   };
   await panel.click('#areaSelect');
-  await site.waitForSelector('harness203-ui .veil');
+  await ours(site).wait('.veil');
   await drag('#intro');
-  await site.waitForSelector('harness203-ui .bubble textarea');
-  check('the selected area is outlined', (await site.locator('harness203-ui .mark').count()) === 1);
-  check('the prompt box names the selection', (await site.locator('harness203-ui .bubble .what').innerText()).startsWith('“This paragraph') && (await site.locator('harness203-ui .bubble .attach').count()) === 1 && (await site.locator('harness203-ui .bubble .pin').count()) === 0, await site.locator('harness203-ui .bubble').innerText());
-  await site.fill('harness203-ui .bubble textarea', 'mark it');
+  await ours(site).wait('.bubble textarea');
+  check('the selected area is outlined', (await ours(site).count('.mark')) === 1);
+  check('the prompt box names the selection', (await ours(site).text('.bubble .what')).startsWith('“This paragraph') && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
+  await ours(site).fill('.bubble textarea', 'mark it');
   const asked = await panel.locator('.msg.assistant').count();
-  await site.press('harness203-ui .bubble textarea', 'Enter');
+  await ours(site).press('.bubble textarea', 'Enter');
   await until(async () => (await panel.locator('.msg.assistant').count()) > asked && (await panel.locator('.msg.assistant').last().innerText()).includes('Done'), 15000);
   check('a question about a selected area reaches the model with a [Selection] block', JSON.stringify(fake.stats.lastChat.messages).includes('[Selection]'));
   check('the model is told the words inside the box that was drawn', /The words inside the box[^\[]*This paragraph introduces the page/.test(JSON.stringify(fake.stats.lastChat.messages)), JSON.stringify(fake.stats.lastChat.messages).slice(0, 600));
   check('the model edited exactly the selected element', (await text('#intro')) === 'SELECTED', await text('#intro'));
   check('the selection shows as a chip on the message', (await panel.locator('.msg.user .chip').count()) === 1 && (await panel.locator('.msg.user .chip').innerText()).startsWith('“This paragraph'), await panel.locator('.msg.user .chip').innerText());
-  check('the marks around the area clear when the reply finishes', await until(async () => (await site.locator('harness203-ui .mark').count()) === 0));
+  check('the marks around the area clear when the reply finishes', await until(async () => (await ours(site).count('.mark')) === 0));
 
   // ── skills and tools have views of their own, apart from Settings ──
   await panel.click('#nav-skills');
@@ -863,43 +927,44 @@ try {
   // ── skills from the area box ──
   const areaSelectOn = async (sel) => {
     await panel.click('#areaSelect');
-    await site.waitForSelector('harness203-ui .veil');
+    await ours(site).wait('.veil');
     await drag(sel);
-    await site.waitForSelector('harness203-ui .bubble textarea');
+    await ours(site).wait('.bubble textarea');
   };
   const builtinNames = bundled.map((s) => s.name);
   await sw.evaluate((off) => chrome.storage.local.set({ agentSkillsOff: off }), [...builtinNames, 'echo-helper', 'far-away']);
   await until(async () => (await panel.evaluate(() => chrome.storage.local.get('agentSkillsOff'))).agentSkillsOff?.length === builtinNames.length + 2);
   await sleep(200);
   await areaSelectOn('#intro');
-  check('with no skills switched on, the area box box has no Skills button', (await site.locator('harness203-ui .bubble .skills').count()) === 0);
+  check('with no skills switched on, the area box box has no Skills button', (await ours(site).count('.bubble .skills')) === 0);
   await site.keyboard.press('Escape');
-  await until(async () => (await site.locator('harness203-ui .bubble').count()) === 0);
+  await until(async () => (await ours(site).count('.bubble')) === 0);
   await sw.evaluate(() => chrome.storage.local.set({ agentSkillsOff: [] }));
   await sleep(300);
   await areaSelectOn('#intro');
-  await site.click('harness203-ui .bubble .skills');
-  const menuItems = await site.locator('harness203-ui .bubble .menu button').allTextContents();
-  const menuNames = await site.locator('harness203-ui .bubble .menu button').evaluateAll((bs) => bs.map((b) => b.dataset.skill));
+  await ours(site).click('.bubble .skills');
+  const menuItems = await ours(site).all('.bubble .menu button');
+  const menuNames = await ours(site).all('.bubble .menu button', 'skill');
   check('the area box box lists the switched-on skills, with the servers each uses', menuItems.includes('Echo helper → Mock') && menuItems.includes('Skill builder'), menuItems.join(' | '));
   await site.keyboard.press('ArrowDown');
-  const focusedItem = await site.evaluate(() => document.querySelector('harness203-ui').shadowRoot.activeElement?.dataset.skill);
+  const focusedItem = await ours(site).active('skill');
   await site.keyboard.press('Escape');
-  check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await site.locator('harness203-ui .bubble .menu').isHidden()) && (await site.locator('harness203-ui .bubble').count()) === 1, String(focusedItem));
-  // The page can reach the box; a click made by its script must do nothing.
+  check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await ours(site).hidden('.bubble .menu')) && (await ours(site).count('.bubble')) === 1, String(focusedItem));
+  // A page script cannot reach into the box at all. Should a click not made by the user reach it some other way, it must do nothing.
   const chatsBeforeForged = fake.stats.chat;
-  await site.evaluate(() => {
-    const ui = document.querySelector('harness203-ui').shadowRoot;
-    ui.querySelector('.bubble .skills').click();
-    ui.querySelector('.bubble .menu button[data-skill="echo-helper"]').click();
-    ui.querySelector('.bubble .ask')?.click();
+  const pageReach = await site.evaluate(() => [...document.querySelectorAll('harness203-ui')].map((h) => h.shadowRoot !== null));
+  await inOwn(site, (roots, one) => {
+    one('.bubble .skills').click();
+    one('.bubble .menu button[data-skill="echo-helper"]').click();
+    one('.bubble .ask')?.click();
+    return true;
   });
   await sleep(600);
-  check('clicks made by the page in the area box box are ignored', fake.stats.chat === chatsBeforeForged && (await site.locator('harness203-ui .bubble').count()) === 1 && (await site.locator('harness203-ui .bubble .menu').isHidden()));
+  check('a page script cannot reach the area box, and clicks the user did not make in it are ignored', pageReach.length === 1 && !pageReach[0] && fake.stats.chat === chatsBeforeForged && (await ours(site).count('.bubble')) === 1 && (await ours(site).hidden('.bubble .menu')), JSON.stringify(pageReach));
   const mcpBeforePick = fake.stats.mcpCalls;
   const repliesBeforePick = await panel.locator('.msg.assistant').count();
-  await site.click('harness203-ui .bubble .skills');
-  await site.click('harness203-ui .bubble .menu button[data-skill="echo-helper"]');
+  await ours(site).click('.bubble .skills');
+  await ours(site).click('.bubble .menu button[data-skill="echo-helper"]');
   const picked = await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBeforePick && (await panel.locator('.msg.assistant').last().innerText()) === 'Done: picked.' && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
   const pickSent = JSON.stringify(fake.stats.lastChat.messages);
   check('picking a skill sends it with the selection, and the skill and its server run without asking that turn', !!picked && (await panel.locator('.approval').count()) === 0 && fake.stats.mcpCalls === mcpBeforePick + 1 && pickSent.includes('[Use skill] echo-helper\\nRun it on the selection.') && pickSent.includes('[Selection]') && pickSent.includes('ECHO-HELPER-BODY'), pickSent.slice(-500));
@@ -1442,15 +1507,15 @@ try {
     await page.bringToFront();
     await sleep(1500);
     await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'areaSelect:start' }), id);
-    await page.waitForSelector('harness203-ui .veil');
+    await ours(page).wait('.veil');
     const box = await page.locator('#intro').boundingBox();
     await page.mouse.move(box.x - 4, box.y - 4);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width + 4, box.y + box.height + 4, { steps: 4 });
     await page.mouse.up();
-    await page.waitForSelector('harness203-ui .bubble textarea');
-    await page.fill('harness203-ui .bubble textarea', 'mark it');
-    await page.press('harness203-ui .bubble textarea', 'Enter');
+    await ours(page).wait('.bubble textarea');
+    await ours(page).fill('.bubble textarea', 'mark it');
+    await ours(page).press('.bubble textarea', 'Enter');
   };
   const intro = (page) => page.evaluate(() => document.querySelector('#intro')?.textContent ?? null);
   const before2 = await intro(site2);
@@ -1509,14 +1574,14 @@ try {
   // #2: Area selection picks text inside open Shadow DOM
   await adv.bringToFront();
   await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'areaSelect:start' }, { frameId: 0 }), advTabId);
-  await adv.waitForSelector('harness203-ui .veil');
+  await ours(adv).wait('.veil');
   const scardBox = await adv.locator('#scard').boundingBox();
   await adv.mouse.move(scardBox.x + 2, scardBox.y + 2);
   await adv.mouse.down();
   await adv.mouse.move(scardBox.x + scardBox.width - 2, scardBox.y + scardBox.height - 2, { steps: 4 });
   await adv.mouse.up();
-  await adv.waitForSelector('harness203-ui .bubble .attach');
-  await adv.click('harness203-ui .bubble .attach');
+  await ours(adv).wait('.bubble .attach');
+  await ours(adv).click('.bubble .attach');
   const shadowChip = await until(async () => (await advPanel.locator('#chips .chip').count()) > 0, 5000);
   const shadowChipLabel = shadowChip ? await advPanel.locator('#chips .chip').first().innerText() : '';
   check('area selection captures elements and words inside open Shadow DOM', !!shadowChip && shadowChipLabel.includes('Shadow Vault'), shadowChipLabel);
@@ -1524,7 +1589,7 @@ try {
 
   // #2: Routine recording captures clicks inside open Shadow DOM and routine:find locates them again
   await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'rec:start' }, { frameId: 0 }), advTabId);
-  await adv.waitForSelector('harness203-ui .rec');
+  await ours(adv).wait('.rec');
   const sbtnPos = await adv.evaluate(() => {
     const r = document.getElementById('scard').shadowRoot.getElementById('sbtn').getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -1704,7 +1769,7 @@ try {
   const payAtAsked = !!(await until(async () => (await advPanel.locator('.approval .deny').count()) > 0, 8000));
   const payAtAsk = payAtAsked ? await advPanel.locator('.approval .ask').innerText() : '';
   const payAtRisk = payAtAsked ? await advPanel.locator('.approval').getAttribute('data-risk') : '';
-  const payAtMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  const payAtMarked = !!(await until(async () => (await ours(adv).count('.mark')) === 1, 3000));
   if (payAtAsked) await advPanel.click('.approval .deny');
   await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
   check(
@@ -1721,7 +1786,7 @@ try {
   await advPanel.fill('#input', `cdp-click-at-pay coords=${payBox.x},${payBox.y}`);
   await advPanel.press('#input', 'Enter');
   const stillAsked = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .deny').count()) > 0, 8000));
-  const stillMarked = !!(await until(async () => (await adv.locator('harness203-ui .mark').count()) === 1, 3000));
+  const stillMarked = !!(await until(async () => (await ours(adv).count('.mark')) === 1, 3000));
   const stillThere = await adv.evaluate(({ x, y }) => ({ scrollY, id: document.elementFromPoint(x, y)?.id }), payBox);
   if (stillAsked) await advPanel.click('.approval:not(.allowed):not(.denied) .deny');
   await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);
@@ -2439,7 +2504,7 @@ try {
 
   // Our real interface stays out of reading and is never named as covering a button. The area box lays a veil over the window.
   await fgMsg({ type: 'areaSelect:start', skills: [] });
-  await fg.page.waitForSelector('harness203-ui .veil');
+  await ours(fg.page).wait('.veil');
   const veiledRead = await fg.act('read_page');
   const veiledFind = await fg.act('find', { text: 'Drag a box' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
@@ -2450,7 +2515,7 @@ try {
   const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
   await fgGet(() => document.documentElement.append(document.querySelector('#late-row > harness203-ui:last-child')));
   await fg.page.keyboard.press('Escape');
-  await until(async () => (await fg.page.locator('harness203-ui .veil').count()) === 0, 3000);
+  await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
     'our own interface is left out of reading (also when the page moves it into its content), never named as covering a button, and not described at its point',
     !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && veilPoint.label === '' && veilPoint.risk === '' &&
@@ -2461,6 +2526,10 @@ try {
   const intoHost = await fgGet(() => window.intoRealHost());
   const inLight = await fg.act('extract', { rows: '#in-light', fields: { t: '' } });
   check('what a page puts inside our host element, outside its shadow root, is read as the page’s own', intoHost && inLight.includes('PAGE-IN-OUR-HOST'), JSON.stringify({ intoHost, inLight }));
+  // Our shadow root is closed and only the content script holds it, so a page script cannot add a control there that would pass as ours.
+  const reach = await fgGet(() => window.intoRealShadow());
+  const injPoint = await fgMsg({ type: 'pointInfo', x: 430, y: 30 });
+  check('a page script cannot reach into our interface to add a control of its own', reach === false && !/Checkout/.test(JSON.stringify(injPoint)), JSON.stringify({ reach, injPoint }));
   await fg.pane.close();
   await fg.page.close();
 

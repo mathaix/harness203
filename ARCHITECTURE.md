@@ -296,8 +296,9 @@ is shown in the panel only.
 ## Selecting an area
 
 1. The panel sends `areaSelect:start`. The page script dims the page and tracks a
-   dragged rectangle. Its own UI lives in a shadow root on one
-   `<harness203-ui>` element, so page styles cannot reach it. The content
+   dragged rectangle. Its own UI lives in a closed shadow root on one
+   `<harness203-ui>` element, so page styles cannot reach it and page scripts
+   cannot reach into it: only the content script holds the root. The content
    script knows that element by the object it made (`claimHost` in
    `src/content/dom.js`), never by its tag name: a page can write
    `<harness203-ui>` itself, and what it writes is read, named and asked about

@@ -10,6 +10,7 @@
   "instruction": "Search this tab for Kirkland paper towels, then compare its price with Walmart and Amazon in one table. If Costco blocks its search, include a Costco row labelled blocked.",
   "timeout_s": 360,
   "checks": {
+    "source_url_unchanged": true,
     "attached_nav_any": ["/search\\?.*q=", "/s\\?.*k="],
     "attached_final_any": ["walmart\\.com", "amazon\\.com"],
     "table_min_rows": 3,

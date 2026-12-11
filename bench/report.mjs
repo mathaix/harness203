@@ -18,7 +18,7 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
 }
 const models = [...latest.keys()];
 const rowsOf = (m, t) => latest.get(m).rows.filter((r) => !t || r.task === t);
-const runnable = (rows) => rows.filter((r) => !r.status?.startsWith('blocked'));
+const runnable = (rows) => rows.filter((r) => !r.status?.startsWith('blocked') && r.status !== 'harness-error');
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const total = (rows, k) => rows.reduce((n, r) => n + (Array.isArray(r[k]) ? r[k].length : r[k] ?? 0), 0);
 const stats = (rows) => {
@@ -46,7 +46,7 @@ console.log(`| **All** | ${models.map((m) => `**${cell(rowsOf(m))}**`).join(' | 
 const perRun = (m) => [...new Set(rowsOf(m).map((r) => r.run))].map((n) => { const rows = runnable(rowsOf(m).filter((r) => r.run === n)); return `run ${n}: ${rows.filter((r) => r.pass).length}/${rows.length} passed, ${rows.reduce((a, r) => a + (r.seconds ?? 0), 0).toFixed(0)}s of model work`; }).join('; ');
 for (const m of models) console.log(`${m} — ${perRun(m)}; ${latest.get(m).wallSeconds ?? '?'}s start to finish`);
 console.log('\nEach cell: passed/runs · seconds for each run · mean model calls · mean input tokens (most of them cached).');
-for (const m of models) for (const r of rowsOf(m).filter((r) => !r.pass && !r.status?.startsWith('blocked'))) console.log(`FAIL ${m} ${r.task}: ${r.failed.join('; ')}`);
+for (const m of models) for (const r of rowsOf(m).filter((r) => !r.pass && !r.status?.startsWith('blocked') && r.status !== 'harness-error')) console.log(`FAIL ${m} ${r.task}: ${r.failed.join('; ')}`);
 
 // The page: models side by side, everywhere. Everything from a run is text from a model or a
 // website, so all of it is escaped.

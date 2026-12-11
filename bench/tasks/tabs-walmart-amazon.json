@@ -7,6 +7,7 @@
   "instruction": "Search this tab for AirPods Pro 2, find it on Amazon, and put both prices in a table. If Walmart blocks its search, include a Walmart row labelled blocked.",
   "timeout_s": 300,
   "checks": {
+    "source_url_unchanged": true,
     "attached_nav_any": ["/s\\?.*k="],
     "attached_final_any": ["amazon\\.com"],
     "table_min_rows": 2,

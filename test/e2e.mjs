@@ -2332,6 +2332,9 @@ try {
   const ownLight = await cell('own-light');
   const ownShadow = await cell('own');
   check('text inside our own interface is left out of a cell, whether or not the cell holds a shadow host', ownLight === 'Mine' && ownShadow === 'Mine', JSON.stringify({ ownLight, ownShadow }));
+  const svgStyle = await cell('svg-style');
+  const svgScript = await cell('svg-script');
+  check('inline SVG style and script elements are left out of extracted text while SVG title and text stay readable', svgStyle === 'Graph Sales' && svgScript === 'Graph Sales', JSON.stringify({ svgStyle, svgScript }));
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
   const dtEval = async (expression) => {

@@ -1,7 +1,8 @@
 // Reading the page: element references, and describing elements to the model and to the user.
 import { clip } from '../lib.js';
 
-export const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR', 'HARNESS203-UI']);
+// SVG elements report tagName in lowercase, so include lowercase script and style too.
+export const SKIP = new Set(['SCRIPT', 'STYLE', 'script', 'style', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR', 'HARNESS203-UI']);
 const KEEP = new Set([
   'A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'NAV', 'MAIN', 'HEADER',
   'FOOTER', 'SECTION', 'ARTICLE', 'ASIDE', 'FORM', 'TABLE', 'TR', 'UL', 'OL', 'LI', 'LABEL', 'SUMMARY', 'DIALOG',

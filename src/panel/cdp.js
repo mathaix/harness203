@@ -118,6 +118,7 @@ export function verifyPointUnchanged(before, now, x, y) {
   if (!before) return;
   const b = before || {};
   const n = now || {};
+  if (n.own) throw new Error(n.own);
   if ((b.iframeOrigin || '') !== (n.iframeOrigin || '')) {
     throw new Error(`Stopped before clicking at (${x}, ${y}) because the embedded frame there changed while waiting for approval.`);
   }

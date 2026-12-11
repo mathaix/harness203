@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
 import { clip, h } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -253,13 +253,25 @@ const TOOLS = {
       low([el.getAttribute('aria-label'), el.labels?.[0]?.textContent, el.getAttribute('placeholder'), el.getAttribute('alt'), el.getAttribute('title'), isInput(el) && ['button', 'submit', 'reset'].includes(el.type) ? el.value : ''].filter(Boolean).join(' '));
     let folded = false; // second pass: things that are there but not showing
     const usable = (el) => !SKIP.has(el.tagName) && !isOwnUi(el) && (folded || shown(el));
+    // Walk each visited subtree at most once, lazily, and reuse its texts across passes and ranking.
+    const rawTexts = new Map();
+    const lowTexts = new Map();
+    const rawTextOf = (el) => {
+      if (!rawTexts.has(el)) deepTextMap(el, rawTexts);
+      return rawTexts.get(el) ?? '';
+    };
+    const textOf = (el) => {
+      let s = lowTexts.get(el);
+      if (s === undefined) lowTexts.set(el, (s = low(rawTextOf(el))));
+      return s;
+    };
     const hits = new Set();
     const gather = () => {
       // By text: walk down to the smallest element that still holds the words (including inside open shadow roots and same-origin iframes).
       (function visit(el) {
         let deeper = false;
         for (const c of deepElementChildren(el)) {
-          if (!usable(c) || isField(c) || !low(deepText(c)).includes(words)) continue;
+          if (!usable(c) || isField(c) || !textOf(c).includes(words)) continue;
           deeper = true;
           visit(c);
         }
@@ -281,9 +293,9 @@ const TOOLS = {
       const k = kindOf(known);
       const fits = want === 'any' || (want === 'field' ? isField(known) || known.isContentEditable : k === want);
       if (!fits) continue;
-      const ownText = deepText(known);
+      const ownText = rawTextOf(known);
       const name = low(isField(known) || OPAQUE.has(known.tagName) ? labelOf(known) : `${ownText} ${labelOf(known)}`);
-      const score = (name === words || low(ownText) === words || labelOf(known) === words ? 4 : name.startsWith(words) ? 2 : 1) + (known !== el || isField(known) || ['button', 'link'].includes(k) ? 1 : 0);
+      const score = (name === words || textOf(known) === words || labelOf(known) === words ? 4 : name.startsWith(words) ? 2 : 1) + (known !== el || isField(known) || ['button', 'link'].includes(k) ? 1 : 0);
       if ((found.get(known) ?? 0) < score) found.set(known, score);
     }
     const ranked = [...found].sort((a, b) => b[1] - a[1]).map(([el]) => el);
@@ -292,7 +304,7 @@ const TOOLS = {
     say(ranked.length ? `Found ${ranked.length} ${what}${ranked.length === 1 ? '' : 's'} that say${ranked.length === 1 ? 's' : ''} ${quoted}` : `Looked for ${quoted}, and found nothing`);
     if (!ranked.length) return `Nothing visible on the page says ${quoted}${want === 'any' ? '' : ` as a ${want}`}. Try fewer words, scroll to bring more into view, or read the page.`;
     const n = Math.min(Math.max(Number(limit) || 8, 1), 40);
-    const lines = ranked.slice(0, n).map((el) => describe(el, OPAQUE.has(el.tagName) ? '' : clip(norm(deepText(el)), 120)));
+    const lines = ranked.slice(0, n).map((el) => describe(el, OPAQUE.has(el.tagName) ? '' : clip(norm(rawTextOf(el)), 120)));
     const note = folded ? ' None of them is showing: they are folded away, often behind “more” or a menu. Clicking one directly usually still works; if it does not, open what holds it first.' : '';
     return `${ranked.length} match${ranked.length === 1 ? '' : 'es'}, best first${ranked.length > n ? ` (showing ${n})` : ''}.${note}\n${lines.join('\n')}`;
   },
@@ -418,13 +430,18 @@ const TOOLS = {
     }
     const box = el ? scrollerOf(el) : pageScroller();
     const step = Math.max(80, box.clientHeight * 0.85);
-    if (dir === 'top') box.scrollTop = 0;
-    else if (dir === 'bottom') box.scrollTop = box.scrollHeight;
-    else box.scrollTop += dir === 'up' ? -step : step;
+    // Ask for the move and let the browser keep it in range. A newest-first chat pane
+    // (column-reverse) runs from 0 at the bottom to negative at the top, so we must not clamp at 0.
+    // Move at once, even where the page asks for smooth scrolling: a smooth scroll is still moving
+    // when we read the position, and in a tab that is not showing it does not move at all.
+    box.scrollTo({ top: dir === 'top' ? -1e9 : dir === 'bottom' ? 1e9 : box.scrollTop + (dir === 'up' ? -step : step), behavior: 'instant' });
     const end = Math.max(0, box.scrollHeight - box.clientHeight);
+    // ponytail: a reversed pane is known by a negative position or column-reverse; other ways to reverse one (rtl writing modes) would read as an ordinary box.
+    const reversed = box.scrollTop < 0 || getComputedStyle(box).flexDirection === 'column-reverse';
+    const landed = reversed ? end + box.scrollTop : box.scrollTop;
     say(box === pageScroller() ? 'Scrolled the page' : `Scrolled ${human(box)}`);
-    const where = box.scrollTop >= end - 2 ? 'at the bottom' : box.scrollTop <= 0 ? 'at the top' : `${Math.round((box.scrollTop / (end || 1)) * 100)}% of the way down`;
-    return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(box.scrollTop)}px of ${Math.round(end)}px).`;
+    const where = landed >= end - 2 ? 'at the bottom' : landed <= 0 ? 'at the top' : `${Math.round((landed / (end || 1)) * 100)}% of the way down`;
+    return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(landed)}px of ${Math.round(end)}px).`;
   },
 
   async extract({ rows, fields, scroll, max_rows } = {}) {

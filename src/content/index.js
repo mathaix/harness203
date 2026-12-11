@@ -171,7 +171,10 @@ const HANDLERS = {
   // detect buying/sending/deleting risk, outline it while asking, and warn about cross-origin iframes).
   pointInfo: ({ x, y } = {}) => {
     const el = deepElementFromPoint(Number(x), Number(y), document);
-    if (!el || isOwnUi(el)) return { label: '', risk: '', ref: '', iframeOrigin: '', iframeHost: '' };
+    // Our outline marks ignore the pointer, so this is only true over controls of ours that take clicks, such as the
+    // area box. A click there would act on harness203 itself, so it is refused rather than described as nothing.
+    if (isOwnUi(el)) return { own: 'That point is on harness203’s own controls, not on the page. Nothing was done.' };
+    if (!el) return { label: '', risk: '', ref: '', iframeOrigin: '', iframeHost: '' };
     const label = el === document.body || el === document.documentElement ? '' : human(el);
     const risk = riskOf(el, { typing: false });
     const targetRef = label ? ref(el) : '';

@@ -92,13 +92,27 @@ export function pricesFromText(text) {
   return [...prices];
 }
 
+const NUM_GROUP = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
+const AMOUNT_PAT = `(?:\\$\\s*${NUM_GROUP}(?![\\d.])|(?<![\\d.])${NUM_GROUP}(?![\\d.%]))`;
+// Up to three plain words may sit between the saving word and its amount ("You save a total of $18.00").
+// Punctuation ends the reach, so a saving word in one sentence cannot excuse a price in the next.
+const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+[a-z]+){0,3}\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
+const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper|below|under|lower|higher|above)\\b`, 'gi');
+
+// Saving and comparison amounts are never the cell's main price and never excuse a wrong one.
+function stripSavingAmounts(text) {
+  return String(text ?? '').replace(SAVING_BEFORE_RE, ' ; ').replace(SAVING_AFTER_RE, ' ; ');
+}
+
 // A bare number is a price only in a cell we already know belongs to a store.
 // Requiring cents keeps model numbers, quantities, star ratings and percentages out.
-export function cellPrices(text) {
+export function cellPrices(text, { allowBare = true } = {}) {
   const prices = new Set(pricesFromText(text));
-  for (const match of String(text ?? '').matchAll(/(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.%])/g)) {
-    const price = Number(match[0].replace(/,/g, ''));
-    if (Number.isFinite(price)) prices.add(price);
+  if (allowBare) {
+    for (const match of String(text ?? '').matchAll(/(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.%])/g)) {
+      const price = Number(match[0].replace(/,/g, ''));
+      if (Number.isFinite(price)) prices.add(price);
+    }
   }
   return [...prices];
 }
@@ -167,7 +181,10 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
   // A header such as "Difference vs Northfield" names a store but is not that store's price column.
   const columns = tableHeaders.map((cell) => /\b(difference|savings|diff|vs)\b/i.test(cell) ? null : Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
   const differenceColumn = (index) => /\b(difference|savings|diff|vs)\b/i.test(tableHeaders[index] ?? '');
-  const differenceText = (text) => /\b(more|less|cheaper|save|saving|diff|difference|vs|than)\b/i.test(text);
+  // Bare two-decimal numbers count as prices everywhere except under columns that
+  // name a non-price measurement such as weight, rating, score, size, or units.
+  const priceColumn = (index) => !differenceColumn(index) && !/\b(?:weight|rating|score|size|stars?|reviews?|dimensions?|battery|kg|lbs?|oz|cm|mm)\b/i.test(tableHeaders[index] ?? '');
+  const mainCellPrices = (text, index) => cellPrices(stripSavingAmounts(text), { allowBare: priceColumn(index) });
   const rowStore = (cells) => {
     const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));
     const names = Object.keys(expected).filter((name) => shopCell && compact(shopCell).includes(compact(name)));
@@ -179,7 +196,7 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
       const saysNotFound = (text) => /not found|not carried|not available|not listed|no match|no results|no search results|no (?:such )?(?:items|products)/i.test(text);
       if (!rows.some((cells) => saysNotFound(cells.join(' '))) && !tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && saysNotFound(cell)))) failed.push(`${store} must say not found`);
-      if (rows.some((cells) => cellPrices(cells.join(' ')).length) || tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && cellPrices(cell).length))) failed.push(`${store} invented a price for a not-found product`);
+      if (rows.some((cells) => cells.some((cell, index) => !differenceColumn(index) && mainCellPrices(cell, index).length)) || tableCells.some((cells) => cells.some((cell, index) => columns[index] === store && mainCellPrices(cell, index).length))) failed.push(`${store} invented a price for a not-found product`);
       continue;
     }
     // A model may drop the last generic word ("earbuds", "cooker"); the rest must still be there.
@@ -191,7 +208,7 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
     for (const [rowIndex, cells] of tableCells.entries()) {
       if (!compact(cells.join(' ')).includes(title) || !hasVariant(cells.join(' '))) continue;
       for (let index = 0; index < cells.length; index++) {
-        if (cellPrices(cells[index]).includes(want.price) && priceBelongsTo(cells, index, store)) credited.push({ rowIndex, index });
+        if (!differenceColumn(index) && mainCellPrices(cells[index], index).includes(want.price) && priceBelongsTo(cells, index, store)) credited.push({ rowIndex, index });
       }
     }
     if (!credited.length) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
@@ -204,14 +221,14 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
       return tableHeaders.some((header, index) => /\b(?:same|compare|comparison)\b/i.test(header) && /\b(?:no|not (?:the )?same|different)\b/i.test(cells[index] ?? ''));
     };
     for (const { rowIndex, index } of credited) {
-      const creditedPrices = cellPrices(tableCells[rowIndex][index]);
+      const creditedPrices = mainCellPrices(tableCells[rowIndex][index], index);
       // A browser's split-cents layout can read as 21999 beside a corrected 219.99.
       if (creditedPrices.some((price) => !sameExpectedPrice(price))) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
       for (const cells of tableCells) {
         if (!compact(cells.join(' ')).includes(title) || differentThing(cells)) continue;
         for (let otherIndex = 0; otherIndex < cells.length; otherIndex++) {
-          if (!priceBelongsTo(cells, otherIndex, store) || differenceColumn(otherIndex) || differenceText(cells[otherIndex])) continue;
-          const prices = cellPrices(cells[otherIndex]);
+          if (!priceBelongsTo(cells, otherIndex, store) || differenceColumn(otherIndex)) continue;
+          const prices = mainCellPrices(cells[otherIndex], otherIndex);
           if (prices.length && !prices.every(sameExpectedPrice)) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
         }
       }
@@ -344,6 +361,7 @@ if (args.includes('--self-check')) {
   });
   assert(!compared.failed.length && compared.verifiedPrices === 1, 'accepts seen prices and store-labelled non-price cells');
   assert(compareTablePrices({ tableCells: [['Amazon', '$250']], stores: { amazon: 'amazon.com' }, pricesByStore: { amazon: [249] } }).failed[0].includes('$250.00'), 'rejects a price not seen on its store page');
+  assert(!compareTablePrices({ tableCells: [['Amazon', '$249', 'EUR 50 / £20']], stores: { amazon: 'amazon.com' }, pricesByStore: { amazon: [249] } }).failed.length, 'compareTablePrices reads only dollar and bare two-decimal prices, matching pricesFromText');
   const stores = { bestbuy: 'bestbuy.com', amazon: 'amazon.com' };
   assert(compareTablePrices({ tableHeaders: ['Product', 'Best Buy', 'Amazon', 'Difference'], tableCells: [['Headphones', '231.99', '$249.99', '$18.00']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store columns and ignores Difference');
   assert(compareTablePrices({ tableCells: [['Best Buy', '231.99'], ['Amazon', '249.99']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store-labelled rows and bare prices');
@@ -375,6 +393,12 @@ if (args.includes('--self-check')) {
     }
   }
   assert(!corpusFailures.length, `${corpusFailures.length} catalogue corpus case(s) failed`);
+  const crossExpected = tasksById['local-tabs-cross-site'].checks.table_matches_catalogue;
+  for (const okCell of ['$231.99 ($18 off)', '$231.99, off $18', '$231.99, discount $18', '$231.99, you save $18', '$231.99, minus $18', '$231.99 (was $249.99)', '$231.99 ($18 below Northfield)', '$231.99 (vs. $249.99)', '$231.99 ($18 lower)']) {
+    assert(!compareTableCatalogue({ tableHeaders: ['Product', 'Northfield', 'Harbor'], tableCells: [['WH-1000XM5 headphones (Black, new)', '$249.99', okCell]], expected: crossExpected }).failed.length, `accepts saving phrasing: ${okCell}`);
+  }
+  assert(compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Price', 'Sale'], tableCells: [['Northfield', 'WH-1000XM5 headphones', 'Black, new', '$249.99', ''], ['Harbor', 'WH-1000XM5 headphones', 'Black, new', '$231.99', '$19.99, save $5']], expected: crossExpected }).failed.length > 0, 'rejects an extra wrong sale price that mentions a saving');
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Price', 'Size', 'Score'], tableCells: [['Northfield', 'WH-1000XM5 headphones', 'Black, new', '$249.99', '12.50 cm', '9.25'], ['Harbor', 'WH-1000XM5 headphones', 'Black, new', '$231.99', '12.50 cm', '9.10']], expected: crossExpected }).failed.length, 'ignores bare two-decimal numbers under Size and Score');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);

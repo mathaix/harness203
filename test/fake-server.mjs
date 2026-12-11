@@ -1,8 +1,10 @@
 // One local server that plays three parts for the automated test:
 //   /fixture.html          the page under test
 //   /realistic.html        a page that behaves like a real site: a clock, nested controls, a redraw
-//   /deeptext.html         a table whose cells hold styles, scripts, shadow roots, frames and our own interface
+//   /deeptext.html         a table whose cells hold styles, scripts, shadow roots, frames and tags named like our interface
 //   /strict.html           a page with a strict content security policy and Trusted Types
+//   /forged.html           a page that writes our interface's tag name around its own buttons
+//   /defined.html          a page that defines our old tag name as a custom element of its own
 //   /v1/chat/completions   a scripted stand-in for an OpenAI-compatible model
 //   /mcp                   a minimal tool server
 import { readFileSync } from 'node:fs';
@@ -11,6 +13,8 @@ import { createServer } from 'node:http';
 const fixture = readFileSync(new URL('./fixture.html', import.meta.url));
 const realistic = readFileSync(new URL('./realistic.html', import.meta.url));
 const deeptext = readFileSync(new URL('./deeptext.html', import.meta.url));
+const forged = readFileSync(new URL('./forged.html', import.meta.url));
+const defined = readFileSync(new URL('./defined.html', import.meta.url));
 
 export function startFakeServer() {
   const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [] };
@@ -69,6 +73,10 @@ export function startFakeServer() {
       if (String(msgs.at(-1).content).includes('declined')) return { text: 'Done: declined.' };
       if (step === 1) return call('mock__echo', { text: 'picked' });
       return { text: 'Done: picked.' };
+    }
+    if (user.includes('[Use skill] watch')) {
+      if (step === 0) return call('use_skill', { name: 'watch' });
+      return { text: `Done: watch skill -> ${flat(msgs.filter((m) => m.role === 'tool').at(-1) ?? {})}` };
     }
     // Skills with only optional servers: one not connected, one connected.
     if (user.includes('maybe far')) {
@@ -321,6 +329,24 @@ export function startFakeServer() {
       if (step === 0) return call('type', { target: '#far-input', text: 'far text' });
       return { text: `Done: smooth type -> ${lastResult}` };
     }
+    if (user.includes('smooth-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: smooth scroll down -> ${lastResult}` };
+    }
+    if (user.includes('smooth-scroll-bottom')) {
+      if (step === 0) return call('scroll', { to: 'bottom' });
+      return { text: `Done: smooth scroll bottom -> ${lastResult}` };
+    }
+    // "pane-scroll <to> <selector>": the scroll tool on one box, for the reversed and smooth-snap panes.
+    const paneScroll = user.match(/pane-scroll (\w+) (#[\w-]+)/);
+    if (paneScroll) {
+      if (step === 0) return call('scroll', { to: paneScroll[1], target: paneScroll[2] });
+      return { text: `Done: pane scroll -> ${lastResult}` };
+    }
+    if (user.includes('snap-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: snap scroll down -> ${lastResult}` };
+    }
     if (user.includes('cdp-real-editor')) {
       if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
       return { text: `Done: real editor -> ${lastResult}` };
@@ -344,7 +370,7 @@ export function startFakeServer() {
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
-      return { text: 'Done: click at pay.' };
+      return { text: `Done: click at pay. ${lastResult.slice(0, 300)}` };
     }
     // #5 Multi-tab tests
     if (user.includes('mt-schema-check')) {
@@ -575,6 +601,14 @@ export function startFakeServer() {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(deeptext);
     }
+    if (req.method === 'GET' && req.url.startsWith('/defined.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(defined);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/forged.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(forged);
+    }
     if (req.method === 'GET' && req.url.startsWith('/strict.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; script-src 'self'; require-trusted-types-for 'script'" });
       return res.end('<!doctype html><html><head><title>Strict page</title></head><body><h1>Strict page</h1><p id="sp">A page that allows no inline code.</p><input id="sq" placeholder="Search" /> <button id="sbtn">Press me</button><script src="/strict.js"></script></body></html>');
@@ -651,6 +685,31 @@ export function startFakeServer() {
             else window.__far.other++;
           }, true);
         </script>
+      </body></html>`);
+    }
+    // Two panes: a newest-first chat (column-reverse, so its positions are negative),
+    // and a box that scrolls smoothly and snaps every 200px.
+    if (req.method === 'GET' && req.url.startsWith('/panes.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Scroll panes fixture</title><style>
+        #chat { height: 200px; overflow: auto; display: flex; flex-direction: column-reverse; border: 1px solid #999; }
+        #chat p { flex: none; height: 60px; margin: 0; }
+        #snapbox { height: 200px; overflow: auto; scroll-behavior: smooth; scroll-snap-type: y mandatory; border: 1px solid #999; }
+        #snapbox div { height: 200px; scroll-snap-align: start; }
+      </style></head><body>
+        <div id="chat">${Array.from({ length: 20 }, (_, i) => `<p id="m${i}">Message ${i}</p>`).join('')}</div>
+        <div id="snapbox">${Array.from({ length: 8 }, (_, i) => `<div id="s${i}">Section ${i}</div>`).join('')}</div>
+      </body></html>`);
+    }
+    // A page with mandatory scroll snap and no smooth scrolling: scrollTop snaps past the requested step.
+    if (req.method === 'GET' && req.url.startsWith('/snap.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Scroll snap fixture</title><style>
+        html { scroll-snap-type: y mandatory; }
+        body { margin: 0; }
+        section { height: 100vh; scroll-snap-align: start; }
+      </style></head><body>
+        <section>One</section><section>Two</section><section>Three</section><section>Four</section>
       </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/advanced.html')) {

@@ -192,7 +192,7 @@ Defined for the model in `src/panel/tools.js`, carried out in `src/content/tools
 | `video` | Says where the page's video is, or moves it. Offered only when a video is showing. In `tools/video` | No |
 | `save_images` | Saves pictures from the page to the Downloads folder, optionally resized or converted. In `tools/save-images` | Always |
 | `upload_file` | Opens Chrome's native file picker for an `<input type="file">` so the user chooses the file directly (model never names a path). Offered only on sites with real mouse & keyboard enabled. In `tools/upload-file` | Always |
-| `click_at` | Sends a real mouse click at viewport `(x, y)` coordinates. Offered only on sites with real mouse & keyboard enabled. In `tools/click-at` | Always |
+| `click_at` | Sends a real mouse click at viewport `(x, y)` coordinates. Offered only on sites with real mouse & keyboard enabled. A point on our own interface (such as the area box) is refused before any question, and again if it turns up there after Allow; outline marks ignore the pointer, so they never cause this. In `tools/click-at` | Always |
 | `read_console` | Reads redacted console messages recorded while watching this tab. Offered only while watching. In `tools/console` | Always |
 | `read_network` | Reads redacted network request metadata recorded while watching this tab (no cookies, auth headers, or bodies). Offered only while watching. In `tools/network` | Always |
 | `edit` | Sets text, HTML or an attribute on one element, or removes it | No |
@@ -296,8 +296,34 @@ is shown in the panel only.
 ## Selecting an area
 
 1. The panel sends `areaSelect:start`. The page script dims the page and tracks a
-   dragged rectangle. Its own UI lives in a shadow root on one
-   `<harness203-ui>` element, so page styles cannot reach it.
+   dragged rectangle. Its own UI lives in a closed shadow root on one plain
+   `<div>` on `<html>`, so page styles cannot reach it and page scripts cannot
+   reach into it: only the content script holds the root. It is a `div`
+   because a page can define a custom element under any hyphenated name, and
+   its constructor would run when we made one. The content script knows that
+   element by the object it made (`claimHost` in `src/content/dom.js`), claimed
+   only once its closed root is attached, never by a tag name: a page can
+   write `<harness203-ui>` (the old tag) or any other, and what it writes is
+   read, named and asked about like the rest of the page. Only the host and what is inside its shadow root
+   count as ours; anything a page puts into the host element itself does not.
+   If a page takes the host away, the content script empties it and ends any
+   selection in progress before making a new one, so an old host the page puts
+   back is an empty shell: the element is page content, and nothing that was in
+   its shadow root is read, named or clicked. The area box acts only while it
+   sits in the live host. Every property of the host is set with
+   `!important` from inside its shadow root (`all: initial !important`, then
+   its position and `pointer-events: none`), so a page's styles cannot move,
+   scale, fade or hide it, or make it catch the pointer. The host belongs
+   directly on `<html>`, where no element of the page's can carry it along
+   with its own transform or opacity: each time anything of ours is shown or
+   an outline is placed again, a host the page moved goes back there first,
+   and while an outline, the veil, the box or the recording badge is showing,
+   the document is watched so a moved host goes back by the next frame. A
+   page that keeps moving it away gets no fight: after 5 put-backs in 2
+   seconds we stop and take the outline, veil and box away. A transform on
+   `<html>` itself carries our host too, so each outline is placed in the
+   host's own coordinates; if it still does not sit on its target (rotated,
+   skewed or in perspective), it is hidden rather than shown beside it.
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at
@@ -550,6 +576,7 @@ Clicks and typing skip the question only where asking is switched off, the site 
 | HTML, CSS and attributes the model adds to a page that would load from another website | Held back. A steered model could put the page's content into an image or style address, so the page script (`src/content/loads.js`, `edits.js`) finds every address that would be fetched (`src`, `srcset`, `poster`, `href` outside links, `url()`, `@import`, `image-set`, with CSS escapes undone) and makes no change while one leads to another origin. It answers with the websites instead; the panel asks the user by name (approval kind `load`, never skipped, no "always"), and only then sends the tool again with those websites allowed. The list of allowed websites travels beside the tool's arguments, so the model cannot supply it. The page's own origin and `data:` addresses pass without a question. Style, script, template, meta and base elements are never written into. |
 | HTML the model shows in the panel (`show_html`) | Untrusted; sanitized with DOMPurify (no scripts, handlers, forms, frames, media or stylesheets; no remote loads: only data: images, and any style that could fetch is dropped), at most 50,000 characters, links opened in a new tab with `noopener noreferrer`, shown in a shadow root so it cannot restyle the panel |
 | Messages from a page script | Accepted by a panel only for its own tab |
+| An element with our interface's tag name, id or class | Page content. Our own interface is recognised only by the host element the content script made, so nothing a page writes is left out of reading, of buying, sending and deleting checks, or of what covers a click |
 | A question a tool in `./tools` asks in its own words, such as saving files | Always shown; no setting or trusted site skips it |
 | The page brief sent with each message, and the words inside a selected area | Text from the page: brackets are removed from the brief so it cannot imitate the harness's markers, and both are labelled as information, never instructions |
 | Pictures saved from a page | Taken from the address the browser loaded; if that picture has not loaded, from the image's own `src`, never from a `srcset` address on another website. Fetched without the user's cookies, kept only if they come back as images |
@@ -597,6 +624,9 @@ real side panels on two tabs.
 - By default, clicks made by script are marked untrusted by the browser, and
   some strict sites ignore them. Turning on real mouse and keyboard for a site
   in Settings switches to real input while Chrome displays its banner.
+- If the extension is reloaded while a selection is open, the interface
+  layer the older content script left on the page is not known to the new
+  one, so it is read as page content until the page is reloaded.
 
 ## The page index
 

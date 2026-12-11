@@ -28,7 +28,17 @@ const commands = () => {
     ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', group: 'Skills' })),
     ...state.routines.map((r) => ({ name: slug(r.name), title: r.name, about: r.description || 'Routine', icon: 'play', routine: r, group: 'Routines' })),
   ].filter((c) => c.name);
-  return all.map((c) => ({ ...c, clash: all.filter((o) => o.name === c.name).length > 1 }));
+  const builtInNames = new Set(BUILT_IN.map((c) => c.name));
+  return all.map((c) => {
+    const clash = all.filter((o) => o.name === c.name).length > 1;
+    // Built-ins win when typed directly, so put the note first so the three-line clamp never hides it.
+    const shadowed = clash && !c.builtin && builtInNames.has(c.name);
+    if (!shadowed) return { ...c, clash, shadowed };
+    const note = `Your ${c.routine ? 'routine' : 'skill'}. Pick it here: typing /${c.name} runs the built-in.`;
+    const base = c.routine && !c.routine.description ? '' : c.about.trim();
+    const about = base ? `${note} ${base}` : note;
+    return { ...c, about, clash, shadowed };
+  });
 };
 
 // "/name the rest" when the name is a command, a skill or a routine; null for anything else, which
@@ -85,7 +95,7 @@ function render() {
           id: `slash-opt-${i}`,
           role: 'option',
           'aria-selected': String(i === at),
-          class: i === at ? 'on' : null,
+          class: [i === at ? 'on' : '', c.shadowed ? 'shadowed' : ''].filter(Boolean).join(' ') || null,
           'data-command': c.name,
           title: c.about,
           onmousedown: (e) => e.preventDefault(),
@@ -93,7 +103,7 @@ function render() {
         },
         icon(c.icon),
         h('b', { text: c.title }),
-        h('span', { text: c.clash ? `${c.routine ? 'Routine' : 'Skill'}: ${c.about}` : c.about }),
+        h('span', { text: c.clash && !c.builtin && !c.shadowed ? `${c.routine ? 'Routine' : 'Skill'}: ${c.about}` : c.about }),
       ),
     );
   });

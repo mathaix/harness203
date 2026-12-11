@@ -694,6 +694,8 @@ form details[open] { display: grid; gap: 9px; }
 #slash-menu button .icon { visibility: visible; flex: none; color: var(--accent); }
 #slash-menu button b { font-weight: 600; white-space: nowrap; }
 #slash-menu button span { color: var(--muted); font-size: 12px; }
+#slash-menu button.shadowed { align-items: flex-start; }
+#slash-menu button.shadowed span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; line-height: 1.35; }
 #slash-menu button::after {
   content: '/' attr(data-command);
   margin-left: auto;

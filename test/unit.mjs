@@ -641,6 +641,11 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
     () => verifyPointUnchanged({ ref: '', label: '', risk: '', iframeOrigin: '' }, { ref: 'e2', label: 'the button “Delete”', risk: 'delete', iframeOrigin: '' }, 50, 60),
     /appeared there/,
   );
+  // Our own interface came up over the point (the area box) -> throws with the page's own sentence.
+  assert.throws(
+    () => verifyPointUnchanged({ ref: 'e1', label: 'the button “Continue”', risk: '', iframeOrigin: '' }, { own: 'That point is on harness203’s own controls, not on the page. Nothing was done.' }, 50, 60),
+    /own controls/,
+  );
   // Embedded frame changes -> throws.
   assert.throws(
     () => verifyPointUnchanged({ ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://a.example' }, { ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://b.example' }, 50, 60),

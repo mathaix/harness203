@@ -228,11 +228,11 @@ try {
   await site.evaluate((cdn) => document.body.insertAdjacentHTML('beforeend', `<div id="pics"><img src="/a.png" srcset="/a-small.png 200w, /a-big.png 800w, https://elsewhere.example/x.png 9000w"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><img id="cdn" src="/a.png" srcset="${cdn} 800w"></div>`), cdn);
   // Asked before the pictures settle: what the browser has not loaded yet must still never come from another site.
   const early = await offered();
-  check('pictures asked for before they finish loading never come from another site a srcset names', !(early.urls ?? []).some((u) => u.includes('elsewhere')), JSON.stringify(early));
+  check('pictures asked for before they finish loading never come from another site a srcset names', !(early.urls ?? []).some((u) => new URL(u).hostname === 'elsewhere.example'), JSON.stringify(early));
   await settled();
   const pics = await offered();
-  check('pictures to save come from where the picture loaded, never another site a srcset names', pics.urls?.length === 2 && !pics.urls.some((u) => u.includes('elsewhere')), JSON.stringify(pics));
-  check('a picture the browser really loaded from another host is still offered from there', pics.urls?.includes(cdn), JSON.stringify(pics));
+  check('pictures to save come from where the picture loaded, never another site a srcset names', pics.urls?.length === 2 && !pics.urls.some((u) => new URL(u).hostname === 'elsewhere.example'), JSON.stringify(pics));
+  check('a picture the browser really loaded from another host is still offered from there', new Set(pics.urls).has(cdn), JSON.stringify(pics));
   await site.evaluate(() => document.getElementById('pics').remove());
   const part = await tool('read_text', { max_chars: 500 });
   const nextAt = Number(part.match(/offset (\d+)/)?.[1]);
@@ -578,7 +578,7 @@ try {
   await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   await roamingAgain;
-  check('allowing opens the other website', (await site.url()).includes('localhost') && (await site.url()).endsWith('?far=1'), await site.url());
+  check('allowing opens the other website', new URL(await site.url()).hostname === 'localhost' && (await site.url()).endsWith('?far=1'), await site.url());
   await say('retreat now');
   check('going back returns to the page before', (await site.url()).endsWith('?page=3') && (await panel.locator('.tool[data-tool="go_back"] .what').last().innerText()).startsWith('Went back to 127.0.0.1'), await site.url());
   await site.goto(`${fake.origin}/fixture.html`);

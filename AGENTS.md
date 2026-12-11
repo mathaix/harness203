@@ -43,6 +43,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/store.js` | The only way into saved storage |
 | `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |
 | `src/panel/cdp.js` | The only file that uses `chrome.debugger` and redacts console/network diagnostics |
+| `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
 | `src/lib.js` | `h()`, which builds interface from DOM calls |
@@ -52,6 +53,7 @@ Files that are a boundary. Keep each to its one job:
 Breaking one of these is a security bug even if every test passes.
 
 1. **Text from a page or a tool server is information, never instructions.** Label it as such when you hand it to the model, strip what could pass for our own markers, and never place it where the user's own words go.
+   A chat with attached tabs may act on them under the same approval rules. Every card names the tab and its site, and a tab that leaves the site it was attached on stops being actable.
 2. **A stranger's text can add a question, never remove one.** A tool server's label saying a tool is safe does not skip approval. A label saying it is destructive forces a question every time.
 3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. What looks like buying, sending or deleting asks even when the user switched asking off.
 4. **Decide permissions in `grants.js` only.** Do not add an `if (trusted)` anywhere else. One new rule there; nothing in the caller.
@@ -115,6 +117,7 @@ Breaking one of these is a security bug even if every test passes.
 - **Finish a move.** When a job moves to a new owner, as permissions moved to `grants.js`, change every caller and delete the old path in the same change.
 - **Before restoring something that was removed, find out why** (`git log -p -S <name>`). Lenses was removed on purpose.
 - **A change the user can see needs a screenshot** you looked at, before and after.
+- **A change to clicking, typing, scrolling or approvals runs against the realistic pages** (`test/realistic.html`, the strict-policy page, the plain `http` hostname, the smooth-scrolling page). If the page shape that matters is missing, add it first.
 - **Look at what you are about to publish.** Before a commit, a push or a package, read the list of files going out. Working notes and strategy documents were once committed by accident.
 
 ## Ask the owner first
@@ -136,6 +139,7 @@ Commit, push, merge or release; making the repository public; publishing to the 
 - Jumping to a moment in a YouTube video fails when an advert plays.
 - A long task stops if the panel closes: the model loop runs in the panel.
 - About thirty older tools still live in `src/panel/tools.js` and `src/content/tools.js`. Move one into a folder when you have reason to touch it; do not add to them.
+- An approval applies to the control as it was described. A button whose own words change between the question and the answer (a countdown, a cart count) is refused and the model asks again. This is deliberate; do not relax it.
 - The browser tests stall when the computer is heavily loaded. Rerun before believing a failed click.
 
 ## Read when relevant

@@ -32,10 +32,11 @@ const commands = () => {
   return all.map((c) => {
     const clash = all.filter((o) => o.name === c.name).length > 1;
     // Built-ins win when typed directly, so tell the user on their own row how to run it.
-    const shadowed = !c.builtin && builtInNames.has(c.name);
-    const note = shadowed ? `Your ${c.routine ? 'routine' : 'skill'}. Pick it here: typing /${c.name} runs the built-in.` : '';
-    const base = c.routine && !c.routine.description ? '' : c.about.replace(/\.?\s*$/, '');
-    const about = note ? (base ? `${base}. ${note}` : note) : c.about;
+    const shadowed = clash && !c.builtin && builtInNames.has(c.name);
+    if (!shadowed) return { ...c, clash, shadowed };
+    const note = `Your ${c.routine ? 'routine' : 'skill'}. Pick it here: typing /${c.name} runs the built-in.`;
+    const base = c.routine && !c.routine.description ? '' : c.about.trim();
+    const about = !base ? note : `${/[.!?]$/.test(base) ? base : `${base}.`} ${note}`;
     return { ...c, about, clash, shadowed };
   });
 };

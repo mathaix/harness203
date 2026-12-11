@@ -1059,6 +1059,41 @@ try {
   });
   await until(async () => !(await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
 
+  // Shadowed rows keep existing !/? endings without a stray period and clamp long descriptions to three lines.
+  const routinesBeforeShadow = (await sw.evaluate(() => chrome.storage.local.get('routines'))).routines ?? [];
+  const longQuestion = `Check every detail on this page ${'across every section, heading, table, and note carefully '.repeat(12)}before deciding?`;
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), [
+    ...routinesBeforeShadow,
+    { id: 'shadow-q', name: 'Look', description: longQuestion, steps: ['Look at the page'], recorded: [] },
+    { id: 'shadow-ex', name: 'New', description: 'Start fresh right now!', steps: ['Start fresh'], recorded: [] },
+  ]);
+  await sleep(300);
+  await panel.fill('#input', '/');
+  const shadowInfo = await panel.evaluate(() => {
+    const read = (cmd) => {
+      const span = document.querySelector(`#slash-menu button.shadowed[data-command="${cmd}"] span`);
+      if (!span) return null;
+      const cs = getComputedStyle(span);
+      return { text: span.textContent, clamp: cs.webkitLineClamp, clientHeight: span.clientHeight, scrollHeight: span.scrollHeight };
+    };
+    return { look: read('look'), fresh: read('new') };
+  });
+  check(
+    'shadowed slash menu rows avoid stray periods after ! or ? and clamp long descriptions to three lines',
+    !!shadowInfo.look &&
+      !!shadowInfo.fresh &&
+      shadowInfo.look.text.includes('before deciding? Your routine.') &&
+      !shadowInfo.look.text.includes('?.') &&
+      shadowInfo.fresh.text.includes('right now! Your routine.') &&
+      !shadowInfo.fresh.text.includes('!.') &&
+      shadowInfo.look.clamp === '3' &&
+      shadowInfo.look.scrollHeight > shadowInfo.look.clientHeight,
+    JSON.stringify(shadowInfo),
+  );
+  await panel.fill('#input', '');
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), routinesBeforeShadow);
+  await sleep(300);
+
   // ── optional servers never block a skill ──
   await panel.click('#nav-skills');
   await panel.setInputFiles('#agentskill-file', skillMd('maybe-far', 'Works without its server.', 'Nowhere?', 'MAYBE-FAR-BODY'));

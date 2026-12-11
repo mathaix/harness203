@@ -1,0 +1,15 @@
+{
+  "id": "tabs-amazon-walmart",
+  "site": "amazon.com",
+  "url": "https://www.amazon.com/s?k=instant+pot+duo+6+quart",
+  "attach": [{ "url": "https://www.walmart.com/", "settle_ms": 1000 }],
+  "instruction": "is this cheaper on walmart?",
+  "timeout_s": 300,
+  "checks": {
+    "source_url_unchanged": true,
+    "attached_nav_any": ["/search\\?.*q="],
+    "attached_final_any": ["walmart\\.com"],
+    "table_min_rows": 2,
+    "answer_or_table_all": ["amazon", "walmart"]
+  }
+}

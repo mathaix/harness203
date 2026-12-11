@@ -1,0 +1,18 @@
+{
+  "id": "tabs-three-stores",
+  "site": "costco.com",
+  "url": "https://www.costco.com/CatalogSearch?dept=All&keyword=kirkland+paper+towels",
+  "attach": [
+    { "url": "https://www.walmart.com/", "settle_ms": 1000 },
+    { "url": "https://www.amazon.com/", "settle_ms": 1000 }
+  ],
+  "instruction": "Compare the price of paper towels here with Walmart and Amazon in one table.",
+  "timeout_s": 360,
+  "checks": {
+    "source_url_unchanged": true,
+    "attached_nav_any": ["/search\\?.*q=", "/s\\?.*k="],
+    "attached_final_any": ["walmart\\.com", "amazon\\.com"],
+    "table_min_rows": 3,
+    "answer_or_table_all": ["costco", "walmart", "amazon"]
+  }
+}

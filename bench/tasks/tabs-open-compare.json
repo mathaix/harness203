@@ -1,0 +1,15 @@
+{
+  "id": "tabs-open-compare",
+  "site": "amazon.com",
+  "url": "https://www.amazon.com/s?k=airpods+pro+2",
+  "attach": [{ "url": "https://www.walmart.com/search?q=airpods+pro+2", "settle_ms": 1000 }],
+  "instruction": "Compare the first AirPods Pro 2 on each of these pages in a table with price and seller.",
+  "timeout_s": 240,
+  "checks": {
+    "source_url_unchanged": true,
+    "attached_nav_max": 1,
+    "attached_final_any": ["walmart\\.com/search\\?"],
+    "table_min_rows": 2,
+    "answer_or_table_all": ["amazon", "walmart"]
+  }
+}

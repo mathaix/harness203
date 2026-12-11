@@ -1354,6 +1354,7 @@ try {
   await advPanel.waitForSelector('#input');
 
   const askAdv = async (prompt, done = 'Done') => {
+    askedOn.add(`${fake.origin}/advanced.html`);
     const before = await advPanel.locator('.msg.assistant').count();
     await advPanel.fill('#input', prompt);
     await advPanel.press('#input', 'Enter');

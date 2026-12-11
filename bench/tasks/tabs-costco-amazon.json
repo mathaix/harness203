@@ -1,15 +1,16 @@
 {
   "id": "tabs-costco-amazon",
   "site": "costco.com",
-  "url": "https://www.costco.com/CatalogSearch?dept=All&keyword=airpods+pro",
+  "stores": { "costco": "costco.com", "amazon": "amazon.com" },
+  "url": "https://www.costco.com/",
   "attach": [{ "url": "https://www.amazon.com/", "settle_ms": 1000 }],
-  "instruction": "is this cheaper on amazon?",
+  "instruction": "Search this tab for AirPods Pro, search Amazon for the same product, and compare the prices in a table. If Costco blocks its search, include a Costco row labelled blocked.",
   "timeout_s": 300,
   "checks": {
-    "source_url_unchanged": true,
     "attached_nav_any": ["/s\\?.*k="],
     "attached_final_any": ["amazon\\.com"],
     "table_min_rows": 2,
-    "answer_or_table_all": ["costco", "amazon"]
+    "answer_or_table_all": ["costco", "amazon"],
+    "table_prices_from_pages": true
   }
 }

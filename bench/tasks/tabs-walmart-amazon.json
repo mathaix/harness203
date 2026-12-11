@@ -1,15 +1,16 @@
 {
   "id": "tabs-walmart-amazon",
   "site": "walmart.com",
-  "url": "https://www.walmart.com/search?q=airpods+pro+2",
+  "stores": { "walmart": "walmart.com", "amazon": "amazon.com" },
+  "url": "https://www.walmart.com/",
   "attach": [{ "url": "https://www.amazon.com/", "settle_ms": 1000 }],
-  "instruction": "Find the AirPods Pro 2 on Amazon and compare the price with the first one here. Put both in a table.",
+  "instruction": "Search this tab for AirPods Pro 2, find it on Amazon, and put both prices in a table. If Walmart blocks its search, include a Walmart row labelled blocked.",
   "timeout_s": 300,
   "checks": {
-    "source_url_unchanged": true,
     "attached_nav_any": ["/s\\?.*k="],
     "attached_final_any": ["amazon\\.com"],
     "table_min_rows": 2,
-    "answer_or_table_all": ["walmart", "amazon"]
+    "answer_or_table_all": ["walmart", "amazon"],
+    "table_prices_from_pages": true
   }
 }

@@ -359,33 +359,21 @@ export function checkSelector(sel) {
 
 // Shared deep traversal for plain CSS selectors: yields matches in `root`, then inside open shadow
 // roots and accessible same-origin iframes. When `firstOnly` is true, tries native querySelector
-// first in each scope and stops as soon as a real (non-harness203-ui) match is yielded.
+// first in each scope and lets `queryDeep` stop the generator on the first real match.
 function* iterPlain(root, raw, sel, firstOnly) {
-  const seen = new Set();
+  const seen = firstOnly ? null : new Set();
   function* visit(scope) {
     if (!scope || typeof scope.querySelectorAll !== 'function') return;
-    if (firstOnly && typeof scope.querySelector === 'function') {
-      let hit;
+    let hit;
+    if (firstOnly) {
       try {
         hit = scope.querySelector(raw);
       } catch {
         throw new Error(`"${sel}" is not a valid CSS selector.`);
       }
-      if (hit && !isOwnUi(hit)) {
-        yield hit;
-        return;
-      }
-      // If the native first match belongs to our own interface, a later light-DOM match may still exist.
-      if (hit) {
-        for (const el of scope.querySelectorAll(raw)) {
-          if (!seen.has(el) && !isOwnUi(el)) {
-            seen.add(el);
-            yield el;
-            return;
-          }
-        }
-      }
-    } else {
+      if (hit && !isOwnUi(hit)) yield hit;
+    }
+    if (!firstOnly || hit) {
       let matches;
       try {
         matches = scope.querySelectorAll(raw);
@@ -393,16 +381,13 @@ function* iterPlain(root, raw, sel, firstOnly) {
         throw new Error(`"${sel}" is not a valid CSS selector.`);
       }
       for (const el of matches) {
-        if (!seen.has(el) && !isOwnUi(el)) {
-          seen.add(el);
-          yield el;
-        }
+        if (seen?.has(el) || isOwnUi(el)) continue;
+        seen?.add(el);
+        yield el;
       }
     }
-    if ('firstElementChild' in scope && !scope.firstElementChild) return;
     // Descend into open shadow roots and accessible same-origin iframes inside this scope.
-    const all = scope.querySelectorAll('*');
-    for (const el of all) {
+    for (const el of scope.querySelectorAll('*')) {
       if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
       const sh = shadowOf(el);
       if (sh) yield* visit(sh);

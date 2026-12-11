@@ -2440,9 +2440,18 @@ try {
   );
   const queryParity = await dt.evaluate(() => {
     const { queryAllDeep, queryDeep } = globalThis.__dom;
-    const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#nonexistent', 'h3, p'];
-    const roots = [document, document.body, document.getElementById('probes'), document.getElementById('shadow-wrap'), document.getElementById('frame-wrap')];
+    const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#frame >>> p', 'x-box >>> h3', '#host >>> .missing', '#nonexistent', 'h3, p'];
+    const roots = [
+      document,
+      document.body,
+      document.getElementById('probes'),
+      document.getElementById('shadow-wrap'),
+      document.getElementById('frame-wrap'),
+      document.getElementById('host').shadowRoot,
+      document.querySelector('#shadow-wrap x-box').shadowRoot,
+    ];
     const diffs = [];
+    if (roots.some((r) => !r)) diffs.push({ missingRoot: true });
     for (const r of roots) {
       for (const s of sels) {
         const a = queryDeep(r, s);
@@ -2450,6 +2459,24 @@ try {
         if (a !== b) diffs.push({ root: r?.id || r?.nodeName, sel: s, got: a?.tagName, want: b?.tagName });
       }
     }
+    const errOf = (fn) => {
+      try {
+        fn();
+        return null;
+      } catch (e) {
+        return e?.message ?? String(e);
+      }
+    };
+    for (const r of roots) {
+      for (const bad of ['bad[', '#host >>>']) {
+        const ea = errOf(() => queryDeep(r, bad));
+        const eb = errOf(() => queryAllDeep(r, bad));
+        if (!ea || ea !== eb) diffs.push({ root: r?.id || r?.nodeName, sel: bad, ea, eb });
+      }
+    }
+    const ea = errOf(() => queryDeep(document, '#host >>> bad['));
+    const eb = errOf(() => queryAllDeep(document, '#host >>> bad['));
+    if (!ea || ea !== eb) diffs.push({ root: 'document', sel: '#host >>> bad[', ea, eb });
     return diffs;
   });
   check('queryDeep returns the exact same element as queryAllDeep(...)[0] across light, own-UI, shadow and frame scopes', queryParity.length === 0, JSON.stringify(queryParity));

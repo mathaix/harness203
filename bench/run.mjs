@@ -222,7 +222,8 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
 
 const BLOCKED_BY_SITE = [
   /\/errors\/validateCaptcha/i,
-  /amazon\.com\/checkpoint\//i,
+  // Anchored at the start of the address so the host is amazon.com or a subdomain of it, not any address that mentions it.
+  /^https?:\/\/([^/?#]*\.)?amazon\.com\/checkpoint\//i,
   /Robot or human/i,
   /\/blocked/i,
   /Access Denied/i,

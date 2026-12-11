@@ -399,7 +399,9 @@ export function startFakeServer() {
     }
     if (user.includes('mt-attached-origin')) {
       const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
-      const attached = user.match(new RegExp(`- ${tid} · [^\\n]+ \\((https?://[^)]+)\\)`))?.[1] ?? 'missing';
+      // tid came from the request, so find its line by text instead of building a pattern from it.
+      const at = user.indexOf(`- ${tid} · `);
+      const attached = (at < 0 ? '' : user.slice(at)).match(/ \((https?:\/\/[^)]+)\)/)?.[1] ?? 'missing';
       return { text: `Done: attached-origin=${attached}` };
     }
     if (user.includes('mt-attached-open')) {

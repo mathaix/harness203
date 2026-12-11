@@ -2639,6 +2639,17 @@ try {
   };
   const buyCard = await askDtCard('#buy-inline-block-btn');
   const deleteCard = await askDtCard('#delete-badge-btn');
+  // The label reads as it is drawn ("Remove2", "Buynow"), but the warning is judged with every element apart.
+  const removeCard = await askDtCard('#remove-count-btn');
+  const gluedCard = await askDtCard('#buy-glued-btn');
+  check(
+    'a label that glues the action to what sits beside it still gets its delete or spending warning',
+    removeCard.askText === 'This looks like it deletes something. Allow a click on the button “Remove2”?' &&
+      removeCard.alwaysCount === 0 &&
+      gluedCard.askText === 'This looks like it spends money. Allow a click on the button “Buynow”?' &&
+      gluedCard.alwaysCount === 0,
+    JSON.stringify({ removeCard, gluedCard }),
+  );
   await dtPane.close();
   check(
     'approval cards keep pay and delete warnings for buttons built from inline-block divs or custom badges',

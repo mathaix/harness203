@@ -303,7 +303,8 @@ const hasBreak = (p) => p === true || (Array.isArray(p) ? hasBreak(p[0]) || hasB
 // when both tag and layout are inline, or when display is contents; other elements and <br> start and end a word.
 // Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
-function walkText(node, map) {
+// `apart` puts a space at every element edge, whatever the layout: see riskOf.
+function walkText(node, map, apart) {
   if (!node || node.nodeType !== 1) return '';
   if (isOwnUi(node) || SKIP.has(node.tagName)) {
     map?.set(node, '');
@@ -339,15 +340,15 @@ function walkText(node, map) {
     }
     map?.set(n, text);
     if (n === node) return [text, false, false];
-    return [text, joinProbe(n, lead), joinProbe(n, trail)];
+    return [text, apart || joinProbe(n, lead), apart || joinProbe(n, trail)];
   };
   return walk(node)[0];
 }
 
-export function deepText(node) {
+export function deepText(node, apart) {
   if (!node) return '';
   if (node.nodeType === 3) return node.nodeValue || '';
-  return walkText(node, null);
+  return walkText(node, null, apart);
 }
 
 // So `find` reads each element's text once instead of re-walking subtrees per candidate.
@@ -615,7 +616,10 @@ export function riskOf(el, { typing, press_enter } = {}) {
   }
   const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
   const text = norm(deepText(top));
-  const words = `${text.length <= 60 ? text : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
+  // The label as drawn can glue an action to what sits beside it ("Remove" and a count read "Remove2",
+  // two spans read "Buynow"), and the word would be missed. So also judge it with every element apart.
+  const apart = norm(deepText(top, true));
+  const words = `${text.length <= 60 ? text : ''} ${apart.length <= 60 ? apart : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
   for (const [risk, pattern] of RISKS) if (pattern.test(words)) return risk;
   const submits = (isButton(top) && top.type === 'submit') || (isInput(top) && top.type === 'submit');
   return submits && bigForm(top.form) ? 'send' : '';

@@ -125,7 +125,8 @@ const HANDLERS = {
   locate: ({ target, focus, typing, press_enter } = {}) => {
     const el = resolve(target);
     setPeek(false);
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    // Instant, whatever the page's CSS scroll-behavior says: a smooth scroll is still moving when we measure the target.
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     if (focus) el.focus?.();
     const hit = hitCheck(el);
     return {
@@ -202,7 +203,7 @@ const HANDLERS = {
     if (!target) return {};
     try {
       const el = resolve(target);
-      if (scroll) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (scroll) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
       unpoint = mark([el]);
     } catch {
       // nothing to outline

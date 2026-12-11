@@ -512,7 +512,7 @@ const TOOLS = {
     const el = resolve(target);
     const win = viewOf(el);
     setPeek(false);
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -531,7 +531,7 @@ const TOOLS = {
     const el = resolve(target);
     const win = viewOf(el);
     setPeek(false);
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -564,7 +564,7 @@ const TOOLS = {
     const doc = el.ownerDocument || document;
     setPeek(false);
     const value = String(text ?? '');
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     el.focus?.();
     if (el.isContentEditable) {
       win.getSelection()?.selectAllChildren(el);

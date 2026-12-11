@@ -290,6 +290,18 @@ export function startFakeServer() {
       if (step === 0) return call('click', { target: '#nested-btn' });
       return { text: `Done: real nested -> ${lastResult}` };
     }
+    if (user.includes('cdp-smooth-click')) {
+      if (step === 0) return call('click', { target: '#far-btn' });
+      return { text: `Done: smooth click -> ${lastResult}` };
+    }
+    if (user.includes('cdp-smooth-inner')) {
+      if (step === 0) return call('click', { target: '#inner-btn' });
+      return { text: `Done: smooth inner -> ${lastResult}` };
+    }
+    if (user.includes('cdp-smooth-type')) {
+      if (step === 0) return call('type', { target: '#far-input', text: 'far text' });
+      return { text: `Done: smooth type -> ${lastResult}` };
+    }
     if (user.includes('cdp-real-editor')) {
       if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
       return { text: `Done: real editor -> ${lastResult}` };
@@ -557,6 +569,31 @@ export function startFakeServer() {
       const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
       res.writeHead(200, { 'content-type': 'image/png' });
       return res.end(png);
+    }
+    // A page that scrolls smoothly by CSS (Bootstrap does this), with targets far below the fold.
+    if (req.method === 'GET' && req.url.startsWith('/smooth.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Smooth scroll fixture</title><style>
+        html, #inner { scroll-behavior: smooth; }
+        #inner { height: 200px; overflow: auto; border: 1px solid #999; }
+        #inner .pad { height: 1500px; }
+        #tall { height: 3000px; }
+      </style></head><body>
+        <div id="inner"><div class="pad"></div><button id="inner-btn" type="button">Inner</button><div class="pad"></div></div>
+        <div id="tall"></div>
+        <button id="far-btn" type="button">Far</button>
+        <input id="far-input" />
+        <div style="height:1500px"></div>
+        <script>
+          window.__far = { clicks: 0, other: 0, inner: 0 };
+          document.addEventListener('click', (e) => {
+            if (!e.isTrusted) return;
+            if (e.target.id === 'far-btn') window.__far.clicks++;
+            else if (e.target.id === 'inner-btn') window.__far.inner++;
+            else window.__far.other++;
+          }, true);
+        </script>
+      </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/advanced.html')) {
       const port = server.address().port;

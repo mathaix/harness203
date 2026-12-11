@@ -42,6 +42,7 @@
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></symbol>
       <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" /></symbol>
       <symbol id="i-out" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-tab" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M3 10h18M9 5v5" /></symbol>
     </svg>
 
     <header>
@@ -104,7 +105,8 @@
           </div>
         </div>
         <div class="bar">
-          <span id="tabinfo"></span>
+          <button id="tabinfo" type="button" popovertarget="tabs-menu" aria-haspopup="menu" aria-expanded="false"></button>
+          <div id="tabs-menu" popover="auto" class="menu" role="menu" aria-label="Attach open tabs"></div>
           <button id="peek" type="button" hidden title="Hold down to see the page as it was"><svg class="icon small" aria-hidden="true"><use href="#i-eye" /></svg>Hold to see original</button>
           <button id="reset" type="button" hidden title="Put back everything the chat changed on this page"><svg class="icon small" aria-hidden="true"><use href="#i-undo" /></svg><span id="reset-label">Undo changes</span></button>
           <button id="clear" type="button" title="Start this tab's conversation over"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>New chat</button>
@@ -161,6 +163,7 @@
           <li><b>Collect</b> — “Get this list as a table.”</li>
           <li><b>Look</b> — “What does this chart show?” (or type <b>/look</b>)</li>
           <li><b>Go</b> — “Open my orders page and check what’s left.”</li>
+          <li><b>Compare tabs</b> — click <b>+ Tabs</b> below (or type <b>/tabs</b>) to read, search or act on other open tabs.</li>
         </ul>
         <p class="keys">Edits can always be undone with <b>Undo changes</b> or checked with <b>Hold to see original</b>. Each tab keeps its own chat.</p>
       </article>
@@ -238,6 +241,7 @@
           <ul>
             <li><b>Click / (or type /)</b> in the message box for commands, skills, and routines. Press <b>Tab</b> to fill a name and add details.</li>
             <li><b>/feedback</b> saves a short note on this device about what went well or badly, tied to the chat trace under <b>Settings → Extras → Traces</b>. Nothing is sent anywhere.</li>
+            <li><b>/watch</b> watches this tab for page errors and requests while you reproduce a problem. Run it again, or press the Watching chip, to stop.</li>
             <li><b>Skills</b> teach Harness203 reusable tasks. Build one in chat with <b>Skill builder</b> or import a <b>SKILL.md</b> under <b>Skills</b>.</li>
             <li>Run a skill on one part of a page via <b>Select area → Skills ▾</b>.</li>
           </ul>
@@ -261,6 +265,7 @@
           <ul>
             <li>Works on regular web pages, open Shadow DOM, and embedded frames—not Chrome settings pages, the Web Store, or collapsed sections until opened.</li>
             <li><b>/look</b> needs a model that reads images and only captures what is scrolled into view.</li>
+            <li>Attached tabs detach automatically if moved to another site; sleeping tabs must be clicked once in Chrome to wake up.</li>
             <li>Does not block ads or trackers.</li>
           </ul>
         </div>
@@ -404,14 +409,15 @@
       </details>
       <details class="group" id="traces-group">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-trace" /></svg>Traces<span class="count" id="traces-count"></span></summary>
-        <p class="hint">A trace is the record of one run: what you asked, each step the model took, what came back, errors and timing. Use them to see where things go wrong and what to improve. Feedback you give with <b>/feedback</b> is kept with them. The last 50 are kept on this device and go nowhere unless you download them. They contain text from the pages you worked on, so read one before you share it.</p>
+        <p class="hint">A trace is the record of one run. Open one here, or press the timing strip beside Copy under a reply; the <b>/feedback</b> you give is kept with it. The last 50 are kept on this device and go nowhere unless you copy or download them. They contain text from the pages you worked on, so read one before you share it.</p>
         <label class="switch"><input type="checkbox" id="traces-on" /><span><b>Record each run</b></span></label>
+        <div id="traces-filters" class="trace-filters" role="group" aria-label="Filter runs"></div>
         <div id="traces-list"></div>
         <div class="actions"><button id="traces-download" type="button" class="primary">Download all</button><button id="traces-clear" type="button" class="ghost danger">Clear</button></div>
       </details>
       <details class="group" id="watch-group">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-trace" /></svg>Page errors &amp; requests<span class="count" id="watch-count">off</span></summary>
-        <p class="hint">Watch errors and network requests on this tab while you reproduce a problem, then ask Harness203 what went wrong. Cookies, sign-in headers, and secrets are left out; what you approve reading is sent to your model provider. Stops when you press Stop, close this panel, or the tab goes to another site.</p>
+        <p class="hint">Watch errors and network requests on this tab while you reproduce a problem, then ask Harness203 what went wrong. Cookies, sign-in headers, and secrets are left out; what you approve reading is sent to your model provider. Stops when you press Stop watching, close this panel, or the tab goes to another site.</p>
         <div class="actions"><button id="watch-tab" type="button" class="primary">Watch this tab</button></div>
         <div id="watch-status" class="test" aria-live="polite"></div>
       </details>

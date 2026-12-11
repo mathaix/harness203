@@ -1,0 +1,17 @@
+{
+  "id": "tabs-bestbuy-amazon",
+  "site": "bestbuy.com",
+  "stores": { "bestbuy": "bestbuy.com", "amazon": "amazon.com" },
+  "url": "https://www.bestbuy.com/site/searchpage.jsp?st=sony+wh-1000xm5",
+  "attach": [{ "url": "https://www.amazon.com/", "settle_ms": 1000 }],
+  "instruction": "find and compare headphone prize on amazon and capture in table",
+  "timeout_s": 300,
+  "checks": {
+    "source_url_unchanged": true,
+    "attached_nav_any": [{ "store": "amazon", "re": "/s\\?.*k=" }],
+    "attached_final_any": [{ "store": "amazon", "re": "amazon\\.com" }],
+    "table_min_rows": 2,
+    "answer_or_table_all": ["best\\s*buy", "amazon"],
+    "table_prices_from_pages": true
+  }
+}

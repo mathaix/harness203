@@ -5,6 +5,7 @@
 // Off by default: real input is turned on one site at a time, and watching is started by the user.
 // Chrome does not allow "debugger" as an optional permission, so the extension holds it from install.
 import { state } from './state.js';
+import { MARKER_SPOOF } from './tame.js';
 import { siteOf } from './urls.js';
 
 const CDP_VERSION = '1.3';
@@ -15,7 +16,6 @@ const MAX_NETWORK = 200;
 
 const SENSITIVE_PARAM = /^(token|access_token|refresh_token|id_token|auth|authorization|key|api_key|apikey|secret|client_secret|password|passwd|pwd|session|session_id|sid|sig|signature|code|jwt|bearer|cookie|credential|private_key|x-api-key)$/i;
 const SENSITIVE_HEADER = /(authorization|cookie|set-cookie|token|secret|api[-_]?key|session|credential|passwd|password|csrf|xsrf|auth)/i;
-const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Earlier|Embedded frame[^\]]*|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
 
 export function redactUrl(rawUrl) {
   const s = String(rawUrl ?? '').trim();
@@ -170,6 +170,13 @@ export const onWatchChange = (fn) => (watchListeners.add(fn), () => watchListene
 const notifyWatch = () => {
   for (const fn of watchListeners) try { fn(); } catch {}
 };
+// Page events can arrive in floods; tell the panel at most every 250 ms, with a last call so the final state shows.
+let soonTimer = 0;
+let lastSoon = 0;
+const notifyWatchSoon = () => {
+  if (soonTimer) return;
+  soonTimer = setTimeout(() => { soonTimer = 0; lastSoon = Date.now(); notifyWatch(); }, Math.max(0, 250 - (Date.now() - lastSoon)));
+};
 
 export async function hasDebuggerPermission() {
   try {
@@ -195,6 +202,15 @@ export function isSiteRealInputEnabled(url) {
 
 export const isWatchingTab = (tabId) => !!tabId && watchingTabs.has(tabId);
 
+export function watchCounts(tabId) {
+  const s = sessions.get(tabId);
+  if (!s) return { errors: 0, requests: 0 };
+  return {
+    errors: s.errors,
+    requests: s.network.length,
+  };
+}
+
 export async function isRealInputReadyFor(url) {
   return isSiteRealInputEnabled(url) && (await hasDebuggerPermission());
 }
@@ -202,7 +218,7 @@ export async function isRealInputReadyFor(url) {
 function getSession(tabId) {
   let s = sessions.get(tabId);
   if (!s) {
-    s = { attached: false, watchSite: '', console: [], network: [], byRequestId: new Map() };
+    s = { attached: false, watchSite: '', errors: 0, console: [], network: [], byRequestId: new Map() };
     sessions.set(tabId, s);
   }
   return s;
@@ -212,7 +228,14 @@ function clearBuffers(s) {
   if (!s) return;
   s.console.length = 0;
   s.network.length = 0;
+  s.errors = 0;
   s.byRequestId.clear();
+}
+
+// Count errors as they arrive, so the number never drops when other logs push them out of the last 200.
+function recordConsole(s, entry) {
+  pushBounded(s.console, entry, MAX_CONSOLE);
+  if (entry.level === 'error' || entry.level === 'exception') s.errors++;
 }
 
 function pushBounded(list, item, max) {
@@ -242,33 +265,36 @@ function onDebuggerEvent(source, method, params) {
   if (method === 'Runtime.consoleAPICalled') {
     const text = (params?.args ?? []).map(formatRemoteArg).join(' ').trim();
     const frame = params?.stackTrace?.callFrames?.[0];
-    pushBounded(s.console, {
+    recordConsole(s, {
       ts: Date.now(),
       level: String(params?.type || 'log').toLowerCase(),
       text: redactText(text, 500),
       url: frame?.url ? redactUrl(frame.url) : '',
       line: frame?.lineNumber != null ? frame.lineNumber + 1 : 0,
-    }, MAX_CONSOLE);
+    });
+    if (watchingTabs.has(tabId) && (params?.type === 'error' || params?.type === 'exception')) notifyWatchSoon();
   } else if (method === 'Runtime.exceptionThrown') {
     const d = params?.exceptionDetails;
     const text = d?.exception?.description || d?.text || 'Uncaught exception';
-    pushBounded(s.console, {
+    recordConsole(s, {
       ts: Date.now(),
       level: 'exception',
       text: redactText(text, 500),
       url: d?.url ? redactUrl(d.url) : '',
       line: d?.lineNumber != null ? d.lineNumber + 1 : 0,
-    }, MAX_CONSOLE);
+    });
+    if (watchingTabs.has(tabId)) notifyWatchSoon();
   } else if (method === 'Log.entryAdded') {
     const e = params?.entry;
     if (!e) return;
-    pushBounded(s.console, {
+    recordConsole(s, {
       ts: Date.now(),
       level: String(e.level || 'info').toLowerCase(),
       text: redactText(e.text || '', 500),
       url: e.url ? redactUrl(e.url) : '',
       line: e.lineNumber != null ? e.lineNumber + 1 : 0,
-    }, MAX_CONSOLE);
+    });
+    if (watchingTabs.has(tabId) && (e.level === 'error' || e.level === 'exception')) notifyWatchSoon();
   } else if (method === 'Network.requestWillBeSent') {
     const req = params?.request;
     if (!req?.url) return;
@@ -286,6 +312,7 @@ function onDebuggerEvent(source, method, params) {
     };
     s.byRequestId.set(params.requestId, entry);
     pushBounded(s.network, entry, MAX_NETWORK);
+    if (watchingTabs.has(tabId)) notifyWatchSoon();
     if (s.byRequestId.size > MAX_NETWORK * 2) {
       const oldest = s.byRequestId.keys().next().value;
       if (oldest) s.byRequestId.delete(oldest);
@@ -354,6 +381,7 @@ export function _seedWatchSession(tabId, url, { consoleEntries = [], networkEntr
   const s = getSession(tabId);
   s.watchSite = siteOf(url);
   s.console = [...consoleEntries];
+  s.errors = consoleEntries.filter((e) => e.level === 'error' || e.level === 'exception').length;
   s.network = [...networkEntries];
   watchingTabs.add(tabId);
   return s;
@@ -371,7 +399,7 @@ export async function attach(tabId, { enableDiagnostics = false } = {}) {
       await chrome.debugger.attach({ tabId }, CDP_VERSION);
     } catch (e) {
       // Never swallow "Another debugger is already attached" — fail clearly so the user knows to close DevTools.
-      throw new Error(explainAttachError(e));
+      throw new Error(explainAttachError(e), { cause: e });
     }
     s.attached = true;
   }
@@ -409,7 +437,16 @@ export async function detachAll() {
 export async function startWatchingTab(tabId, url = '') {
   if (!tabId) throw new Error('There is no tab to watch.');
   if (!(await hasDebuggerPermission())) return false;
-  const s = await attach(tabId, { enableDiagnostics: true });
+  let s;
+  try {
+    s = await attach(tabId, { enableDiagnostics: true });
+  } catch (e) {
+    // Say it in watching's own words; attach's wording is about real mouse and keyboard control.
+    if (!e?.cause) throw e;
+    throw new Error(/Another debugger is already attached/i.test(String(e.cause?.message || e.cause))
+      ? 'Something else is already debugging this tab. Close DevTools for it, or stop the other tool, then try again.'
+      : 'Chrome does not allow watching this page.');
+  }
   clearBuffers(s);
   s.watchSite = siteOf(url);
   watchingTabs.add(tabId);
@@ -507,7 +544,11 @@ export async function readConsole(tabId, { level = 'all', limit = 50, clear = fa
   const s = await attach(tabId, { enableDiagnostics: true });
   await new Promise((r) => setTimeout(r, 120));
   const out = formatConsoleEntries(s.console, { level, limit, watching: true });
-  if (clear) s.console.length = 0;
+  if (clear) {
+    s.console.length = 0;
+    s.errors = 0;
+    notifyWatch();
+  }
   return out;
 }
 
@@ -520,6 +561,7 @@ export async function readNetwork(tabId, { filter = '', failedOnly = false, limi
   if (clear) {
     s.network.length = 0;
     s.byRequestId.clear();
+    notifyWatch();
   }
   return out;
 }

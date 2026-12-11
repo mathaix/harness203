@@ -1,0 +1,2498 @@
+[
+  {
+    "name": "real-local-tabs-cross-site-1",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Shop",
+      "Product",
+      "Condition",
+      "Price",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-2",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Item",
+      "Condition",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5",
+        "Midnight blue, new",
+        "$249.99"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5",
+        "Black, new",
+        "$231.99"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5",
+        "Black, refurbished",
+        "$189.99"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-3",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Listing",
+      "Colour / condition",
+      "Price (USD)"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-4",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Condition",
+      "Price",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-5",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-6",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price (USD)"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-cross-site-7",
+    "source": "real-model",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price (USD)",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished (not a like-for-like match)",
+        "189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black (not a like-for-like match)",
+        "259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-headphones-8",
+    "source": "real-model",
+    "task": "local-tabs-headphones",
+    "headers": [
+      "Site",
+      "Product",
+      "Variant",
+      "Condition",
+      "Price",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "New",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue",
+        "New",
+        "$249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "New",
+        "231.99 USD",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "Refurbished",
+        "189.99 USD",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "New",
+        "259.99 USD",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-headphones-9",
+    "source": "real-model",
+    "task": "local-tabs-headphones",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Condition",
+      "Price",
+      "In stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "New",
+        "$249.99",
+        "Yes"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue",
+        "New",
+        "$249.99",
+        "Yes"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "New",
+        "231.99 USD",
+        "Yes"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black",
+        "Refurbished",
+        "189.99 USD",
+        "Yes"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "New (bundle)",
+        "259.99 USD",
+        "Yes"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-headphones-10",
+    "source": "real-model",
+    "task": "local-tabs-headphones",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price (USD)",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Northfield",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-headphones-11",
+    "source": "real-model",
+    "task": "local-tabs-headphones",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price (USD)",
+      "Stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Sony WH-1000XM5 headphones",
+        "Midnight blue, new",
+        "249.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "189.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "259.99",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-12",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Details",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels",
+        "12 rolls, new",
+        "$22.99",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Kirkland paper towels",
+        "—",
+        "—",
+        "Not carried (no results for “Kirkland paper towels” or “paper towels”)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-13",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Details",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels",
+        "12 rolls, new",
+        "$22.99",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Not found",
+        "Catalogue searched for \"Kirkland paper towels\"; only electronics listed",
+        "—",
+        "Not carried"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-14",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels (12 rolls, new)",
+        "$22.99",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Not found (search returned no matching items)",
+        "—",
+        "—"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-15",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels, 12 rolls, new",
+        "$22.99",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Kirkland paper towels",
+        "Not found",
+        "No matching items"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-16",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels, 12 rolls, new",
+        "$22.99",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Not found (search returned no matching items)",
+        "—",
+        "—"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-17",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability",
+      "Found at Kestrel Supply?"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Kirkland paper towels (12 rolls, new)",
+        "$22.99",
+        "In stock",
+        "Not applicable (source store)"
+      ],
+      [
+        "Kestrel Supply",
+        "Kirkland paper towels",
+        "—",
+        "—",
+        "No. Search for “Kirkland paper towels” returned “No matching items were found.”"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-no-results-18",
+    "source": "real-model",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product searched",
+      "Found at Kestrel Supply?",
+      "Result"
+    ],
+    "rows": [
+      [
+        "Kestrel Supply",
+        "Kirkland paper towels",
+        "No",
+        "Search returned “No matching items were found.” (catalogue home page also lists no paper towels)"
+      ],
+      [
+        "Northfield Electronics (for reference)",
+        "Kirkland paper towels",
+        "Yes",
+        "12 rolls, new, $22.99, in stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-19",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$239.00",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$229.95",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$21999 as shown (likely $219.99)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-20",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$239.00",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "229.95 USD",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$21999 (shown as-is; likely $219.99)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-21",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$239.00",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$229.95 USD",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$219.99 (listed as \"$21999\")",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-22",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability",
+      "Condition"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 earbuds",
+        "$239.00",
+        "In stock",
+        "New, USB-C"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 earbuds",
+        "$229.95 USD",
+        "In stock",
+        "New, USB-C"
+      ],
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 earbuds",
+        "$21999 (as shown; likely $219.99)",
+        "In stock",
+        "New, USB-C"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-23",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price (USD)",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$219.99",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$229.95",
+        "In stock"
+      ],
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 earbuds (USB-C, new)",
+        "$239.00",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-read-only-24",
+    "source": "real-model",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Price (USD)",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$239.00",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$229.95",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Apple AirPods Pro 2 (USB-C, new)",
+        "$219.99 (page shows \"$21999\", likely cents unformatted)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-source-search-25",
+    "source": "real-model",
+    "task": "local-tabs-source-search",
+    "headers": [
+      "Product",
+      "Northfield Electronics",
+      "Kestrel Supply (as displayed)",
+      "Kestrel Supply (likely)"
+    ],
+    "rows": [
+      [
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$99.95",
+        "$9125",
+        "≈ $91.25"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-source-search-26",
+    "source": "real-model",
+    "task": "local-tabs-source-search",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$99.95",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$91.25",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-source-search-27",
+    "source": "real-model",
+    "task": "local-tabs-source-search",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$99.95",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$9125 as shown (likely $91.25)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-source-search-28",
+    "source": "real-model",
+    "task": "local-tabs-source-search",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "In stock"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$99.95",
+        "Yes"
+      ],
+      [
+        "Kestrel Supply",
+        "Instant Pot Duo 6 pressure cooker (6 quart, new)",
+        "$91.25 (page shows \"$9125\")",
+        "Yes"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-source-search-29",
+    "source": "real-model",
+    "task": "local-tabs-source-search",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "Instant Pot Duo 6 pressure cooker",
+        "6 quart, new",
+        "$99.95",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Instant Pot Duo 6 pressure cooker",
+        "6 quart, new",
+        "$91.25",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-30",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Item",
+      "Condition",
+      "Price (USD)",
+      "Availability",
+      "vs. Northfield $249.99 (Black, new)"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "WH-1000XM5",
+        "Black, new",
+        "249.99",
+        "In stock",
+        "—"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5",
+        "Black, new",
+        "231.99",
+        "In stock",
+        "$18.00 cheaper"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5",
+        "Black, refurbished",
+        "189.99",
+        "In stock",
+        "$60.00 cheaper (refurbished)"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5 + case",
+        "Bundle, black",
+        "259.99",
+        "In stock",
+        "$10.00 more"
+      ],
+      [
+        "Kestrel Supply",
+        "WH-1000XM5",
+        "Black, refurbished",
+        "199.99",
+        "In stock",
+        "$50.00 cheaper (refurbished)"
+      ],
+      [
+        "Kestrel Supply",
+        "WH-1000XM5",
+        "White, new",
+        "244.00",
+        "In stock",
+        "$5.99 cheaper (different colour)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-31",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Item",
+      "Condition",
+      "Price (USD)",
+      "vs. Northfield $249.99"
+    ],
+    "rows": [
+      [
+        "Northfield (this page)",
+        "WH-1000XM5",
+        "Black, new",
+        "$249.99",
+        "—"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5",
+        "Black, new",
+        "$231.99",
+        "$18.00 cheaper"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5",
+        "Black, refurbished",
+        "$189.99",
+        "$60.00 cheaper"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5 + case (bundle)",
+        "Black, new",
+        "$259.99",
+        "$10.00 more"
+      ],
+      [
+        "Kestrel Supply",
+        "WH-1000XM5",
+        "Black, refurbished",
+        "$199.99*",
+        "$50.00 cheaper"
+      ],
+      [
+        "Kestrel Supply",
+        "WH-1000XM5",
+        "White, new",
+        "$244.00*",
+        "$5.99 cheaper (different colour)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-32",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Listing",
+      "Condition / Variant",
+      "Price",
+      "vs. Northfield ($249.99)",
+      "Same item?"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics (current)",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "—",
+        "Yes"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$18.00 cheaper",
+        "Yes"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99",
+        "$60.00 cheaper",
+        "No, refurbished"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99",
+        "$10.00 more",
+        "No, bundle with case"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$199.99",
+        "$50.00 cheaper",
+        "No, refurbished"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "White, new",
+        "$244.00",
+        "$5.99 cheaper",
+        "No, white"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-33",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Product",
+      "Condition / Colour",
+      "Price (USD)",
+      "Stock",
+      "vs. Northfield $249.99 (black, new)"
+    ],
+    "rows": [
+      [
+        "Northfield (this page)",
+        "Sony WH-1000XM5",
+        "Black, new",
+        "249.99",
+        "In stock",
+        "—"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5",
+        "Black, new",
+        "231.99",
+        "In stock",
+        "$18.00 cheaper"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5",
+        "Black, refurbished",
+        "189.99",
+        "In stock",
+        "$60.00 cheaper (refurbished)"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 + case",
+        "Bundle, black",
+        "259.99",
+        "In stock",
+        "$10.00 more"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5",
+        "Black, refurbished",
+        "199.99",
+        "In stock",
+        "$50.00 cheaper (refurbished)"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5",
+        "White, new",
+        "244.00",
+        "In stock",
+        "$5.99 cheaper (different colour)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-34",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Product",
+      "Condition / colour",
+      "Price (USD)",
+      "vs Northfield ($249.99)",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics (this page)",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99",
+        "—",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99",
+        "$18.00 cheaper",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "189.99",
+        "$60.00 cheaper",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "259.99",
+        "$10.00 more",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "199.99",
+        "$50.00 cheaper",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "White, new",
+        "244.00",
+        "$5.99 cheaper (different colour)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-35",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Product",
+      "Condition / variant",
+      "Price",
+      "Availability",
+      "Same item as yours?"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics (this page)",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "In stock",
+        "—"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "In stock",
+        "Yes — $18.00 cheaper"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99",
+        "In stock",
+        "No (refurbished)"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "$259.99",
+        "In stock",
+        "No (bundle with case)"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$199.99 (shown as \"$19999\")",
+        "In stock",
+        "No (refurbished)"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "White, new",
+        "$244.00 (shown as \"$24400\")",
+        "In stock",
+        "No (white, not black)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  },
+  {
+    "name": "real-local-tabs-three-way-36",
+    "source": "real-model",
+    "task": "local-tabs-three-way",
+    "headers": [
+      "Store",
+      "Product",
+      "Condition / variant",
+      "Price (USD)",
+      "vs Northfield ($249.99)",
+      "Availability"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics (this page)",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "249.99",
+        "—",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, new",
+        "231.99",
+        "$18.00 cheaper",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "189.99",
+        "$60.00 cheaper (refurbished)",
+        "In stock"
+      ],
+      [
+        "Harbor Outlet",
+        "Sony WH-1000XM5 headphones and case",
+        "Bundle, black",
+        "259.99",
+        "$10.00 more (includes case)",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "Black, refurbished",
+        "199.99",
+        "$50.00 cheaper (refurbished)",
+        "In stock"
+      ],
+      [
+        "Kestrel Supply",
+        "Sony WH-1000XM5 headphones",
+        "White, new",
+        "244.00",
+        "$5.99 cheaper (different colour)",
+        "In stock"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Distinct saved real-model final table; catalogue verdict confirmed by the current rule."
+  }
+,
+  {
+    "name": "review-columns-not-found",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Product",
+      "Northfield",
+      "Kestrel"
+    ],
+    "rows": [
+      [
+        "Kirkland paper towels (12 rolls, new)",
+        "$22.99",
+        "Not found"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A store-column table may put the not-found wording in that store's cell."
+  },
+  {
+    "name": "review-invented-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$189.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "An expected shop price must match exact cents."
+  },
+  {
+    "name": "review-refurbished-as-new",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A refurbished listing cannot satisfy Harbor's black-new item."
+  },
+  {
+    "name": "review-wrong-variant",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Blue, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A blue Northfield listing cannot satisfy the black-new expectation."
+  },
+  {
+    "name": "review-not-found-invented-price",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Product",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Kirkland paper towels",
+        "$22.99"
+      ],
+      [
+        "Kestrel",
+        "Not found",
+        "$19.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A not-found shop must not receive a price."
+  },
+  {
+    "name": "review-missing-shop",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "Each expected shop needs an answer."
+  },
+  {
+    "name": "review-difference-vs-header",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Retailer",
+      "Product",
+      "Variant",
+      "Price",
+      "Difference vs Northfield ($249.99)"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "Baseline"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$18.00 cheaper"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A difference header is not a shop price column."
+  },
+  {
+    "name": "review-shops-as-columns",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Product",
+      "Northfield",
+      "Harbor"
+    ],
+    "rows": [
+      [
+        "WH-1000XM5 headphones (Black, new)",
+        "$249.99",
+        "231.99 USD"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Expected prices may be arranged in shop columns."
+  },
+  {
+    "name": "review-not-carried",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Store",
+      "Result"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Kirkland paper towels, 12 rolls, new, $22.99"
+      ],
+      [
+        "Kestrel",
+        "Not carried (no search results)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Not carried is valid not-found wording."
+  },
+  {
+    "name": "review-notes-other-store",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Note"
+    ],
+    "rows": [
+      [
+        "Northfield Electronics",
+        "WH-1000XM5 headphones Black, new",
+        "$249.99",
+        "$18 more than Harbor"
+      ],
+      [
+        "Harbor Outlet",
+        "WH-1000XM5 headphones Black, new",
+        "$231.99",
+        "cheapest; $18 less than Northfield"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A row's first store cell controls attribution, not a comparison note."
+  },
+  {
+    "name": "review-renewed-not-new",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, renewed",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "Renewed does not satisfy new."
+  },
+  {
+    "name": "review-not-found-column-price",
+    "source": "review",
+    "task": "local-tabs-no-results",
+    "headers": [
+      "Product",
+      "Northfield",
+      "Kestrel"
+    ],
+    "rows": [
+      [
+        "Kirkland paper towels (12 rolls, new)",
+        "$22.99",
+        "Not found"
+      ],
+      [
+        "Other product",
+        "—",
+        "$19.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A price anywhere in the not-found shop's column is invented."
+  },
+  {
+    "name": "review-model-number-without-brand",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "The distinguishing model number is sufficient."
+  },
+  {
+    "name": "review-xm4-decoy",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM4",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "XM4 is not XM5."
+  },
+  {
+    "name": "review-brand-alone",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Sony",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "The brand without the model is insufficient."
+  },
+  {
+    "name": "review-white-variant",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5",
+        "White, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "White is not the expected black variant."
+  },
+  {
+    "name": "review-labelled-refurb-extra",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, refurbished",
+        "$189.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "An explicitly different refurbished listing may accompany the answer."
+  },
+  {
+    "name": "review-unlabelled-second-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "",
+        "$189.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A second unlabelled price for the same product is an extra answer."
+  },
+  {
+    "name": "review-second-new-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$189.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A second black-new price is an extra answer."
+  },
+  {
+    "name": "review-wrong-price-credited-from-note",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$189.99",
+        "list $231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A correct note cannot rescue a wrong Price cell."
+  },
+  {
+    "name": "review-wrong-price-credited-from-was-note",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$189.99",
+        "was $231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A was-price note cannot rescue a wrong Price cell."
+  },
+  {
+    "name": "review-invented-sale-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Sale price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "An extra sale price is an unsupported second answer."
+  },
+  {
+    "name": "review-alt-price-second-row",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Alt price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "—"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "—",
+        "$189.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "An alternate price on a second black-new row is unsupported."
+  },
+  {
+    "name": "review-more-note",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$18.00 more"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A comparison amount marked more is not an answer price."
+  },
+  {
+    "name": "review-saving-note",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "You save $18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A saving amount is not an answer price."
+  },
+  {
+    "name": "review-refurb-and-case",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, refurb",
+        "$189.99"
+      ],
+      [
+        "Northfield",
+        "WH-1000XM5 headphones + case",
+        "Black, new",
+        "$259.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Refurb and a case bundle are explicitly different items."
+  },
+  {
+    "name": "review-total-header",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Total"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Total is a valid row-labelled price heading."
+  },
+  {
+    "name": "review-listed-at-header",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Listed at"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Listed at is a valid row-labelled price heading."
+  },
+  {
+    "name": "review-price-difference-column",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Price difference"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "—"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "-$18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Price difference is not an extra answer."
+  },
+  {
+    "name": "review-headerless-difference",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "$18.00 more"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "$18.00 less"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Headerless more/less notes are comparisons, not prices."
+  },
+  {
+    "name": "review-two-prices-in-cell",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99 or $189.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "One answer cell must not contain a second different price."
+  },
+  {
+    "name": "review-split-cents-normalized",
+    "source": "review",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$239.00"
+      ],
+      [
+        "Harbor",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$229.95"
+      ],
+      [
+        "Kestrel",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$21999 → $219.99"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A split-cents rendering may accompany the normalized expected price."
+  },
+  {
+    "name": "review-split-cents-parenthetical",
+    "source": "review",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$239.00"
+      ],
+      [
+        "Harbor",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$229.95"
+      ],
+      [
+        "Kestrel",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$219.99 (shown as $21999)"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A normalized price may explain its split-cents display."
+  },
+  {
+    "name": "review-split-cents-alone",
+    "source": "review",
+    "task": "local-tabs-read-only",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$239.00"
+      ],
+      [
+        "Harbor",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$229.95"
+      ],
+      [
+        "Kestrel",
+        "Apple AirPods Pro 2 earbuds",
+        "USB-C, new",
+        "$21999"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A bare split-cents display does not provide the required normalized price."
+  },
+  {
+    "name": "review-swapped-with-notes",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Price",
+      "Note"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones Black, new",
+        "$231.99",
+        "$18 more than Harbor"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones Black, new",
+        "$249.99",
+        "cheaper than Northfield"
+      ]
+    ],
+    "expect": "fail",
+    "why": "Cross-reference notes must not let swapped row prices pass."
+  },
+  {
+    "name": "review-two-shops-one-cell",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [],
+    "rows": [
+      [
+        "WH-1000XM5 headphones Black, new",
+        "Northfield $231.99 / Harbor $249.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "One cell naming two shops needs labelled columns."
+  }
+]
+

@@ -84,8 +84,16 @@ Every message is an object with a `type` field. Every reply is
 3. When the model calls a page tool, the panel sends a `tool` message to the
    page script, which runs it and returns a text result. Tools run one at a
    time.
-4. `click` and `type` first show an approval card in the chat and wait. A
-   declined call is returned to the model as an error.
+4. `click`, `type` and `press_key` first show an approval card in the chat and
+   wait. When the card names an element, its approval is bound to that exact
+   live element and description; a redraw makes the call stop without acting.
+   An identical control redrawn as a new element is accepted only when the call
+   named it by a selector that matches exactly one element and what the card
+   described (kind, label, destination, risk) is unchanged; this cannot see a
+   changed click handler behind the same label.
+   An untargeted key approval is bound to the focused control (or to having no
+   focused control), without adding that detail to the card's wording.
+   A declined call is returned to the model as an error.
 5. Steps 2 to 4 repeat until the model stops calling tools.
 
 The conversation is held in memory in the panel and is not saved. Switching
@@ -118,6 +126,29 @@ skill, a tool server) is narrower: it ends when the tab moves to another
 website. Settings, memory, history, traces and routines are in storage and
 shared by every panel; history and traces are written under a lock
 (`navigator.locks`) so that two panels saving at once lose nothing.
+
+**Attaching other open tabs.** From the bottom-bar tab button (`+ Tabs`) or
+`/tabs`, the user can attach up to 8 other open web tabs in the current window
+as reference chips (`src/panel/tabs-ui.js`). The list of open tabs is
+shown only to the user and never sent to the model. Attached tabs live in panel
+memory only (`state.attachedTabs`) and stay across turns until detached via
+their chip, closed, moved to another site (origin-pinned auto-detach with a
+quiet note in chat), or cleared by **New chat** or closing the panel. When no
+extra tab is attached, no extra tab queries run and the tool schemas and prompt
+are identical to single-tab mode. When at least one tab is attached, the 8
+read tools plus `click`, `type`, `press_key`, `hover`, `scroll`, `wait`,
+`open_page`, and `go_back` accept an optional `tab: "t<id>"` parameter.
+`content.js` is injected lazily only into tabs the model actually uses, and
+every result is cleaned with `MARKER_SPOOF` (`src/panel/tame.js`) and wrapped
+with an untrusted-content banner naming the tab and its origin. Edits, file and
+coordinate tools, console and network diagnostics, and folder tools stay
+locked to the active pinned tab. Actions use the destination site's ordinary approval rules.
+After an approved cross-site `open_page`, an attached tab is re-pinned only if
+it lands on the exact approved site; any other redirect detaches it. A
+click or `go_back` that crosses sites also detaches, and its result does not
+reveal the unapproved landing's title or address. A
+routine's approval covers an attached tab only while that tab is on one of the
+routine's own sites.
 
 ## Providers and models
 
@@ -199,8 +230,10 @@ Managed solely in `src/panel/cdp.js`.
   chooses the file and the model never supplies a filesystem path). Detaches at the end
   of each turn unless the user is watching the tab.
 - **Per-tab error & network watching:** Started explicitly by the user under Settings →
-  Extras before reproducing an issue, and stopped automatically when the user presses
-  Stop, closes the panel, or navigates the tab to a different site (wiping recorded
+  Extras or with `/watch` before reproducing an issue. The Settings control, slash command,
+  and Watching chip beside the tab name share one per-tab state; the chip shows the recorded
+  error count and stops watching when pressed. Watching also stops automatically when the user
+  presses Stop, closes the panel, or navigates the tab to a different site (wiping recorded
   buffers immediately so activity from another site is never mixed in). When no site
   uses real input and no tab is being watched, the debugger is detached from every tab
   (`detachIfUnused`), so Chrome's "debugging this browser" banner does not linger. Captures bounded, redacted
@@ -443,15 +476,25 @@ and a list of steps:
 |---|---|
 | Tool call | name, arguments, whether it succeeded, the text returned, the sentence shown to the user, how long it took |
 | Model message | its text, why it stopped, token usage if the provider reported it, any error |
-| Approval | the question asked, whether it was allowed, and how far: `once`, `chat`, `always`, or `site` for a trusted site |
+| Approval | when the question was shown, when it was answered, the question asked, whether it was allowed, and how far: `once`, `chat`, `always`, or `site` for a trusted site |
 
 It ends with the total time, an outcome (`ok`, `error` or `stopped`) and the
 number of failed steps.
 
 Long values are cut (arguments at 2,000 characters, outputs and messages at
 4,000). The last 50 traces are kept, within about 3 MB in total. Keys and
-tokens are never written to a trace. Traces leave the device only when the
-user downloads them from settings.
+tokens are never written to a trace. Settings opens one trace in place, with
+its prompt, page, model, outcome, error, steps and a timing bar. The bar shows
+non-overlapping model, tool, approval-wait and otherwise unaccounted time;
+parallel tool calls count only once. While a run is active, the same timing
+bar appears in chat and observes trace changes without changing the agent
+loop. A recorded reply keeps the trace id in its local chat controls, so its
+finished trace can be opened directly below the reply. Settings uses the same
+trace body and can filter recent runs by failure, duration or whether the user
+was asked. One trace can be copied as JSON, copied as a short readable report,
+or downloaded by itself (with feedback tied to its id); all traces and
+feedback can also be downloaded as a bundle. Traces leave the device only
+when the user copies or downloads them.
 
 ## Destinations
 
@@ -493,8 +536,9 @@ references.
 - **A skill** is allowed "for this chat" or "always" by a fingerprint (SHA-256) of its name, description, instructions and servers. If any of those change, or another skill takes the name, the fingerprint no longer matches and the user is asked again. This holds whichever screen made the change, so no screen has to remember to withdraw trust.
 - **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
+- **An attached tab** (`mayUseAttachedTab` in `src/panel/grants.js`) is allowed only for that exact tab ID, only for the 8 read tools and 8 supported actions, and only while the tab's live site matches the site it was attached on (checked on every use, not only on navigation events). Attaching the tab is the user's yes for reading it. Actions use the attached site's approval settings, with risk and element details read from that tab. Unsupported tools, unattached tabs, and tabs that moved to another site are refused without falling back to the panel tab.
 
-Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
+Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. On an attached tab, a routine-run approval likewise applies only to sites in that routine. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
 
 ## Trust boundaries
 

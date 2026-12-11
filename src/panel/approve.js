@@ -9,10 +9,11 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, trustSite } from './grants.js';
+import { allowServer, allowSkill, free, mayUseAttachedTabFrame, trustSite } from './grants.js';
 import { state } from './state.js';
-import { currentTab, frameInfo, page, resolveFrameTarget } from './tab.js';
-import { traceStep } from './traces.js';
+import { frameInfo, page, resolveFrameTarget, resolveTabTarget } from './tab.js';
+import { tameTabTitle } from './tame.js';
+import { currentTracePhase, tracePhase, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
 // Why a click or typing is asked about even where asking is switched off.
@@ -22,33 +23,35 @@ const RISK_SAYS = {
   send: 'This looks like it sends or submits something.',
   private: 'This is a private field.',
 };
+const APPROVAL_CHANGED = 'The page changed after you were asked, so nothing was done. Read the page again.';
 
 const QUESTION = {
-  open: (r) => `Go to ${hostOf(r.url) || 'this address'}?`,
+  open: (r) => `Go to ${hostOf(r.url) || 'this address'}${r.tabTitle ? ` in your ${tameTabTitle(r.tabTitle, 40)} tab (${hostOf(r.tabSite)})` : ''}?`,
   skill: (r) => `Use the skill “${r.title}”?${r.to?.length ? ` It will send what it reads from this page to ${r.to.join(' and ')}.` : ''}`,
   routine: (r) => `Run “${r.name}”?`,
   note: (r) => `Remember this on every site? “${r.note}”`,
   server: (r) => `${r.risky ? 'This tool says it can change or delete things. ' : ''}Send this to ${r.tool}?`,
   tool: (r) => r.ask,
   load: (r) => `This change makes the page load from ${r.sites.map((s) => hostOf(s)).join(' and ')}. What is on this page could be sent there with it. Allow it?`,
-  act: ({ tool, params, crossOriginFrame, frameSite }, seen) => {
+  act: ({ tool, params, crossOriginFrame, frameSite, tabTitle, tabSite }, seen) => {
     const what = seen?.text || 'something on this page';
     const why = RISK_SAYS[seen?.risk] ? RISK_SAYS[seen.risk] + ' ' : '';
     const where = crossOriginFrame && frameSite ? ` (inside embedded frame on ${hostOf(frameSite)})` : '';
-    if (tool === 'click') return `${why}Allow a click on ${what}${where}?`;
-    if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}${where}?`;
-    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}${where}?`;
-    return `Allow this on the page: ${tool}${where}?`;
+    const tabWhere = tabTitle ? ` in your ${tameTabTitle(tabTitle, 40)} tab (${hostOf(tabSite)})` : '';
+    if (tool === 'click') return `${why}Allow a click on ${what}${where}${tabWhere}?`;
+    if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}${where}${tabWhere}?`;
+    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}${where}${tabWhere}?`;
+    return `Allow this on the page: ${tool}${where}${tabWhere}?`;
   },
 };
 
 // A click or typing is looked at first: what it is on, and whether it looks risky.
-async function look({ tool, params }, frameId) {
+async function look({ tool, params }, frameId, tabId, expectOrigin) {
   const keys = tool === 'press_key';
   try {
     return await page(
-      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter },
-      { frameId },
+      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter, ...(expectOrigin ? { expectOrigin } : {}) },
+      { frameId, tabId },
     );
   } catch {
     return null;
@@ -62,13 +65,16 @@ export async function approve(request) {
   const acting = kind === 'act';
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
-  const seen = acting ? await look({ tool: request.tool, params: routed.params }, frameId) : null;
-  const tab = acting ? await currentTab().catch(() => null) : null;
+  const destination = acting ? await resolveTabTarget(request.tool, request.params?.tab) : null;
+  const attachedFrame = mayUseAttachedTabFrame(destination?.attached, frameId);
+  if (!attachedFrame.ok) throw new Error(attachedFrame.error);
+  const tab = acting ? destination.tab : null;
+  const seen = acting ? await look({ tool: request.tool, params: routed.params }, frameId, tab?.id, destination.entry?.origin) : null;
   const topSite = acting ? siteOf(tab?.url) : '';
   const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
   const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
   const site = acting ? (frameId ? frameSite : topSite) : '';
-  const req = acting ? { ...request, crossOriginFrame, frameSite } : request;
+  const req = acting ? { ...request, params: routed.params, crossOriginFrame, frameSite, ...(destination.attached ? { tabTitle: destination.entry.title, tabSite: destination.entry.origin } : {}) } : request;
   if (await free(kind, req, seen, site)) return;
   const ask = QUESTION[kind](req, seen);
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
@@ -77,7 +83,10 @@ export async function approve(request) {
   const pointFrameId = acting ? frameId : toolPoint?.frameId ?? 0;
   const pointed = !!pointTarget;
   // A tool's outline never scrolls: click_at clicks fixed coordinates, so scrolling would move its target away.
-  if (pointed) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
+  if (pointed && !destination?.attached) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
+
+  let asked;
+  let working = 'Working on it';
 
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
@@ -95,10 +104,14 @@ export async function approve(request) {
     const settle = (ok, choice = 'once') => {
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
-      if (pointed) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
-      if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
+      if (pointed && !destination?.attached) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
+      if (state.trace) {
+        traceStep(state.trace, { approval: ask, asked, allowed: ok, ...(ok ? { choice } : {}) });
+        tracePhase(state.trace, { kind: 'tool', label: working });
+      }
       if (!ok) return reject(new Error('The user declined this action.'));
-      resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
+      if (acting && (pointed || request.tool === 'press_key') && !seen?.binding) return reject(new Error(APPROVAL_CHANGED));
+      resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : acting && seen?.binding ? { binding: seen.binding } : undefined);
     };
     // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.
     const skill = kind === 'skill';
@@ -167,6 +180,13 @@ export async function approve(request) {
       ),
       true,
     );
+    // This timestamp is taken after the card is in the document, so it measures only time the person could actually spend answering it.
+    asked = state.trace ? Date.now() - Date.parse(state.trace.startedAt) : undefined;
+    // The live caption names the thing once the answer is in: "Clicking “Load slowly”".
+    const quoted = ask.match(/“[^”]{1,40}”/)?.[0];
+    const was = currentTracePhase(state.trace)?.label;
+    working = was ? `${was}${quoted ? ` ${quoted}` : ''}` : 'Working on it';
+    if (state.trace) tracePhase(state.trace, { kind: 'wait', label: 'Waiting for you', at: asked });
     document.addEventListener('keydown', onEsc);
     for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), settle(true)));
     if (blanks[0]) {

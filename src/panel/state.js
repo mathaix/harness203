@@ -36,6 +36,7 @@ export const state = {
   agentConn: null,
   busy: false,
   selections: [],
+  attachedTabs: new Map(), // tabId -> { tabId, origin, url, title } (in-memory only, never persisted)
   toolServers: new Map(), // id -> ToolServer
   toolLabels: new Map(), // tool name -> what to call it in the chat
   bubble: null, // assistant bubble being streamed into

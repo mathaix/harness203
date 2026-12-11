@@ -1,0 +1,21 @@
+{
+  "id": "tabs-three-stores",
+  "site": "costco.com",
+  "stores": { "costco": "costco.com", "walmart": "walmart.com", "amazon": "amazon.com" },
+  "url": "https://www.costco.com/",
+  "attach": [
+    { "url": "https://www.walmart.com/", "settle_ms": 1000 },
+    { "url": "https://www.amazon.com/", "settle_ms": 1000 }
+  ],
+  "instruction": "Search this tab for Kirkland paper towels, then compare its price with Walmart and Amazon in one table. If Costco blocks its search, include a Costco row labelled blocked.",
+  "timeout_s": 360,
+  "checks": {
+    "source_url_unchanged": true,
+    "source_may_search": "^/s$",
+    "attached_nav_any": [{ "store": "walmart", "re": "/search\\?.*q=" }, { "store": "amazon", "re": "/s\\?.*k=" }],
+    "attached_final_any": [{ "store": "walmart", "re": "walmart\\.com" }, { "store": "amazon", "re": "amazon\\.com" }],
+    "table_min_rows": 3,
+    "answer_or_table_all": ["costco", "walmart", "amazon"],
+    "table_prices_from_pages": true
+  }
+}

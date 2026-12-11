@@ -4,15 +4,16 @@ import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
-import { addNote, addToolCard, finishToolCard, renderAssistant } from './chat.js';
+import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
+import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, navigateTab, page, resolveTabTarget, thenSettle } from './tab.js';
+import { tameTabAddress, tameTabTitle } from './tame.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
-import { traceResult, traceStep } from './traces.js';
+import { tracePhase, traceResult, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
 export function getConn() {
@@ -38,11 +39,11 @@ function cdpSdk() {
 }
 
 function buildTools() {
-  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable });
+  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
-  tools.push(...browserTools({ openPage, goBack, look: lookAtPage }).filter((t) => t.name !== 'look' || canLook));
+  tools.push(...browserTools({ openPage, goBack, look: lookAtPage, multiTab: state.attachedTabs.size > 0 }).filter((t) => t.name !== 'look' || canLook));
   const realInput = isSiteRealInputEnabled(state.tab?.url);
   const watching = isWatchingTab(state.tab?.id);
   tools.push(
@@ -104,7 +105,10 @@ export function refreshAgent(beforePrompt = false) {
 }
 
 export function onAgentEvent(ev) {
-  if (ev.type === 'message_start' && ev.message.role === 'assistant') state.bubble = null;
+  if (ev.type === 'message_start' && ev.message.role === 'assistant') {
+    state.bubble = null;
+    if (state.trace) tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+  }
   else if (ev.type === 'message_update' && ev.message.role === 'assistant') renderAssistant(ev.message);
   else if (ev.type === 'message_end' && ev.message.role === 'assistant') {
     renderAssistant(ev.message, true);
@@ -114,17 +118,24 @@ export function onAgentEvent(ev) {
     if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: failed ? ev.message.errorMessage || 'The model call failed.' : undefined });
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
-    if (state.trace) traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+    if (state.trace) {
+      const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+      tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
+    }
   } else if (ev.type === 'tool_execution_end') {
     finishToolCard(ev);
-    if (state.trace) traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary });
+    if (state.trace) {
+      traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary || (ev.isError ? stepFor(ev.toolName)[3] : undefined) });
+      tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+    }
   }
 }
 
 // The model's open_page tool. Another website is only opened with the user's say-so,
 // because an address can carry information away with it.
-async function openPage({ url }) {
-  const tab = await currentTab();
+async function openPage({ url, tab: tabRef }) {
+  const target = await resolveTabTarget('open_page', tabRef);
+  const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
   let to;
   try {
@@ -133,10 +144,17 @@ async function openPage({ url }) {
     throw new Error(`"${url}" is not a web address. Give a full address such as https://example.com/page.`);
   }
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
-  if (siteOf(to.href) !== siteOf(tab.url)) await approve({ kind: 'open', url: to.href });
-  await chrome.tabs.update(tab.id, { url: to.href });
-  const now = await landed();
-  return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}` };
+  const changesSite = siteOf(to.href) !== siteOf(tab.url);
+  if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) });
+  const moved = await navigateTab(tab.id, to.href, target.attached ? { attachment: target.entry, repin: changesSite } : undefined);
+  if (moved.detached) throw new Error(moved.detached);
+  const now = moved.tab;
+  const rawAddress = now?.url || to.href;
+  const address = target.attached ? tameTabAddress(rawAddress) : rawAddress;
+  const label = target.attached ? ` in your ${tameTabAddress(hostOf(rawAddress || target.entry.origin))} tab` : '';
+  const title = target.attached ? tameTabTitle(now?.title || 'untitled') || 'untitled' : now?.title || 'untitled';
+  const short = target.attached ? tameTabAddress(shortAddress(rawAddress)) : shortAddress(rawAddress);
+  return { result: `Opened “${title}” — ${address}. Read the page before doing anything on it.`, summary: `Opened ${short}${label}` };
 }
 
 // The model's remember tool. A note for one site is saved straight away: it can

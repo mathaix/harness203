@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
 import { clip, h } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -91,28 +91,6 @@ function pressKey(el, name) {
   const go = el.dispatchEvent(new win.KeyboardEvent('keydown', k));
   el.dispatchEvent(new win.KeyboardEvent('keyup', k));
   return go;
-}
-
-// Follow activeElement down through open shadow roots and same-origin iframes.
-function deepActiveElement(doc = document) {
-  let el = doc.activeElement;
-  for (let depth = 0; el && depth < 12; depth++) {
-    const sh = shadowOf(el);
-    if (sh?.activeElement && sh.activeElement !== el) {
-      el = sh.activeElement;
-      continue;
-    }
-    if (el.tagName === 'IFRAME') {
-      try {
-        if (el.contentDocument?.activeElement) {
-          el = el.contentDocument.activeElement;
-          continue;
-        }
-      } catch {}
-    }
-    break;
-  }
-  return el && el !== document.body ? el : document.body;
 }
 
 // The index covers what is showing. When parts of the page are folded away, say so, so
@@ -534,7 +512,7 @@ const TOOLS = {
     const el = resolve(target);
     const win = viewOf(el);
     setPeek(false);
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -553,7 +531,7 @@ const TOOLS = {
     const el = resolve(target);
     const win = viewOf(el);
     setPeek(false);
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const r = el.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -586,7 +564,7 @@ const TOOLS = {
     const doc = el.ownerDocument || document;
     setPeek(false);
     const value = String(text ?? '');
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     el.focus?.();
     if (el.isContentEditable) {
       win.getSelection()?.selectAllChildren(el);

@@ -1,7 +1,7 @@
 // The Settings view (memory, traces, destinations and switches) and the Tools view (tool servers).
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
-import { detachAfterTurn, detachIfUnused, hasDebuggerPermission, isWatchingTab, onWatchChange, startWatchingTab, stopWatchingTab } from './cdp.js';
+import { detachAfterTurn, detachIfUnused, hasDebuggerPermission } from './cdp.js';
 import { checkTools } from './grants.js';
 import { FORMATS, checkDestination, checkServerUrl } from './destinations.js';
 import { $, download, h, plural, uid } from './dom.js';
@@ -11,8 +11,10 @@ import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { applyTheme } from './theme.js';
 import { clearTraces, exportTraces, loadTraces } from './traces.js';
+import { traceMatchesFilter, traceView } from './trace-view.js';
 import { hostOf, siteOf } from './urls.js';
 import { inView, onView } from './views.js';
+import { renderWatch, wireWatch } from './watch.js';
 
 export async function renderMemory() {
   const memory = await loadMemory();
@@ -29,30 +31,39 @@ export async function renderMemory() {
   $('memory-list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'hint empty-hint', text: 'No saved notes yet.' })]));
 }
 
+let traceFilter = 'all';
+let traceAll = false; // the list shows the five newest until asked, as before
+
 export async function renderTraces() {
   const traces = await loadTraces();
   $('traces-count').textContent = traces.length ? String(traces.length) : 'none';
   $('traces-download').disabled = $('traces-clear').disabled = !traces.length;
-  const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  $('traces-list').replaceChildren(
-    ...traces
-      .slice(-5)
-      .toReversed()
-      .map((t) => {
-        const steps = t.steps.filter((s) => s.tool).length;
-        const result = t.outcome === 'ok' ? (t.failedSteps ? `finished, ${plural(t.failedSteps, 'step')} failed` : 'finished') : t.outcome === 'stopped' ? 'stopped' : 'failed';
-        return h(
-          'div',
-          { class: 'row trace ' + (t.outcome === 'ok' && !t.failedSteps ? 'ok' : 'bad') },
-          h(
-            'div',
-            { class: 'main' },
-            h('div', { class: 'title', text: t.prompt || '(selection only)' }),
-            h('div', { class: 'sub', text: `${when(t.startedAt)} · ${t.model?.model ?? 'no model'} · ${plural(steps, 'step')} · ${(t.ms / 1000).toFixed(1)}s · ${result}` }),
-          ),
-        );
+  const filters = [
+    ['all', 'All'],
+    ['failed', 'Failed'],
+    ['slow', 'Slow'],
+    ['asked', 'Asked you'],
+  ];
+  $('traces-filters').replaceChildren(
+    ...filters.map(([value, label]) =>
+      h('button', {
+        type: 'button',
+        text: `${label} ${traces.filter((trace) => traceMatchesFilter(trace, value)).length}`,
+        'aria-pressed': String(traceFilter === value),
+        onclick: () => {
+          traceFilter = value;
+          traceAll = false;
+          renderTraces();
+        },
       }),
+    ),
   );
+  const matches = traces.filter((trace) => traceMatchesFilter(trace, traceFilter));
+  const shown = (traceAll ? matches : matches.slice(-5)).toReversed();
+  const more = matches.length > shown.length ? h('button', { type: 'button', class: 'ghost trace-more', text: `Show all ${matches.length}`, onclick: () => ((traceAll = true), renderTraces()) }) : null;
+  // A row the person has open stays open when the list is drawn again.
+  const opened = new Set([...$('traces-list').querySelectorAll('.row.trace[open]')].map((row) => row.dataset.id));
+  $('traces-list').replaceChildren(...(shown.length ? shown.map((trace) => traceView(trace, opened.has(trace.id))) : [h('p', { class: 'hint trace-empty', text: 'No runs match.' })]), ...(more ? [more] : []));
 }
 
 export async function connectServers() {
@@ -203,17 +214,7 @@ export function renderRealInput() {
   }
 }
 
-export function renderWatch() {
-  const btn = $('watch-tab');
-  const count = $('watch-count');
-  if (!btn || !count) return;
-  const tabId = state.tab?.id;
-  const on = isWatchingTab(tabId);
-  btn.disabled = !tabId || !siteOf(state.tab?.url);
-  btn.textContent = on ? 'Stop watching' : 'Watch this tab';
-  btn.className = on ? 'ghost danger' : 'primary';
-  count.textContent = on ? 'watching' : 'off';
-}
+export { renderWatch };
 
 export function applySettings() {
   renderTrusted();
@@ -266,37 +267,7 @@ export function wireSettings() {
       refreshAgent();
     }
   });
-  $('watch-tab')?.addEventListener('click', async () => {
-    const tabId = state.tab?.id;
-    const status = $('watch-status');
-    status.className = 'test';
-    status.textContent = '';
-    if (!tabId) return;
-    if (isWatchingTab(tabId)) {
-      await stopWatchingTab(tabId);
-      status.textContent = 'Stopped watching this tab.';
-      refreshAgent();
-      return;
-    }
-    try {
-      const started = await startWatchingTab(tabId, state.tab?.url);
-      if (!started) {
-        status.className = 'test bad';
-        status.textContent = 'Chrome is blocking the debugger for this extension (often a work or school policy), so watching did not start.';
-        return;
-      }
-      status.className = 'test ok';
-      status.textContent = 'Watching errors and network requests on this tab. Reproduce the issue, then ask Harness203.';
-      refreshAgent();
-    } catch (err) {
-      status.className = 'test bad';
-      status.textContent = String(err?.message || err);
-    }
-  });
-  onWatchChange(() => {
-    renderWatch();
-    refreshAgent();
-  });
+  wireWatch();
   $('dev').addEventListener('change', (e) => saveSettings({ dev: e.target.checked }));
   $('memory-on').addEventListener('change', (e) => saveSettings({ memory: e.target.checked }));
   $('look-on').addEventListener('change', async (e) => {

@@ -6,6 +6,7 @@
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { siteOf } from './urls.js';
+import { tameTabTitle } from './tame.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -51,6 +52,74 @@ export async function allowServer(id, scope) {
 // Everyday clicks and typing on this site stop asking. Undone in Settings.
 export const trustSite = (site) => saveSettings({ trusted: [...new Set([...(state.settings.trusted ?? []), site])] });
 
+// These are the only tools that may target an attached tab. Edits, file and coordinate
+// tools, diagnostics, and folder tools stay locked to the active pinned tab.
+export const ATTACHED_TAB_TOOLS = new Set([
+  'read_page',
+  'read_text',
+  'search_page',
+  'page_map',
+  'find_lists',
+  'find',
+  'query',
+  'extract',
+  'click',
+  'type',
+  'press_key',
+  'hover',
+  'scroll',
+  'wait',
+  'open_page',
+  'go_back',
+]);
+
+export const isAttachedTabTool = (name) => ATTACHED_TAB_TOOLS.has(name);
+
+export const detachTabMessage = (title) =>
+  `Detached “${tameTabTitle(title || 'that tab') || 'that tab'}” because that tab moved to another site. What was already read from it stays in this chat.`;
+
+const WEB_STORE = /^https?:\/\/(chrome\.google\.com\/webstore|chromewebstore\.google\.com)(\/|$)/i;
+
+export function isAttachableUrl(url) {
+  return /^https?:\/\//i.test(String(url ?? '')) && !WEB_STORE.test(String(url ?? ''));
+}
+
+// An approved cross-site open may keep an attached tab only at an attachable exact site.
+export function isApprovedTabLanding(approvedUrl, landedUrl) {
+  const approvedSite = siteOf(approvedUrl);
+  return isAttachableUrl(landedUrl) && !!approvedSite && approvedSite === siteOf(landedUrl);
+}
+
+// Embedded frames in attached tabs are not supported. Keep this eligibility decision
+// beside the rest of the attached-tab allowlist so callers only enforce its result.
+export function mayUseAttachedTabFrame(attached, frameId) {
+  if (attached && frameId) {
+    return { ok: false, error: 'Embedded frames in attached tabs are not supported. Switch to that tab to use this tool.' };
+  }
+  return { ok: true };
+}
+
+// Whether an attached tab may be used with this tool right now. Attaching is the user's
+// yes to read that exact tab, but actions still use their ordinary approval rules. The
+// live site is checked on every use so a request that races a navigation is refused.
+export function mayUseAttachedTab(tool, tabId, liveUrl, attachedTabs = state.attachedTabs) {
+  const entry = attachedTabs?.get(tabId);
+  if (!entry) return { ok: false, reason: 'not-attached', error: 'That tab is not attached to this chat.' };
+  if (!ATTACHED_TAB_TOOLS.has(tool)) {
+    return {
+      ok: false,
+      reason: 'unsupported',
+      entry,
+      error: `The ${tool} tool cannot be used on an attached tab. Switch to that tab to use it.`,
+    };
+  }
+  const liveSite = siteOf(liveUrl);
+  if (!liveSite || liveSite !== entry.origin) {
+    return { ok: false, reason: 'origin-changed', entry, error: detachTabMessage(entry.title) };
+  }
+  return { ok: true, entry };
+}
+
 // Whether a request goes ahead without a question. One rule per kind of request (the kinds
 // are listed in approve.js), and none reaches into another: allowing a skill or a server
 // never frees clicks and typing.
@@ -61,7 +130,7 @@ const FREE = {
   act: (r, seen, site) => {
     if (seen?.risk) return false;
     if (state.settings.autoApprove) return true;
-    if (r?.crossOriginFrame) {
+    if (r?.crossOriginFrame || r?.tabSite) {
       if (state.runApproved && !!site && state.runOrigins.has(site)) return true;
       return !!site && (state.settings.trusted ?? []).includes(site);
     }

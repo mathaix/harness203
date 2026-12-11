@@ -1,0 +1,18 @@
+{
+  "id": "tabs-walmart-amazon",
+  "site": "walmart.com",
+  "stores": { "walmart": "walmart.com", "amazon": "amazon.com" },
+  "url": "https://www.walmart.com/",
+  "attach": [{ "url": "https://www.amazon.com/", "settle_ms": 1000 }],
+  "instruction": "Search this tab for AirPods Pro 2, find it on Amazon, and put both prices in a table. If Walmart blocks its search, include a Walmart row labelled blocked.",
+  "timeout_s": 300,
+  "checks": {
+    "source_url_unchanged": true,
+    "source_may_search": "^/search$",
+    "attached_nav_any": [{ "store": "amazon", "re": "/s\\?.*k=" }],
+    "attached_final_any": [{ "store": "amazon", "re": "amazon\\.com" }],
+    "table_min_rows": 2,
+    "answer_or_table_all": ["walmart", "amazon"],
+    "table_prices_from_pages": true
+  }
+}

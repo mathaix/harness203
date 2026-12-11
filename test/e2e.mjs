@@ -75,7 +75,8 @@ async function inOwn(page, fn, arg) {
   const expression = `(() => {
     if (window !== top) return undefined;
     const rootOf = (h) => { try { return chrome.dom.openOrClosedShadowRoot(h); } catch { return null; } };
-    const roots = [...document.querySelectorAll('*')].map(rootOf).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
+    // Only closed roots: an open one is the page's, however its insides look.
+    const roots = [...document.querySelectorAll('*')].filter((h) => h.shadowRoot === null).map(rootOf).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
     const one = (sel) => roots.map((r) => r.querySelector(sel)).find(Boolean);
     return (${fn})(roots, one, ${JSON.stringify(arg ?? null)});
   })()`;
@@ -2684,6 +2685,8 @@ try {
     await dp.pane.close();
     await dp.page.close();
   }
+  // The checks' own way into our interface takes only a closed root: the page has an open one of its own holding a .layer and a .mark.
+  check('the checks look only into our closed root, not into a page root that copies its insides', (await ours(fg.page).count('.mark')) === 0 && (await fgGet(() => !!document.getElementById('fake-ui').shadowRoot.querySelector('.layer > .mark'))));
   await fg.pane.close();
   await fg.page.close();
 

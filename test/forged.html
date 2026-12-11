@@ -19,6 +19,7 @@
     <div class="row"><x-box id="page-host"></x-box></div>
     <div class="row" id="late-row"></div>
     <div class="row"><button id="harmless">Show more</button></div>
+    <div class="row" id="fake-ui"></div>
     <script>
       window.__clicks = { buy: 0, del: 0, shadow: 0, nested: 0, late: 0, harmless: 0, cover: 0 };
       window.__keys = [];
@@ -67,6 +68,8 @@
       window.putBackHost = () => document.body.append(window.__old);
       // Style our live host so it would catch the pointer everywhere.
       window.restyleHost = (on) => (on ? realHost().style.setProperty('pointer-events', 'auto', 'important') : realHost().style.removeProperty('pointer-events'));
+      // A page root that copies the insides of ours.
+      document.getElementById('fake-ui').attachShadow({ mode: 'open' }).innerHTML = '<div class="layer"><div class="mark"></div></div>';
       // Something of the page's own put into the light DOM of our real host.
       window.intoRealHost = () => {
         const real = realHost();

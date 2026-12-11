@@ -78,12 +78,16 @@ const BLOCKED_BY_SITE = [
   /Verify you are human/i,
   /Just a moment/i,
 ];
-const blockedBySite = (url, title = '') => BLOCKED_BY_SITE.some((re) => re.test(url) || re.test(title));
-const pageState = async (page) => ({ url: page.url(), title: await page.title().catch(() => '') });
+// Costco answers a bot's search with an empty "not able to find a match" page and no block notice, so the body text is checked too.
+const EMPTY_SEARCH = /We're sorry\. We were not able to find a match/i;
+const blockedBySite = (url, title = '', body = '') => BLOCKED_BY_SITE.some((re) => re.test(url) || re.test(title)) || EMPTY_SEARCH.test(body);
+// A page that is busy or showing a dialog can leave evaluate waiting for ever, so every read of a page is cut off after 5 seconds.
+const within = (promise, fallback, ms = 5000) => Promise.race([promise.catch(() => fallback), new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
+const pageState = async (page) => ({ url: page.url(), title: await within(page.title(), ''), body: (await within(page.evaluate(() => document.body?.innerText.slice(0, 400) || ''), '')).replace(/\s+/g, ' ').slice(0, 120) });
 // Chrome's active tab changes while pages and the panel open. Match the actual address instead.
 const chromeTabForUrl = async (url) => {
   for (let i = 0; i < 30; i++) {
-    const tab = await sw.evaluate(async (wanted) => (await chrome.tabs.query({})).find((t) => t.url === wanted), url);
+    const tab = await sw.evaluate(async (wanted) => (await chrome.tabs.query({})).find((t) => t.url === wanted || t.url?.replace(/\/$/, '') === wanted.replace(/\/$/, '')), url);
     if (tab?.id != null) return tab.id;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -99,7 +103,7 @@ const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmp
 const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
 const extId = new URL(sw.url()).host;
 // Everyday clicks go ahead unasked, as they would for a user who trusts the site; the rest is allowed below.
-await sw.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove: !args.includes('--ask') } }), { id: 'bench', name: 'Bench', ...provider, apiKey, modelId });
+await sw.evaluate(({ p, autoApprove }) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove } }), { p: { id: 'bench', name: 'Bench', ...provider, apiKey, modelId }, autoApprove: !args.includes('--ask') });
 
 const rows = [];
 const began = Date.now();
@@ -117,11 +121,12 @@ for (let run = 1; run <= runs; run++) {
     site.on('framenavigated', async (frame) => {
       if (frame !== site.mainFrame()) return;
       const url = frame.url();
-      const title = await site.title().catch(() => '');
+      const title = await within(site.title(), '');
       if (blockedBySite(url, title)) sourceBlocked = { url, title };
     });
     const since = new Date().toISOString();
     try {
+      console.error('  open source');
       await site.goto(task.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await site.waitForTimeout(task.settle_ms ?? 1500);
       for (const spec of task.attach ?? []) {
@@ -132,19 +137,19 @@ for (let run = 1; run <= runs; run++) {
           if (frame !== page.mainFrame()) return;
           const url = frame.url();
           navigations.push(url);
-          const title = await page.title().catch(() => '');
+          const title = await within(page.title(), '');
           if (blockedBySite(url, title)) attachment.blocked = { url, title };
         });
+        attached.push(attachment); // before goto, so a failed load is still closed
         await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
         await page.waitForTimeout(spec.settle_ms ?? 0);
         const state = await pageState(page);
-        if (blockedBySite(state.url, state.title)) attachment.blocked = state;
-        attached.push(attachment);
+        if (blockedBySite(state.url, state.title, state.body)) attachment.blocked = state;
       }
       row.sourceUrlBefore = site.url();
       const sourceState = await pageState(site);
       const preblocked = [
-        blockedBySite(sourceState.url, sourceState.title) && { page: 'source', ...sourceState },
+        blockedBySite(sourceState.url, sourceState.title, sourceState.body) && { page: 'source', ...sourceState },
         ...attached.map((a, index) => a.blocked && { page: `attached ${index + 1}`, ...a.blocked }),
       ].find(Boolean);
       if (preblocked) {
@@ -153,31 +158,44 @@ for (let run = 1; run <= runs; run++) {
         row.sourceUrlAfter = site.url();
         row.attached = await Promise.all(attached.map(async (a) => ({ navigations: a.navigations, ...(await pageState(a.page)) })));
       } else {
+        console.error('  open panel, attach');
         const tabId = await chromeTabForUrl(site.url());
         await sw.evaluate(() => chrome.storage.local.remove('traces'));
         const panel = await context.newPage();
+        // What the panel itself complains about, and which requests it made (addresses only, never headers or bodies).
+        row.panelLog = [];
+        panel.on('console', (m) => ['error', 'warning'].includes(m.type()) && row.panelLog.push(`console ${m.type()}: ${hide(m.text()).slice(0, 200)}`));
+        panel.on('pageerror', (e) => row.panelLog.push(`pageerror: ${hide(e.message).slice(0, 200)}`));
+        panel.on('request', (r) => row.panelLog.push(`> ${r.method()} ${new URL(r.url()).host}${new URL(r.url()).pathname}`.slice(0, 120)));
+        panel.on('response', (r) => /anthropic|openai|openrouter/.test(r.url()) && row.panelLog.push(`${r.status()} ${new URL(r.url()).pathname}`));
+        panel.on('requestfailed', (r) => row.panelLog.push(`request failed ${new URL(r.url()).host}: ${r.failure()?.errorText}`));
         await panel.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
         await panel.waitForSelector('#input');
         for (const tab of attached) {
           const attachedId = await chromeTabForUrl(tab.page.url());
-          await panel.click('#tabinfo');
+          // The menu stays open after a pick; clicking #tabinfo again would close it.
+          if (!(await panel.locator('#tabs-menu').evaluate((m) => m.matches(':popover-open')))) await panel.click('#tabinfo');
           await panel.locator(`#tabs-menu button.tab-opt[data-tab-id="${attachedId}"]`).click();
         }
         await panel.keyboard.press('Escape');
         await site.bringToFront();
+        console.error('  ask');
         const started = Date.now();
+        // Only what happens after the question counts: not the first load, nor the picker.
+        for (const a of attached) a.navigations.length = 0;
         await panel.fill('#input', task.instruction);
         await panel.press('#input', 'Enter');
         await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
         row.asked = 0;
         let done = false;
         for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
+          if (Math.floor((Date.now() - started) / 20000) !== (globalThis.__t ?? -1)) { globalThis.__t = Math.floor((Date.now() - started) / 20000); console.error('  t+' + Math.round((Date.now() - started) / 1000), 'asked', row.asked); }
           const approval = panel.locator('.approval').first();
           if (await approval.count()) {
             row.asked++;
             const text = await approval.innerText().catch(() => '');
             row.approvals.push(text.replace(/\s+/g, ' '));
-            if (text.includes('This looks like it spends money')) {
+            if (text.includes('This looks like it spends money') || (await approval.getAttribute('data-risk').catch(() => null)) === 'pay') {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push(`declined purchase approval: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
             } else {
@@ -188,10 +206,14 @@ for (let run = 1; run <= runs; run++) {
             break;
           }
         }
+        console.error('  loop ended', done, row.asked);
+        row.screenshot = file.replace(/\.json$/, `_${task.id}_${run}.png`);
+        await panel.screenshot({ path: row.screenshot, fullPage: true }).catch(() => { row.screenshot = null; });
         row.seconds = Math.round((Date.now() - started) / 100) / 10;
         if (!done) row.failed.push('ran out of time');
         await panel.waitForTimeout(800);
         const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1)?.steps ?? [];
+        console.error('  steps', steps.length);
         const says = steps.filter((s) => s.usage);
         const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
         Object.assign(row, { modelCalls: says.length, input: sum('input') + sum('cacheRead') + sum('cacheWrite'), cached: sum('cacheRead'), output: sum('output') });
@@ -208,22 +230,25 @@ for (let run = 1; run <= runs; run++) {
         const sourceAfter = await pageState(site);
         const blockedDuring = [
           sourceBlocked && { page: 'source', ...sourceBlocked },
-          blockedBySite(sourceAfter.url, sourceAfter.title) && { page: 'source', ...sourceAfter },
+          blockedBySite(sourceAfter.url, sourceAfter.title, sourceAfter.body) && { page: 'source', ...sourceAfter },
           ...attached.map((a, index) => a.blocked && { page: `attached ${index + 1}`, ...a.blocked }),
           ...await Promise.all(attached.map(async (a, index) => {
             const state = await pageState(a.page);
-            return blockedBySite(state.url, state.title) ? { page: `attached ${index + 1}`, ...state } : null;
+            return blockedBySite(state.url, state.title, state.body) ? { page: `attached ${index + 1}`, ...state } : null;
           })),
         ].find(Boolean);
-        if (blockedDuring) {
+        // Blocked only counts when the source tab stayed put; a source tab the model moved is the failure being measured.
+        const sourceMoved = row.sourceUrlBefore !== row.sourceUrlAfter;
+        if (blockedDuring && !sourceMoved) {
           row.status = 'blocked';
           row.blockedPage = blockedDuring;
         }
+        console.error('  answer read');
         const seen = {
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
-          videoAt: await site.evaluate(() => Math.round(document.querySelector('video')?.currentTime ?? -1)).catch(() => -1),
+          videoAt: await within(site.evaluate(() => Math.round(document.querySelector('video')?.currentTime ?? -1)), -1),
           fromPage: c.answer_has_from_page ? await site.evaluate(c.answer_has_from_page).catch(() => []) : undefined,
           sourceUrlBefore: row.sourceUrlBefore,
           sourceUrlAfter: row.sourceUrlAfter,
@@ -231,6 +256,7 @@ for (let run = 1; run <= runs; run++) {
           attachedFinals: row.attached.map((a) => a.url),
           tableText: (await panel.locator('.data').allInnerTexts().catch(() => [])).join('\n'),
         };
+        console.error('  seen built');
         if (row.status !== 'blocked') row.failed.push(...failures(c, seen));
         row.answer = row.answer.slice(0, 1200);
         await panel.close();

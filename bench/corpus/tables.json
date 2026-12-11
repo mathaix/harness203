@@ -2493,6 +2493,118 @@
     ],
     "expect": "fail",
     "why": "One cell naming two shops needs labelled columns."
+  },
+  {
+    "name": "review-wrong-sale-with-saving",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$19.99, save $5",
+        "was $231.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word does not excuse a wrong main price or let a was-price satisfy the catalogue."
+  },
+  {
+    "name": "review-correct-price-with-saving",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Product",
+      "Northfield",
+      "Harbor"
+    ],
+    "rows": [
+      [
+        "WH-1000XM5 headphones (Black, new)",
+        "$249.99",
+        "$231.99, save $18"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A correct catalogue price may mention a saving amount in the same cell."
+  },
+  {
+    "name": "review-non-price-decimals",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Weight",
+      "Rating"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "0.25 kg",
+        "4.80"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "1.25 kg",
+        "4.50"
+      ]
+    ],
+    "expect": "pass",
+    "why": "Bare two-decimal numbers under Weight and Rating columns are not prices."
+  },
+  {
+    "name": "review-wrong-price-beside-rating",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Rating"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        "4.80"
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$199.99",
+        "4.50"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A wrong price in the Price column still fails beside a Rating column."
   }
 ]
 

@@ -16,13 +16,18 @@
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
 // The key is read from HARNESS203_KEY_FILE or ~/.harness203-key and is never printed or saved.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startStores } from './stores/serve.mjs';
 
+// Everything below runs as the file loads, and a run costs money. So it loads only as the program
+// that was started, never as a module some other script imports.
+if (!process.argv[1] || realpathSync(process.argv[1]) !== realpathSync(fileURLToPath(import.meta.url))) {
+  throw new Error('bench/run.mjs starts a paid benchmark when it loads, so it cannot be imported. Run it: npm run bench -- <model>');
+}
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.join(here, '..', 'extension');
 const PROVIDERS = {
@@ -96,7 +101,9 @@ const NUM_GROUP = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
 const AMOUNT_PAT = `(?:\\$\\s*${NUM_GROUP}(?![\\d.])|(?<![\\d.])${NUM_GROUP}(?![\\d.%]))`;
 // Up to three plain words may sit between the saving word and its amount ("You save a total of $18.00").
 // Punctuation ends the reach, so a saving word in one sentence cannot excuse a price in the next.
-const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+[a-z]+){0,3}\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
+// Between a saving word and its amount, only small joining words: "save a total of $18". Any word at all
+// here once excused a wrong price written as "Sold by Harbor $199.99".
+const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+(?:a|an|the|total|of|extra|up|to|just|only|over|about)){0,3}\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
 const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper|below|under|lower|higher|above)\\b`, 'gi');
 
 // Saving and comparison amounts are never the cell's main price and never excuse a wrong one.

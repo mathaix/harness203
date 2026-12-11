@@ -2914,5 +2914,215 @@
     ],
     "expect": "fail",
     "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-sold-by-store-then-wrong-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Sold by Harbor $199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-sold-by-in-price-cell",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99 Sold by Harbor $199.99",
+        ""
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-was-only-ever-wrong-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "was only ever $199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-off-the-shelf-wrong-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "off the shelf $199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-save-on-this-in-price-cell",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99 save on this $199.99",
+        ""
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-not-found-with-reseller-price",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "not found",
+        "",
+        "",
+        "sold by a reseller $199.99"
+      ]
+    ],
+    "expect": "fail",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
+  },
+  {
+    "name": "review-save-up-to-amount",
+    "source": "review",
+    "task": "local-tabs-cross-site",
+    "headers": [
+      "Store",
+      "Product",
+      "Variant",
+      "Price",
+      "Notes"
+    ],
+    "rows": [
+      [
+        "Northfield",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$249.99",
+        ""
+      ],
+      [
+        "Harbor",
+        "WH-1000XM5 headphones",
+        "Black, new",
+        "$231.99",
+        "Save up to $18.00"
+      ]
+    ],
+    "expect": "pass",
+    "why": "A saving word a sentence away must not excuse a wrong price that follows it."
   }
 ]

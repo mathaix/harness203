@@ -14,6 +14,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
 - Finding things by their words and reading long lists is faster on deeply nested pages.
+- Pressing Enter or Space on a button or link is now judged like a click on it: one that looks like buying, sending or deleting gets its warning and is always asked about.
+- A search suggestion with part of a word highlighted, such as "postcode" or "payment", no longer gets a sending or spending warning.
 - Reading a page's main text now also leaves out cookie banners, breadcrumbs, share bars and skip links. Ask for the whole page to get them.
 - Getting a picture's address from a list now gives the real address of a picture that has not loaded yet, not an empty or placeholder one.
 

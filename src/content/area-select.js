@@ -169,7 +169,11 @@ export function mark(els) {
   sync();
   addEventListener('scroll', schedule, { capture: true, passive: true });
   addEventListener('resize', schedule, { passive: true });
+  // A page can move the target, or undo what hid the outline, with no scroll or resize to tell us. An outline
+  // shows only while the user is being asked, so looking again a few times a second for that long is cheap.
+  const again = setInterval(schedule, 250);
   return () => {
+    clearInterval(again);
     if (raf) cancelAnimationFrame(raf);
     removeEventListener('scroll', schedule, true);
     removeEventListener('resize', schedule);

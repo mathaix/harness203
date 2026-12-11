@@ -2036,18 +2036,18 @@ try {
   );
   check(
     'a section labelled with the word cookie, a manual’s sidebar and a consent checkbox are still read',
-    clutterText.includes('COOKIE-RECIPES-TEXT') && clutterText.includes('MANUAL-SIDEBAR-TEXT') && clutterText.includes('CONSENT-CHECKBOX-TEXT'),
+    clutterText.includes('COOKIE-RECIPES-TEXT') && clutterText.includes('MANUAL-SIDEBAR-TEXT') && clutterText.includes('CONSENT-CHECKBOX-TEXT') && /INLINE-BEFORE you are in INLINE-CRUMB right now, INLINE-AFTER\./.test(clutterText),
     clutterText.slice(0, 600),
   );
   const clutterAll = await clutterTool('read_text', { all: true });
   check('the left-out parts are still there when the whole page is asked for', clutterAll.includes('COOKIE-BANNER-TEXT') && clutterAll.includes('CRUMB-HOME'), clutterAll.slice(0, 300));
   // The reply shows its first three rows, so the five pictures are read in two calls.
   const picField = { alt: 'img@alt', src: 'img@src' };
-  const latePics = (await clutterTool('extract', { rows: '.pic:nth-child(-n+3)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+4)', fields: picField }));
+  const latePics = (await clutterTool('extract', { rows: '.pic:nth-child(-n+3)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+4)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+6)', fields: picField }));
   const clutterOrigin = fake.origin;
   check(
     'a picture that loads late gives its real address, and one that would run script gives none',
-    latePics.includes(`${clutterOrigin}/tiny.png`) && latePics.includes(`${clutterOrigin}/real-lazy.jpg`) && latePics.includes('https://cdn.example/original.jpg') && latePics.includes(`${clutterOrigin}/large.jpg`) && !latePics.includes('small.jpg') && !/javascript:|data:image/.test(latePics),
+    latePics.includes(`${clutterOrigin}/tiny.png`) && latePics.includes(`${clutterOrigin}/real-lazy.jpg`) && latePics.includes('https://cdn.example/original.jpg') && latePics.includes(`${clutterOrigin}/large.jpg`) && !latePics.includes('small.jpg') && latePics.includes('alt: tabbed') && !/javascript:|data:image|alert/.test(latePics),
     latePics.slice(0, 700),
   );
   await clutter.close();
@@ -2079,6 +2079,13 @@ try {
   );
   const snapSmooth = await paneScroll('down', '#snapbox');
   check('scroll on a box that is both smooth and snapping reports where it settled', snapSmooth.top === 200 && snapSmooth.px === 200, JSON.stringify(snapSmooth));
+  const fakeRevTop = await paneScroll('top', '#fakerev');
+  const fakeRevBottom = await paneScroll('bottom', '#fakerev');
+  check(
+    'a box that carries column-reverse but is not a flex box is read as an ordinary box',
+    fakeRevTop.top === 0 && fakeRevTop.reply.includes('at the top') && fakeRevBottom.reply.includes('at the bottom') && fakeRevBottom.px === fakeRevBottom.end,
+    JSON.stringify({ fakeRevTop, fakeRevBottom }),
+  );
   await panesPanel.close();
   await panes.close();
 
@@ -2572,6 +2579,33 @@ try {
   await rzGet(() => (window.__keys.length = 0));
   const key = await rz.ask('rz-key', 2000);
   check('a key press with no target is still delivered when the question was open for two seconds', key.asked && (await rzGet(() => window.__keys.filter((k) => k === 'ArrowDown').length)) === 1, JSON.stringify(key));
+  // Enter or Space on a focused button is as good as a click, so it gets the click's warning, even with asking switched off.
+  await rzGet(() => {
+    const b = Object.assign(document.createElement('button'), { id: 'kp-buy', textContent: 'Buy now' });
+    window.__kp = 0;
+    b.addEventListener('keydown', (e) => e.key === 'Enter' && window.__kp++);
+    document.body.append(b);
+    b.focus();
+  });
+  const kpArrow = await rz.ask('rz-key');
+  await rzGet(() => document.getElementById('kp-buy').focus());
+  const kpEnter = await rz.ask('rz-key Enter');
+  const kpSettings = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings);
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: { ...s, autoApprove: true } }), kpSettings);
+  await rzGet(() => document.getElementById('kp-buy').focus());
+  const kpOff = await rz.ask('rz-key Enter');
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), kpSettings);
+  await rzGet(() => document.getElementById('kp-buy').remove());
+  check(
+    'pressing Enter on a focused Buy button asks with the spending warning, even with asking switched off; another key does not warn',
+    kpEnter.cardText.includes('This looks like it spends money. Allow pressing Enter in the button “Buy now”?') &&
+      kpOff.asked &&
+      kpOff.cardText.includes('This looks like it spends money.') &&
+      kpArrow.asked &&
+      !kpArrow.cardText.includes('spends money') &&
+      (await rzGet(() => window.__kp)) === 2,
+    JSON.stringify({ kpArrow, kpEnter, kpOff }),
+  );
   const again = await rz.ask('rz-click #again', 1000);
   const againClicks = await rzGet(() => ({ ...window.__clicks }));
   // Counted only for a button still on the page; a click on one the page threw away is counted apart.
@@ -2705,6 +2739,15 @@ try {
   // The label reads as it is drawn ("Remove2", "Buynow"), but the warning is judged with every element apart.
   const removeCard = await askDtCard('#remove-count-btn');
   const gluedCard = await askDtCard('#buy-glued-btn');
+  // A search suggestion highlights part of a word. The word is still one word: no warning, and the lasting yes is offered.
+  const postcodeCard = await askDtCard('#postcode-link');
+  const paypalCard = await askDtCard('#paypal-link');
+  const unsubCard = await askDtCard('#unsub-link');
+  check(
+    'a word with one part highlighted is judged as the whole word, not as the risky word inside it',
+    postcodeCard.asked && !/looks like/.test(postcodeCard.askText) && postcodeCard.alwaysCount === 1 && paypalCard.asked && !/looks like/.test(paypalCard.askText) && unsubCard.askText.startsWith('This looks like it deletes something.'),
+    JSON.stringify({ postcodeCard, paypalCard, unsubCard }),
+  );
   check(
     'a label that glues the action to what sits beside it still gets its delete or spending warning',
     removeCard.askText === 'This looks like it deletes something. Allow a click on the button “Remove2”?' &&
@@ -3087,6 +3130,27 @@ try {
     htmlWays['translate(0, 100px)'] === 'on target' && htmlWays['scale(0.8)'] === 'on target' && htmlWays['rotate(3deg)'] === 'hidden',
     JSON.stringify(htmlWays),
   );
+  // With the outline showing, the page rotates <html> (outline hidden), undoes it, then moves the target: no scroll, no resize.
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  const markNow = () =>
+    inOwn(fg.page, (roots, one) => {
+      const m = one('.mark');
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ visibilityProperty: true }) } : null;
+    });
+  const onTarget = async () => {
+    const t = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+    const m = await markNow();
+    return !!m && m.seen && [['left', 3], ['top', 3], ['width', -6], ['height', -6]].every(([k, d]) => Math.abs(m[k] + d - t[k]) <= 2);
+  };
+  await fgGet(() => (document.documentElement.style.transform = 'rotate(3deg)'));
+  const hidAgain = !!(await until(async () => (await markNow())?.seen === false, 3000));
+  await fgGet(() => document.documentElement.style.removeProperty('transform'));
+  const cameBack = !!(await until(onTarget, 3000));
+  await fgGet(() => (document.getElementById('harmless').style.cssText += ';position:relative;top:37px;left:21px'));
+  const followed = !!(await until(onTarget, 3000));
+  await fgMsg({ type: 'point' });
+  await fgGet(() => ['position', 'top', 'left'].forEach((k) => document.getElementById('harmless').style.removeProperty(k)));
+  check('an outline follows its target when the page moves it without a scroll, and comes back once the page stops rotating', hidAgain && cameBack && followed, JSON.stringify({ hidAgain, cameBack, followed }));
   // While the outline shows (the question is open), the page moves our host deep under a transformed element of its own.
   // Within one frame the host is back on <html>, and the outline still sits on the target.
   await fgMsg({ type: 'point', target: '#harmless', scroll: false });

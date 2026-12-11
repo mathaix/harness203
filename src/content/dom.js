@@ -299,11 +299,13 @@ const joinProbe = (a, b) => (a === true || b === true ? true : !a ? b : !b ? a :
 const hasBreak = (p) => p === true || (Array.isArray(p) ? hasBreak(p[0]) || hasBreak(p[1]) : !!p && breaksWord(p));
 
 // Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
-// Left out: styles, scripts, templates and our own interface (SKIP, HOSTS). Spacing: elements join with neighbours only
+// Left out: styles, scripts, templates and our own interface (SKIP for the tags, HOSTS for our interface). Spacing: elements join with neighbours only
 // when both tag and layout are inline, or when display is contents; other elements and <br> start and end a word.
 // Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
-// `apart` puts a space at every element edge, whatever the layout: see riskOf.
+// `apart` ignores layout and splits at element edges, for riskOf: between two elements ("Buy" and "now" in a
+// span each), and where an element meets text unless letters meet there. A highlighted part of a word
+// ("<b>post</b>code" in a search suggestion) is one word and must stay one, or it would read as "post".
 function walkText(node, map, apart) {
   if (!node || node.nodeType !== 1) return '';
   if (isOwnUi(node) || SKIP.has(node.tagName)) {
@@ -327,7 +329,10 @@ function walkText(node, map, apart) {
     for (const c of kids(n)) {
       const [ct, cl, cr] = walk(c);
       if (ct) {
-        if (text) text += hasBreak(trail) || hasBreak(cl) ? ' ' + ct : ct;
+        if (text) {
+          const gap = apart ? (trail && cl) || ((trail || cl) && !(/\p{L}$/u.test(text) && /^\p{L}/u.test(ct))) : hasBreak(trail) || hasBreak(cl);
+          text += gap ? ' ' + ct : ct;
+        }
         else {
           text = ct;
           lead = joinProbe(lead, cl);
@@ -609,17 +614,19 @@ const PRIVATE = /card|cc-|cvv|cvc|iban|ssn|passport|security.?code/i;
 const fillable = (f) => (isInput(f) ? !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'].includes(f.type) : isTextArea(f) || isSelect(f)) && shown(f);
 const bigForm = (form) => !!form && ([...form.elements].filter(fillable).length >= 2 || !!queryDeep(form, 'input[type="password"]'));
 
-export function riskOf(el, { typing, press_enter } = {}) {
-  if (typing) {
+// `activates`: the key being pressed is Enter or Space. On a button or link that is as good as a
+// click, so it is judged like one; in a field it is still typing.
+export function riskOf(el, { typing, press_enter, activates } = {}) {
+  if (typing && !(activates && !isField(el) && !el.isContentEditable)) {
     if (el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
     return press_enter && bigForm(el.form) ? 'send' : '';
   }
   const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
   const text = norm(deepText(top));
   // The label as drawn can glue an action to what sits beside it ("Remove" and a count read "Remove2",
-  // two spans read "Buynow"), and the word would be missed. So also judge it with every element apart.
+  // two spans read "Buynow"), and the word would be missed. So also judge it with its elements apart.
   const apart = norm(deepText(top, true));
-  const words = `${text.length <= 60 ? text : ''} ${apart.length <= 60 ? apart : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
+  const words = `${text.length <= 60 ? text : ''} ${text.length <= 60 ? apart : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
   for (const [risk, pattern] of RISKS) if (pattern.test(words)) return risk;
   const submits = (isButton(top) && top.type === 'submit') || (isInput(top) && top.type === 'submit');
   return submits && bigForm(top.form) ? 'send' : '';

@@ -22,7 +22,10 @@ const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', sub
 
 // A part we leave out counts as a block even when it is one bare link (a skip link straight in the
 // body), so that it gets an entry of its own and is not folded into the text beside it.
-const isBlock = (el) => el.matches(BLOCK) || el.matches(AROUND) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
+// Not when it sits in running text ("You are in <span class=breadcrumb>Shoes</span> right now"): there it
+// is a word of the sentence, and stays one.
+const besideText = (el) => [...(el.parentNode?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.data.trim());
+const isBlock = (el) => el.matches(BLOCK) || (el.matches(AROUND) && !besideText(el)) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
 
 function roleOf(el) {
   const role = el.getAttribute('role');

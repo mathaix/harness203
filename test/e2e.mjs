@@ -1585,6 +1585,31 @@ try {
     swappedRealReply,
   );
 
+  // A page that scrolls smoothly by CSS must not make the click aim at a target that is still moving.
+  const smooth = await context.newPage();
+  await smooth.goto(`${fake.origin}/smooth.html`);
+  const smoothTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/smooth.html`);
+  const smoothPanel = await context.newPage();
+  await smoothPanel.goto(`chrome-extension://${extId}/panel.html?tab=${smoothTabId}`);
+  await smoothPanel.waitForSelector('#input');
+  const askSmooth = async (prompt, done) => {
+    await smoothPanel.fill('#input', prompt);
+    await smoothPanel.press('#input', 'Enter');
+    await until(async () => (await smoothPanel.locator('.msg.assistant').last().innerText().catch(() => '')).includes(done) && !(await smoothPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+    return smoothPanel.locator('.msg.assistant').last().innerText();
+  };
+  const smoothReply = await askSmooth('cdp-smooth-click', 'smooth click');
+  const far = await smooth.evaluate(() => window.__far);
+  check('real input lands exactly one click on a far-below button on a smooth-scrolling page', far.clicks === 1 && far.other === 0, JSON.stringify({ far, smoothReply }));
+  const innerReply = await askSmooth('cdp-smooth-inner', 'smooth inner');
+  const inner = await smooth.evaluate(() => window.__far);
+  check('real input lands exactly one click on a button inside a smooth-scrolling inner box', inner.inner === 1 && inner.other === 0, JSON.stringify({ inner, innerReply }));
+  const typeReply = await askSmooth('cdp-smooth-type', 'smooth type');
+  const typed = await smooth.evaluate(() => document.getElementById('far-input').value);
+  check('real input types into a far-below field on a smooth-scrolling page', typed === 'far text', JSON.stringify({ typed, typeReply }));
+  await smoothPanel.close();
+  await smooth.close();
+
   // 2. click_at, once allowed, lands a real click on the button it named.
   await adv.evaluate(() => window.scrollTo(0, 0));
   const payPoint = await adv.evaluate(() => { const r = document.getElementById('pay-btn').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });

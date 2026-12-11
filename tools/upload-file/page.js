@@ -6,11 +6,11 @@ export default function ({ target } = {}, { resolve, human, ref, hitCheck }) {
   if (el.tagName !== 'INPUT' || el.type !== 'file') {
     throw new Error(`${ref(el)} is not a file upload field (<input type="file">).`);
   }
-  el.scrollIntoView({ block: 'center', inline: 'center' });
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   let hit = hitCheck(el);
   if (!hit.hitOk && el.labels?.[0]) {
     const lbl = el.labels[0];
-    lbl.scrollIntoView({ block: 'center', inline: 'center' });
+    lbl.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const lblHit = hitCheck(lbl);
     if (lblHit.hitOk) hit = lblHit;
   }

@@ -316,7 +316,11 @@ is shown in the panel only.
    scale, fade or hide it, or make it catch the pointer. The host belongs
    directly on `<html>`, where no element of the page's can carry it along
    with its own transform or opacity: each time anything of ours is shown or
-   an outline is placed again, a host the page moved goes back there first.
+   an outline is placed again, a host the page moved goes back there first,
+   and while an outline, the veil, the box or the recording badge is showing,
+   the document is watched so a moved host goes back at once. A transform on
+   `<html>` itself still shifts our outlines away from their targets (seen in
+   testing, not handled).
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at

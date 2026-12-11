@@ -2638,6 +2638,26 @@ try {
     outlined[`${prop} ${how}`] = !!markBox && markBox.seen && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
   }
   check('the outline shown while asking sits on the real target and shows, whatever styles the page puts on our host or what holds it', Object.values(outlined).every((v) => v === 'ok'), JSON.stringify(outlined));
+  // While the outline shows (the question is open), the page moves our host deep under a transformed element of its own.
+  // Within one frame the host is back on <html>, and the outline still sits on the target.
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  const backInAFrame = await fgGet(async () => {
+    window.__host = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+    const wrap = Object.assign(document.createElement('div'), { id: 'wrap2' });
+    wrap.style.transform = 'translate(0, 300px)';
+    wrap.innerHTML = '<section><div><p id="deep2"></p></div></section>';
+    document.body.append(wrap);
+    window.__host.remove();
+    document.getElementById('deep2').append(window.__host);
+    await new Promise((r) => requestAnimationFrame(r));
+    return window.__host.parentElement === document.documentElement;
+  });
+  const liveTarget = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+  const liveMark = await inOwn(fg.page, (roots, one) => JSON.parse(JSON.stringify(one('.mark')?.getBoundingClientRect() ?? null)));
+  await fgMsg({ type: 'point' });
+  await fgGet(() => (window.__host.parentElement === document.documentElement || document.documentElement.append(window.__host), document.getElementById('wrap2').remove()));
+  const liveNear = !!liveMark && [['left', 3], ['top', 3], ['width', -6], ['height', -6]].every(([k, d]) => Math.abs(liveMark[k] + d - liveTarget[k]) <= 2);
+  check('a page that moves our host while the outline is showing has it put back within a frame, and the outline stays on the target', backInAFrame && liveNear, JSON.stringify({ backInAFrame, liveMark, liveTarget }));
   // ── a page that defines our old tag name as a custom element of its own cannot hand us that element ──
   // Early: defined before our interface is first made. Late: defined after, then our host is taken away so we make another.
   for (const when of ['early', 'late']) {

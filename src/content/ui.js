@@ -243,12 +243,34 @@ export const whenUiGone = (fn) => gone.add(fn);
 // Whether a node of ours sits in the live interface, not in a host the page took away.
 export const inLiveUi = (node) => !!uiRoot?.host.isConnected && node.getRootNode() === uiRoot;
 
+// Our host belongs directly on <html>: under an element of the page's, that element's transform, zoom or opacity
+// would move or hide what we draw. If the page moved it, it goes back.
+const placeHost = () => {
+  const host = uiRoot?.host;
+  if (host?.isConnected && host.parentNode !== document.documentElement) document.documentElement.append(host);
+};
+// While something of ours is showing (an outline while the user is asked, the veil, the box, the recording badge),
+// the page may move the host at any moment, so it is watched and put back at once. With nothing showing, the
+// watch stops at the page's next change.
+const showing = () => !!uiRoot?.host.isConnected && !!uiRoot.querySelector('.layer > *, .rec');
+let watching = false;
+const watch = new MutationObserver(() => {
+  if (!showing()) {
+    watch.disconnect();
+    watching = false;
+    return;
+  }
+  placeHost();
+});
+
 // Every outline, veil, box and badge is shown through here, so the host's place is checked each time it is used.
 export function ui() {
+  if (!watching) {
+    watch.observe(document, { childList: true, subtree: true });
+    watching = true;
+  }
   if (uiRoot && uiRoot.host.isConnected) {
-    // Our host belongs directly on <html>: under an element of the page's, that element's transform, zoom or opacity
-    // would move or hide what we draw. If the page moved it, it goes back.
-    if (uiRoot.host.parentNode !== document.documentElement) document.documentElement.append(uiRoot.host);
+    placeHost();
     return uiRoot;
   }
   // The page took our host away. Empty it before making a new one, so that if the page puts it back it is a shell

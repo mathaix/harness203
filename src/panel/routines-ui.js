@@ -147,8 +147,8 @@ export async function replayRoutine(routine, values) {
     const end = (isError, out, summary) => onAgentEvent({ type: 'tool_execution_end', toolCallId: id, toolName: tool, isError, result: { content: [{ type: 'text', text: out }], details: { summary } } });
     onAgentEvent({ type: 'tool_execution_start', toolCallId: id, toolName: tool, args });
     try {
-      await approve({ kind: 'act', tool, params: args });
-      const res = await thenSettle(() => page({ type: 'tool', name: tool, args }));
+      const binding = (await approve({ kind: 'act', tool, params: args }))?.binding;
+      const res = await thenSettle(() => page({ type: 'tool', name: tool, args, binding }));
       end(false, res.result, res.summary || '');
     } catch (e) {
       const message = String(e?.message || e);

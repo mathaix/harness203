@@ -433,6 +433,46 @@ try {
   check('declined tool call is shown as failed', (await panel.locator('.tool.failed').count()) === 1);
   check('a declined step says so', (await panel.locator('.tool.failed .what').innerText()) === "Didn't click, because you declined", await panel.locator('.tool.failed .what').innerText());
 
+  // An approval is bound to the exact element the card described, even when the selector still matches.
+  const bindingSite = await context.newPage();
+  watch(bindingSite, 'approval-binding-page');
+  await bindingSite.goto(`${fake.origin}/approval-binding.html`);
+  const bindingTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/approval-binding.html`);
+  const bindingPanel = await context.newPage();
+  watch(bindingPanel, 'approval-binding-panel');
+  await bindingPanel.goto(`chrome-extension://${extId}/panel.html?tab=${bindingTabId}`);
+  await bindingPanel.waitForSelector('#input');
+  const askBindingClick = async () => {
+    const before = await bindingPanel.locator('.msg.assistant').count();
+    await bindingPanel.fill('#input', 'approval-binding');
+    await bindingPanel.press('#input', 'Enter');
+    await bindingPanel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+    return () => until(async () => (await bindingPanel.locator('.msg.assistant').count()) > before && !(await bindingPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  };
+  const swappedDone = await askBindingClick();
+  await bindingSite.evaluate(() => window.swapApprovalButton());
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await swappedDone();
+  const changedReply = await bindingPanel.locator('.msg.assistant').last().innerText();
+  const changedCounts = await bindingSite.evaluate(() => ({ original: window.__approvalClicks || 0, swapped: window.__swappedClicks || 0 }));
+  check(
+    'a redraw after inspection cannot move an approved click to the replacement control',
+    changedCounts.original === 0 && changedCounts.swapped === 0 && changedReply.includes('The page changed after you were asked, so nothing was done. Read the page again.'),
+    JSON.stringify({ changedCounts, changedReply }),
+  );
+  const unchangedDone = await askBindingClick();
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await unchangedDone();
+  check('the unchanged control is still clicked after Allow', (await bindingSite.evaluate(() => window.__swappedClicks || 0)) === 1);
+  // Frameworks redraw the same control as a new element; with the same label and destination it is still the control asked about.
+  const redrawnDone = await askBindingClick();
+  await bindingSite.evaluate(() => window.redrawApprovalButton());
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await redrawnDone();
+  check('an identical control redrawn after the question is still clicked after Allow', (await bindingSite.evaluate(() => window.__swappedClicks || 0)) === 2);
+  await bindingPanel.close();
+  await bindingSite.close();
+
   const askFirst = async (on) => {
     await panel.click('#nav-settings');
     await panel.setChecked('#ask', on);
@@ -1174,8 +1214,8 @@ try {
   await panel.click('#nav-history');
   const total = (await history()).length;
   check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === 'look at it' && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
-  // the heavy-page check above adds one more page to the record
-  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 5 pages`, await panel.locator('#history-count').innerText());
+  // Two checks add a page to the record: the heavy-page check and the approval-binding check (its own page).
+  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 6 pages`, await panel.locator('#history-count').innerText());
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
   check('a declined or failed step is kept in the record', (await history()).some((e) => e.did.includes("Didn't click, because you declined") || e.did.includes("Didn't click")), JSON.stringify((await history()).map((e) => e.did)).slice(0, 300));

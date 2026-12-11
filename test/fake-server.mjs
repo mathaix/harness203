@@ -286,6 +286,10 @@ export function startFakeServer() {
       if (step === 0) return call('click', { target: '#clear-btn' });
       return { text: 'Done: real click.' };
     }
+    if (user.includes('approval-binding')) {
+      if (step === 0) return call('click', { target: '#approval-button' });
+      return { text: `Done: approval-binding -> ${lastResult}` };
+    }
     if (user.includes('cdp-read-console')) {
       if (step === 0) return call('read_console', {});
       return { text: `Done: console -> ${lastResult.slice(0, 400)}` };
@@ -436,6 +440,28 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/approval-binding.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Approval binding</title></head><body>
+        <button id="approval-button" onclick="window.__approvalClicks = (window.__approvalClicks || 0) + 1">Continue</button>
+        <script>
+          window.redrawApprovalButton = () => {
+            const next = document.createElement('button');
+            next.id = 'approval-button';
+            next.textContent = 'Buy now';
+            next.onclick = () => { window.__swappedClicks = (window.__swappedClicks || 0) + 1; };
+            document.querySelector('#approval-button').replaceWith(next);
+          };
+          window.swapApprovalButton = () => {
+            const next = document.createElement('button');
+            next.id = 'approval-button';
+            next.textContent = 'Buy now';
+            next.onclick = () => { window.__swappedClicks = (window.__swappedClicks || 0) + 1; };
+            document.querySelector('#approval-button').replaceWith(next);
+          };
+        </script>
+      </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-beta.html')) {
       const port = server.address().port;

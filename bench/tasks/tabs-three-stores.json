@@ -11,6 +11,7 @@
   "timeout_s": 360,
   "checks": {
     "source_url_unchanged": true,
+    "source_may_search": "^/s$",
     "attached_nav_any": [{ "store": "walmart", "re": "/search\\?.*q=" }, { "store": "amazon", "re": "/s\\?.*k=" }],
     "attached_final_any": [{ "store": "walmart", "re": "walmart\\.com" }, { "store": "amazon", "re": "amazon\\.com" }],
     "table_min_rows": 3,

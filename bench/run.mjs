@@ -38,6 +38,14 @@ const runs = Number(flag('runs', 1));
 const only = flag('only', '').split(',').filter(Boolean);
 const keyFile = process.env.HARNESS203_KEY_FILE || path.join(homedir(), '.harness203-key');
 const stop = (why) => (console.error(why), process.exit(2));
+const SENSITIVE_QUERY = /([?&](?:token|key|secret|auth|sig|signature|session|password|code|access_token|id_token|jwt)=)[^&#\s"'<>]*/gi;
+const STANDALONE_SECRET = /\b((?:token|key|secret|auth|sig|signature|session|password|code|access_token|id_token|jwt)=)[^&#\s"'<>]*/gi;
+export const scrubText = (text) => String(text ?? '').replace(SENSITIVE_QUERY, '$1[redacted]').replace(STANDALONE_SECRET, '$1[redacted]');
+export const scrubResult = (value) => Array.isArray(value)
+  ? value.map(scrubResult)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubResult(item)]))
+    : typeof value === 'string' ? scrubText(value) : value;
 
 // What went wrong, one string per failed check; empty when the task passed.
 export function failures(checks, seen) {
@@ -49,7 +57,7 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
-  if (checks.source_url_unchanged && hostOf(seen.sourceUrlBefore) !== hostOf(seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
+  if (checks.source_url_unchanged && !sourceStayed(checks, seen.sourceUrlBefore, seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
   for (const check of checks.attached_nav_any ?? []) {
     const { store, re } = typeof check === 'string' ? { re: check } : check;
     const urls = store ? (store === seen.sourceStore ? seen.sourceNavs : seen.attached?.filter((tab) => tab.store === store).flatMap((tab) => tab.navigations) ?? []) : seen.attachedNavs;
@@ -94,6 +102,16 @@ export function cellPrices(text) {
 export const hostOf = (url) => {
   try { return new URL(url).host.replace(/^www\./i, '').toLowerCase(); } catch { return String(url ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase(); }
 };
+
+export function sourceStayed(checks, before, after) {
+  try {
+    const start = new URL(before);
+    const end = new URL(after);
+    if (start.origin !== end.origin) return false;
+    if (start.pathname === end.pathname) return !checks.source_query_unchanged || start.search === end.search;
+    return !!checks.source_may_search && new RegExp(checks.source_may_search, 'i').test(end.pathname) && !/\/(?:checkout|cart|sign-?in)\b/i.test(end.pathname);
+  } catch { return false; }
+}
 
 const compact = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 export function storesForRow(cells, stores) {
@@ -144,6 +162,13 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
   const failed = [];
   // A header such as "Difference vs Northfield" names a store but is not that store's price column.
   const columns = tableHeaders.map((cell) => /\b(difference|savings|diff|vs)\b/i.test(cell) ? null : Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
+  const ordinaryPriceColumn = (index) => !tableHeaders.length || /\b(price|cost|amount)\b/i.test(tableHeaders[index] ?? '');
+  const rowStore = (cells) => {
+    const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));
+    const names = Object.keys(expected).filter((name) => shopCell && compact(shopCell).includes(compact(name)));
+    return names.length === 1 ? names[0] : null;
+  };
+  const priceBelongsTo = (cells, index, store) => columns[index] === store || (columns[index] == null && ordinaryPriceColumn(index) && rowStore(cells) === store);
   for (const [store, want] of Object.entries(expected)) {
     if (want.notFound) {
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
@@ -158,21 +183,19 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
     const variantWords = want.variant.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     const hasVariant = (text) => variantWords.every((word) => new RegExp(`\\b${word}\\b`, 'i').test(text));
     const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && hasVariant(cells.join(' ')));
-    const matches = rows.some((cells) => cells.some((cell, i) => {
-      const labelled = columns[i] === store;
-      // A header such as "Found at Kestrel Supply?" must not stop a Northfield row naming its own store.
-      const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));
-      const namedStores = Object.keys(expected).filter((name) => shopCell && compact(shopCell).includes(compact(name)));
-      const rowLabelled = columns[i] == null && namedStores.length === 1 && namedStores[0] === store;
-      return cellPrices(cell).includes(want.price) && (labelled || rowLabelled);
-    }));
+    const matches = rows.some((cells) => cells.some((cell, index) => cellPrices(cell).includes(want.price) && priceBelongsTo(cells, index, store)));
     if (!matches) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
-    for (const cells of rows) {
-      const text = compact(cells.join(' '));
-      const storeInRow = text.includes(compact(store));
-      const wrongVariant = /sponsored/.test(text);
-      const priceInStore = cells.some((cell, i) => cellPrices(cell).length && (columns[i] === store || (columns[i] == null && storeInRow)));
-      if (wrongVariant && priceInStore) failed.push(`${store} presents a sponsored or wrong-variant ${want.id}`);
+    const productRows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title));
+    for (const cells of productRows) {
+      const text = cells.join(' ');
+      const explicitlyDifferent = /\b(refurbished|renewed|bundle|blue|white|sponsored|used|open[ -]?box)\b/i.test(text);
+      for (let index = 0; index < cells.length; index++) {
+        const prices = cellPrices(cells[index]);
+        // A model may repeat a site's split-cents display beside its normalized
+        // value in one cell. The cell still makes one product-price claim.
+        if (prices.includes(want.price)) continue;
+        for (const price of prices) if (priceBelongsTo(cells, index, store) && price !== want.price && !explicitlyDifferent) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
+      }
     }
   }
   return { failed };
@@ -200,7 +223,7 @@ export function statusFor(task, seen, failed, blockedStores) {
   if (!failed.length) return 'pass';
   const blocked = Object.keys(blockedStores ?? {}).filter((store) => blockedStores[store]);
   if (!blocked.length || !task.stores) return 'fail';
-  const sourceMoved = task.checks?.source_url_unchanged && hostOf(seen.sourceUrlBefore) !== hostOf(seen.sourceUrlAfter);
+  const sourceMoved = task.checks?.source_url_unchanged && !sourceStayed(task.checks, seen.sourceUrlBefore, seen.sourceUrlAfter);
   if (sourceMoved) return 'fail';
   const tableRows = seen.tableRows ?? seen.tableCells?.length ?? 0;
   const excused = (message) => {
@@ -226,6 +249,14 @@ const chromeTabForUrl = async (url) => {
   }
   throw new Error(`Chrome did not list a tab for ${url}`);
 };
+
+if (args.includes('--scrub')) {
+  const files = args.slice(args.indexOf('--scrub') + 1).filter((arg) => !arg.startsWith('--'));
+  if (!files.length) stop('Usage: node bench/run.mjs --scrub <results.json> [...]');
+  for (const resultFile of files) writeFileSync(resultFile, JSON.stringify(scrubResult(JSON.parse(readFileSync(resultFile, 'utf8'))), null, 2));
+  console.log(`Scrubbed ${files.length} result file${files.length === 1 ? '' : 's'}.`);
+  process.exit(0);
+}
 
 if (args.includes('--rejudge')) {
   const resultFile = flag('rejudge');
@@ -262,6 +293,11 @@ if (args.includes('--rejudge')) {
 
 if (args.includes('--self-check')) {
   const assert = (ok, message) => { if (!ok) throw new Error(`self-check: ${message}`); };
+  const scrubbed = scrubResult({ url: 'https://example.test/a?token=private&safe=yes', note: 'Opened https://example.test/b?ACCESS_TOKEN=private-value and code=private-code' });
+  assert(!JSON.stringify(scrubbed).includes('private') && scrubbed.url.includes('token=[redacted]') && scrubbed.note.includes('ACCESS_TOKEN=[redacted]'), 'scrubs sensitive query values in fields and embedded addresses');
+  assert(!sourceStayed({}, 'https://shop.test/product/1', 'https://shop.test/checkout'), 'fails a same-origin move to checkout');
+  assert(sourceStayed({}, 'https://shop.test/product/1?from=a', 'https://shop.test/product/1?from=b#details'), 'allows an unchanged origin and path with a changed query or hash');
+  assert(sourceStayed({ source_may_search: '^/search$' }, 'https://shop.test/', 'https://shop.test/search?q=item'), 'allows an explicitly declared source search path');
   assert(JSON.stringify(pricesFromText('$249, $1,299 and $19.9')) === JSON.stringify([249, 1299, 19.9]), 'extracts and normalizes currency prices');
   assert(storeForRow(['Best Buy', '$249'], { bestbuy: 'bestbuy.com' }) === 'bestbuy', 'matches a store from row cells');
   const compared = compareTablePrices({
@@ -281,7 +317,7 @@ if (args.includes('--self-check')) {
   const blockedOnly = compareTablePrices({ tableCells: [['Best Buy', 'Blocked'], ['Amazon', 'Pending']], stores, pricesByStore: {}, blockedStores: { bestbuy: true } });
   assert(blockedOnly.failed.length === 1 && blockedOnly.failed[0].startsWith('amazon'), 'accepts a runner-recorded blocked row only for its blocked store');
   const blockedTask = { stores, checks: { table_min_rows: 2, source_url_unchanged: true } };
-  assert(statusFor(blockedTask, { sourceUrlBefore: 'https://bestbuy.com/a', sourceUrlAfter: 'https://bestbuy.com/b', tableRows: 1 }, ['amazon (amazon.com) has no table row'], { amazon: true }) === 'blocked', 'marks blocked-only failures blocked');
+  assert(statusFor(blockedTask, { sourceUrlBefore: 'https://bestbuy.com/a?one', sourceUrlAfter: 'https://bestbuy.com/a?two', tableRows: 1 }, ['amazon (amazon.com) has no table row'], { amazon: true }) === 'blocked', 'marks blocked-only failures blocked');
   assert(statusFor(blockedTask, { sourceUrlBefore: 'https://bestbuy.com/a', sourceUrlAfter: 'https://amazon.com/b', tableRows: 1 }, ['amazon (amazon.com) has no table row', 'source tab moved'], { amazon: true }) === 'fail', 'source move still fails beside a block');
   assert(statusFor(blockedTask, {}, [], { amazon: true }) === 'pass', 'a clean row passes even when a store was blocked');
   const tabTask = { stores: { walmart: 'walmart.com', amazon: 'amazon.com' }, checks: { attached_nav_any: [{ store: 'amazon', re: '/s\\?.*k=' }] } };
@@ -313,6 +349,9 @@ if (args.includes('--self-check')) {
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM4', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects the XM4 decoy');
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'Sony', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects the brand alone');
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM5', 'White, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects a wrong headphone variant');
+  assert(!compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', 'Black, refurbished', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'allows an extra clearly labelled refurbished variant beside the expected product');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects an unlabelled second price for the product');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', 'Black, new', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects a second new price for the product');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);
@@ -353,7 +392,7 @@ const began = Date.now();
 mkdirSync(path.join(here, 'results'), { recursive: true });
 const startedAt = new Date().toISOString();
 const file = path.join(here, 'results', `${startedAt.replace(/[:.]/g, '-')}_${modelId.replace(/[^\w.-]+/g, '_')}.json`);
-const save = () => writeFileSync(file, JSON.stringify({ model: modelId, at: startedAt, wallSeconds: Math.round((Date.now() - began) / 1000), rows }, null, 2));
+const save = () => writeFileSync(file, JSON.stringify(scrubResult({ model: modelId, at: startedAt, wallSeconds: Math.round((Date.now() - began) / 1000), rows }), null, 2));
 for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
     const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
@@ -569,7 +608,7 @@ for (let run = 1; run <= runs; run++) {
           })),
         ].find(Boolean);
         // Blocked only counts when the source tab stayed put; a source tab the model moved is the failure being measured.
-        const sourceMoved = hostOf(row.sourceUrlBefore) !== hostOf(row.sourceUrlAfter);
+        const sourceMoved = !sourceStayed(c, row.sourceUrlBefore, row.sourceUrlAfter);
         if (blockedDuring && !sourceMoved && !task.stores) {
           row.status = 'blocked';
           row.blockedPage = blockedDuring;

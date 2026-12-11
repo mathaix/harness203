@@ -616,6 +616,9 @@ real side panels on two tabs.
 - By default, clicks made by script are marked untrusted by the browser, and
   some strict sites ignore them. Turning on real mouse and keyboard for a site
   in Settings switches to real input while Chrome displays its banner.
+- If the extension is reloaded while a selection is open, the interface
+  layer the older content script left on the page is not known to the new
+  one, so it is read as page content until the page is reloaded.
 
 ## The page index
 

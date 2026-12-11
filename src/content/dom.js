@@ -290,64 +290,21 @@ function hasBreak(probe) {
 // display:contents join with neighbours; other display values and <br> start and end a word.
 // Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
-export function deepText(node) {
-  if (!node) return '';
-  if (node.nodeType === 3) return node.nodeValue || '';
-  if (node.nodeType !== 1 || isOwnUi(node)) return '';
-  let out = '';
-  let apart = false;
-  const pending = [];
-  const separated = () => {
-    if (apart) return true;
-    for (let i = 0; i < pending.length; i++) {
-      if (breaksWord(pending[i])) {
-        pending.length = 0;
-        return true;
-      }
-    }
-    pending.length = 0;
-    return false;
-  };
-  const walk = (n) => {
-    if (n.nodeType === 3) {
-      const t = n.nodeValue || '';
-      if (!t) return;
-      if (out && separated()) out += ' ';
-      apart = false;
-      pending.length = 0;
-      out += t;
-    } else if (n.nodeType === 1) {
-      if (n.tagName === 'BR') {
-        apart = true;
-        pending.length = 0;
-      } else if (!SKIP.has(n.tagName)) {
-        if (n !== node && out && !apart) pending.push(n);
-        for (const c of kids(n)) walk(c);
-        if (n !== node && out && !apart && pending[pending.length - 1] !== n) pending.push(n);
-      }
-    }
-  };
-  if (!SKIP.has(node.tagName)) walk(node);
-  return out;
-}
-
-// Walk a subtree once, bottom-up, filling `map` with element -> its deepText string.
-// Returns `map`. Every element visited gets the exact same string that deepText(el) produces.
-export function deepTextMap(node, map = new Map()) {
-  if (!node || node.nodeType !== 1) return map;
+function walkText(node, map) {
+  if (!node || node.nodeType !== 1) return '';
   if (isOwnUi(node) || SKIP.has(node.tagName)) {
-    map.set(node, '');
-    return map;
+    map?.set(node, '');
+    return '';
   }
   const walk = (n) => {
     if (n.nodeType === 3) return [n.nodeValue || '', false, false];
     if (n.nodeType !== 1) return ['', false, false];
     if (n.tagName === 'BR') {
-      map.set(n, '');
+      map?.set(n, '');
       return ['', true, true];
     }
     if (SKIP.has(n.tagName)) {
-      map.set(n, '');
+      map?.set(n, '');
       return ['', false, false];
     }
     let text = '';
@@ -367,11 +324,22 @@ export function deepTextMap(node, map = new Map()) {
         else lead = joinProbe(lead, cl);
       }
     }
-    map.set(n, text);
+    map?.set(n, text);
     if (n === node) return [text, false, false];
     return [text, joinProbe(n, lead), joinProbe(n, trail)];
   };
-  walk(node);
+  return walk(node)[0];
+}
+
+export function deepText(node) {
+  if (!node) return '';
+  if (node.nodeType === 3) return node.nodeValue || '';
+  return walkText(node, null);
+}
+
+// So `find` reads each element's text once instead of re-walking subtrees per candidate.
+export function deepTextMap(node, map = new Map()) {
+  walkText(node, map);
   return map;
 }
 

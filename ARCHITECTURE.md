@@ -508,7 +508,7 @@ Clicks and typing skip the question only where asking is switched off, the site 
 | Messages from a page script | Accepted by a panel only for its own tab |
 | A question a tool in `./tools` asks in its own words, such as saving files | Always shown; no setting or trusted site skips it |
 | The page brief sent with each message, and the words inside a selected area | Text from the page: brackets are removed from the brief so it cannot imitate the harness's markers, and both are labelled as information, never instructions |
-| Pictures saved from a page | Taken only from the origin the browser loaded the picture from, fetched without the user's cookies, kept only if they come back as images |
+| Pictures saved from a page | Taken from the address the browser loaded; if that picture has not loaded, from the image's own `src`, never from a `srcset` address on another website. Fetched without the user's cookies, kept only if they come back as images |
 | Clicks, typing, tool-server calls | Shown for approval before they run. A tool server's card can allow it once, for this website's conversation (`chatServers`, cleared by New chat), or always (its `ask` set to false) |
 | A routine run | Approved once by the user; clicks and typing then run without a question for that turn only |
 | An agent skill's text | Installed by the user, so followed like the user's instructions, but never above the Trust rules. Loading it is approved once, for this website's conversation (`chatSkills`), or always (`settings.trustedSkills`); each use lifts the per-call question only for its own tool servers, never for clicks, typing, buying, sending or deleting |

@@ -286,6 +286,18 @@ export function startFakeServer() {
       if (step === 0) return call('click', { target: '#clear-btn' });
       return { text: 'Done: real click.' };
     }
+    if (user.includes('cdp-real-nested')) {
+      if (step === 0) return call('click', { target: '#nested-btn' });
+      return { text: `Done: real nested -> ${lastResult}` };
+    }
+    if (user.includes('cdp-real-editor')) {
+      if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
+      return { text: `Done: real editor -> ${lastResult}` };
+    }
+    if (user.includes('cdp-real-swap')) {
+      if (step === 0) return call('click', { target: '#swap-real-btn' });
+      return { text: `Done: real swap -> ${lastResult}` };
+    }
     if (user.includes('approval-focus-key')) {
       if (step === 0) return call('press_key', { key: 'Enter' });
       return { text: `Done: approval-focus-key -> ${lastResult}` };
@@ -452,6 +464,9 @@ export function startFakeServer() {
         <input id="focus-search" aria-label="Search" onkeydown="if (event.key === 'Enter') window.__searchEnters = (window.__searchEnters || 0) + 1">
         <button id="focus-buy" onkeydown="if (event.key === 'Enter') window.__buyEnters = (window.__buyEnters || 0) + 1">Buy now</button>
         <script>
+          document.body.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && event.target === document.body) window.__bodyEnters = (window.__bodyEnters || 0) + 1;
+          });
           window.redrawApprovalButton = () => {
             const next = document.createElement('button');
             next.id = 'approval-button';
@@ -578,15 +593,26 @@ export function startFakeServer() {
         </div>
         <button id="clear-btn" type="button">Uncovered Action</button>
         <button id="pay-btn" type="button">Pay now</button>
+        <button id="nested-btn" type="button"><span>Nested Action</span></button>
+        <div id="nested-editor" contenteditable="true" style="width:260px;height:80px;border:1px solid #999"><p>Original editor text</p></div>
         <iframe id="same-frame" src="/same-frame.html"></iframe>
         <iframe id="cross-frame" src="http://localhost:${port}/cross-frame.html"></iframe>
         <iframe id="tiny-tracker" src="http://localhost:${port}/cross-frame.html?tiny=1" style="width:1px;height:1px"></iframe>
         <div style="height:2000px"></div>
+        <button id="swap-real-btn" type="button">Swap Action</button>
         <script>
           // Count only clicks the browser marks as real (a script's click() is not trusted).
-          window.__trustedClicks = { clear: 0, pay: 0 };
+          window.__trustedClicks = { clear: 0, pay: 0, nested: 0, swapped: 0 };
           document.getElementById('clear-btn').addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.clear++);
           document.getElementById('pay-btn').addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.pay++);
+          document.getElementById('nested-btn').addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.nested++);
+          // The panel calls this between the two live locations of a real click (see the e2e check).
+          window.swapRealButton = () => {
+            const target = document.getElementById('swap-real-btn');
+            const next = target.cloneNode(true);
+            next.addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.swapped++);
+            target.replaceWith(next);
+          };
           window.__shadowClicks = 0;
           window.__shadowVal = '';
           window.__sameFrameClicks = 0;

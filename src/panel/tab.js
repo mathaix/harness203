@@ -437,9 +437,16 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
     throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
   }
 
-  const { x, y } = await resolveClickCoords(tabId, frameId, loc);
+  const livePoint = async () => {
+    const fresh = await page({ type: 'locate', target: clean.target, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck }, { tabId, frameId });
+    if (!fresh.hitOk || fresh.ref !== loc.ref || Math.abs(fresh.x - loc.x) > 1 || Math.abs(fresh.y - loc.y) > 1) {
+      throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because it moved while waiting for approval.`);
+    }
+    return resolveClickCoords(tabId, frameId, fresh);
+  };
   if (name === 'click') {
-    await clickAtVerified(x, y, { expected: loc, tabId, frameId });
+    const { x, y } = await livePoint();
+    await cdpClickAt(tabId, x, y);
     return { ok: true, result: `Clicked ${loc.desc}.`, summary: `Clicked ${loc.label}` };
   }
 
@@ -447,7 +454,8 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
     throw new Error(`${loc.ref} is a ${loc.tag.toLowerCase()}, which cannot be typed into.`);
   }
   try {
-    await clickAtVerified(x, y, { expected: loc, tabId, frameId });
+    const { x, y } = await livePoint();
+    await cdpClickAt(tabId, x, y);
     await page({ type: 'field:select', target: clean.target, ...originCheck }, { tabId, frameId });
     await cdpTypeText(tabId, clean.text, !!clean.press_enter);
   } catch (err) {

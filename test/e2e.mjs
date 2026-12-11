@@ -2307,6 +2307,66 @@ try {
   await rz.pane.close();
   await rz.page.close();
 
+  // ── reading the text of a subtree: what a cell says, not what its styles, scripts and our own interface hold ──
+  // Counted inside the extension's own world (where the content script lives) by wrapping the calls it makes.
+  const dt = await context.newPage();
+  watch(dt, 'deeptext');
+  const dtCdp = await context.newCDPSession(dt);
+  const dtWorlds = [];
+  dtCdp.on('Runtime.executionContextCreated', (e) => e.context.origin.startsWith('chrome-extension://') && dtWorlds.push(e.context.id));
+  await dtCdp.send('Runtime.enable');
+  await dt.goto(`${fake.origin}/deeptext.html`);
+  const dtTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/deeptext.html`);
+  const dtTool = (name, args) => sw.evaluate(([id, name, args]) => chrome.tabs.sendMessage(id, { type: 'tool', name, args }, { frameId: 0 }), [dtTab, name, args]);
+  const cell = async (id) => (await dtTool('extract', { rows: `#${id}`, fields: { t: '' } })).table?.rows?.[0]?.[0];
+  await until(async () => (await cell('deep'))?.includes('FRAME-TEXT'));
+  const noise = await cell('noise');
+  check('a cell with a style, two data scripts, a noscript and a template reads as its visible words (a hidden element, as before, still counts; an input value and a picture description add nothing)', noise === 'VisibleHIDDEN-TEXT', JSON.stringify(noise));
+  const deepCell = await cell('deep');
+  check('a cell reads text inside an open shadow root, the text slotted into it, and a same-origin frame', deepCell === 'SHADOW-TEXT LIGHT-SLOTTED FRAME-TEXT', JSON.stringify(deepCell));
+  const plain = await cell('join');
+  check('words split by inline tags join as they are drawn, while blocks, paragraphs and a line break keep words apart', plain === 'Wireless | $19.99 | one two | blockA blockB para1 para2', JSON.stringify(plain));
+  const beside = await cell('join-deep');
+  check('the same joins hold when a shadow host sits in the cell', beside === 'Wireless | $19.99 | one two | blockA blockB SH2', JSON.stringify(beside));
+  const ownLight = await cell('own-light');
+  const ownShadow = await cell('own');
+  check('text inside our own interface is left out of a cell, whether or not the cell holds a shadow host', ownLight === 'Mine' && ownShadow === 'Mine', JSON.stringify({ ownLight, ownShadow }));
+  // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
+  // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
+  const dtEval = async (expression) => {
+    const all = [];
+    for (const contextId of dtWorlds) all.push((await dtCdp.send('Runtime.evaluate', { contextId, expression, returnByValue: true }).catch(() => ({}))).result?.value);
+    return all;
+  };
+  await dtEval(`(() => {
+    const q = Element.prototype.querySelectorAll;
+    globalThis.__count = { entries: 0, kids: 0 };
+    Element.prototype.querySelectorAll = function (...a) { const r = q.apply(this, a); __count.entries += r.length; return r; };
+    const d = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes');
+    Object.defineProperty(Node.prototype, 'childNodes', { get() { __count.kids++; return d.get.call(this); }, configurable: true });
+  })()`);
+  const cost = {};
+  for (const depth of [40, 80, 160]) {
+    await dt.evaluate((n) => nest(n), depth);
+    await dtEval('globalThis.__count && (__count.entries = __count.kids = 0)');
+    await dtTool('extract', { rows: '#nest', fields: { t: '' } });
+    const worlds = (await dtEval('JSON.stringify(globalThis.__count)')).filter(Boolean).map((v) => JSON.parse(v));
+    cost[depth] = JSON.stringify({ entries: worlds.reduce((a, w) => a + w.entries, 0), kids: worlds.reduce((a, w) => a + w.kids, 0) });
+  }
+  const one = Object.fromEntries(Object.entries(cost).map(([d, v]) => [d, JSON.parse(v)]));
+  // One read touches each box once and scans nothing again: reads = boxes + the root, never a sweep of the whole subtree.
+  check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
+  // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
+  const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
+  check('only elements inside our interface host are left out of a read: directly inside, deep inside, in a shadow root inside, and in its own shadow root; look-alikes and plain elements stay', JSON.stringify(probes) === JSON.stringify(['LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY']), JSON.stringify(probes));
+  await dtEval(`(() => { const c = Element.prototype.closest; globalThis.__closest = 0; Element.prototype.closest = function (s) { if (s === 'harness203-ui') __closest++; return c.apply(this, arguments); }; })()`);
+  await dt.evaluate(() => nest(100));
+  await dtEval('globalThis.__closest = 0');
+  await dtTool('find', { text: 'w99' });
+  const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
+  check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
+  await dt.close();
+
   // A page with a strict content security policy and Trusted Types.
   const strict = await open(fake.origin, 'strict.html');
   const strictGet = (expr) => strict.page.evaluate(expr);

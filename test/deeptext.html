@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness203 text-reading page</title>
+  </head>
+  <body>
+    <!-- One product cell per case, so a wrong word in the answer says which kind of content leaked or was lost. -->
+    <table id="shop">
+      <tr class="item"><td class="cell" id="noise"><span>Visible</span><style>.price { color: red; }</style><script type="application/json">{"sku":"JSON-SECRET"}</script><script type="application/ld+json">{"@type":"Product","name":"LDJSON-SECRET"}</script><noscript>NOSCRIPT-TEXT</noscript><template>TEMPLATE-TEXT</template><span hidden>HIDDEN-TEXT</span><input value="INPUT-VALUE" /><img alt="IMG-ALT" src="/pixel.png" width="4" height="4" /></td></tr>
+      <tr class="item"><td class="cell" id="deep"><x-card id="host"><i>LIGHT-SLOTTED</i></x-card><iframe id="frame" srcdoc="<p>FRAME-TEXT</p>"></iframe></td></tr>
+      <tr class="item"><td class="cell" id="join"><b>Wire</b>less | $<span>19</span>.<span>99</span> | one<br>two | <div>blockA</div><div>blockB</div><p>para1</p><p>para2</p></td></tr>
+      <tr class="item"><td class="cell" id="own"><span>Mine</span><harness203-ui id="fake-host">OWN-LIGHT-TEXT</harness203-ui><harness203-ui id="own-shadow"></harness203-ui></td></tr>
+      <!-- The same joins again beside a shadow host, which is what sends the old code down its other path. -->
+      <tr class="item"><td class="cell" id="join-deep"><b>Wire</b>less | $<span>19</span>.<span>99</span> | one<br>two | <div>blockA</div><div>blockB</div><x-card id="host2"></x-card></td></tr>
+      <tr class="item"><td class="cell" id="own-light"><span>Mine</span><harness203-ui>OWN-LIGHT-TEXT</harness203-ui></td></tr>
+    </table>
+    <!-- Which elements count as ours: only what sits inside a harness203-ui element. Look-alikes and a plain element do not. -->
+    <div id="probes">
+      <harness203-ui id="ui-light"><p class="probe">INSIDE-DIRECT</p><div><div><div><p class="probe">INSIDE-DEEP</p></div></div></div><div id="ui-inner"></div></harness203-ui>
+      <harness203-ui id="ui-shadow"></harness203-ui>
+      <div id="harness203-ui" class="harness203-ui probe" data-harness203-ui="">LOOKALIKE-NAME</div>
+      <harness203-ui-extra class="probe">LOOKALIKE-TAG</harness203-ui-extra>
+      <p class="probe">ORDINARY</p>
+    </div>
+    <script>
+      document.getElementById('ui-inner').attachShadow({ mode: 'open' }).innerHTML = '<p class="probe">INSIDE-SHADOW</p>';
+      document.getElementById('ui-shadow').attachShadow({ mode: 'open' }).innerHTML = '<p class="probe">OWN-SHADOW</p>';
+      const host = document.getElementById('host');
+      host.attachShadow({ mode: 'open' }).innerHTML = '<span>SHADOW-TEXT</span> <slot></slot>';
+      document.getElementById('host2').attachShadow({ mode: 'open' }).innerHTML = '<span>SH2</span>';
+      document.getElementById('own-shadow').attachShadow({ mode: 'open' }).innerHTML = '<span>OWN-SHADOW-TEXT</span>';
+      // A chain of n boxes, each holding the next and a word; built on request so the checks can pick the depth.
+      window.nest = (n) => {
+        document.getElementById('nest')?.remove();
+        const root = document.createElement('div');
+        root.id = 'nest';
+        let at = root;
+        for (let i = 0; i < n; i++) {
+          const d = document.createElement('div');
+          d.append(`w${i} `);
+          at.append(d);
+          at = d;
+        }
+        document.body.append(root);
+      };
+    </script>
+  </body>
+</html>

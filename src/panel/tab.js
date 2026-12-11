@@ -141,6 +141,8 @@ export function reconcileAttachedTabUpdate(tabId, info = {}, attachedTabs = stat
 
 const attachedTabListeners = new Set();
 const repinningTabs = new Set();
+const ATTACHMENT_GONE = 'That tab is no longer attached to this chat.';
+const UNAPPROVED_LANDING = 'The tab went to a different site than the one approved, so it was detached.';
 function notifyAttachedTabs(ev = { changed: true }) {
   for (const fn of attachedTabListeners) {
     try {
@@ -675,6 +677,7 @@ export async function goBack({ tab: tabRef } = {}) {
   const target = await resolveTabTarget('go_back', tabRef);
   const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
+  if (target.attached && state.attachedTabs.get(tab.id) !== target.entry) throw new Error(ATTACHMENT_GONE);
   try {
     await chrome.tabs.goBack(tab.id);
   } catch {
@@ -687,21 +690,32 @@ export async function goBack({ tab: tabRef } = {}) {
 
 // Navigate an exact tab. An allowed cross-site open on an attached tab deliberately changes
 // its pin; all other cross-site moves continue through the normal auto-detach listener.
-export async function navigateTab(tabId, url, repin = false) {
+export async function navigateTab(tabId, url, { attachment = null, repin = false } = {}) {
+  if (attachment && state.attachedTabs.get(tabId) !== attachment) throw new Error(ATTACHMENT_GONE);
   if (repin) repinningTabs.add(tabId);
+  let now;
+  let detached = '';
   try {
     await chrome.tabs.update(tabId, { url });
-    const now = await landed(tabId);
+    now = await landed(tabId);
     if (repin) {
-      if (now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
-        attachTab(now);
-        notifyAttachedTabs({ changed: true, repinned: true, entry: state.attachedTabs.get(now.id) });
+      if (state.attachedTabs.get(tabId) !== attachment) {
+        detached = ATTACHMENT_GONE;
+      } else if (now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
+        attachment.origin = siteOf(now.url);
+        attachment.url = now.url;
+        attachment.title = now.title || hostOf(now.url);
+        notifyAttachedTabs({ changed: true, repinned: true, entry: attachment });
       } else {
-        const entry = state.attachedTabs.get(tabId);
-        if (state.attachedTabs.delete(tabId)) notifyAttachedTabs({ changed: true, detached: true, entry, note: detachTabMessage(entry?.title) });
+        if (state.attachedTabs.get(tabId) === attachment) {
+          state.attachedTabs.delete(tabId);
+          notifyAttachedTabs({ changed: true, detached: true, entry: attachment, note: detachTabMessage(attachment.title) });
+        }
+        detached = UNAPPROVED_LANDING;
       }
+    } else if (attachment && state.attachedTabs.get(tabId) !== attachment) {
+      detached = siteOf(now?.url) !== attachment.origin ? UNAPPROVED_LANDING : ATTACHMENT_GONE;
     }
-    return now;
   } finally {
     repinningTabs.delete(tabId);
     // Updates were held while the approved open settled. Reconcile once after reopening
@@ -714,8 +728,11 @@ export async function navigateTab(tabId, url, repin = false) {
           ? { changed: true, removed: true, tabId }
           : { changed: false };
       if (res.changed) notifyAttachedTabs(res);
+      if (res.detached) detached ||= UNAPPROVED_LANDING;
+      if (state.attachedTabs.get(tabId) !== attachment) detached ||= ATTACHMENT_GONE;
     }
   }
+  return { tab: now, detached };
 }
 
 // A picture of the part of the page that is showing, for models that can read pictures.

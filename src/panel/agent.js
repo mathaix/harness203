@@ -136,7 +136,9 @@ async function openPage({ url, tab: tabRef }) {
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
   const changesSite = siteOf(to.href) !== siteOf(tab.url);
   if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) });
-  const now = await navigateTab(tab.id, to.href, target.attached && changesSite);
+  const moved = await navigateTab(tab.id, to.href, target.attached ? { attachment: target.entry, repin: changesSite } : undefined);
+  if (moved.detached) throw new Error(moved.detached);
+  const now = moved.tab;
   const label = target.attached ? ` in your ${hostOf(now?.url || target.entry.origin)} tab` : '';
   return { result: `Opened “${now?.title || 'untitled'}” — ${now?.url || to.href}. Read the page before doing anything on it.`, summary: `Opened ${shortAddress(now?.url || to.href)}${label}` };
 }

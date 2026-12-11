@@ -136,9 +136,9 @@ banner naming the tab and its origin. Edits, file and coordinate tools,
 console and network diagnostics, and folder tools stay locked to the active
 pinned tab. Actions use the destination site's ordinary approval rules.
 After an approved cross-site `open_page`, an attached tab is re-pinned only if
-it lands on the approved site (allowing only a leading `www.` difference); any
-other redirect detaches it. A routine's approval covers an attached tab only
-while that tab is on one of the routine's own sites.
+it lands on the exact approved site; any other redirect detaches it. A
+routine's approval covers an attached tab only while that tab is on one of the
+routine's own sites.
 
 ## Providers and models
 

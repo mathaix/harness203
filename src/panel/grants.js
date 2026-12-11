@@ -77,17 +77,10 @@ export const isAttachedTabTool = (name) => ATTACHED_TAB_TOOLS.has(name);
 export const detachTabMessage = (title) =>
   `Detached “${title || 'that tab'}” because that tab moved to another site. What was already read from it stays in this chat.`;
 
-// An approved cross-site open may keep an attached tab only at the approved site.
-// A leading www is the one allowed exception because common stores add or remove it.
+// An approved cross-site open may keep an attached tab only at the exact approved site.
 export function isApprovedTabLanding(approvedUrl, landedUrl) {
   const approvedSite = siteOf(approvedUrl);
-  const landedSite = siteOf(landedUrl);
-  if (!approvedSite || !landedSite) return false;
-  if (approvedSite === landedSite) return true;
-  const approved = new URL(approvedSite);
-  const landed = new URL(landedSite);
-  if (approved.protocol !== landed.protocol || approved.port !== landed.port) return false;
-  return approved.hostname === `www.${landed.hostname}` || landed.hostname === `www.${approved.hostname}`;
+  return !!approvedSite && approvedSite === siteOf(landedUrl);
 }
 
 // Embedded frames in attached tabs are not supported. Keep this eligibility decision

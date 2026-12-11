@@ -660,7 +660,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(mayUseAttachedTabFrame(false, 42).ok, true);
 
   assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://shop.example/b'), true);
-  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://www.shop.example/b'), true);
+  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://www.shop.example/b'), false);
   assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://other.example/b'), false);
   assert.equal(isApprovedTabLanding('http://shop.example/a', 'https://shop.example/b'), false);
   assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://pay.shop.example/b'), false);

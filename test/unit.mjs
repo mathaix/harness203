@@ -946,6 +946,16 @@ test('saying no to a question is not a failed step', () => {
   assert.equal(headline({ ms: 1000, steps: [no, broke] }), "One step failed: Couldn't type");
 });
 
+test('a refusal after Allow because the page changed is a failed step, not a decline', () => {
+  const changed = 'The page changed after you were asked, so nothing was done. Read the page again.';
+  const step = { at: 1, tool: 'click', ms: 100, ok: false, output: changed, summary: "Couldn't click" };
+  const trace = { ms: 1000, outcome: 'ok', failedSteps: 1, steps: [step, { at: 2, approval: 'Allow a click on the button “Continue”?', allowed: true }] };
+  assert.equal(failedCount(trace), 1);
+  assert.equal(headline(trace), "One step failed: Couldn't click");
+  assert.equal(timeline(trace).segments.some((s) => s.failed), true);
+  assert.match(traceText(trace), new RegExp(`FAILED: Couldn't click: ${changed}`));
+});
+
 test('many listening replies cause one read of the kept traces per change', async () => {
   const prevChrome = globalThis.chrome;
   let reads = 0;

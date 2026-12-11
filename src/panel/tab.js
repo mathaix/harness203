@@ -2,7 +2,7 @@
 // waiting for it, moving it.
 import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, MARKER_SPOOF, verifyPointUnchanged } from './cdp.js';
 import { clip } from '../lib.js';
-import { detachTabMessage, mayUseAttachedTab } from './grants.js';
+import { detachTabMessage, isApprovedTabLanding, mayUseAttachedTab } from './grants.js';
 import { current, state } from './state.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
@@ -692,13 +692,29 @@ export async function navigateTab(tabId, url, repin = false) {
   try {
     await chrome.tabs.update(tabId, { url });
     const now = await landed(tabId);
-    if (repin && now?.id && isAttachableUrl(now.url)) {
-      attachTab(now);
-      notifyAttachedTabs({ changed: true, repinned: true, entry: state.attachedTabs.get(now.id) });
+    if (repin) {
+      if (now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
+        attachTab(now);
+        notifyAttachedTabs({ changed: true, repinned: true, entry: state.attachedTabs.get(now.id) });
+      } else {
+        const entry = state.attachedTabs.get(tabId);
+        if (state.attachedTabs.delete(tabId)) notifyAttachedTabs({ changed: true, detached: true, entry, note: detachTabMessage(entry?.title) });
+      }
     }
     return now;
   } finally {
     repinningTabs.delete(tabId);
+    // Updates were held while the approved open settled. Reconcile once after reopening
+    // the listener window so a move during that hold cannot leave an unapproved pin.
+    if (repin) {
+      const live = await chrome.tabs.get(tabId).catch(() => null);
+      const res = live
+        ? reconcileAttachedTabUpdate(tabId, { url: live.url, title: live.title }, state.attachedTabs)
+        : state.attachedTabs.delete(tabId)
+          ? { changed: true, removed: true, tabId }
+          : { changed: false };
+      if (res.changed) notifyAttachedTabs(res);
+    }
   }
 }
 

@@ -9,7 +9,7 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, trustSite } from './grants.js';
+import { allowServer, allowSkill, free, mayUseAttachedTabFrame, trustSite } from './grants.js';
 import { state } from './state.js';
 import { frameInfo, page, resolveFrameTarget, resolveTabTarget, tameTabTitle } from './tab.js';
 import { traceStep } from './traces.js';
@@ -64,6 +64,8 @@ export async function approve(request) {
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
   const destination = acting ? await resolveTabTarget(request.tool, request.params?.tab) : null;
+  const attachedFrame = mayUseAttachedTabFrame(destination?.attached, frameId);
+  if (!attachedFrame.ok) throw new Error(attachedFrame.error);
   const tab = acting ? destination.tab : null;
   const seen = acting ? await look({ tool: request.tool, params: routed.params }, frameId, tab?.id, destination.entry?.origin) : null;
   const topSite = acting ? siteOf(tab?.url) : '';

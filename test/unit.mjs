@@ -7,7 +7,7 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { ATTACHED_TAB_TOOLS, checkTools, free, isAttachedTabTool, mayUseAttachedTab, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
+import { ATTACHED_TAB_TOOLS, checkTools, free, isApprovedTabLanding, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isAttachableUrl, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames, tameTabText } from '../src/panel/tab.js';
@@ -338,8 +338,8 @@ test('cross-origin iframe grants stay isolated from parent-site trust, and tool 
 
     // Parent site is trusted, so normal clicks on parent go ahead.
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: '' }, 'https://parent.example'), true);
-    // Trust on the panel tab's site never frees an action on a different attached site.
-    assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: '' }, 'https://attached.example'), false);
+    // free() applies trust to the destination site it is given, not to another site.
+    assert.equal(await free('act', { tool: 'click', tabSite: 'https://attached.example' }, { risk: '' }, 'https://attached.example'), false);
     // Risk still asks even on the trusted destination site.
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: false }, { risk: 'send' }, 'https://parent.example'), false);
     // Cross-origin frame on another host is NOT covered by parent trust.
@@ -353,6 +353,8 @@ test('cross-origin iframe grants stay isolated from parent-site trust, and tool 
     state.settings.trusted = [];
     state.runApproved = true;
     state.runOrigins = new Set(['https://parent.example']);
+    assert.equal(await free('act', { tool: 'click', tabSite: 'https://attached.example' }, { risk: '' }, 'https://attached.example'), false);
+    assert.equal(await free('act', { tool: 'click', tabSite: 'https://parent.example' }, { risk: '' }, 'https://parent.example'), true);
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: true }, { risk: '' }, 'https://widget.example'), false);
     state.runOrigins.add('https://widget.example');
     assert.equal(await free('act', { tool: 'click', crossOriginFrame: true }, { risk: '' }, 'https://widget.example'), true);
@@ -651,6 +653,17 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(moved.reason, 'origin-changed');
   assert.match(moved.error, /moved to another site/i);
   assert.match(moved.error, /already read from it stays in this chat/i);
+
+  assert.equal(mayUseAttachedTabFrame(true, 42).ok, false);
+  assert.match(mayUseAttachedTabFrame(true, 42).error, /embedded frames in attached tabs/i);
+  assert.equal(mayUseAttachedTabFrame(true, 0).ok, true);
+  assert.equal(mayUseAttachedTabFrame(false, 42).ok, true);
+
+  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://shop.example/b'), true);
+  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://www.shop.example/b'), true);
+  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://other.example/b'), false);
+  assert.equal(isApprovedTabLanding('http://shop.example/a', 'https://shop.example/b'), false);
+  assert.equal(isApprovedTabLanding('https://shop.example/a', 'https://pay.shop.example/b'), false);
 
   // Origin-change reconciliation keeps same-site updates and auto-detaches cross-site navigations.
   const sameSite = reconcileAttachedTabUpdate(42, { url: 'https://beta.io/enterprise', title: 'Beta Enterprise' }, attached);

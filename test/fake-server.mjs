@@ -332,6 +332,17 @@ export function startFakeServer() {
       if (step === 1) return call('click', { target: '#beta-btn', tab: tid });
       return { text: `Done: attached-act -> ${lastResult}` };
     }
+    if (user.includes('mt-attached-open-cross')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      const url = user.match(/openUrl=([^\s"\\]+)/)?.[1] ?? '/tab-opened.html';
+      if (step === 0) return call('open_page', { url, tab: tid });
+      return { text: `Done: attached-open-cross -> ${lastResult}` };
+    }
+    if (user.includes('mt-attached-origin')) {
+      const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
+      const attached = user.match(new RegExp(`- ${tid} · [^\\n]+ \\((https?://[^)]+)\\)`))?.[1] ?? 'missing';
+      return { text: `Done: attached-origin=${attached}` };
+    }
     if (user.includes('mt-attached-open')) {
       const tid = user.match(/targetTab=(t\d+)/)?.[1] ?? 't0';
       if (step === 0) return call('open_page', { url: '/tab-opened.html', tab: tid });
@@ -432,6 +443,14 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/tab-opened.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><html><head><title>Opened Attached</title></head><body><h1>Opened in attached tab</h1></body></html>');
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-redirect.html')) {
+      res.writeHead(302, { location: `http://127.0.0.1:${server.address().port}/tab-redirected.html` });
+      return res.end();
+    }
+    if (req.method === 'GET' && req.url.startsWith('/tab-redirected.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><html><head><title>Redirected Elsewhere</title></head><body><h1>Redirected elsewhere</h1></body></html>');
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-secret.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

@@ -1588,19 +1588,21 @@ try {
   const askMtWithApprovals = async (prompt, approvals) => {
     const before = await mtPanel.locator('.msg.assistant').count();
     const asks = [];
+    const addresses = [];
     await mtPanel.fill('#input', prompt);
     await mtPanel.press('#input', 'Enter');
     for (let i = 0; i < approvals; i++) {
       const shown = await until(async () => (await mtPanel.locator('.approval').count()) > 0, 8000);
-      if (!shown) return { ok: false, asks };
+      if (!shown) return { ok: false, asks, addresses };
       asks.push(await mtPanel.locator('.approval .ask').innerText());
+      addresses.push((await mtPanel.locator('.approval pre').count()) ? await mtPanel.locator('.approval pre').innerText() : '');
       await mtPanel.locator('.approval .allow').click();
     }
     const ok = await until(
       async () => (await mtPanel.locator('.msg.assistant').count()) > before && !(await mtPanel.evaluate(() => document.body.classList.contains('busy'))),
       15000,
     );
-    return { ok: !!ok, asks };
+    return { ok: !!ok, asks, addresses };
   };
 
   // 1. Single-tab default: #tabinfo shows host + "+ Tabs" and tool schemas omit `tab`.
@@ -1662,18 +1664,53 @@ try {
     JSON.stringify({ acted, actStepNamesTab, attachedActed, panelUrlBeforeAct, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
-  // 4a. open_page with tab navigates only that attached tab.
+  // 4a. An approved cross-site open re-pins only the attached tab at the approved site.
   await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
   const panelUrlBeforeOpen = mtA.url();
-  const openOk = await askMt(`mt-attached-open targetTab=t${mtBId}`, 'Opened Attached');
+  const approvedOpenUrl = `${fake.origin}/tab-opened.html?cross=1`;
+  const opened = await askMtWithApprovals(`mt-attached-open-cross targetTab=t${mtBId} openUrl=${approvedOpenUrl}`, 1);
+  const pinnedAtApprovedSite = await askMt(`mt-attached-origin targetTab=t${mtBId}`, `attached-origin=${fake.origin}`);
   check(
-    'open_page with tab navigates the attached tab and leaves the panel tab alone',
-    openOk && mtB.url() === `${otherOrigin}/tab-opened.html` && mtA.url() === panelUrlBeforeOpen,
-    JSON.stringify({ openOk, panelUrlBeforeOpen, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
+    'approved cross-site open_page names the tab and address, re-pins at that site, and leaves the panel tab alone',
+    opened.ok &&
+      opened.asks[0]?.includes('Beta Pricing tab') &&
+      opened.asks[0]?.includes('127.0.0.1') &&
+      opened.addresses[0] === approvedOpenUrl &&
+      mtB.url() === approvedOpenUrl &&
+      pinnedAtApprovedSite &&
+      (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1 &&
+      mtA.url() === panelUrlBeforeOpen,
+    JSON.stringify({ opened, pinnedAtApprovedSite, panelUrlBeforeOpen, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
-  // 4b. Unsupported edit is refused before approval and neither tab changes.
+  // 4b. A redirect away from the approved site detaches instead of re-pinning there.
+  const panelUrlBeforeRedirect = mtA.url();
+  const approvedRedirectUrl = `${otherOrigin}/tab-redirect.html`;
+  const redirected = await askMtWithApprovals(`mt-attached-open-cross targetTab=t${mtBId} openUrl=${approvedRedirectUrl}`, 1);
+  const redirectDetached = !!(await until(
+    async () =>
+      (await mtPanel.locator('#chips .chip.tab-chip').count()) === 0 &&
+      (await mtPanel.locator('.note').last().innerText()).includes('moved to another site'),
+    5000,
+  ));
+  check(
+    'an approved address that redirects to another origin detaches the tab and does not move the panel tab',
+    redirected.ok &&
+      redirected.addresses[0] === approvedRedirectUrl &&
+      mtB.url() === `${fake.origin}/tab-redirected.html` &&
+      redirectDetached &&
+      mtA.url() === panelUrlBeforeRedirect,
+    JSON.stringify({ redirected, redirectDetached, panelUrlBeforeRedirect, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
+  );
+
+  // Reattach the tab for the remaining eligibility and detach checks.
   await mtB.goto(`${otherOrigin}/tab-beta.html`, { waitUntil: 'domcontentloaded' });
+  await mtPanel.click('#tabinfo');
+  await until(async () => (await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).count()) === 1, 4000);
+  await mtPanel.locator(`#tabs-menu button.tab-opt[data-tab-id="${mtBId}"]`).click();
+  await mtPanel.keyboard.press('Escape');
+
+  // 4c. Unsupported edit is refused before approval and neither tab changes.
   const approvalsBefore = await mtPanel.locator('.approval').count();
   const beforeEditUrls = [mtA.url(), mtB.url()];
   const roEditOk = await askMt(`mt-readonly-edit targetTab=t${mtBId}`, 'cannot be used on an attached tab');
@@ -1685,7 +1722,7 @@ try {
     JSON.stringify({ roEditOk, approvalsBefore, approvalsAfter, betaUntouched }),
   );
 
-  // 4c. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
+  // 4d. The page itself refuses a read meant for another site, so a read that races a navigation never answers.
   const wrongSite = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: 'https://elsewhere.example' }, { frameId: 0 }), mtBId);
   const rightSite = await sw.evaluate(([id, origin]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_text', args: {}, expectOrigin: origin }, { frameId: 0 }), [mtBId, otherOrigin]);
   check(

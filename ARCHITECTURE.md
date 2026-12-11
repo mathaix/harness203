@@ -135,6 +135,10 @@ every result is cleaned with `MARKER_SPOOF` and wrapped with an untrusted-conten
 banner naming the tab and its origin. Edits, file and coordinate tools,
 console and network diagnostics, and folder tools stay locked to the active
 pinned tab. Actions use the destination site's ordinary approval rules.
+After an approved cross-site `open_page`, an attached tab is re-pinned only if
+it lands on the approved site (allowing only a leading `www.` difference); any
+other redirect detaches it. A routine's approval covers an attached tab only
+while that tab is on one of the routine's own sites.
 
 ## Providers and models
 
@@ -512,7 +516,7 @@ references.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
 - **An attached tab** (`mayUseAttachedTab` in `src/panel/grants.js`) is allowed only for that exact tab ID, only for the 8 read tools and 8 supported actions, and only while the tab's live site matches the site it was attached on (checked on every use, not only on navigation events). Attaching the tab is the user's yes for reading it. Actions use the attached site's approval settings, with risk and element details read from that tab. Unsupported tools, unattached tabs, and tabs that moved to another site are refused without falling back to the panel tab.
 
-Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
+Clicks and typing skip the question only where asking is switched off, the site is trusted, or an approved routine is running, and never for what looks like buying, sending or deleting. Inside a cross-origin embedded frame, site trust and routine-run scope apply only to that frame's own origin (never inherited from the parent page), and the approval card names the frame's host. On an attached tab, a routine-run approval likewise applies only to sites in that routine. Saving a note, a page change that loads from another site, and a tool's own question (including opening a file picker, clicking by coordinates, and reading page errors or network requests) always ask.
 
 ## Trust boundaries
 

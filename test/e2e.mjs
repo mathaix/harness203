@@ -2019,6 +2019,36 @@ try {
   await snapPanel.close();
   await snap.close();
 
+  // A newest-first chat pane scrolls with negative positions, and a smooth box can also snap.
+  const panes = await context.newPage();
+  await panes.goto(`${fake.origin}/panes.html`);
+  const panesTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/panes.html`);
+  const panesPanel = await context.newPage();
+  await panesPanel.goto(`chrome-extension://${extId}/panel.html?tab=${panesTabId}`);
+  await panesPanel.waitForSelector('#input');
+  askedOn.add(panes.url());
+  const paneScroll = async (to, sel) => {
+    const before = await panesPanel.locator('.msg.assistant').count();
+    await panesPanel.fill('#input', `pane-scroll ${to} ${sel}`);
+    await panesPanel.press('#input', 'Enter');
+    await until(async () => (await panesPanel.locator('.msg.assistant').count()) > before && !(await panesPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+    const reply = await panesPanel.locator('.msg.assistant').last().innerText();
+    const real = await panes.evaluate((s) => { const b = document.querySelector(s); return { top: Math.round(b.scrollTop), end: b.scrollHeight - b.clientHeight }; }, sel);
+    return { reply, px: Number(reply.match(/\((\d+)px of \d+px\)/)?.[1] ?? -1), ...real };
+  };
+  const chatUp = await paneScroll('up', '#chat');
+  const chatTop = await paneScroll('top', '#chat');
+  const chatBottom = await paneScroll('bottom', '#chat');
+  check(
+    'scroll up moves a newest-first chat pane towards its older messages and says where it is',
+    chatUp.top === -170 && chatUp.px === chatUp.end - 170 && chatTop.top === -chatTop.end && chatTop.reply.includes('at the top') && chatBottom.top === 0 && chatBottom.reply.includes('at the bottom'),
+    JSON.stringify({ chatUp, chatTop, chatBottom }),
+  );
+  const snapSmooth = await paneScroll('down', '#snapbox');
+  check('scroll on a box that is both smooth and snapping reports where it settled', snapSmooth.top === 200 && snapSmooth.px === 200, JSON.stringify(snapSmooth));
+  await panesPanel.close();
+  await panes.close();
+
   // 2. click_at, once allowed, lands a real click on the button it named.
   await adv.evaluate(() => window.scrollTo(0, 0));
   const payPoint = await adv.evaluate(() => { const r = document.getElementById('pay-btn').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });

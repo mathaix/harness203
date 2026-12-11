@@ -337,6 +337,12 @@ export function startFakeServer() {
       if (step === 0) return call('scroll', { to: 'bottom' });
       return { text: `Done: smooth scroll bottom -> ${lastResult}` };
     }
+    // "pane-scroll <to> <selector>": the scroll tool on one box, for the reversed and smooth-snap panes.
+    const paneScroll = user.match(/pane-scroll (\w+) (#[\w-]+)/);
+    if (paneScroll) {
+      if (step === 0) return call('scroll', { to: paneScroll[1], target: paneScroll[2] });
+      return { text: `Done: pane scroll -> ${lastResult}` };
+    }
     if (user.includes('snap-scroll-down')) {
       if (step === 0) return call('scroll', { to: 'down' });
       return { text: `Done: snap scroll down -> ${lastResult}` };
@@ -679,6 +685,20 @@ export function startFakeServer() {
             else window.__far.other++;
           }, true);
         </script>
+      </body></html>`);
+    }
+    // Two panes: a newest-first chat (column-reverse, so its positions are negative),
+    // and a box that scrolls smoothly and snaps every 200px.
+    if (req.method === 'GET' && req.url.startsWith('/panes.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Scroll panes fixture</title><style>
+        #chat { height: 200px; overflow: auto; display: flex; flex-direction: column-reverse; border: 1px solid #999; }
+        #chat p { flex: none; height: 60px; margin: 0; }
+        #snapbox { height: 200px; overflow: auto; scroll-behavior: smooth; scroll-snap-type: y mandatory; border: 1px solid #999; }
+        #snapbox div { height: 200px; scroll-snap-align: start; }
+      </style></head><body>
+        <div id="chat">${Array.from({ length: 20 }, (_, i) => `<p id="m${i}">Message ${i}</p>`).join('')}</div>
+        <div id="snapbox">${Array.from({ length: 8 }, (_, i) => `<div id="s${i}">Section ${i}</div>`).join('')}</div>
       </body></html>`);
     }
     // A page with mandatory scroll snap and no smooth scrolling: scrollTop snaps past the requested step.

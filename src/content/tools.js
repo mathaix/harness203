@@ -419,7 +419,7 @@ const TOOLS = {
     });
   },
 
-  scroll({ target, to } = {}) {
+  async scroll({ target, to } = {}) {
     const el = target ? resolve(target) : null;
     const dir = ['down', 'up', 'top', 'bottom', 'into_view'].includes(to) ? to : 'down';
     if (dir === 'into_view') {
@@ -429,14 +429,21 @@ const TOOLS = {
       return `Scrolled ${describe(el, '')} into view.`;
     }
     const box = el ? scrollerOf(el) : pageScroller();
-    const end = Math.max(0, box.scrollHeight - box.clientHeight);
-    const old = box.scrollTop;
     const step = Math.max(80, box.clientHeight * 0.85);
-    const next = dir === 'top' ? 0 : dir === 'bottom' ? end : Math.min(end, Math.max(0, old + (dir === 'up' ? -step : step)));
-    box.scrollTop = next;
-    // With CSS smooth scrolling, reading scrollTop immediately still returns where the scroll started;
-    // otherwise read back the real position so scroll-snap and page clamps are reported accurately.
-    const landed = getComputedStyle(box === pageScroller() ? document.documentElement : box).scrollBehavior === 'smooth' ? next : box.scrollTop;
+    // Ask for the move and let the browser keep it in range. A newest-first chat pane
+    // (column-reverse) runs from 0 at the bottom to negative at the top, so we must not clamp at 0.
+    box.scrollTop = dir === 'top' ? -1e9 : dir === 'bottom' ? 1e9 : box.scrollTop + (dir === 'up' ? -step : step);
+    // A smooth scroll is still moving and a snap can pull it somewhere else, so read where it is
+    // only once it rests: the same position three times, 50ms apart, or one and a half seconds.
+    for (let same = 0, last = box.scrollTop, i = 0; same < 2 && i < 30; i++) {
+      await new Promise((done) => setTimeout(done, 50));
+      same = box.scrollTop === last ? same + 1 : 0;
+      last = box.scrollTop;
+    }
+    const end = Math.max(0, box.scrollHeight - box.clientHeight);
+    // ponytail: a reversed pane is known by a negative position or column-reverse; other ways to reverse one (rtl writing modes) would read as an ordinary box.
+    const reversed = box.scrollTop < 0 || getComputedStyle(box).flexDirection === 'column-reverse';
+    const landed = reversed ? end + box.scrollTop : box.scrollTop;
     say(box === pageScroller() ? 'Scrolled the page' : `Scrolled ${human(box)}`);
     const where = landed >= end - 2 ? 'at the bottom' : landed <= 0 ? 'at the top' : `${Math.round((landed / (end || 1)) * 100)}% of the way down`;
     return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(landed)}px of ${Math.round(end)}px).`;

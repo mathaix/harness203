@@ -401,6 +401,24 @@ export function startFakeServer() {
         const tried = (f) => { try { f(); return 'allowed'; } catch { return 'blocked'; } };
         window.__strict = 'eval ' + tried(() => eval('1')) + ', html ' + tried(() => { document.createElement('div').innerHTML = '<b>x</b>'; });`);
     }
+    if (req.method === 'GET' && req.url === '/heavy.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Heavy catalogue</title></head><body>
+        <h1>Busy catalogue</h1>
+        <h2>Quick picks</h2>
+        <section><div class="quick"><b>Alpha</b><span>$10</span></div><div class="quick"><b>Beta</b><span>$20</span></div><div class="quick"><b>Gamma</b><span>$30</span></div></section>
+        <div id="heavy"></div>
+        <script>
+          const heavy = document.getElementById('heavy');
+          for (let row = 0; row < 5; row++) {
+            const item = document.createElement('div');
+            item.className = 'huge-row';
+            for (let i = 0; i < 2400; i++) item.append(Object.assign(document.createElement('span'), { textContent: i === 0 ? 'Large layout row ' + row : '' }));
+            heavy.append(item);
+          }
+        </script>
+      </body></html>`);
+    }
     if (req.method === 'GET' && req.url.startsWith('/same-frame.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(`<!doctype html><html><head><title>Same Frame</title></head><body>

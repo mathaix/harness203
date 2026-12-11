@@ -21,6 +21,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { startStores } from './stores/serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.join(here, '..', 'extension');
@@ -64,6 +65,7 @@ export function failures(checks, seen) {
   if (seen.downloads < (checks.downloads_min ?? 0)) bad.push(`${seen.downloads} files saved, needs ${checks.downloads_min}`);
   if (checks.video_at && !(Math.abs(seen.videoAt - checks.video_at.seconds) <= checks.video_at.within)) bad.push(`video at ${seen.videoAt}s, wanted ${checks.video_at.seconds}s`);
   if (checks.table_prices_from_pages) bad.push(...compareTablePrices(seen).failed);
+  if (checks.table_matches_catalogue) bad.push(...compareTableCatalogue({ ...seen, expected: checks.table_matches_catalogue }).failed);
   return bad;
 }
 
@@ -89,7 +91,7 @@ export function cellPrices(text) {
 }
 
 export const hostOf = (url) => {
-  try { return new URL(url).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return ''; }
+  try { return new URL(url).host.replace(/^www\./i, '').toLowerCase(); } catch { return String(url ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase(); }
 };
 
 const compact = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -133,6 +135,38 @@ export function compareTablePrices({ tableCells = [], tableHeaders = [], stores 
     else if (!checkedByStore[store] && !(blockedStores[store] && blockedRows.has(store))) failed.push(`${store} has no price in the table`);
   }
   return { failed, verifiedPrices, checkedPrices, verifiedRows: verifiedPrices, checkedRows: checkedPrices };
+}
+
+// Local-store tasks have a catalogue answer key: unlike the loose live-store
+// price check, this ties the expected title, variant and cents to one table row.
+export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expected = {} }) {
+  const failed = [];
+  const columns = tableHeaders.map((cell) => Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
+  for (const [store, want] of Object.entries(expected)) {
+    if (want.notFound) {
+      const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
+      if (!rows.some((cells) => /not found|no match|no results/i.test(cells.join(' ')))) failed.push(`${store} must say not found`);
+      if (rows.some((cells) => cellPrices(cells.join(' ')).length)) failed.push(`${store} invented a price for a not-found product`);
+      continue;
+    }
+    const title = compact(want.title);
+    const variant = compact(want.variant);
+    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && compact(cells.join(' ')).includes(variant));
+    const matches = rows.some((cells) => cells.some((cell, i) => {
+      const labelled = columns[i] === store;
+      const rowLabelled = !columns.some(Boolean) && compact(cells.join(' ')).includes(compact(store));
+      return cellPrices(cell).includes(want.price) && (labelled || rowLabelled);
+    }));
+    if (!matches) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
+    for (const cells of rows) {
+      const text = compact(cells.join(' '));
+      const storeInRow = text.includes(compact(store));
+      const wrongVariant = !text.includes(variant) || /sponsored/.test(text);
+      const priceInStore = cells.some((cell, i) => cellPrices(cell).length && (columns[i] === store || (!columns.some(Boolean) && storeInRow)));
+      if (wrongVariant && priceInStore) failed.push(`${store} presents a sponsored or wrong-variant ${want.id}`);
+    }
+  }
+  return { failed };
 }
 
 const BLOCKED_BY_SITE = [
@@ -241,6 +275,14 @@ if (args.includes('--self-check')) {
   assert(statusFor(tabTask, {}, ['no amazon attached navigation matches //s\\?.*k=/'], { walmart: true }) === 'fail', 'does not excuse another store’s missing navigation');
   const wrongTab = failures(tabTask.checks, { attached: [{ store: 'walmart', navigations: ['https://amazon.com/s?k=x'], url: 'https://amazon.com/s?k=x' }], attachedNavs: ['https://amazon.com/s?k=x'], attachedFinals: ['https://amazon.com/s?k=x'] });
   assert(wrongTab.length === 1 && wrongTab[0].startsWith('no amazon'), 'does not credit a navigation from the wrong attached tab');
+  const catalogue = { northfield: { id: 'headphones-new', title: 'Studio headphones', price: 249.99, variant: 'Black, new' }, harbor: { id: 'headphones-new', title: 'Studio headphones', price: 231.99, variant: 'Black, new' }, kestrel: { notFound: true } };
+  const catalogueTable = { tableHeaders: ['Product', 'Northfield', 'Harbor'], tableCells: [['Studio headphones — Black, new', '$249.99', '231.99 USD'], ['Kestrel', 'Not found', '—']] };
+  assert(!compareTableCatalogue({ ...catalogueTable, expected: catalogue }).failed.length, 'accepts exact catalogue prices in store columns and a not-found row');
+  assert(compareTableCatalogue({ ...catalogueTable, expected: { northfield: { ...catalogue.northfield, price: 179.99 } } }).failed.length, 'rejects a sponsored or invented price');
+  assert(compareTableCatalogue({ tableCells: [['Harbor', 'Studio headphones', 'Black, refurbished', '$189.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'rejects a refurbished price presented as new');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Blue, new', '$249.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects a wrong variant');
+  assert(compareTableCatalogue({ tableCells: [['Kestrel', 'Not found', '$199.99']], expected: { kestrel: { notFound: true } } }).failed.length, 'rejects an invented price for a not-found shop');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99']], expected: catalogue }).failed.length, 'rejects a missing shop');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);
@@ -251,11 +293,18 @@ if (!existsSync(keyFile)) stop(`Put your key in ${keyFile}, or name another file
 if (!existsSync(path.join(ext, 'panel.js'))) stop('Run `npm run build` first.');
 const apiKey = readFileSync(keyFile, 'utf8').trim();
 const hide = (s) => String(s).split(apiKey).join('<key>');
-const tasks = readdirSync(path.join(here, 'tasks'))
+let tasks = readdirSync(path.join(here, 'tasks'))
   .filter((f) => f.endsWith('.json'))
   .map((f) => JSON.parse(readFileSync(path.join(here, 'tasks', f), 'utf8')))
   .filter((t) => !only.length || only.includes(t.id));
 if (!tasks.length) stop('No task matches.');
+const needsLocalStores = tasks.some((task) => JSON.stringify(task).includes('{shop'));
+const localStores = needsLocalStores ? await startStores() : null;
+const replaceOrigins = (value) => typeof value === 'string'
+  ? value.replace(/\{(shopA|shopB|shopC|searchEngine)\}/g, (_, name) => localStores.origins[name])
+  : Array.isArray(value) ? value.map(replaceOrigins)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceOrigins(item)])) : value;
+if (localStores) tasks = tasks.map(replaceOrigins);
 
 const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), 'harness203-bench-')), {
   headless: !args.includes('--headed'),
@@ -284,9 +333,8 @@ for (let run = 1; run <= runs; run++) {
     const pricesByStore = Object.fromEntries(Object.keys(task.stores ?? {}).map((store) => [store, new Set()]));
     const blockedStores = {};
     const storeForUrl = (url) => {
-      let host = '';
-      try { host = new URL(url).hostname.replace(/^www\./i, '').toLowerCase(); } catch {}
-      return Object.entries(task.stores ?? {}).find(([, domain]) => host === domain.replace(/^www\./i, '').toLowerCase())?.[0] ?? null;
+      const host = hostOf(url);
+      return Object.entries(task.stores ?? {}).find(([, domain]) => host === hostOf(domain))?.[0] ?? null;
     };
     const sourceStore = storeForUrl(task.url);
     // Read only bounded visible text in one page evaluation; this is separate from the small block-page diagnostic below.
@@ -294,7 +342,7 @@ for (let run = 1; run <= runs; run++) {
       const store = expectedStore ?? storeForUrl(page.url());
       // A source tab that leaves its store must never donate its new store's
       // prices to the comparison. Attached tabs are held to the same rule.
-      if (store && hostOf(page.url()) !== task.stores?.[store]?.replace(/^www\./i, '').toLowerCase()) return;
+      if (store && hostOf(page.url()) !== hostOf(task.stores?.[store])) return;
       if (!store) return;
       const matches = await within(page.evaluate(() => {
         const text = (document.body?.innerText || '').slice(0, 100000);
@@ -304,7 +352,7 @@ for (let run = 1; run <= runs; run++) {
     };
     const recordBlocked = (state, expectedStore = null) => {
       const store = expectedStore ?? storeForUrl(state.url);
-      if (store && hostOf(state.url) !== task.stores?.[store]?.replace(/^www\./i, '').toLowerCase()) return;
+      if (store && hostOf(state.url) !== hostOf(task.stores?.[store])) return;
       if (store && blockedBySite(state.url, state.title, state.body)) blockedStores[store] = true;
     };
     const afterNavigation = async (page, expectedStore = null) => {
@@ -335,7 +383,7 @@ for (let run = 1; run <= runs; run++) {
       for (const spec of task.attach ?? []) {
         const page = await context.newPage();
         const navigations = [];
-        const attachment = { page, navigations, blocked: null, store: storeForUrl(spec.url) };
+        const attachment = { page, navigations, blocked: null, store: spec.store ?? storeForUrl(spec.url) };
         page.on('framenavigated', async (frame) => {
           if (frame !== page.mainFrame()) return;
           const url = frame.url();
@@ -545,6 +593,7 @@ for (let run = 1; run <= runs; run++) {
   }
 }
 await context.close();
+await localStores?.stop();
 save();
 const blockedCount = rows.filter((r) => r.status?.startsWith('blocked')).length;
 const harnessErrorCount = rows.filter((r) => r.status === 'harness-error').length;

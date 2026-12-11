@@ -4,7 +4,7 @@ import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
-import { addNote, addToolCard, finishToolCard, renderAssistant } from './chat.js';
+import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
@@ -12,7 +12,7 @@ import { current, explain, state } from './state.js';
 import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, page, thenSettle } from './tab.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
-import { traceResult, traceStep } from './traces.js';
+import { tracePhase, traceResult, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
 export function getConn() {
@@ -104,7 +104,10 @@ export function refreshAgent(beforePrompt = false) {
 }
 
 export function onAgentEvent(ev) {
-  if (ev.type === 'message_start' && ev.message.role === 'assistant') state.bubble = null;
+  if (ev.type === 'message_start' && ev.message.role === 'assistant') {
+    state.bubble = null;
+    if (state.trace) tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+  }
   else if (ev.type === 'message_update' && ev.message.role === 'assistant') renderAssistant(ev.message);
   else if (ev.type === 'message_end' && ev.message.role === 'assistant') {
     renderAssistant(ev.message, true);
@@ -114,10 +117,16 @@ export function onAgentEvent(ev) {
     if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: failed ? ev.message.errorMessage || 'The model call failed.' : undefined });
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
-    if (state.trace) traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+    if (state.trace) {
+      const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+      tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
+    }
   } else if (ev.type === 'tool_execution_end') {
     finishToolCard(ev);
-    if (state.trace) traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary });
+    if (state.trace) {
+      traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary || (ev.isError ? stepFor(ev.toolName)[3] : undefined) });
+      tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+    }
   }
 }
 

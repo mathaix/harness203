@@ -7,13 +7,34 @@ import { keptList } from './store.js';
 
 // 50 traces, or 3 million characters together, to stay well inside extension storage.
 const kept = keptList('traces', 50, 3_000_000);
+const listeners = new Set();
+const phases = new WeakMap();
 const cut = (s, n) => {
   s = typeof s === 'string' ? s : JSON.stringify(s ?? null);
   return s.length > n ? s.slice(0, n) + `… (${s.length - n} more characters)` : s;
 };
 
+// Trace observers are display-only. A broken view must never interrupt the run it watches.
+const tell = (trace, event) => {
+  for (const listener of listeners) {
+    try {
+      listener(trace, event);
+    } catch {}
+  }
+};
+const keptListeners = new Set();
+export const subscribeKept = (listener) => (keptListeners.add(listener), () => keptListeners.delete(listener));
+const keptChanged = () => keptListeners.forEach((listener) => Promise.resolve(listener()).catch(() => {}));
+export const subscribeTraces = (listener) => (listeners.add(listener), () => listeners.delete(listener));
+export const tracePhase = (trace, phase) => {
+  if (!trace) return;
+  phases.set(trace, { at: since(trace), ...phase });
+  tell(trace, 'phase');
+};
+export const currentTracePhase = (trace) => phases.get(trace);
+
 export function beginTrace(fields) {
-  return {
+  const trace = {
     id: uid(),
     harness: chrome.runtime.getManifest().version,
     startedAt: new Date().toISOString(),
@@ -21,6 +42,9 @@ export function beginTrace(fields) {
     prompt: cut(fields.prompt ?? '', 4000),
     steps: [],
   };
+  phases.set(trace, { kind: 'model', label: 'Model is thinking', at: 0 });
+  tell(trace, 'begin');
+  return trace;
 }
 
 const since = (trace) => Date.now() - Date.parse(trace.startedAt);
@@ -33,6 +57,8 @@ export function traceStep(trace, step) {
   if ('say' in s) s.say = cut(s.say, 4000);
   if (s.error) s.error = cut(s.error, 2000);
   trace.steps.push(s);
+  tell(trace, 'step');
+  return s;
 }
 
 export function traceResult(trace, id, { ok, output, summary }) {
@@ -42,16 +68,19 @@ export function traceResult(trace, id, { ok, output, summary }) {
   s.ok = ok;
   s.output = cut(output, 4000);
   if (summary) s.summary = summary;
+  tell(trace, 'result');
 }
 
-// Close a trace and store it.
-export function endTrace(trace, error) {
+// Close a trace and, when recording is on, store it.
+export function endTrace(trace, error, save = true) {
   trace.ms = since(trace);
   if (error) trace.error = cut(String(error), 2000);
   const stops = trace.steps.map((s) => s.stop);
   trace.outcome = trace.error || stops.includes('error') ? 'error' : stops.includes('aborted') ? 'stopped' : 'ok';
-  trace.failedSteps = trace.steps.filter((s) => s.ok === false).length;
-  return kept.add(trace);
+  trace.failedSteps = trace.steps.filter((s) => s.ok === false || !!s.error || s.stop === 'error').length;
+  phases.delete(trace);
+  tell(trace, 'end');
+  return (save ? kept.add(trace) : Promise.resolve()).then((result) => (keptChanged(), result));
 }
 
 export const loadTraces = kept.load;
@@ -62,7 +91,7 @@ const feedback = keptList('feedback', 200, 300_000);
 export const addFeedback = (text, about) => feedback.add({ id: uid(), at: new Date().toISOString(), harness: chrome.runtime.getManifest().version, text: cut(String(text), 4000), ...about });
 const loadFeedback = feedback.load;
 
-export const clearTraces = () => Promise.all([kept.clear(), feedback.clear()]);
+export const clearTraces = () => Promise.all([kept.clear(), feedback.clear()]).then((result) => (keptChanged(), result));
 
 export async function exportTraces() {
   const traces = await loadTraces();

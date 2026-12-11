@@ -20,7 +20,7 @@ import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { delimited } from '../src/panel/tables.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
-import { duration, reusePercent, timeline } from '../src/panel/trace-view.js';
+import { actionsText, duration, hasPicture, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
 
 test('a simple trace divides model, tool and unaccounted time', () => {
   const view = timeline({
@@ -663,4 +663,63 @@ test('trace view: short moments in milliseconds, cache reuse from everything sen
   assert.equal(duration(1400), '1.4 s');
   assert.equal(reusePercent({ input: 1, cacheRead: 9000, cacheWrite: 999 }), 90);
   assert.equal(reusePercent({}), 0);
+});
+
+test('trace text is issue-ready and reports model output speed', () => {
+  const trace = {
+    id: 't1',
+    prompt: '<img src=x onerror=alert(1)> find the plums',
+    page: { url: 'https://shop.example/search?q=plums' },
+    model: { model: 'helpful-model' },
+    ms: 14_000,
+    outcome: 'ok',
+    failedSteps: 1,
+    steps: [
+      { at: 13_300, say: 'I will try it.', usage: { input: 20, output: 944 } },
+      { at: 13_300, tool: 'type', summary: 'Typed “plums” into the search field', ms: 700, ok: false, output: 'The field disappeared.' },
+    ],
+  };
+  assert.equal(modelSpeed(timeline(trace).totals), 71);
+  assert.equal(modelSpeed({ model: 499, output: 100 }), null);
+  const text = traceText(trace);
+  assert.equal(text.split('\n')[0], trace.prompt);
+  assert.match(text, /Page: shop\.example/);
+  assert.match(text, /FAILED: Typed “plums” into the search field: The field disappeared\./);
+  assert.match(text, /Model 13\.3 s · 71 tokens\/s/);
+  const clippedPrompt = traceText({ ...trace, prompt: 'x'.repeat(300) }).split('\n')[0];
+  assert.equal(clippedPrompt.length, 200);
+  assert.ok(clippedPrompt.endsWith('…'));
+});
+
+test('trace filters match failed, slow and approval runs', () => {
+  const failed = { outcome: 'ok', ms: 100, steps: [{ tool: 'click', ok: false }] };
+  const slow = { outcome: 'ok', ms: 20_001, steps: [] };
+  const asked = { outcome: 'ok', ms: 100, steps: [{ approval: 'Allow it?', allowed: true }] };
+  assert.equal(traceMatchesFilter(failed, 'failed'), true);
+  assert.equal(traceMatchesFilter(slow, 'slow'), true);
+  assert.equal(traceMatchesFilter({ ...slow, ms: 20_000 }, 'slow'), false);
+  assert.equal(traceMatchesFilter(asked, 'asked'), true);
+  assert.equal(traceMatchesFilter(asked, 'failed'), false);
+  assert.equal(traceMatchesFilter(asked, 'all'), true);
+});
+
+test('the headline says in one sentence where the time went, and a failure comes first', () => {
+  const say = (at, usage = {}) => ({ at, say: 'Thinking.', usage });
+  assert.equal(headline({ ms: 700, outcome: 'ok', steps: [say(700)] }), 'Finished in 700 ms');
+  assert.equal(headline({ ms: 13_700, outcome: 'ok', steps: [say(7_000), { at: 7_000, tool: 'click', ms: 6_700, summary: 'Clicked it', ok: true }] }), 'Mostly one slow step: Clicked it (6.7 s of 13.7 s)');
+  assert.equal(headline({ ms: 10_000, outcome: 'ok', steps: [say(8_000), { at: 8_000, tool: 'read', ms: 300, ok: true }, say(10_000)] }), 'Almost all of this was the model thinking (9.7 of 10.0 s)');
+  assert.equal(headline({ ms: 10_000, outcome: 'ok', steps: [say(7_000)] }), 'Mostly the model thinking (7.0 of 10.0 s)');
+  assert.equal(headline({ ms: 7_000, outcome: 'ok', steps: [{ at: 1_000, tool: 'click', ms: 5_000, ok: true }, { at: 4_500, asked: 1_000, approval: 'Allow it?', allowed: true }, say(7_000)] }), 'About half of this was waiting for you (3.5 of 7.0 s)');
+  assert.equal(headline({ ms: 9_000, outcome: 'ok', failedSteps: 1, steps: [say(1_000), { at: 1_000, tool: 'wait', ms: 8_000, ok: false, summary: 'Stopped waiting: it did not show up' }] }), 'One step failed: Stopped waiting: it did not show up');
+  assert.equal(headline({ ms: 9_000, outcome: 'stopped', steps: [say(9_000)] }), 'Stopped after 9.0 s');
+  assert.equal(headline({ ms: 5_000, outcome: 'error', error: 'No network', steps: [] }), 'The run failed: No network');
+});
+
+test('only tool actions are counted, and an empty run has no picture', () => {
+  const trace = { steps: [{ at: 1, say: 'x' }, { at: 2, tool: 'a' }, { at: 3, approval: 'q', allowed: true }, { at: 4, tool: 'b' }] };
+  assert.equal(actionsText(trace), '2 actions');
+  assert.equal(actionsText({ steps: [{ tool: 'a' }] }), '1 action');
+  assert.equal(actionsText({ steps: [{ at: 1, say: 'x' }] }), '');
+  assert.equal(hasPicture({ steps: [] }), false);
+  assert.equal(hasPicture(trace), true);
 });

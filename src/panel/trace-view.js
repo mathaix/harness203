@@ -1,6 +1,6 @@
 // The readable view of one trace, including its non-overlapping timing picture.
-import { download, h, plural } from './dom.js';
-import { exportTrace } from './traces.js';
+import { download, h, icon, plural } from './dom.js';
+import { currentTracePhase, exportTrace } from './traces.js';
 
 const number = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0);
 const reply = (step) => 'say' in step || 'stop' in step || 'usage' in step;
@@ -8,6 +8,7 @@ const words = (value, fallback, n = 72) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim() || fallback;
   return text.length > n ? text.slice(0, n - 1) + '…' : text;
 };
+const failedStep = (step) => step?.ok === false || !!step?.error || step?.stop === 'error';
 
 // Convert overlapping events into one complete, non-overlapping account of the run.
 export function timeline(trace) {
@@ -38,7 +39,7 @@ export function timeline(trace) {
     const tool = tools.filter((item) => item.from <= answered && item.to >= answered).sort((a, b) => b.from - a.from)[0];
     if (!tool) return;
     const from = Math.max(tool.from, Math.min(answered, step.asked == null ? tool.from : number(step.asked)));
-    if (answered > from) intervals.push({ kind: 'wait', from, to: answered, step: index, label: words(step.approval, 'Approval') + (step.allowed ? ' — Allowed' : ' — Declined'), failed: false });
+    if (answered > from) intervals.push({ kind: 'wait', from, to: answered, step: index, label: words(step.approval, 'Waiting for you'), failed: false });
   });
 
   const clipped = intervals
@@ -74,26 +75,176 @@ const seconds = (ms) => `${(number(ms) / 1000).toFixed(1)} s`;
 export const duration = (ms) => (number(ms) < 1000 ? `${Math.round(number(ms))} ms` : seconds(ms));
 // Share of what the model was sent that came from the cache.
 export const reusePercent = ({ input = 0, cacheRead = 0, cacheWrite = 0 }) => (input + cacheRead + cacheWrite ? Math.round((cacheRead / (input + cacheRead + cacheWrite)) * 100) : 0);
+export const modelSpeed = ({ model = 0, output = 0 } = {}) => (number(model) >= 500 && number(output) ? Math.round(number(output) / (number(model) / 1000)) : null);
 const count = (n) => number(n).toLocaleString();
 const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const outcome = (trace) => (trace.outcome === 'ok' ? (trace.failedSteps ? `finished, ${plural(trace.failedSteps, 'step')} failed` : 'finished') : trace.outcome === 'stopped' ? 'stopped' : 'failed');
+const failedCount = (trace) => (trace.steps ?? []).filter(failedStep).length;
+// What the person saw happen: tool actions only. Model calls and questions are counted in the totals.
+export const actionCount = (trace) => (trace?.steps ?? []).filter((step) => step?.tool).length;
+export const actionsText = (trace) => (actionCount(trace) ? plural(actionCount(trace), 'action') : '');
+// A run with no steps has no picture to draw.
+export const hasPicture = (trace) => (trace?.steps ?? []).length > 0;
+
+// One plain sentence about where the run's time went. A failure always comes first.
+export function headline(trace) {
+  const steps = trace?.steps ?? [];
+  const total = number(trace?.ms);
+  const failures = steps.filter(failedStep);
+  if (failures.length) {
+    const first = failures[0];
+    const why = words(first.summary || first.error || first.output || first.tool, 'it did not work', 80);
+    return failures.length === 1 ? `One step failed: ${why}` : `${failures.length} steps failed, the first was: ${why}`;
+  }
+  if (trace?.outcome === 'error') return `The run failed${trace.error ? `: ${words(trace.error, '', 80)}` : ''}`;
+  if (trace?.outcome === 'stopped') return `Stopped after ${duration(total)}`;
+  if (total < 2000) return `Finished in ${duration(total)}`;
+  const picture = timeline(trace);
+  const perStep = new Map();
+  for (const segment of picture.segments) if (segment.kind === 'tool' && segment.step != null) perStep.set(segment.step, (perStep.get(segment.step) ?? 0) + segment.to - segment.from);
+  const [slowest, took] = [...perStep.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (took > total * 0.4) return `Mostly one slow step: ${words(steps[slowest].summary, steps[slowest].tool, 60)} (${seconds(took)} of ${seconds(total)})`;
+  const [kind, ms] = [['model', 'the model thinking'], ['tool', 'tools working'], ['wait', 'waiting for you']].map(([k, name]) => [name, picture.totals[k]]).sort((a, b) => b[1] - a[1])[0];
+  const share = ms / total;
+  const figures = `(${(ms / 1000).toFixed(1)} of ${seconds(total)})`;
+  if (share >= 0.9) return `Almost all of this was ${kind} ${figures}`;
+  if (share >= 0.6) return `Mostly ${kind} ${figures}`;
+  if (share >= 0.4) return `About half of this was ${kind} ${figures}`;
+  return `Took ${seconds(total)}, spread across the model, tools and waiting`;
+}
+
+export function traceMatchesFilter(trace, filter) {
+  if (filter === 'failed') return trace?.outcome !== 'ok' || failedCount(trace) > 0;
+  if (filter === 'slow') return number(trace?.ms) > 20_000;
+  if (filter === 'asked') return (trace?.steps ?? []).some((step) => !!step?.approval);
+  return true;
+}
+
+function totalsText(trace, picture = timeline(trace)) {
+  const sent = picture.totals.input + picture.totals.cacheRead + picture.totals.cacheWrite;
+  const speed = modelSpeed(picture.totals);
+  return `Model ${seconds(picture.totals.model)}${speed ? ` · ${speed} tokens/s` : ''} · Tools ${seconds(picture.totals.tool)} · Waiting for you ${seconds(picture.totals.wait)}${picture.totals.other >= 50 ? ` · Other ${seconds(picture.totals.other)}` : ''} · ${plural(picture.totals.modelCalls, 'model call')} · ${count(sent)} tokens in (${reusePercent(picture.totals)}% reused), ${count(picture.totals.output)} out`;
+}
+
+function stepTiming(step, index, picture) {
+  const own = picture.segments.filter((segment) => segment.step === index);
+  if (step.tool) return { from: number(step.at), elapsed: number(step.ms) };
+  if (step.approval) return { from: number(step.asked ?? step.at), elapsed: number(step.at) - number(step.asked ?? step.at) };
+  return { from: own.length ? Math.min(...own.map((segment) => segment.from)) : number(step.at), elapsed: own.reduce((sum, segment) => sum + segment.to - segment.from, 0) };
+}
+
+function stepLabel(step) {
+  if (step.tool) return words(step.summary, step.tool, 300);
+  if (reply(step ?? {})) return words(step.say, 'Decided what to do next', 60);
+  return `${words(step.approval, 'Approval', 260)}: ${step.allowed ? 'Allowed' : 'Declined'}`;
+}
+
+const plainHost = (url) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url || 'No page';
+  }
+};
+
+// A compact issue-ready rendering. It contains no more trace data than Copy JSON.
+export function traceText(trace) {
+  const picture = timeline(trace);
+  const lines = [
+    words(trace?.prompt, '(selection only)', 200),
+    `Page: ${plainHost(trace?.page?.url)}`,
+    `Model: ${trace?.model?.model ?? 'No model'}`,
+    `Total time: ${duration(trace?.ms)}`,
+    `Outcome: ${outcome(trace)}`,
+  ];
+  (trace?.steps ?? []).forEach((step, index) => {
+    const { from, elapsed } = stepTiming(step, index, picture);
+    const failure = failedStep(step);
+    const failureText = failure ? words(step.error || step.output, '', 300) : '';
+    const label = `${failure ? 'FAILED: ' : ''}${stepLabel(step)}${failureText ? `: ${failureText}` : ''}`;
+    lines.push(`${duration(elapsed).padStart(7)}  +${duration(from).padStart(7)}  ${label}`);
+  });
+  lines.push(`Totals: ${totalsText(trace, picture)}`);
+  return lines.join('\n');
+}
+
+function livePicture(trace) {
+  const ms = Math.max(1, Date.now() - Date.parse(trace.startedAt));
+  const picture = timeline({ ...trace, ms });
+  const phase = currentTracePhase(trace);
+  if (!phase || phase.at >= ms) return { ...picture, ms };
+  const before = [];
+  for (const segment of picture.segments) {
+    if (segment.from >= phase.at) continue;
+    before.push(segment.to > phase.at ? { ...segment, to: phase.at } : segment);
+  }
+  before.push({ kind: phase.kind, from: phase.at, to: ms, step: phase.step ?? null, label: phase.label, failed: false, live: true });
+  return { ...picture, segments: before, ms };
+}
+
+// The six-pixel visual signature shared by live runs, chat replies and Settings.
+export function runStrip(trace, { live = false, compact = false, caption = null, onActivate = null } = {}) {
+  const root = h(compact ? 'span' : 'div', { class: `run-strip${live ? ' live' : ''}${compact ? ' compact' : ''}`, ...(compact ? { 'aria-hidden': 'true' } : { role: 'group' }) });
+  let signature = '';
+  let nodes = [];
+  const restoreCaption = () => root.onrestorecaption?.();
+  const inspect = (node) => {
+    if (caption) caption.textContent = node.traceDescription;
+  };
+  root.update = (structure = true) => {
+    const picture = live ? livePicture(trace) : { ...timeline(trace), ms: number(trace.ms) };
+    const nextSignature = picture.segments.map((segment) => [segment.kind, segment.step, segment.failed, segment.label, segment.live].join(':')).join('|');
+    if (structure && signature !== nextSignature) {
+      signature = nextSignature;
+      nodes = picture.segments.map((segment) => {
+        const interactive = !compact && segment.step != null;
+        const node = h(interactive ? 'button' : 'span', {
+          ...(interactive ? { type: 'button' } : {}),
+          ...(!interactive && !compact ? { tabindex: '0' } : {}),
+          class: `trace-segment run-segment ${segment.kind}${segment.failed ? ' hatched' : ''}${segment.live ? ' live-current' : ''}`,
+          ...(interactive ? { onclick: () => onActivate?.(segment.step) } : {}),
+        });
+        if (!compact) {
+          node.addEventListener('pointerenter', () => inspect(node));
+          node.addEventListener('pointerleave', restoreCaption);
+          node.addEventListener('focus', () => inspect(node));
+          node.addEventListener('blur', restoreCaption);
+        }
+        return node;
+      });
+      root.replaceChildren(...nodes);
+    }
+    picture.segments.forEach((segment, index) => {
+      const length = segment.to - segment.from;
+      const description = `${segment.label} · ${duration(length)}${segment.failed ? ' · Failed' : ''}`;
+      const node = nodes[index];
+      if (!node) return;
+      // Weights, not percentages: the segments always add up to the whole bar, even while it grows.
+      node.style.flexGrow = String(Math.max(length, 1));
+      node.traceDescription = description;
+      if (!compact) node.setAttribute('aria-label', `${segment.kind} segment, ${duration(length)}${segment.failed ? ', failed' : ''}`);
+    });
+    if (!compact) root.setAttribute('aria-label', `Run timeline, ${duration(picture.ms)}`);
+    return picture;
+  };
+  root.update(true);
+  return root;
+}
 
 function detail(label, text) {
   if (text == null || text === '') return null;
   return h('div', { class: 'trace-detail' }, h('div', { class: 'label', text: label }), h('pre', { text: String(text) }));
 }
 
-function stepView(step, index, segments, id) {
-  const own = segments.filter((segment) => segment.step === index);
-  const from = step.tool || !own.length ? number(step.at) : Math.min(...own.map((segment) => segment.from));
-  const elapsed = step.tool ? number(step.ms) : own.reduce((sum, segment) => sum + segment.to - segment.from, 0);
-  const isReply = reply(step);
-  const failed = step.ok === false || !!step.error || step.stop === 'error';
-  const label = step.tool ? words(step.summary, step.tool, 110) : isReply ? words(step.say, 'Model reply', 110) : `${words(step.approval, 'Approval', 90)} — ${step.allowed ? 'Allowed' : 'Declined'}`;
-  const usage = isReply && step.usage ? ` · ${count(step.usage.input)} in · ${count(step.usage.output)} out` : '';
+function stepView(step, index, picture, id) {
+  const { from, elapsed } = stepTiming(step, index, picture);
+  const isReply = reply(step ?? {});
+  const failed = failedStep(step);
+  const usage = isReply && step.usage ? `${count(step.usage.input)} in · ${count(step.usage.output)} out` : '';
   return h(
     'details',
     { class: `trace-step${failed ? ' failed' : ''}`, id: `${id}-step-${index}` },
-    h('summary', {}, h('span', { class: 'step-time', text: `${duration(from)} · ${duration(elapsed)}` }), h('span', { class: 'step-label', text: `${failed ? 'Failed — ' : ''}${label}${usage}` })),
+    h('summary', {}, h('span', { class: 'step-time', text: `${duration(from)} · ${duration(elapsed)}` }), h('span', { class: 'step-label' }, `${failed ? 'Failed: ' : ''}${stepLabel(step)}`, usage ? h('span', { class: 'step-usage', text: usage }) : null)),
     h(
       'div',
       { class: 'step-details' },
@@ -107,18 +258,17 @@ function stepView(step, index, segments, id) {
   );
 }
 
-export function traceView(trace) {
+let viewSequence = 0;
+
+export function traceBody(trace, { onClose = null } = {}) {
   const picture = timeline(trace);
-  const id = `trace-${String(trace.id).replace(/[^a-z0-9_-]/gi, '-')}`;
-  const stepViews = (trace.steps ?? []).map((step, index) => stepView(step, index, picture.segments, id));
-  // Input tokens are reported apart from the ones read from or written to the cache; together they are what the model was sent.
+  const id = `trace-${String(trace.id).replace(/[^a-z0-9_-]/gi, '-')}-${++viewSequence}`;
+  const stepViews = (trace.steps ?? []).map((step, index) => stepView(step, index, picture, id));
   const sent = picture.totals.input + picture.totals.cacheRead + picture.totals.cacheWrite;
-  const reuse = reusePercent(picture.totals);
-  const timed = `Model ${seconds(picture.totals.model)} · Tools ${seconds(picture.totals.tool)} · Waiting for you ${seconds(picture.totals.wait)}${picture.totals.other >= 50 ? ` · Other ${seconds(picture.totals.other)}` : ''} · ${plural(picture.totals.modelCalls, 'model call')} · ${count(sent)} tokens in (${reuse}% reused), ${count(picture.totals.output)} out`;
-  // A run with nothing recorded has no split to show.
-  const legend = picture.totals.modelCalls || (trace.steps ?? []).length ? timed : `${seconds(trace.ms)} · no steps were recorded`;
+  const speed = modelSpeed(picture.totals);
   const empty = !picture.totals.modelCalls && !(trace.steps ?? []).length;
-  const key = (kind, text) => h('span', { class: 'swatch' }, h('i', { class: `trace-segment ${kind}`, 'aria-hidden': 'true' }), text);
+  const legend = empty ? `${seconds(trace.ms)} · no steps were recorded` : totalsText(trace, picture);
+  const key = (kind, text, failed = false) => h('span', { class: 'swatch' }, h('i', { class: `trace-segment run-segment ${kind}${failed ? ' hatched' : ''}`, 'aria-hidden': 'true' }), text);
   const legendView = h(
     'div',
     { class: 'trace-legend' },
@@ -127,62 +277,63 @@ export function traceView(trace) {
       : h(
           'div',
           { class: 'swatches' },
-          key('model', `Model ${seconds(picture.totals.model)}`),
+          key('model', `Model ${seconds(picture.totals.model)}${speed ? ` · ${speed} tokens/s` : ''}`),
           key('tool', `Tools ${seconds(picture.totals.tool)}`),
           key('wait', `Waiting for you ${seconds(picture.totals.wait)}`),
           picture.totals.other >= 50 ? key('other', `Other ${seconds(picture.totals.other)}`) : null,
-          picture.segments.some((segment) => segment.failed) ? key('tool failed', 'Failed') : null,
+          picture.segments.some((segment) => segment.failed) ? key('tool', 'Failed', true) : null,
         ),
-    empty ? null : h('div', { text: `${plural(picture.totals.modelCalls, 'model call')} · ${count(sent)} tokens in (${reuse}% reused), ${count(picture.totals.output)} out` }),
+    empty ? null : h('div', { text: `${plural(picture.totals.modelCalls, 'model call')} · ${count(sent)} tokens in (${reusePercent(picture.totals)}% reused), ${count(picture.totals.output)} out` }),
   );
-  const bars = picture.segments.map((segment) => {
-    const length = segment.to - segment.from;
-    const description = `${segment.label} · ${duration(length)}${segment.failed ? ' · Failed' : ''}`;
-    return h(segment.step == null ? 'span' : 'button', {
-      ...(segment.step == null ? { tabindex: '0' } : { type: 'button' }),
-      class: `trace-segment ${segment.kind}${segment.failed ? ' failed' : ''}`,
-      style: `flex-basis:${trace.ms ? (length / trace.ms) * 100 : 100}%`,
-      title: description,
-      'aria-label': description,
-      onclick: () => {
-        const target = stepViews[segment.step];
-        if (!target) return;
-        target.open = true;
-        target.scrollIntoView({ block: 'nearest' });
-      },
-    });
-  });
-  const copy = h('button', {
-    type: 'button',
-    class: 'ghost trace-copy',
-    text: 'Copy',
-    onclick: async () => {
-      try {
-        await navigator.clipboard.writeText(await exportTrace(trace));
-        copy.textContent = 'Copied';
-      } catch {
-        copy.textContent = 'Copy failed';
-      } finally {
-        setTimeout(() => (copy.textContent = 'Copy'), 1500);
-      }
+  const caption = h('div', { class: 'trace-caption', text: 'Point to a segment to see its time.', 'aria-live': 'polite' });
+  const strip = runStrip(trace, {
+    caption,
+    onActivate: (index) => {
+      const target = stepViews[index];
+      if (!target) return;
+      target.open = true;
+      target.scrollIntoView({ block: 'nearest' });
     },
   });
+  strip.onrestorecaption = () => (caption.textContent = 'Point to a segment to see its time.');
+  const flashCopy = (button, label, text) => async () => {
+    try {
+      await navigator.clipboard.writeText(await text());
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Copy failed';
+    } finally {
+      setTimeout(() => (button.textContent = label), 1500);
+    }
+  };
+  const copyJson = h('button', { type: 'button', class: 'ghost trace-copy', text: 'Copy JSON' });
+  copyJson.addEventListener('click', flashCopy(copyJson, 'Copy JSON', () => exportTrace(trace)));
+  const copyText = h('button', { type: 'button', class: 'ghost trace-copy-text', text: 'Copy as text' });
+  copyText.addEventListener('click', flashCopy(copyText, 'Copy as text', () => traceText(trace)));
   const save = h('button', { type: 'button', class: 'ghost', text: 'Download', onclick: async () => download(`harness203-trace-${trace.id}.json`, await exportTrace(trace), 'application/json') });
-  const steps = (trace.steps ?? []).filter((step) => step?.tool).length; // the row counts tool steps, as it always has
-  const result = trace.outcome === 'ok' ? (trace.failedSteps ? `finished, ${plural(trace.failedSteps, 'step')} failed` : 'finished') : trace.outcome === 'stopped' ? 'stopped' : 'failed';
+  const close = onClose ? h('button', { type: 'button', class: 'ghost trace-close', 'aria-label': 'Close', title: 'Close', onclick: onClose }, icon('x', 'small')) : null;
+  return h(
+    'div',
+    { class: 'trace-body' },
+    h('div', { class: `trace-headline${failedCount(trace) || trace.outcome === 'error' ? ' bad' : ''}`, text: headline(trace) }),
+    hasPicture(trace) ? strip : null,
+    hasPicture(trace) ? caption : null,
+    legendView,
+    h('div', { class: 'trace-actions' }, copyJson, copyText, save, close),
+    h('div', { class: 'trace-facts' }, h('div', {}, h('b', { text: 'Asked: ' }), h('span', { text: trace.prompt || '(selection only)' })), h('div', {}, h('b', { text: 'Page: ' }), h('span', { text: [trace.page?.title, trace.page?.url].filter(Boolean).join(' · ') || 'No page' })), h('div', {}, h('b', { text: 'Model: ' }), h('span', { text: trace.model?.model ?? 'No model' })), h('div', {}, h('b', { text: 'When: ' }), h('span', { text: when(trace.startedAt) })), h('div', {}, h('b', { text: 'Outcome: ' }), h('span', { text: outcome(trace) }))),
+    trace.error ? h('div', { class: 'trace-error', text: `Error: ${trace.error}` }) : null,
+    h('div', { class: 'trace-steps' }, ...(stepViews.length ? stepViews : [h('p', { class: 'hint', text: 'No steps were recorded.' })])),
+  );
+}
+
+export function traceView(trace) {
+  // Each fact stays on one line, so a narrow panel breaks between facts and never inside "14 steps".
+  const facts = [when(trace.startedAt), trace.model?.model ?? 'no model', seconds(trace.ms), actionsText(trace), outcome(trace)].filter(Boolean);
+  const summaryText = facts.flatMap((fact, i) => [i ? ' · ' : '', h('span', { class: fact === trace.model?.model ? '' : 'nowrap', text: fact })]);
   return h(
     'details',
     { class: `row trace ${trace.outcome === 'ok' && !trace.failedSteps ? 'ok' : 'bad'}` },
-    h('summary', {}, h('div', { class: 'main' }, h('div', { class: 'title', text: trace.prompt || '(selection only)' }), h('div', { class: 'sub', text: `${when(trace.startedAt)} · ${trace.model?.model ?? 'no model'} · ${plural(steps, 'step')} · ${seconds(trace.ms)} · ${result}` }))),
-    h(
-      'div',
-      { class: 'trace-body' },
-      h('div', { class: 'trace-timeline', role: 'group', 'aria-label': `Run timeline. ${legend}` }, ...bars),
-      legendView,
-      h('div', { class: 'trace-actions' }, copy, save),
-      h('div', { class: 'trace-facts' }, h('div', {}, h('b', { text: 'Asked: ' }), h('span', { text: trace.prompt || '(selection only)' })), h('div', {}, h('b', { text: 'Page: ' }), h('span', { text: [trace.page?.title, trace.page?.url].filter(Boolean).join(' — ') || 'No page' })), h('div', {}, h('b', { text: 'Model: ' }), h('span', { text: trace.model?.model ?? 'No model' })), h('div', {}, h('b', { text: 'When: ' }), h('span', { text: when(trace.startedAt) })), h('div', {}, h('b', { text: 'Outcome: ' }), h('span', { text: result }))),
-      trace.error ? h('div', { class: 'trace-error', text: `Error: ${trace.error}` }) : null,
-      h('div', { class: 'trace-steps' }, ...(stepViews.length ? stepViews : [h('p', { class: 'hint', text: 'No steps were recorded.' })])),
-    ),
+    h('summary', {}, h('div', { class: 'main' }, h('div', { class: 'title', text: trace.prompt || '(selection only)' }), h('div', { class: 'sub trace-row-sub' }, hasPicture(trace) ? runStrip(trace, { compact: true }) : null, h('span', {}, ...summaryText)))),
+    traceBody(trace),
   );
 }

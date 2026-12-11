@@ -13,6 +13,7 @@ export function historyEntry(trace, crash) {
   const error = crash || trace.steps.find((s) => s.error)?.error || '';
   return {
     id: trace.id,
+    traceId: trace.id,
     at: trace.startedAt,
     url: trace.page?.url ?? '',
     title: trace.page?.title ?? '',

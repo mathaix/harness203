@@ -11,7 +11,7 @@ import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { applyTheme } from './theme.js';
 import { clearTraces, exportTraces, loadTraces } from './traces.js';
-import { traceView } from './trace-view.js';
+import { traceMatchesFilter, traceView } from './trace-view.js';
 import { hostOf, siteOf } from './urls.js';
 import { inView, onView } from './views.js';
 
@@ -30,16 +30,37 @@ export async function renderMemory() {
   $('memory-list').replaceChildren(...(rows.length ? rows : [h('p', { class: 'hint empty-hint', text: 'No saved notes yet.' })]));
 }
 
+let traceFilter = 'all';
+let traceAll = false; // the list shows the five newest until asked, as before
+
 export async function renderTraces() {
   const traces = await loadTraces();
   $('traces-count').textContent = traces.length ? String(traces.length) : 'none';
   $('traces-download').disabled = $('traces-clear').disabled = !traces.length;
-  $('traces-list').replaceChildren(
-    ...traces
-      .slice(-5)
-      .toReversed()
-      .map(traceView),
+  const filters = [
+    ['all', 'All'],
+    ['failed', 'Failed'],
+    ['slow', 'Slow'],
+    ['asked', 'Asked you'],
+  ];
+  $('traces-filters').replaceChildren(
+    ...filters.map(([value, label]) =>
+      h('button', {
+        type: 'button',
+        text: `${label} ${traces.filter((trace) => traceMatchesFilter(trace, value)).length}`,
+        'aria-pressed': String(traceFilter === value),
+        onclick: () => {
+          traceFilter = value;
+          traceAll = false;
+          renderTraces();
+        },
+      }),
+    ),
   );
+  const matches = traces.filter((trace) => traceMatchesFilter(trace, traceFilter));
+  const shown = (traceAll ? matches : matches.slice(-5)).toReversed();
+  const more = matches.length > shown.length ? h('button', { type: 'button', class: 'ghost trace-more', text: `Show all ${matches.length}`, onclick: () => ((traceAll = true), renderTraces()) }) : null;
+  $('traces-list').replaceChildren(...(shown.length ? shown.map(traceView) : [h('p', { class: 'hint trace-empty', text: 'No runs match.' })]), ...(more ? [more] : []));
 }
 
 export async function connectServers() {

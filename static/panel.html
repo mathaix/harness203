@@ -404,8 +404,9 @@
       </details>
       <details class="group" id="traces-group">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-trace" /></svg>Traces<span class="count" id="traces-count"></span></summary>
-        <p class="hint">A trace is the record of one run: what you asked, each step the model took, what came back, errors and timing. Open one to see its steps and where the time went, then copy or download just that trace. Feedback you give with <b>/feedback</b> is kept with it. The last 50 are kept on this device and go nowhere unless you copy or download them. They contain text from the pages you worked on, so read one before you share it.</p>
+        <p class="hint">A trace is the record of one run. Open one here, or press the timing strip beside Copy under a reply; the <b>/feedback</b> you give is kept with it. The last 50 are kept on this device and go nowhere unless you copy or download them. They contain text from the pages you worked on, so read one before you share it.</p>
         <label class="switch"><input type="checkbox" id="traces-on" /><span><b>Record each run</b></span></label>
+        <div id="traces-filters" class="trace-filters" role="group" aria-label="Filter runs"></div>
         <div id="traces-list"></div>
         <div class="actions"><button id="traces-download" type="button" class="primary">Download all</button><button id="traces-clear" type="button" class="ghost danger">Clear</button></div>
       </details>

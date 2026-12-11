@@ -12,7 +12,7 @@ import { clip, h, icon } from './dom.js';
 import { allowServer, allowSkill, free, trustSite } from './grants.js';
 import { state } from './state.js';
 import { currentTab, frameInfo, page, resolveFrameTarget } from './tab.js';
-import { traceStep } from './traces.js';
+import { currentTracePhase, tracePhase, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
 // Why a click or typing is asked about even where asking is switched off.
@@ -80,6 +80,7 @@ export async function approve(request) {
   if (pointed) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
 
   let asked;
+  let working = 'Working on it';
 
   return new Promise((resolve, reject) => {
     // A routine's card also collects what the run needs: a value for each blank, and whether to open the page it starts on.
@@ -98,7 +99,10 @@ export async function approve(request) {
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
       if (pointed) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
-      if (state.trace) traceStep(state.trace, { approval: ask, asked, allowed: ok, ...(ok ? { choice } : {}) });
+      if (state.trace) {
+        traceStep(state.trace, { approval: ask, asked, allowed: ok, ...(ok ? { choice } : {}) });
+        tracePhase(state.trace, { kind: 'tool', label: working });
+      }
       if (!ok) return reject(new Error('The user declined this action.'));
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
     };
@@ -171,6 +175,11 @@ export async function approve(request) {
     );
     // This timestamp is taken after the card is in the document, so it measures only time the person could actually spend answering it.
     asked = state.trace ? Date.now() - Date.parse(state.trace.startedAt) : undefined;
+    // The live caption names the thing once the answer is in: "Clicking “Load slowly”".
+    const quoted = ask.match(/“[^”]{1,40}”/)?.[0];
+    const was = currentTracePhase(state.trace)?.label;
+    working = was ? `${was}${quoted ? ` ${quoted}` : ''}` : 'Working on it';
+    if (state.trace) tracePhase(state.trace, { kind: 'wait', label: 'Waiting for you', at: asked });
     document.addEventListener('keydown', onEsc);
     for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), settle(true)));
     if (blanks[0]) {

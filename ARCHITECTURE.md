@@ -453,10 +453,15 @@ Long values are cut (arguments at 2,000 characters, outputs and messages at
 tokens are never written to a trace. Settings opens one trace in place, with
 its prompt, page, model, outcome, error, steps and a timing bar. The bar shows
 non-overlapping model, tool, approval-wait and otherwise unaccounted time;
-parallel tool calls count only once. One trace can be copied or downloaded by
-itself (with feedback tied to its id), or all traces and feedback can be
-downloaded as a bundle. Traces leave the device only when the user copies or
-downloads them from settings.
+parallel tool calls count only once. While a run is active, the same timing
+bar appears in chat and observes trace changes without changing the agent
+loop. A recorded reply keeps the trace id in its local chat controls, so its
+finished trace can be opened directly below the reply. Settings uses the same
+trace body and can filter recent runs by failure, duration or whether the user
+was asked. One trace can be copied as JSON, copied as a short readable report,
+or downloaded by itself (with feedback tied to its id); all traces and
+feedback can also be downloaded as a bundle. Traces leave the device only
+when the user copies or downloads them.
 
 ## Destinations
 

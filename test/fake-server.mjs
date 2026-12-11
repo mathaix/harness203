@@ -286,6 +286,10 @@ export function startFakeServer() {
       if (step === 0) return call('click', { target: '#clear-btn' });
       return { text: 'Done: real click.' };
     }
+    if (user.includes('approval-focus-key')) {
+      if (step === 0) return call('press_key', { key: 'Enter' });
+      return { text: `Done: approval-focus-key -> ${lastResult}` };
+    }
     if (user.includes('approval-binding')) {
       if (step === 0) return call('click', { target: user.includes('approval-binding-late') ? '#late-approval-button' : '#approval-button' });
       return { text: `Done: approval-binding -> ${lastResult}` };
@@ -445,6 +449,8 @@ export function startFakeServer() {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(`<!doctype html><html><head><title>Approval binding</title></head><body>
         <button id="approval-button" onclick="window.__approvalClicks = (window.__approvalClicks || 0) + 1">Continue</button>
+        <input id="focus-search" aria-label="Search" onkeydown="if (event.key === 'Enter') window.__searchEnters = (window.__searchEnters || 0) + 1">
+        <button id="focus-buy" onkeydown="if (event.key === 'Enter') window.__buyEnters = (window.__buyEnters || 0) + 1">Buy now</button>
         <script>
           window.redrawApprovalButton = () => {
             const next = document.createElement('button');

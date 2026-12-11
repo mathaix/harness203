@@ -1,5 +1,5 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { approvalFingerprint, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { journal, peeking, quietly, resetEdits, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -20,9 +20,10 @@ const isTop = window === window.top;
 let unpoint = null;
 
 const APPROVAL_CHANGED = 'The page changed after you were asked, so nothing was done. Read the page again.';
-const documentId = crypto.randomUUID();
+const randomId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const documentId = randomId();
 const approvalBindings = new Map();
-const approvalElement = (target) => (target ? resolve(target) : document.activeElement ?? document.body);
+const approvalElement = (target) => (target ? resolve(target) : deepActiveElement());
 const approvalFacts = (el, options) => {
   const link = deepClosest(el, 'a[href]');
   const submitter = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
@@ -38,12 +39,12 @@ const approvalFacts = (el, options) => {
     role: el.getAttribute('role') || '',
     label,
     href: link?.href || '',
-    action: formAction ? safely(() => new URL(formAction, document.baseURI).href) || formAction : form?.action || '',
+    action: formAction ? safely(() => new URL(formAction, el.ownerDocument?.baseURI || document.baseURI).href) || formAction : form?.action || '',
     risk: riskOf(el, options),
   });
 };
 const bindApproval = (el, options) => {
-  const token = crypto.randomUUID();
+  const token = randomId();
   approvalBindings.set(token, { ref: new WeakRef(el), fingerprint: approvalFacts(el, options), options });
   while (approvalBindings.size > 50) {
     const oldest = approvalBindings.keys().next().value;
@@ -186,7 +187,7 @@ const HANDLERS = {
     try {
       const options = { typing, press_enter };
       const el = approvalElement(target);
-      return { text: human(el), risk: riskOf(el, options), ...(target ? { binding: bindApproval(el, options) } : {}), origin: location.origin, url: location.href };
+      return { text: human(el), risk: riskOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
     } catch {
       return { text: 'something on this page', origin: location.origin, url: location.href };
     }

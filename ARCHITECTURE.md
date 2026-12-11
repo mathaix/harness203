@@ -91,6 +91,8 @@ Every message is an object with a `type` field. Every reply is
    named it by a selector that matches exactly one element and what the card
    described (kind, label, destination, risk) is unchanged; this cannot see a
    changed click handler behind the same label.
+   An untargeted key approval is bound to the focused control (or to having no
+   focused control), without adding that detail to the card's wording.
    A declined call is returned to the model as an error.
 5. Steps 2 to 4 repeat until the model stops calling tools.
 

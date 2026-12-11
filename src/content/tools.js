@@ -28,6 +28,23 @@ function scrollerOf(el) {
   return pageScroller(doc);
 }
 
+// Where a picture comes from. One that loads late keeps nothing, or a tiny placeholder, in src until
+// it scrolls into view, and its real address waits in a data attribute or a list of sizes (the last
+// entry is the largest by convention). An address that would run script is never returned.
+function pictureAddress(img) {
+  const full = (raw) => {
+    const s = String(raw ?? '').trim();
+    if (!s || /^(data|javascript):/i.test(s)) return '';
+    try {
+      return new URL(s, img.baseURI).href;
+    } catch {
+      return '';
+    }
+  };
+  const sizes = String(img.getAttribute('data-srcset') || img.getAttribute('srcset') || '').split(/,\s+/).pop().trim().split(/\s+/)[0];
+  return full(img.getAttribute('src')) || full(img.getAttribute('data-src')) || full(img.getAttribute('data-lazy-src')) || full(img.getAttribute('data-original')) || full(sizes);
+}
+
 // A field is "selector", "selector@attribute", "@attribute", or "" for the row's own text.
 function fieldReader(spec) {
   const raw = String(spec ?? '').trim();
@@ -40,6 +57,7 @@ function fieldReader(spec) {
   return (row) => {
     const el = own ? row : queryDeep(row, sel);
     if (!el) return '';
+    if (attr === 'src' && el.tagName === 'IMG') return pictureAddress(el);
     if (attr === 'href' || attr === 'src') return String(el[attr] || el.getAttribute(attr) || ''); // full address
     if (attr) return el.getAttribute(attr) ?? '';
     if (isField(el)) return el.value;

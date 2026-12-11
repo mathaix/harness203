@@ -9,11 +9,20 @@ const BLOCK =
 const ACT =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,[contenteditable=""],[contenteditable="true"],' +
   '[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[role=searchbox]';
-// Menus, sidebars and footers: on the page, but not what it is about.
-const AROUND = 'nav,aside,footer,[role=navigation],[role=complementary],[role=contentinfo],[role=banner],body>header';
+// Menus, sidebars and footers: on the page, but not what it is about. So are cookie banners,
+// breadcrumbs, share bars and skip links, named here only by the marks sites really use for them:
+// a looser match (anything labelled "cookie" or "consent", any .sidebar) would drop a recipe
+// section, a consent checkbox in a form or the menu of a manual. Dialogs are left alone, since
+// the user may have opened one.
+const AROUND =
+  'nav,aside,footer,[role=navigation],[role=complementary],[role=contentinfo],[role=banner],body>header,' +
+  '#onetrust-banner-sdk,#CybotCookiebotDialog,.cookie-banner,.cookie-consent,.cookie-notice,' +
+  '[aria-label="breadcrumb" i],.breadcrumb,.breadcrumbs,.social-share,.share-buttons,.skip-link,.skip-to-content';
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
 
-const isBlock = (el) => el.matches(BLOCK) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
+// A part we leave out counts as a block even when it is one bare link (a skip link straight in the
+// body), so that it gets an entry of its own and is not folded into the text beside it.
+const isBlock = (el) => el.matches(BLOCK) || el.matches(AROUND) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
 
 function roleOf(el) {
   const role = el.getAttribute('role');

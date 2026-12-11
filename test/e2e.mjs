@@ -2019,6 +2019,39 @@ try {
   await snapPanel.close();
   await snap.close();
 
+  // Clutter around an article is left out of its main text, look-alikes that are real content are kept,
+  // and a picture that loads late gives its real address.
+  const clutter = await context.newPage();
+  await clutter.goto(`${fake.origin}/clutter.html`);
+  const clutterTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/clutter.html`);
+  const clutterTool = async (name, args = {}) => {
+    const r = await sw.evaluate(([id, name, args]) => chrome.tabs.sendMessage(id, { type: 'tool', name, args }, { frameId: 0 }), [clutterTab, name, args]);
+    return String(r?.result ?? r?.error ?? JSON.stringify(r));
+  };
+  const clutterText = await clutterTool('read_text');
+  check(
+    'a cookie banner, breadcrumbs, a share bar and a skip link are left out of the main text',
+    clutterText.includes('MAIN-TEXT') && !/COOKIE-BANNER-TEXT|CRUMB-HOME|SHARE-BAR-TEXT|SKIP-TO-CONTENT/.test(clutterText),
+    clutterText.slice(0, 600),
+  );
+  check(
+    'a section labelled with the word cookie, a manual’s sidebar and a consent checkbox are still read',
+    clutterText.includes('COOKIE-RECIPES-TEXT') && clutterText.includes('MANUAL-SIDEBAR-TEXT') && clutterText.includes('CONSENT-CHECKBOX-TEXT'),
+    clutterText.slice(0, 600),
+  );
+  const clutterAll = await clutterTool('read_text', { all: true });
+  check('the left-out parts are still there when the whole page is asked for', clutterAll.includes('COOKIE-BANNER-TEXT') && clutterAll.includes('CRUMB-HOME'), clutterAll.slice(0, 300));
+  // The reply shows its first three rows, so the five pictures are read in two calls.
+  const picField = { alt: 'img@alt', src: 'img@src' };
+  const latePics = (await clutterTool('extract', { rows: '.pic:nth-child(-n+3)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+4)', fields: picField }));
+  const clutterOrigin = fake.origin;
+  check(
+    'a picture that loads late gives its real address, and one that would run script gives none',
+    latePics.includes(`${clutterOrigin}/tiny.png`) && latePics.includes(`${clutterOrigin}/real-lazy.jpg`) && latePics.includes('https://cdn.example/original.jpg') && latePics.includes(`${clutterOrigin}/large.jpg`) && !latePics.includes('small.jpg') && !/javascript:|data:image/.test(latePics),
+    latePics.slice(0, 700),
+  );
+  await clutter.close();
+
   // A newest-first chat pane scrolls with negative positions, and a smooth box can also snap.
   const panes = await context.newPage();
   await panes.goto(`${fake.origin}/panes.html`);

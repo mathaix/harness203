@@ -25,6 +25,8 @@ const documentId = randomId();
 const approvalBindings = new Map();
 const approvalElement = (target) => (target ? resolve(target) : deepActiveElement());
 const approvalFacts = (el, options) => {
+  const root = el === el.ownerDocument?.body || el === el.ownerDocument?.documentElement;
+  if (root) return approvalFingerprint({ tag: el.tagName, root: true });
   const link = deepClosest(el, 'a[href]');
   const submitter = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
   const form = el.form || submitter?.form || deepClosest(el, 'form');

@@ -55,7 +55,8 @@ export function deepActiveElement(doc = document) {
     }
     break;
   }
-  return el && el !== doc.body ? el : doc.body;
+  const root = doc.body || doc.documentElement;
+  return el && el !== doc.body ? el : root;
 }
 
 // Hidden, tiny, or known ad-network iframes add noise without content the user cares about.
@@ -518,7 +519,8 @@ export function riskOf(el, { typing, press_enter } = {}) {
 }
 
 // Stable serialization for the page-controlled facts an approval card described.
-export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
+export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '', root = false } = {}) {
+  if (root) return JSON.stringify([tag]);
   return JSON.stringify([tag, type, role, label, href, action, risk]);
 }
 

@@ -453,6 +453,12 @@ try {
   await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
   await redrawnDone();
   check('an identical control redrawn after the question is still clicked after Allow', (await bindingSite.evaluate(() => window.__swappedClicks || 0)) === 2);
+  await bindingSite.evaluate(() => document.activeElement?.blur());
+  const bodyFocusDone = await askBindingClick('approval-focus-key');
+  await bindingSite.evaluate(() => document.body.append(' ticker changed'));
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await bodyFocusDone();
+  check('an untargeted Enter still reaches the unfocused page after unrelated page text changes', (await bindingSite.evaluate(() => window.__bodyEnters || 0)) === 1);
   await bindingSite.evaluate(() => document.querySelector('#focus-search').focus());
   const movedFocusDone = await askBindingClick('approval-focus-key');
   await bindingSite.evaluate(() => document.querySelector('#focus-buy').focus());
@@ -1539,6 +1545,28 @@ try {
   const realClickDone = await askAdv('cdp-real-click', 'real click');
   const trustedAfterClick = await adv.evaluate(() => window.__trustedClicks.clear);
   check('with real input on, a click reaches the page as a real (trusted) click', realClickDone && trustedAfterClick === 1, JSON.stringify({ realClickDone, trustedAfterClick }));
+
+  const nestedClickDone = await askAdv('cdp-real-nested', 'real nested');
+  check('real input clicks a button when its centre is a child span', nestedClickDone && (await adv.evaluate(() => window.__trustedClicks.nested)) === 1);
+  const nestedEditorDone = await askAdv('cdp-real-editor', 'real editor');
+  check('real input types into a contenteditable when its centre is a child paragraph', nestedEditorDone && (await adv.locator('#nested-editor').innerText()) === 'Real editor text');
+  // Swap the button right before the panel's third look at it (look 1 and 2 pick it, look 3 is the fresh one before the click).
+  await advPanel.exposeFunction('swapRealButtonNow', () => adv.evaluate(() => window.swapRealButton()));
+  await advPanel.evaluate(() => {
+    const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+    let looks = 0;
+    chrome.tabs.sendMessage = async (id, msg, opts) => {
+      if (msg?.type === 'locate' && msg.target === '#swap-real-btn' && ++looks === 3) await window.swapRealButtonNow();
+      return send(id, msg, opts);
+    };
+  });
+  const swappedRealDone = await askAdv('cdp-real-swap', 'real swap');
+  const swappedRealReply = await advPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'real input refuses a control swapped between its two live locations',
+    swappedRealDone && (await adv.evaluate(() => window.__trustedClicks.swapped)) === 0 && swappedRealReply.includes('moved while waiting for approval'),
+    swappedRealReply,
+  );
 
   // 2. click_at, once allowed, lands a real click on the button it named.
   await adv.evaluate(() => window.scrollTo(0, 0));

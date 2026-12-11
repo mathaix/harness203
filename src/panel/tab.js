@@ -418,7 +418,7 @@ export async function clickAtVerified(x, y, { clickCount = 1, expected = null } 
 
 // Per-site real mouse/keyboard execution for click and type (never runs blind double-click retries).
 // Attaches first and measures + hit-tests immediately before dispatching input.
-async function runRealInputAction(tabId, name, clean, frameId, targetSite, expectOrigin = '') {
+async function runRealInputAction(tabId, name, clean, frameId, targetSite, expectOrigin = '', binding) {
   if (name !== 'click' && name !== 'type') return null;
   if (!(await isRealInputReadyFor(targetSite))) return null;
   const originCheck = expectOrigin ? { expectOrigin } : {};
@@ -429,7 +429,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
 
   await attach(tabId);
   // Re-locate and hit-test live right after attaching, immediately before clicking/typing.
-  const loc = await page({ type: 'locate', target: clean.target, ...originCheck }, { tabId, frameId });
+  const loc = await page({ type: 'locate', target: clean.target, binding, ...originCheck }, { tabId, frameId });
   if (!loc.inViewport) throw new Error(`Could not reach ${loc.label} because it is not visible on screen.`);
   if (!loc.hitOk) {
     throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
@@ -465,7 +465,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
 // Run a page tool, routing to an attached tab when `tab` is given, to a
 // cross-origin embedded frame when `frame` or a `f<id>:` ref is given, and augmenting
 // top-level searches/maps with visible cross-origin frames.
-export async function callPageTool(name, params = {}, allow) {
+export async function callPageTool(name, params = {}, allow, binding) {
   const tab = await currentTab().catch(() => null);
   const tabId = tab?.id;
   const rawParams = { ...(params || {}) };
@@ -499,8 +499,8 @@ export async function callPageTool(name, params = {}, allow) {
     // check above and the read (including a fresh content script injected after a move).
     let res;
     try {
-      const realRes = await runRealInputAction(targetTabId, name, clean, 0, verdict.entry.origin, verdict.entry.origin);
-      res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, expectOrigin: verdict.entry.origin }, { tabId: targetTabId, frameId: 0 }));
+      const realRes = await runRealInputAction(targetTabId, name, clean, 0, verdict.entry.origin, verdict.entry.origin, binding);
+      res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding, expectOrigin: verdict.entry.origin }, { tabId: targetTabId, frameId: 0 }));
     } catch (e) {
       const now = await chrome.tabs.get(targetTabId).catch(() => null);
       if (!now) {
@@ -525,8 +525,8 @@ export async function callPageTool(name, params = {}, allow) {
   const { frameId, params: clean } = resolveFrameTarget(rawParams);
   if (frameId > 0) {
     const meta = tabId ? frameInfo(tabId, frameId) : null;
-    const realRes = tabId ? await runRealInputAction(tabId, name, clean, frameId, meta?.origin) : null;
-    const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId }));
+    const realRes = tabId ? await runRealInputAction(tabId, name, clean, frameId, meta?.origin, '', binding) : null;
+    const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding }, { tabId, frameId }));
     if (tabId && EDIT_TOOLS.has(name) && !res.outside?.length) recordEditedFrame(tabId, frameId);
     const body = prefixFrameRefs(res.result, frameId);
     const label = meta?.host ? ` (in frame on ${meta.host})` : '';
@@ -537,8 +537,8 @@ export async function callPageTool(name, params = {}, allow) {
     };
   }
 
-  const realRes = tabId ? await runRealInputAction(tabId, name, clean, 0, siteOf(tab?.url)) : null;
-  const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow }, { tabId, frameId: 0 }));
+  const realRes = tabId ? await runRealInputAction(tabId, name, clean, 0, siteOf(tab?.url), '', binding) : null;
+  const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding }, { tabId, frameId: 0 }));
   const frames = tabId ? crossOriginFrames(tabId) : [];
   if (!frames.length || clean.root) return res;
 

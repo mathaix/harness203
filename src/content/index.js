@@ -1,5 +1,5 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { approvalFingerprint, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { journal, peeking, quietly, resetEdits, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -18,6 +18,54 @@ const safely = (fn) => {
 
 const isTop = window === window.top;
 let unpoint = null;
+
+const APPROVAL_CHANGED = 'The page changed after you were asked, so nothing was done. Read the page again.';
+const documentId = crypto.randomUUID();
+const approvalBindings = new Map();
+const approvalElement = (target) => (target ? resolve(target) : document.activeElement ?? document.body);
+const approvalFacts = (el, options) => {
+  const link = deepClosest(el, 'a[href]');
+  const submitter = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
+  const form = el.form || submitter?.form || deepClosest(el, 'form');
+  const formAction = submitter?.getAttribute('formaction');
+  const label = [el.getAttribute('aria-label'), [...(el.labels || [])].map((l) => l.textContent).join(' '), el.getAttribute('placeholder'), el.getAttribute('alt'), el.getAttribute('title'), deepText(el)]
+    .map((s) => norm(s || ''))
+    .filter(Boolean)
+    .join('\n');
+  return approvalFingerprint({
+    tag: el.tagName,
+    role: el.getAttribute('role') || '',
+    label,
+    href: link?.href || '',
+    action: formAction ? safely(() => new URL(formAction, document.baseURI).href) || formAction : form?.action || '',
+    risk: riskOf(el, options),
+  });
+};
+const bindApproval = (el, options) => {
+  const token = crypto.randomUUID();
+  approvalBindings.set(token, { ref: new WeakRef(el), fingerprint: approvalFacts(el, options), options });
+  while (approvalBindings.size > 50) {
+    const oldest = approvalBindings.keys().next().value;
+    approvalBindings.delete(oldest);
+  }
+  return { documentId, token };
+};
+const useApprovalBinding = (binding, target) => {
+  const held = binding?.documentId === documentId ? approvalBindings.get(binding.token) : null;
+  if (held) {
+    approvalBindings.delete(binding.token);
+  }
+  const el = held?.ref.deref();
+  let current = null;
+  try {
+    current = approvalElement(target);
+  } catch {}
+  // A framework may redraw the same control as a new element. That is the control the card described
+  // only if the selector names exactly one element and every fact on the card is unchanged.
+  const same = el?.isConnected && current === el;
+  const redrawn = !same && current && typeof target === 'string' && !/^e\d+$/.test(target.trim()) && queryAllDeep(document, target).length === 1;
+  if (!held || !(same || redrawn) || approvalFacts(current, held.options) !== held.fingerprint) throw new Error(APPROVAL_CHANGED);
+};
 
 const HANDLERS = {
   ping: ({ brief: wanted } = {}) => ({
@@ -134,8 +182,9 @@ const HANDLERS = {
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter }) => {
     try {
-      const el = target ? resolve(target) : document.activeElement ?? document.body;
-      return { text: human(el), risk: riskOf(el, { typing, press_enter }), origin: location.origin, url: location.href };
+      const options = { typing, press_enter };
+      const el = approvalElement(target);
+      return { text: human(el), risk: riskOf(el, options), ...(target ? { binding: bindApproval(el, options) } : {}), origin: location.origin, url: location.href };
     } catch {
       return { text: 'something on this page', origin: location.origin, url: location.href };
     }
@@ -203,6 +252,7 @@ if (!window.__harness203Loaded) {
         // A read of an attached tab names the site the user attached. The page checks it here,
         // at the moment of reading, so a tab that just moved to another site never answers.
         if (msg.expectOrigin && location.origin !== msg.expectOrigin) throw new Error(MOVED);
+        if (msg.binding && (msg.type === 'tool' || msg.type === 'locate')) useApprovalBinding(msg.binding, msg.type === 'tool' ? msg.args?.target : msg.target);
         const r = await fn(msg);
         respond({ ok: true, ...r });
       } catch (e) {

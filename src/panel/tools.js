@@ -28,9 +28,9 @@ export function pageTools({ callPage, approve, act, keepTable, multiTab = false 
   const make = (name, label, description, properties, required, gated) => {
     const props = multiTab && isAttachedTabTool(name) ? { ...properties, tab: TAB } : properties;
     return tool(name, label, description, props, required, async (params) => {
-      if (gated) await approve({ kind: 'act', tool: name, params });
+      const binding = gated ? (await approve({ kind: 'act', tool: name, params }))?.binding : undefined;
       // Clicks and typing make the page react, so they are followed by a pause for it to settle.
-      let res = gated && act ? await act(() => callPage(name, params), params?.tab) : await callPage(name, params);
+      let res = gated && act ? await act(() => callPage(name, params, undefined, binding), params?.tab) : await callPage(name, params, undefined, binding);
       // The page script makes no change that would load from another website until the user
       // has allowed that website. It names them; they are sent back only once allowed.
       if (res.outside?.length) {

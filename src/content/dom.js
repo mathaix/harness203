@@ -495,6 +495,11 @@ export function riskOf(el, { typing, press_enter } = {}) {
   return submits && bigForm(top.form) ? 'send' : '';
 }
 
+// Stable serialization for the page-controlled facts an approval card described.
+export function approvalFingerprint({ tag = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
+  return JSON.stringify([tag, role, label, href, action, risk]);
+}
+
 export function outline(root, budget) {
   const lines = [];
   let used = 0;

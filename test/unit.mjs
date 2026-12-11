@@ -5,7 +5,7 @@ import test from 'node:test';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
-import { isHitTargetAllowed } from '../src/content/dom.js';
+import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
@@ -21,6 +21,12 @@ import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '.
 import { delimited } from '../src/panel/tables.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
+
+test('approval fingerprints cover every page-controlled fact shown or acted on', () => {
+  const original = { tag: 'BUTTON', role: 'button', label: 'the button “Continue”', href: 'https://shop.example/next', action: 'https://shop.example/send', risk: '' };
+  assert.equal(approvalFingerprint(original), approvalFingerprint({ ...original }));
+  for (const field of ['tag', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
+});
 
 test('a recorded step is read back into what to do', () => {
   assert.deepEqual(parseStep('Click the button “Buy now”.'), { do: 'click', what: 'the button “Buy now”', kind: 'button', saying: 'Buy now' });

@@ -103,7 +103,7 @@ export async function approve(request) {
       if (pointed && !destination?.attached) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
       if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
       if (!ok) return reject(new Error('The user declined this action.'));
-      resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : undefined);
+      resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : acting && seen?.binding ? { binding: seen.binding } : undefined);
     };
     // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.
     const skill = kind === 'skill';

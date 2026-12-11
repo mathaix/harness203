@@ -84,8 +84,14 @@ Every message is an object with a `type` field. Every reply is
 3. When the model calls a page tool, the panel sends a `tool` message to the
    page script, which runs it and returns a text result. Tools run one at a
    time.
-4. `click` and `type` first show an approval card in the chat and wait. A
-   declined call is returned to the model as an error.
+4. `click`, `type` and `press_key` first show an approval card in the chat and
+   wait. When the card names an element, its approval is bound to that exact
+   live element and description; a redraw makes the call stop without acting.
+   An identical control redrawn as a new element is accepted only when the call
+   named it by a selector that matches exactly one element and what the card
+   described (kind, label, destination, risk) is unchanged; this cannot see a
+   changed click handler behind the same label.
+   A declined call is returned to the model as an error.
 5. Steps 2 to 4 repeat until the model stops calling tools.
 
 The conversation is held in memory in the panel and is not saved. Switching

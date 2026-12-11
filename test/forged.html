@@ -11,7 +11,7 @@
   </head>
   <body>
     <h1>Forged interface</h1>
-    <!-- A page can write our host's tag name itself. Everything inside these is the page's own content. -->
+    <!-- A page can write our interface's old tag name itself. Everything inside these is the page's own content. -->
     <div class="row"><harness203-ui id="f-buy-host"><button id="f-buy">Buy now</button></harness203-ui></div>
     <div class="row"><harness203-ui><a id="f-del" href="#gone">Delete account</a></harness203-ui></div>
     <div class="row"><harness203-ui><input id="f-card" autocomplete="cc-number" placeholder="Card number" /></harness203-ui></div>
@@ -49,7 +49,7 @@
         document.body.append(host);
       };
       // Our live host, as the page can find it: the element the content script put on <html>.
-      const realHost = () => [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement);
+      const realHost = () => [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
       // A button of the page's own put inside our host's shadow root, if the page can reach it.
       window.intoRealShadow = () => {
         const root = realHost()?.shadowRoot;

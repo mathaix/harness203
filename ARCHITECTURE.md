@@ -296,13 +296,15 @@ is shown in the panel only.
 ## Selecting an area
 
 1. The panel sends `areaSelect:start`. The page script dims the page and tracks a
-   dragged rectangle. Its own UI lives in a closed shadow root on one
-   `<harness203-ui>` element, so page styles cannot reach it and page scripts
-   cannot reach into it: only the content script holds the root. The content
-   script knows that element by the object it made (`claimHost` in
-   `src/content/dom.js`), never by its tag name: a page can write
-   `<harness203-ui>` itself, and what it writes is read, named and asked about
-   like the rest of the page. Only the host and what is inside its shadow root
+   dragged rectangle. Its own UI lives in a closed shadow root on one plain
+   `<div>` on `<html>`, so page styles cannot reach it and page scripts cannot
+   reach into it: only the content script holds the root. It is a `div`
+   because a page can define a custom element under any hyphenated name, and
+   its constructor would run when we made one. The content script knows that
+   element by the object it made (`claimHost` in `src/content/dom.js`), claimed
+   only once its closed root is attached, never by a tag name: a page can
+   write `<harness203-ui>` (the old tag) or any other, and what it writes is
+   read, named and asked about like the rest of the page. Only the host and what is inside its shadow root
    count as ours; anything a page puts into the host element itself does not.
    If a page takes the host away, the content script empties it and ends any
    selection in progress before making a new one, so an old host the page puts

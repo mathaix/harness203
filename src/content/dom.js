@@ -172,7 +172,7 @@ export function hitCheck(el) {
 }
 
 // Our interface is known by the very host elements ui.js made, never by a tag name, id or class: a page can write
-// <harness203-ui> itself, but it cannot reach these, which live in the content script's own world.
+// <harness203-ui> (our old tag) or any other, but it cannot reach these, which live in the content script's own world.
 // HOSTS is every host we made; HOST is the live one. A page may take a host away and put it back later.
 const HOSTS = new WeakSet();
 let HOST = null;

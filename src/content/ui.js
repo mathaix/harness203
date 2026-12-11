@@ -250,10 +250,14 @@ export function ui() {
     uiRoot.replaceChildren();
     for (const fn of gone) fn();
   }
-  const host = document.createElement('harness203-ui');
-  claimHost(host);
+  // A plain div: a page can define a custom element under any hyphenated name, and its constructor would then run when
+  // we make one, handing the page the element. No page can define div.
+  const host = document.createElement('div');
   // Closed, and held only here: a page script cannot reach in to add something that would pass as ours.
-  uiRoot = host.attachShadow({ mode: 'closed' });
+  // Claimed only once the root is ours: if attaching fails, nothing is claimed.
+  const root = host.attachShadow({ mode: 'closed' });
+  claimHost(host);
+  uiRoot = root;
   try {
     if (!uiSheet) {
       uiSheet = new CSSStyleSheet();

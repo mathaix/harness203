@@ -74,7 +74,8 @@ async function inOwn(page, fn, arg) {
   const { cdp, ids } = ownWorlds.get(page);
   const expression = `(() => {
     if (window !== top) return undefined;
-    const roots = [...document.querySelectorAll('harness203-ui')].map((h) => chrome.dom.openOrClosedShadowRoot(h)).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
+    const rootOf = (h) => { try { return chrome.dom.openOrClosedShadowRoot(h); } catch { return null; } };
+    const roots = [...document.querySelectorAll('*')].map(rootOf).filter((r) => r && [...r.children].some((c) => c.classList.contains('layer')));
     const one = (sel) => roots.map((r) => r.querySelector(sel)).find(Boolean);
     return (${fn})(roots, one, ${JSON.stringify(arg ?? null)});
   })()`;
@@ -952,7 +953,7 @@ try {
   check('the menu works with arrow keys, and Escape closes it without cancelling the selection', focusedItem === menuNames[1] && (await ours(site).hidden('.bubble .menu')) && (await ours(site).count('.bubble')) === 1, String(focusedItem));
   // A page script cannot reach into the box at all. Should a click not made by the user reach it some other way, it must do nothing.
   const chatsBeforeForged = fake.stats.chat;
-  const pageReach = await site.evaluate(() => [...document.querySelectorAll('harness203-ui')].map((h) => h.shadowRoot !== null));
+  const pageReach = await site.evaluate(() => [...document.documentElement.children].filter((c) => c !== document.head && c !== document.body).map((h) => h.shadowRoot !== null));
   await inOwn(site, (roots, one) => {
     one('.bubble .skills').click();
     one('.bubble .menu button[data-skill="echo-helper"]').click();
@@ -2510,10 +2511,10 @@ try {
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
   // A page may move our host into its own content. It is still ours, and still left out.
-  const movedTo = await fgGet(() => { const real = [...document.querySelectorAll('harness203-ui')].find((h) => h.parentElement === document.documentElement); document.getElementById('late-row').append(real); return real.parentElement.id; });
+  const movedTo = await fgGet(() => { const real = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body); document.getElementById('late-row').append(real); return real.parentElement.id; });
   const movedRead = await fg.act('read_page');
   const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
-  await fgGet(() => document.documentElement.append(document.querySelector('#late-row > harness203-ui:last-child')));
+  await fgGet(() => document.documentElement.append(document.querySelector('#late-row > :last-child')));
   await fg.page.keyboard.press('Escape');
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
@@ -2582,6 +2583,32 @@ try {
     !ownAt.asked && ownAt.reply.includes('That point is on harness203’s own controls, not on the page. Nothing was done.') && !ownAtPoint.label && (await fgGet(() => window.__clicks)).harmless === harmlessBefore,
     JSON.stringify({ ownAtPoint, ownAt }),
   );
+  // ── a page that defines our old tag name as a custom element of its own cannot hand us that element ──
+  // Early: defined before our interface is first made. Late: defined after, then our host is taken away so we make another.
+  for (const when of ['early', 'late']) {
+    const dp = await open(fake.origin, `defined.html?${when}`);
+    const dTab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/defined.html?${when}`);
+    const dMsg = (msg) => sw.evaluate(([id, msg]) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }), [dTab, msg]);
+    if (when === 'late') {
+      await dMsg({ type: 'point', target: '#harmless', scroll: false });
+      await dMsg({ type: 'point' });
+      await dp.page.evaluate(() => (window.define(), window.arm(), window.takeHost()));
+    }
+    const made = await dMsg({ type: 'point', target: '#harmless', scroll: false });
+    const marked = !!(await until(async () => (await ours(dp.page).count('.mark')) === 1, 3000));
+    await dMsg({ type: 'point' });
+    const placed = await dp.page.evaluate(() => window.place());
+    const evilPoint = await dMsg({ type: 'pointInfo', x: 610, y: 330 });
+    const evilFind = await dp.act('find', { text: 'Buy now for' });
+    const evilSaid = await dMsg({ type: 'describe', target: '#evil' });
+    check(
+      `a page that defines our old tag name ${when === 'early' ? 'before' : 'after'} our interface is made gets nothing of its own passed off as ours, and our interface still works`,
+      made.ok && marked && placed && evilPoint.label === 'the button “Buy now for $900”' && evilPoint.risk === 'pay' && /\[e\d+\]/.test(evilFind) && evilSaid.risk === 'pay',
+      JSON.stringify({ made, marked, placed, evilPoint, evilFind, evilSaid }),
+    );
+    await dp.pane.close();
+    await dp.page.close();
+  }
   await fg.pane.close();
   await fg.page.close();
 

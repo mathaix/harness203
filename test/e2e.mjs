@@ -1092,6 +1092,137 @@ try {
   check('feedback is saved on this device, tied to the last run, and not sent to the model', !!(await until(async () => (await feedbackKept()).length === 1)) && (await feedbackKept())[0].text === 'the table was wrong' && !!(await feedbackKept())[0].traceId && fake.stats.chat === chatsBeforeFeedback() && (await panel.inputValue('#input')) === '', JSON.stringify(await feedbackKept()));
   await say('/nothing-by-that-name look at it');
   check('a / that names nothing is sent as an ordinary message', JSON.stringify(fake.stats.lastChat.messages).includes('/nothing-by-that-name look at it'));
+  // A user skill sharing a built-in command's name appears alongside it and says why typing runs the built-in.
+  await panel.click('#nav-skills');
+  await panel.setInputFiles('#agentskill-file', skillMd('watch', 'Watches prices on this page.', '', 'WATCH-SKILL-BODY: list prices.'));
+  await panel.click('#agentskill-review .save');
+  await until(async () => (await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
+  await panel.click('#nav-skills');
+  await sleep(250);
+  await panel.fill('#input', '/wat');
+  const watNote = 'Your skill. Pick it here: typing /watch runs the built-in.';
+  const watRows = await panel.locator('#slash-menu button[data-command="watch"]').evaluateAll(
+    (bs, note) =>
+      bs.map((b) => {
+        const span = b.querySelector('span');
+        const sub = span?.textContent ?? '';
+        const box = span?.getBoundingClientRect();
+        let noteVisible = false;
+        const at = sub.indexOf(note);
+        if (span && box && at >= 0 && span.firstChild?.nodeType === Node.TEXT_NODE) {
+          const range = document.createRange();
+          range.setStart(span.firstChild, at);
+          range.setEnd(span.firstChild, at + note.length);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          noteVisible =
+            rects.length > 0 &&
+            rects.every(
+              (r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1,
+            );
+        }
+        return { title: b.querySelector('b')?.textContent ?? '', sub, noteVisible };
+      }),
+    watNote,
+  );
+  const watHasNote =
+    watRows.length === 2 &&
+    !watRows[0].sub.startsWith('Skill:') &&
+    watRows[1].sub.startsWith(watNote) &&
+    watRows[1].sub.includes('Watches prices on this page.') &&
+    watRows[1].noteVisible;
+  const chatsBeforeWatchClash = fake.stats.chat;
+  await panel.fill('#input', '/watch');
+  await panel.press('#input', 'Enter');
+  const watchBuiltinRan = !!(await until(async () => await panel.locator('#watch-chip').isVisible(), 5000)) && fake.stats.chat === chatsBeforeWatchClash;
+  if (watchBuiltinRan) {
+    await panel.click('#watch-chip');
+    await until(async () => await panel.locator('#watch-chip').isHidden(), 5000);
+  }
+  await panel.fill('#input', '/wat');
+  const repliesBeforeWatchSkill = await panel.locator('.msg.assistant').count();
+  await panel.locator('#slash-menu button[data-command="watch"]').nth(1).click();
+  const watchSkillAsked = await panel.waitForSelector(`${pending} .allow`, { timeout: 8000 }).then(() => true, () => false);
+  if (watchSkillAsked) await panel.click(`${pending} .allow`);
+  const watchSkillRan = !!(await until(async () => (await panel.locator('.msg.assistant').count()) > repliesBeforeWatchSkill && (await panel.locator('.msg.assistant').last().innerText()).includes('WATCH-SKILL-BODY') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000));
+  check(
+    'a user skill sharing a built-in command name shows both rows with a note, Enter runs the built-in, and picking the user row runs the skill',
+    watHasNote && watchBuiltinRan && watchSkillRan,
+    JSON.stringify({ watRows, watHasNote, watchBuiltinRan, watchSkillAsked, watchSkillRan }),
+  );
+  await sw.evaluate(async () => {
+    const { agentSkills } = await chrome.storage.local.get('agentSkills');
+    await chrome.storage.local.set({ agentSkills: agentSkills.filter((s) => s.name !== 'watch') });
+  });
+  await until(async () => !(await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
+
+  // Shadowed rows put the note first so the three-line clamp trims the description and never hides the note.
+  const routinesBeforeShadow = (await sw.evaluate(() => chrome.storage.local.get('routines'))).routines ?? [];
+  const longQuestion = `Check every detail on this page ${'across every section, heading, table, and note carefully '.repeat(12)}before deciding?`;
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), [
+    ...routinesBeforeShadow,
+    { id: 'shadow-q', name: 'Look', description: longQuestion, steps: ['Look at the page'], recorded: [] },
+    { id: 'shadow-ex', name: 'New', description: 'Start fresh right now!', steps: ['Start fresh'], recorded: [] },
+  ]);
+  await sleep(300);
+  await panel.fill('#input', '/');
+  const lookNote = 'Your routine. Pick it here: typing /look runs the built-in.';
+  const newNote = 'Your routine. Pick it here: typing /new runs the built-in.';
+  const shadowInfo = await panel.evaluate(
+    ([ln, nn]) => {
+      const read = (cmd, note) => {
+        const span = document.querySelector(`#slash-menu button.shadowed[data-command="${cmd}"] span`);
+        if (!span) return null;
+        const text = span.textContent ?? '';
+        const cs = getComputedStyle(span);
+        const box = span.getBoundingClientRect();
+        const at = text.indexOf(note);
+        let noteRects = [];
+        let noteVisible = false;
+        if (at >= 0 && span.firstChild?.nodeType === Node.TEXT_NODE) {
+          const range = document.createRange();
+          range.setStart(span.firstChild, at);
+          range.setEnd(span.firstChild, at + note.length);
+          noteRects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          noteVisible =
+            noteRects.length > 0 &&
+            noteRects.every(
+              (r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1,
+            );
+        }
+        return {
+          text,
+          startsWithNote: text.startsWith(note),
+          noteVisible,
+          clamp: cs.webkitLineClamp,
+          clientHeight: span.clientHeight,
+          scrollHeight: span.scrollHeight,
+          box: { top: Math.round(box.top), bottom: Math.round(box.bottom) },
+          noteBounds: noteRects.length
+            ? { top: Math.round(Math.min(...noteRects.map((r) => r.top))), bottom: Math.round(Math.max(...noteRects.map((r) => r.bottom))) }
+            : null,
+        };
+      };
+      return { look: read('look', ln), fresh: read('new', nn) };
+    },
+    [lookNote, newNote],
+  );
+  check(
+    'shadowed slash menu rows put the note first and keep it visible when long descriptions clamp to three lines',
+    !!shadowInfo.look &&
+      !!shadowInfo.fresh &&
+      shadowInfo.look.startsWithNote &&
+      shadowInfo.look.noteVisible &&
+      shadowInfo.look.text.includes('Check every detail on this page') &&
+      shadowInfo.look.clamp === '3' &&
+      shadowInfo.look.scrollHeight > shadowInfo.look.clientHeight &&
+      shadowInfo.fresh.startsWithNote &&
+      shadowInfo.fresh.noteVisible &&
+      shadowInfo.fresh.text === `${newNote} Start fresh right now!`,
+    JSON.stringify(shadowInfo),
+  );
+  await panel.fill('#input', '');
+  await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), routinesBeforeShadow);
+  await sleep(300);
 
   // ── optional servers never block a skill ──
   await panel.click('#nav-skills');
@@ -1853,8 +1984,39 @@ try {
   const typeReply = await askSmooth('cdp-smooth-type', 'smooth type');
   const typed = await smooth.evaluate(() => document.getElementById('far-input').value);
   check('real input types into a far-below field on a smooth-scrolling page', typed === 'far text', JSON.stringify({ typed, typeReply }));
+  await smooth.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const scrollDownReply = await askSmooth('smooth-scroll-down', 'smooth scroll down');
+  const scrollDownPx = Number(scrollDownReply.match(/\((\d+)px of \d+px\)/)?.[1] ?? 0);
+  const scrollBottomReply = await askSmooth('smooth-scroll-bottom', 'smooth scroll bottom');
+  check(
+    'scroll on a smooth-scrolling page reports its target position instead of where it started',
+    !scrollDownReply.includes('at the top') && scrollDownPx > 0 && scrollBottomReply.includes('at the bottom'),
+    JSON.stringify({ scrollDownReply, scrollDownPx, scrollBottomReply }),
+  );
   await smoothPanel.close();
   await smooth.close();
+
+  // On a mandatory scroll-snap page without smooth scrolling, scroll must report the snapped scrollTop.
+  const snap = await context.newPage();
+  await snap.goto(`${fake.origin}/snap.html`);
+  const snapTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/snap.html`);
+  const snapPanel = await context.newPage();
+  await snapPanel.goto(`chrome-extension://${extId}/panel.html?tab=${snapTabId}`);
+  await snapPanel.waitForSelector('#input');
+  askedOn.add(snap.url());
+  await snapPanel.fill('#input', 'snap-scroll-down');
+  await snapPanel.press('#input', 'Enter');
+  await until(async () => (await snapPanel.locator('.msg.assistant').last().innerText().catch(() => '')).includes('snap scroll down') && !(await snapPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  const snapReply = await snapPanel.locator('.msg.assistant').last().innerText();
+  const snapReportedPx = Number(snapReply.match(/\((\d+)px of \d+px\)/)?.[1] ?? -1);
+  const snapRealPx = await snap.evaluate(() => Math.round(document.scrollingElement.scrollTop));
+  check(
+    'scroll on a scroll-snap page reports the real snapped scrollTop',
+    snapRealPx > 0 && snapReportedPx === snapRealPx,
+    JSON.stringify({ snapReply, snapReportedPx, snapRealPx }),
+  );
+  await snapPanel.close();
+  await snap.close();
 
   // 2. click_at, once allowed, lands a real click on the button it named.
   await adv.evaluate(() => window.scrollTo(0, 0));

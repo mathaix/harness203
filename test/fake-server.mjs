@@ -74,6 +74,10 @@ export function startFakeServer() {
       if (step === 1) return call('mock__echo', { text: 'picked' });
       return { text: 'Done: picked.' };
     }
+    if (user.includes('[Use skill] watch')) {
+      if (step === 0) return call('use_skill', { name: 'watch' });
+      return { text: `Done: watch skill -> ${flat(msgs.filter((m) => m.role === 'tool').at(-1) ?? {})}` };
+    }
     // Skills with only optional servers: one not connected, one connected.
     if (user.includes('maybe far')) {
       if (step === 0) return call('use_skill', { name: 'maybe-far' });
@@ -324,6 +328,18 @@ export function startFakeServer() {
     if (user.includes('cdp-smooth-type')) {
       if (step === 0) return call('type', { target: '#far-input', text: 'far text' });
       return { text: `Done: smooth type -> ${lastResult}` };
+    }
+    if (user.includes('smooth-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: smooth scroll down -> ${lastResult}` };
+    }
+    if (user.includes('smooth-scroll-bottom')) {
+      if (step === 0) return call('scroll', { to: 'bottom' });
+      return { text: `Done: smooth scroll bottom -> ${lastResult}` };
+    }
+    if (user.includes('snap-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: snap scroll down -> ${lastResult}` };
     }
     if (user.includes('cdp-real-editor')) {
       if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
@@ -663,6 +679,17 @@ export function startFakeServer() {
             else window.__far.other++;
           }, true);
         </script>
+      </body></html>`);
+    }
+    // A page with mandatory scroll snap and no smooth scrolling: scrollTop snaps past the requested step.
+    if (req.method === 'GET' && req.url.startsWith('/snap.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>Scroll snap fixture</title><style>
+        html { scroll-snap-type: y mandatory; }
+        body { margin: 0; }
+        section { height: 100vh; scroll-snap-align: start; }
+      </style></head><body>
+        <section>One</section><section>Two</section><section>Three</section><section>Four</section>
       </body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/advanced.html')) {

@@ -92,36 +92,20 @@ export function pricesFromText(text) {
   return [...prices];
 }
 
-const CURRENCY_CODE = '(?:USD|EUR|GBP|CAD|AUD)';
-const NUM_GROUP = '(\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.(\\d{1,2}))?';
-const CURRENCY_PRICE_RE = new RegExp(
-  `[$€£¥]\\s*${NUM_GROUP}(?![\\d.])|\\b${CURRENCY_CODE}\\s*${NUM_GROUP}(?![\\d.])|(?<![\\d.])${NUM_GROUP}\\s*${CURRENCY_CODE}\\b`,
-  'gi',
-);
-const AMOUNT_PAT = `(?:[$€£¥]\\s*(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.])|\\b${CURRENCY_CODE}\\s*(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.])|(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?\\s*${CURRENCY_CODE}\\b|(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?(?![\\d.%]))`;
-const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$€£¥\\d]{0,40}?)(?:\\s+of)?\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
+const NUM_GROUP = '(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
+const AMOUNT_PAT = `(?:\\$\\s*${NUM_GROUP}(?![\\d.])|(?<![\\d.])${NUM_GROUP}(?![\\d.%]))`;
+const SAVING_BEFORE_RE = new RegExp(`\\b(?:you\\s+save|save|saving|savings|was|off|discount|minus|by|difference|diff|vs\\.?|than\\b[^$\\d]{0,40}?)(?:\\s+of)?\\s*:?\\s*\\(?${AMOUNT_PAT}`, 'gi');
 const SAVING_AFTER_RE = new RegExp(`${AMOUNT_PAT}\\s+(?:off|discount|more|less|cheaper|below|under|lower|higher|above)\\b`, 'gi');
-
-function currencyPrices(text) {
-  const prices = new Set();
-  for (const match of String(text ?? '').matchAll(CURRENCY_PRICE_RE)) {
-    const whole = match[1] ?? match[3] ?? match[5];
-    const frac = match[2] ?? match[4] ?? match[6] ?? '';
-    const cents = Number(whole.replace(/,/g, '')) * 100 + Number(frac.padEnd(2, '0'));
-    if (Number.isSafeInteger(cents)) prices.add(cents / 100);
-  }
-  return [...prices];
-}
 
 // Saving and comparison amounts are never the cell's main price and never excuse a wrong one.
 function stripSavingAmounts(text) {
   return String(text ?? '').replace(SAVING_BEFORE_RE, ' ; ').replace(SAVING_AFTER_RE, ' ; ');
 }
 
-// A bare number is a price only in a cell we already know belongs to a store or price column.
+// A bare number is a price only in a cell we already know belongs to a store.
 // Requiring cents keeps model numbers, quantities, star ratings and percentages out.
 export function cellPrices(text, { allowBare = true } = {}) {
-  const prices = new Set(currencyPrices(text));
+  const prices = new Set(pricesFromText(text));
   if (allowBare) {
     for (const match of String(text ?? '').matchAll(/(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?![\d.%])/g)) {
       const price = Number(match[0].replace(/,/g, ''));
@@ -375,6 +359,7 @@ if (args.includes('--self-check')) {
   });
   assert(!compared.failed.length && compared.verifiedPrices === 1, 'accepts seen prices and store-labelled non-price cells');
   assert(compareTablePrices({ tableCells: [['Amazon', '$250']], stores: { amazon: 'amazon.com' }, pricesByStore: { amazon: [249] } }).failed[0].includes('$250.00'), 'rejects a price not seen on its store page');
+  assert(!compareTablePrices({ tableCells: [['Amazon', '$249', 'EUR 50 / £20']], stores: { amazon: 'amazon.com' }, pricesByStore: { amazon: [249] } }).failed.length, 'compareTablePrices reads only dollar and bare two-decimal prices, matching pricesFromText');
   const stores = { bestbuy: 'bestbuy.com', amazon: 'amazon.com' };
   assert(compareTablePrices({ tableHeaders: ['Product', 'Best Buy', 'Amazon', 'Difference'], tableCells: [['Headphones', '231.99', '$249.99', '$18.00']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store columns and ignores Difference');
   assert(compareTablePrices({ tableCells: [['Best Buy', '231.99'], ['Amazon', '249.99']], stores, pricesByStore: { bestbuy: [231.99], amazon: [249.99] } }).verifiedPrices === 2, 'checks store-labelled rows and bare prices');

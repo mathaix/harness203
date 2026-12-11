@@ -4,7 +4,7 @@
   "label": "Choose a file to upload",
   "description": "Open Chrome's file picker for a file upload field (<input type=\"file\">) so the user can choose a file themselves. Never accepts a file path. Always asks first and names the destination website.",
   "applies": "realInput",
-  "optionalPermission": "debugger",
+  "permission": "debugger",
   "parameters": {
     "target": {
       "type": "string",

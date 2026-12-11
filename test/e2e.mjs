@@ -1464,6 +1464,52 @@ try {
     JSON.stringify({ stillAsked, stillMarked, ...stillThere, payBox }),
   );
 
+  // With the debugger granted, real input really works: each check below presses Allow (or needs no
+  // question) and looks for the effect on the page.
+  // 1. An ordinary click on a site with real input on lands as a real (trusted) click.
+  await sw.evaluate((origin) => chrome.storage.local.set({ settings: { autoApprove: true, dev: false, memory: true, traces: true, history: false, realInputSites: [origin], trusted: [], termsAccepted: '2026-01-01' } }), fake.origin);
+  await sleep(300);
+  const realClickDone = await askAdv('cdp-real-click', 'real click');
+  const trustedAfterClick = await adv.evaluate(() => window.__trustedClicks.clear);
+  check('with real input on, a click reaches the page as a real (trusted) click', realClickDone && trustedAfterClick === 1, JSON.stringify({ realClickDone, trustedAfterClick }));
+
+  // 2. click_at, once allowed, lands a real click on the button it named.
+  await adv.evaluate(() => window.scrollTo(0, 0));
+  const payPoint = await adv.evaluate(() => { const r = document.getElementById('pay-btn').getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; });
+  await advPanel.fill('#input', `cdp-click-at-pay coords=${payPoint.x},${payPoint.y}`);
+  await advPanel.press('#input', 'Enter');
+  const payAllowShown = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .allow').count()) > 0, 8000));
+  if (payAllowShown) await advPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 10000);
+  const payTrusted = await adv.evaluate(() => window.__trustedClicks.pay);
+  check('allowing click_at lands one real click on the button it named', payAllowShown && payTrusted === 1, JSON.stringify({ payAllowShown, payTrusted, reply: await advPanel.locator('.msg.assistant').last().innerText() }));
+
+  // 3. upload_file, once allowed, opens Chrome's file picker on the field (the user chooses the file).
+  const chooser = adv.waitForEvent('filechooser', { timeout: 10000 }).catch(() => null);
+  await advPanel.fill('#input', 'cdp-upload-top');
+  await advPanel.press('#input', 'Enter');
+  const upAllowShown = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .allow').count()) > 0, 8000));
+  if (upAllowShown) await advPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  const picker = await chooser;
+  await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 10000);
+  check('allowing upload_file opens Chrome file picker on the named field', upAllowShown && !!picker && (await picker.element().evaluate((el) => el.id)) === 'upload-box', JSON.stringify({ upAllowShown, picker: !!picker }));
+
+  // 4. Watching a tab records a page error, and read_console (once allowed) returns it.
+  await advPanel.evaluate(() => document.getElementById('watch-tab').click());
+  const watching = !!(await until(async () => (await advPanel.locator('#watch-tab').innerText()) === 'Stop watching', 8000));
+  await adv.evaluate(() => console.error('WATCHED-BOOM 42'));
+  await sleep(500);
+  await advPanel.fill('#input', 'cdp-read-console');
+  await advPanel.press('#input', 'Enter');
+  const consoleAllowShown = !!(await until(async () => (await advPanel.locator('.approval:not(.allowed):not(.denied) .allow').count()) > 0, 8000));
+  if (consoleAllowShown) await advPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  const consoleReply = (await until(async () => {
+    const t = await advPanel.locator('.msg.assistant').last().innerText();
+    return t.includes('Done: console') && !(await advPanel.evaluate(() => document.body.classList.contains('busy'))) && t;
+  }, 12000)) || '';
+  check('watching a tab records a page error that read_console returns once allowed', watching && consoleAllowShown && consoleReply.includes('WATCHED-BOOM 42'), JSON.stringify({ watching, consoleAllowShown, consoleReply: consoleReply.slice(0, 300) }));
+  await advPanel.evaluate(() => document.getElementById('watch-tab').click());
+
   // Busy from the moment of sending: on a page with embedded frames, gathering the page takes a
   // while, and a second Enter in that time must not start a second request.
   await until(async () => !(await advPanel.evaluate(() => document.body.classList.contains('busy'))), 8000);

@@ -245,11 +245,15 @@ export function pageTools({ callPage, approve, act, keepTable }) {
 // Tools that live in ./tools, one folder each: tool.json says what the tool is, page.js runs in
 // the page, panel.js runs here. A tool with no panel.js is its page half and nothing more.
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
-export function folderTools(entries, { callPage, approve, has = {}, cdp = null, site = '', topOrigin = '' }) {
+// `live` is asked each time a tool runs, not when the tools are built: the tab can go to
+// another site in the middle of a turn, and a tool must see where it is now.
+export function folderTools(entries, { callPage, approve, has = {}, live = () => ({}) }) {
   return entries
     .filter(({ manifest: m }) => !m.applies || has[m.applies])
     .map(({ manifest: m, run }) => {
-      const sdk = {
+      const sdk = () => {
+        const { cdp = null, site = '', topOrigin = '' } = live();
+        return {
         page: (args) => callPage(m.name, args),
         // The tool writes its own question. Nothing switches this question off; only presentation
         // hints (risk warning and page outline) may be passed, never a different approval kind.
@@ -266,8 +270,9 @@ export function folderTools(entries, { callPage, approve, has = {}, cdp = null, 
         ...(cdp ? { cdp } : {}),
         site,
         topOrigin,
+        };
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(params, sdk) : (params) => callPage(m.name, params));
+      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(params, sdk()) : (params) => callPage(m.name, params));
     });
 }
 

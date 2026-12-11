@@ -4,7 +4,7 @@
   "label": "Read page network requests",
   "description": "Read network requests recorded while watching this tab (method, address with secrets removed, status, type, errors; no cookies, sign-in headers, or bodies). Always asks first.",
   "applies": "watching",
-  "optionalPermission": "debugger",
+  "permission": "debugger",
   "parameters": {
     "filter": {
       "type": "string",

@@ -246,48 +246,46 @@ export function deepClosest(el, sel) {
   return null;
 }
 
-// Fallback for elements without layout (inside display:none, detached, or without a view).
-const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR']);
+// Tags allowed to join with neighbours when their layout also agrees they are inline.
+// Includes OUTPUT and lowercase SVG inline tags (a, tspan); also used as the fallback for unrendered elements.
+const INLINE = new Set([
+  'A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL',
+  'MARK', 'OUTPUT', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'a', 'tspan',
+]);
 
-// Whether an element starts and ends a word, decided from how the browser lays it out.
-// Elements without layout (inside display:none, detached, or in a document with no view) fall back to INLINE.
+// An element starts and ends a word if its tag is not inline or its layout is not inline,
+// except display:contents which has no box and always joins. Unrendered elements fall back to INLINE.
 function breaksWord(el) {
+  const inline = INLINE.has(el.tagName);
   const view = el.ownerDocument?.defaultView;
-  if (!view?.getComputedStyle || !el.isConnected) return !INLINE.has(el.tagName);
+  if (!view?.getComputedStyle || !el.isConnected) return !inline;
+  if (el.checkVisibility) {
+    const hasBox = el.checkVisibility();
+    // A rendered non-inline element has a box (so not display:contents) and already breaks by tag.
+    // A boxless inline element is either display:contents or unrendered, both of which join.
+    if (!inline && hasBox) return true;
+    if (inline && !hasBox) return false;
+  }
   let display;
   try {
     display = view.getComputedStyle(el).display;
   } catch {
-    return !INLINE.has(el.tagName);
+    return !inline;
   }
-  if (!display || display === 'none') return !INLINE.has(el.tagName);
   if (display === 'contents') return false;
-  if (el.checkVisibility && !el.checkVisibility()) return !INLINE.has(el.tagName);
+  if (!inline) return true;
+  if (!display || display === 'none') return false;
   return !display.startsWith('inline');
 }
 
 // Combine lazy word-break probes (false, true, an element, or a pair of probes),
 // keeping the outer element first so block containers short-circuit without checking their children.
 const joinProbe = (a, b) => (a === true || b === true ? true : !a ? b : !b ? a : [a, b]);
-
-function hasBreak(probe) {
-  if (!probe) return false;
-  if (probe === true) return true;
-  if (!Array.isArray(probe)) return breaksWord(probe);
-  const stack = [probe];
-  while (stack.length) {
-    const cur = stack.pop();
-    if (!cur) continue;
-    if (cur === true) return true;
-    if (Array.isArray(cur)) stack.push(cur[1], cur[0]);
-    else if (breaksWord(cur)) return true;
-  }
-  return false;
-}
+const hasBreak = (p) => p === true || (Array.isArray(p) ? hasBreak(p[0]) || hasBreak(p[1]) : !!p && breaksWord(p));
 
 // Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
-// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: elements laid out inline or with
-// display:contents join with neighbours; other display values and <br> start and end a word.
+// Left out: styles, scripts, templates and our own interface (SKIP). Spacing: elements join with neighbours only
+// when both tag and layout are inline, or when display is contents; other elements and <br> start and end a word.
 // Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
 function walkText(node, map) {

@@ -2342,16 +2342,82 @@ try {
   const contentsWrap = await cell('contents-wrap');
   const hiddenBox = await cell('hidden-box');
   const svgWords = await cell('svg-words');
+  const svgLink = await cell('svg-link');
+  const flexSpans = await cell('flex-spans');
+  const gridSpans = await cell('grid-spans');
+  const buyInlineBlock = await cell('buy-inline-block');
+  const deleteBadge = await cell('delete-badge');
+  const adjacentButtons = await cell('adjacent-buttons');
+  const inlineNav = await cell('inline-nav');
+  const imgBetween = await cell('img-between');
+  const inputBetween = await cell('input-between');
   check(
-    'word spacing follows how elements are laid out rather than tag names, and falls back inside display:none',
+    'word spacing joins only when tag and layout agree it is inline (plus display:contents), and falls back inside display:none',
     outputPrice === '$19.99' &&
       blockSpans === 'Price Total' &&
       shadowBlockSpans === 'Price Total' &&
-      inlineDivs === 'Wireless' &&
+      inlineDivs === 'Wire less' &&
       contentsWrap === '$19.99' &&
       hiddenBox === 'Before OneTwo Three Four After' &&
-      svgWords === 'Jan Feb 10%',
-    JSON.stringify({ outputPrice, blockSpans, shadowBlockSpans, inlineDivs, contentsWrap, hiddenBox, svgWords }),
+      svgWords === 'Jan Feb 10%' &&
+      svgLink === '10%' &&
+      flexSpans === 'FlexA FlexB' &&
+      gridSpans === 'GridA GridB' &&
+      buyInlineBlock === 'Buy now' &&
+      deleteBadge === 'Delete 3' &&
+      adjacentButtons === 'Save Cancel' &&
+      inlineNav === 'Home About' &&
+      imgBetween === 'A B' &&
+      inputBetween === 'Qty pcs',
+    JSON.stringify({
+      outputPrice,
+      blockSpans,
+      shadowBlockSpans,
+      inlineDivs,
+      contentsWrap,
+      hiddenBox,
+      svgWords,
+      svgLink,
+      flexSpans,
+      gridSpans,
+      buyInlineBlock,
+      deleteBadge,
+      adjacentButtons,
+      inlineNav,
+      imgBetween,
+      inputBetween,
+    }),
+  );
+  // Button labels built from inline-block divs or a custom badge must still keep their space so the approval card warns.
+  const dtPane = await context.newPage();
+  watch(dtPane, 'deeptext panel');
+  await dtPane.goto(`chrome-extension://${extId}/panel.html?tab=${dtTab}`);
+  await dtPane.waitForSelector('#input');
+  const askDtCard = async (selector) => {
+    const card = '.approval:not(.allowed):not(.denied)';
+    askedOn.add(`${fake.origin}/deeptext.html`);
+    const before = await dtPane.locator('.msg.assistant').count();
+    await dtPane.fill('#input', `rz-click ${selector}`);
+    await dtPane.press('#input', 'Enter');
+    const asked = !!(await until(async () => (await dtPane.locator(`${card} .deny`).count()) > 0, 5000));
+    const askText = asked ? (await dtPane.locator(`${card} .ask`).last().innerText()).replace(/\s+/g, ' ').trim() : '';
+    const alwaysCount = asked ? await dtPane.locator(`${card} .always`).count() : -1;
+    if (asked) await dtPane.click(`${card} .deny`);
+    await until(async () => (await dtPane.locator('.msg.assistant').count()) > before && !(await dtPane.evaluate(() => document.body.classList.contains('busy'))), 15000);
+    return { asked, askText, alwaysCount };
+  };
+  const buyCard = await askDtCard('#buy-inline-block-btn');
+  const deleteCard = await askDtCard('#delete-badge-btn');
+  await dtPane.close();
+  check(
+    'approval cards keep pay and delete warnings for buttons built from inline-block divs or custom badges',
+    buyCard.asked &&
+      buyCard.askText === 'This looks like it spends money. Allow a click on the button “Buy now”?' &&
+      buyCard.alwaysCount === 0 &&
+      deleteCard.asked &&
+      deleteCard.askText === 'This looks like it deletes something. Allow a click on the button “Delete 3”?' &&
+      deleteCard.alwaysCount === 0,
+    JSON.stringify({ buyCard, deleteCard }),
   );
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.

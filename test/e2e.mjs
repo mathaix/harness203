@@ -47,7 +47,8 @@ const context = await chromium.launchPersistentContext(profileDir, {
   headless: !headed,
   ...(executablePath ? { executablePath } : { channel: 'chromium' }),
   viewport: { width: 1100, height: 800 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  // insecure.test is a made-up name that points at this machine, to try a page that is not a secure context.
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP insecure.test 127.0.0.1'],
 });
 
 const logs = [];
@@ -104,7 +105,10 @@ try {
   };
   let panel = await openPanel();
 
+  // Every page address a question was sent from, so History's page count is worked out, not written down.
+  const askedOn = new Set();
   const say = async (text, done = 'Done') => {
+    askedOn.add(site.url());
     const before = await panel.locator('.msg.assistant').count();
     await panel.fill('#input', text);
     await panel.press('#input', 'Enter');
@@ -196,9 +200,14 @@ try {
   check('text inside a display:contents wrapper is read', (await tool('read_text', { root: '#boxless' })).includes('no box of its own'));
   await site.evaluate(() => document.getElementById('boxless').remove());
   // Pictures to save: addresses come from the page's own <img> elements, the widest each offers.
-  await site.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="pics"><img src="/a.png" srcset="/a-small.png 200w, /a-big.png 800w, https://elsewhere.example/x.png 9000w"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>'));
+  // The test waits for each picture to load or fail first, because what the browser says it loaded changes while it settles.
+  const settled = () => site.evaluate(() => Promise.all([...document.querySelectorAll('#pics img')].map((i) => i.decode().catch(() => {}))));
+  const cdn = `http://localhost:${new URL(fake.origin).port}/pixel.png`;
+  await site.evaluate((cdn) => document.body.insertAdjacentHTML('beforeend', `<div id="pics"><img src="/a.png" srcset="/a-small.png 200w, /a-big.png 800w, https://elsewhere.example/x.png 9000w"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><img id="cdn" src="/a.png" srcset="${cdn} 800w"></div>`), cdn);
+  await settled();
   const pics = await sw.evaluate(([id]) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'save_images', args: { selector: '#pics' } }, { frameId: 0 }), [tabId]);
-  check('pictures to save come from where the picture loaded, never another site a srcset names', pics.urls?.length === 1 && !pics.urls[0].includes('elsewhere'), JSON.stringify(pics));
+  check('pictures to save come from where the picture loaded, never another site a srcset names', pics.urls?.length === 2 && !pics.urls.some((u) => u.includes('elsewhere')), JSON.stringify(pics));
+  check('a picture the browser really loaded from another host is still offered from there', pics.urls?.includes(cdn), JSON.stringify(pics));
   await site.evaluate(() => document.getElementById('pics').remove());
   const part = await tool('read_text', { max_chars: 500 });
   const nextAt = Number(part.match(/offset (\d+)/)?.[1]);
@@ -1156,8 +1165,10 @@ try {
   // ── history: listed, searched, downloaded, cleared ──
   await panel.click('#nav-history');
   const total = (await history()).length;
+  // Four known pages ask a question: the test page, its second and third pages, and the same page on another host.
+  const pagesAsked = askedOn;
   check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === 'look at it' && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
-  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on 4 pages`, await panel.locator('#history-count').innerText());
+  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on ${pagesAsked.size} pages` && pagesAsked.size >= 4, `${await panel.locator('#history-count').innerText()}; asked on ${[...pagesAsked].join(' ')}`);
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
   check('a declined or failed step is kept in the record', (await history()).some((e) => e.did.includes("Didn't click, because you declined") || e.did.includes("Didn't click")), JSON.stringify((await history()).map((e) => e.did)).slice(0, 300));
@@ -1552,6 +1563,102 @@ try {
 
   await advPanel.close();
   await adv.close();
+
+  // ── realistic pages: plain http (not a secure context), controls made of several elements, pages that change by themselves, a strict policy ──
+  // Each check names what a user would lose. The model is scripted ("rz-click <selector>"), so only the extension's own path is under test.
+  const rzSettings = async (realInput) => {
+    await sw.evaluate(([real, origin]) => chrome.storage.local.set({ settings: { autoApprove: false, dev: false, memory: true, traces: true, history: false, realInputSites: real ? [origin] : [], trusted: [], termsAccepted: '2026-01-01' } }), [realInput, rzOrigin]);
+    await sleep(300);
+  };
+  const rzOrigin = `http://insecure.test:${new URL(fake.origin).port}`;
+  const open = async (origin, file) => {
+    const page = await context.newPage();
+    watch(page, file);
+    await page.goto(`${origin}/${file}`);
+    const id = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${origin}/${file}`);
+    const pane = await context.newPage();
+    watch(pane, `${file} panel`);
+    await pane.goto(`chrome-extension://${extId}/panel.html?tab=${id}`);
+    await pane.waitForSelector('#input');
+    const act = (name, args = {}) => sw.evaluate(([id, name, args]) => chrome.tabs.sendMessage(id, { type: 'tool', name, args }, { frameId: 0 }).then((r) => String(r?.result ?? r?.error ?? JSON.stringify(r))), [id, name, args]);
+    // Sends one scripted request, leaves any approval card open for `hold` ms, then presses Allow. Says whether a card appeared and what failed.
+    const ask = async (prompt, hold = 0) => {
+      const card = '.approval:not(.allowed):not(.denied)';
+      const failedBefore = await pane.locator('.tool.failed').count();
+      const before = await pane.locator('.msg.assistant').count();
+      await pane.fill('#input', prompt);
+      await pane.press('#input', 'Enter');
+      const asked = !!(await until(async () => (await pane.locator(`${card} .allow`).count()) > 0, 5000));
+      if (asked) {
+        await sleep(hold);
+        await pane.click(`${card} .allow`);
+      }
+      await until(async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy'))), 15000);
+      const failed = (await pane.locator('.tool.failed').count()) > failedBefore ? await pane.locator('.tool.failed').last().innerText() : '';
+      return { asked, failed: failed.replace(/\s+/g, ' ').trim() };
+    };
+    return { page, pane, act, ask };
+  };
+
+  await rzSettings(false);
+  const rz = await open(rzOrigin, 'realistic.html');
+  const rzGet = (expr) => rz.page.evaluate(expr);
+  check('the realistic page is open on a page that is not a secure context, as most plain http sites are', (await rzGet(() => isSecureContext)) === false && !!(await until(async () => (await rzGet(() => document.querySelector('#clock').textContent)) !== '')));
+  check('on a plain http site the page can still be read', /\[e\d+\] button "Save draft"/.test(await rz.act('read_page')) && !!(await rz.page.evaluate(() => 1)));
+  check('on a plain http site find still finds a button by its words', /\[e\d+\]/.test(await rz.act('find', { text: 'Save draft', kind: 'button' })));
+  const plainClick = await rz.ask('rz-click #unrelated');
+  check('on a plain http site a click is asked about and then reaches the page', plainClick.asked && (await rzGet(() => window.__clicks.unrelated)) === 1, JSON.stringify(plainClick));
+  const plainType = await rz.ask('rz-type #q');
+  check('on a plain http site typing is asked about and then lands in the field', plainType.asked && (await rzGet(() => document.querySelector('#q').value)) === 'hello there', JSON.stringify(plainType));
+
+  // Controls made of more than one element.
+  const nested = await rz.ask('rz-click #nested');
+  check('a button whose label is a child element can be clicked', nested.asked && (await rzGet(() => window.__clicks.nested)) === 1, JSON.stringify(nested));
+  const link = await rz.ask('rz-click #piclink');
+  check('a link that wraps a picture can be clicked', link.asked && (await rzGet(() => window.__clicks.piclink)) === 1, JSON.stringify(link));
+  const box = await rz.ask('rz-click #agreelabel');
+  check('a checkbox can be ticked through its label', box.asked && (await rzGet(() => document.querySelector('#agree').checked)) === true, JSON.stringify(box));
+  const note = await rz.ask('rz-type #note');
+  check('text can be typed into an editable area that holds paragraphs', note.asked && (await rzGet(() => document.querySelector('#note').textContent)).includes('hello there'), JSON.stringify({ note, now: await rzGet(() => document.querySelector('#note').innerHTML) }));
+
+  // A page that changes by itself.
+  const unrelated = await rz.ask('rz-click #unrelated', 2000);
+  check('a click still happens when the page kept changing while the question was open', unrelated.asked && (await rzGet(() => window.__clicks.unrelated)) === 2, JSON.stringify(unrelated));
+  await rzGet(() => (window.__keys.length = 0));
+  const key = await rz.ask('rz-key', 2000);
+  check('a key press with no target is still delivered when the question was open for two seconds', (await rzGet(() => window.__keys.filter((k) => k === 'ArrowDown').length)) === 1, JSON.stringify(key));
+  const again = await rz.ask('rz-click #again', 1000);
+  check('a click on a button the page keeps redrawing happens exactly once', again.asked && (await rzGet(() => window.__clicks.again)) === 1, JSON.stringify({ again, clicks: await rzGet(() => window.__clicks.again) }));
+  const resend = await rz.ask('rz-click #resend', 1500);
+  // Documents what happens today, so a change in it is noticed: the click is asked about by the label shown at the time,
+  // and it lands, because the button itself stays the same element while its words change.
+  check('a click on a button whose own label counts down still lands, once', resend.asked && !resend.failed && (await rzGet(() => window.__clicks.resend)) === 1, JSON.stringify({ resend, clicks: await rzGet(() => window.__clicks.resend) }));
+
+  // Real mouse and keyboard on the same site.
+  await rzSettings(true);
+  const realBuy = await rz.ask('rz-click #nested');
+  check('with real mouse and keyboard on, a click lands on a button whose label is a child element', realBuy.asked && (await rzGet(() => window.__trusted.nested)) === 1, JSON.stringify({ realBuy, trusted: await rzGet(() => window.__trusted.nested) }));
+  await rzGet(() => (document.querySelector('#note').innerHTML = '<p>First line</p><p>Second line</p>'));
+  const realNote = await rz.ask('rz-type #note');
+  check('with real mouse and keyboard on, typing reaches an editable area that holds paragraphs', realNote.asked && (await rzGet(() => document.querySelector('#note').textContent)).includes('hello there'), JSON.stringify({ realNote, now: await rzGet(() => document.querySelector('#note').innerHTML) }));
+  await rzSettings(false);
+  await rz.pane.close();
+  await rz.page.close();
+
+  // A page with a strict content security policy and Trusted Types.
+  const strict = await open(fake.origin, 'strict.html');
+  const strictGet = (expr) => strict.page.evaluate(expr);
+  check('the strict page really blocks eval and inline HTML for its own scripts, so the checks below mean something', (await strictGet(() => window.__strict)) === 'eval blocked, html blocked');
+  check('on a page with a strict policy the page can be read and a button found', /\[e\d+\] button "Press me"/.test(await strict.act('read_page')) && /\[e\d+\]/.test(await strict.act('find', { text: 'Press me', kind: 'button' })));
+  const strictClick = await strict.ask('rz-click #sbtn');
+  check('on a page with a strict policy a click reaches the page', strictClick.asked && (await strictGet(() => window.__strictClicks)) === 1, JSON.stringify(strictClick));
+  const strictType = await strict.ask('rz-type #sq');
+  check('on a page with a strict policy typing lands in the field', strictType.asked && (await strictGet(() => document.querySelector('#sq').value)) === 'hello there', JSON.stringify(strictType));
+  const strictInsert = await strict.ask('rz-insert #sp');
+  // The page half runs in the extension's own world, which Trusted Types does not govern, so added HTML works.
+  check('on a page with a strict policy HTML the model adds still appears', !strictInsert.failed && (await strictGet(() => !!document.querySelector('#rz-new'))), JSON.stringify(strictInsert));
+  await strict.pane.close();
+  await strict.page.close();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

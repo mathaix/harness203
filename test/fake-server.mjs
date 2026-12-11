@@ -1,11 +1,14 @@
 // One local server that plays three parts for the automated test:
 //   /fixture.html          the page under test
+//   /realistic.html        a page that behaves like a real site: a clock, nested controls, a redraw
+//   /strict.html           a page with a strict content security policy and Trusted Types
 //   /v1/chat/completions   a scripted stand-in for an OpenAI-compatible model
 //   /mcp                   a minimal tool server
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const fixture = readFileSync(new URL('./fixture.html', import.meta.url));
+const realistic = readFileSync(new URL('./realistic.html', import.meta.url));
 
 export function startFakeServer() {
   const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [] };
@@ -27,6 +30,17 @@ export function startFakeServer() {
     const user = flat(msgs[lastUser] ?? {});
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
+
+    // The realistic-page checks: "rz-<what> <target>" names one move, so the checks do not depend on page text.
+    const rz = user.match(/rz-(\w+)(?: ([^\s\"\\]+))?/);
+    if (rz) {
+      const [, what, target] = rz;
+      if (step > 0) return { text: 'Done: rz.' };
+      if (what === 'click') return call('click', { target });
+      if (what === 'type') return call('type', { target, text: 'hello there' });
+      if (what === 'key') return call('press_key', { key: 'ArrowDown' });
+      if (what === 'insert') return call('insert_html', { target, position: 'inside_end', html: '<p id="rz-new">Added</p>' });
+    }
 
     if (user.includes('[Routine]')) {
       if (user.includes('have already been carried out')) return { text: 'Done: finished the skill.' };
@@ -368,6 +382,21 @@ export function startFakeServer() {
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/realistic.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(realistic);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/strict.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; script-src 'self'; require-trusted-types-for 'script'" });
+      return res.end('<!doctype html><html><head><title>Strict page</title></head><body><h1>Strict page</h1><p id="sp">A page that allows no inline code.</p><input id="sq" placeholder="Search" /> <button id="sbtn">Press me</button><script src="/strict.js"></script></body></html>');
+    }
+    if (req.method === 'GET' && req.url === '/strict.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' });
+      // Reports what the policy does to the page's own code, so the test can tell the policy is really on.
+      return res.end(`window.__strictClicks = 0; document.getElementById('sbtn').addEventListener('click', () => window.__strictClicks++);
+        const tried = (f) => { try { f(); return 'allowed'; } catch { return 'blocked'; } };
+        window.__strict = 'eval ' + tried(() => eval('1')) + ', html ' + tried(() => { document.createElement('div').innerHTML = '<b>x</b>'; });`);
     }
     if (req.method === 'GET' && req.url.startsWith('/same-frame.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

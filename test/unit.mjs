@@ -280,8 +280,8 @@ test('CSS addresses are found however they are written', () => {
   assert.deepEqual(cssAddresses('@import "https://evil.example/s.css";'), ['https://evil.example/s.css']);
   assert.deepEqual(cssAddresses('@\\69mport/**/\'https://evil.example/s.css\' screen;'), ['https://evil.example/s.css']);
   assert.deepEqual(cssAddresses('@import url(https://evil.example/s.css);').slice(0, 1), ['https://evil.example/s.css']);
-  assert.ok(cssAddresses(':root{--x:"https://evil.example/i.png"} a{background:image-set(var(--x) 1x)}').includes('https://evil.example/i.png'));
-  assert.ok(cssAddresses('a{content:"/*"; background:url(https://evil.example/a); x:"*/"}').includes('https://evil.example/a'));
+  assert.ok(new Set(cssAddresses(':root{--x:"https://evil.example/i.png"} a{background:image-set(var(--x) 1x)}')).has('https://evil.example/i.png'));
+  assert.ok(new Set(cssAddresses('a{content:"/*"; background:url(https://evil.example/a); x:"*/"}')).has('https://evil.example/a'));
   assert.deepEqual(cssAddresses('a{color:red;margin:0 auto}'), []);
 });
 

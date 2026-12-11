@@ -2,6 +2,30 @@
 
 Notable changes to Harness203. Versions follow the `version` in `static/manifest.json`.
 
+## Unreleased
+
+**Added**
+
+- Attach other open tabs to a chat from the Tabs button or `/tabs`. The model can read them and act on them (click, type, press keys, scroll, open an address, go back). Every action asks under the same rules as on the page you are on, and the question names the tab and its site. A tab that moves to another site is detached and can no longer be used.
+- `/watch` starts and stops watching a tab for errors and requests from the chat. A Watching chip beside the tab name shows the error count and stops it when pressed. Stopping clears what was recorded.
+- A run strip grows in the chat while the model works, and each reply carries a small strip with its time and actions. Pressing it opens that run's trace under the reply, with a one-line summary, the timeline and the steps. Under Settings, Extras, Traces you can filter runs to failed, slow or ones that asked you something, and copy or download a single trace.
+
+**Changed**
+
+- An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
+
+**Fixed**
+
+- The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
+- Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
+- Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.
+- A page that logs a line shaped like one of our skill markers can no longer pass it to the model through a console reading.
+
+**Checked**
+
+- The browser tests now also run on realistic pages: a page with buttons that redraw, relabel or count down, a strict-policy page, a plain `http` address and a smooth-scrolling page.
+- A local benchmark with three invented shops checks multi-tab comparisons exactly against a known catalogue.
+
 ## 0.2.1
 
 **Fixed**

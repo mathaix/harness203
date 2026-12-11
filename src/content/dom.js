@@ -1,7 +1,8 @@
 // Reading the page: element references, and describing elements to the model and to the user.
 import { clip } from '../lib.js';
 
-export const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR']);
+// SVG elements report tagName in lowercase, so include lowercase script and style too. Our own interface is not listed here: it is known by identity (isOwnUi, HOSTS).
+export const SKIP = new Set(['SCRIPT', 'STYLE', 'script', 'style', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'HEAD', 'BR', 'HR', 'WBR']);
 const KEEP = new Set([
   'A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'IMG', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'NAV', 'MAIN', 'HEADER',
   'FOOTER', 'SECTION', 'ARTICLE', 'ASIDE', 'FORM', 'TABLE', 'TR', 'UL', 'OL', 'LI', 'LABEL', 'SUMMARY', 'DIALOG',
@@ -260,38 +261,99 @@ export function deepClosest(el, sel) {
   return null;
 }
 
-// Elements whose text runs on into the text beside them, the way a browser draws it: <b>Wire</b>less reads "Wireless".
-const INLINE = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR']);
+// Tags allowed to join with neighbours when their layout also agrees they are inline.
+// Includes OUTPUT and lowercase SVG inline tags (a, tspan); also used as the fallback for unrendered elements.
+const INLINE = new Set([
+  'A', 'ABBR', 'B', 'BDI', 'BDO', 'CITE', 'CODE', 'DATA', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'INS', 'KBD', 'LABEL',
+  'MARK', 'OUTPUT', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'a', 'tspan',
+]);
+
+// An element starts and ends a word if its tag is not inline or its layout is not inline,
+// except display:contents which has no box and always joins. Unrendered elements fall back to INLINE.
+function breaksWord(el) {
+  const inline = INLINE.has(el.tagName);
+  const view = el.ownerDocument?.defaultView;
+  if (!view?.getComputedStyle || !el.isConnected) return !inline;
+  if (el.checkVisibility) {
+    const hasBox = el.checkVisibility();
+    // A rendered non-inline element has a box (so not display:contents) and already breaks by tag.
+    // A boxless inline element is either display:contents or unrendered, both of which join.
+    if (!inline && hasBox) return true;
+    if (inline && !hasBox) return false;
+  }
+  let display;
+  try {
+    display = view.getComputedStyle(el).display;
+  } catch {
+    return !inline;
+  }
+  if (display === 'contents') return false;
+  if (!inline) return true;
+  if (!display || display === 'none') return false;
+  return !display.startsWith('inline');
+}
+
+// Combine lazy word-break probes (false, true, an element, or a pair of probes),
+// keeping the outer element first so block containers short-circuit without checking their children.
+const joinProbe = (a, b) => (a === true || b === true ? true : !a ? b : !b ? a : [a, b]);
+const hasBreak = (p) => p === true || (Array.isArray(p) ? hasBreak(p[0]) || hasBreak(p[1]) : !!p && breaksWord(p));
 
 // Text inside an element, including open shadow roots, slots and same-origin frames, in one pass over the nodes.
-// Left out: styles, scripts, templates (SKIP) and our own interface. Spacing: text of inline elements and bare text
-// joins as it is drawn; any other element (blocks, cells, buttons, pictures, frames, unknown tags) and <br> start and end a word.
+// Left out: styles, scripts, templates and our own interface (SKIP, HOSTS). Spacing: elements join with neighbours only
+// when both tag and layout are inline, or when display is contents; other elements and <br> start and end a word.
+// Style reads are deferred until two pieces of text actually meet, so empty or trailing elements cost no style lookup.
 // Whether our own interface holds the start is asked once; below it, only a host element can begin it, so no step walks the ancestors again.
+function walkText(node, map) {
+  if (!node || node.nodeType !== 1) return '';
+  if (isOwnUi(node) || SKIP.has(node.tagName)) {
+    map?.set(node, '');
+    return '';
+  }
+  const walk = (n) => {
+    if (n.nodeType === 3) return [n.nodeValue || '', false, false];
+    if (n.nodeType !== 1) return ['', false, false];
+    if (n.tagName === 'BR') {
+      map?.set(n, '');
+      return ['', true, true];
+    }
+    if (SKIP.has(n.tagName) || HOSTS.has(n)) {
+      map?.set(n, '');
+      return ['', false, false];
+    }
+    let text = '';
+    let lead = false;
+    let trail = false;
+    for (const c of kids(n)) {
+      const [ct, cl, cr] = walk(c);
+      if (ct) {
+        if (text) text += hasBreak(trail) || hasBreak(cl) ? ' ' + ct : ct;
+        else {
+          text = ct;
+          lead = joinProbe(lead, cl);
+        }
+        trail = cr;
+      } else if (cl) {
+        if (text) trail = joinProbe(trail, cl);
+        else lead = joinProbe(lead, cl);
+      }
+    }
+    map?.set(n, text);
+    if (n === node) return [text, false, false];
+    return [text, joinProbe(n, lead), joinProbe(n, trail)];
+  };
+  return walk(node)[0];
+}
+
 export function deepText(node) {
   if (!node) return '';
   if (node.nodeType === 3) return node.nodeValue || '';
-  if (node.nodeType !== 1 || isOwnUi(node)) return '';
-  let out = '';
-  let apart = false;
-  const walk = (n) => {
-    if (n.nodeType === 3) {
-      const t = n.nodeValue || '';
-      if (!t) return;
-      if (apart && out) out += ' ';
-      apart = false;
-      out += t;
-    } else if (n.nodeType === 1) {
-      if (n.tagName === 'BR') apart = true;
-      else if (!SKIP.has(n.tagName) && !HOSTS.has(n)) {
-        const own = !INLINE.has(n.tagName);
-        if (own) apart = true;
-        for (const c of kids(n)) walk(c);
-        if (own) apart = true;
-      }
-    }
-  };
-  if (!SKIP.has(node.tagName)) walk(node);
-  return out;
+  return walkText(node, null);
+}
+
+// So `find` reads each element's text once instead of re-walking subtrees per candidate.
+export function deepTextMap(node, map = new Map()) {
+  walkText(node, map);
+  return map;
 }
 
 // Validate a CSS selector, including optional ">>>" segments for stepping across shadow/frame boundaries.
@@ -305,6 +367,54 @@ export function checkSelector(sel) {
     } catch {
       throw new Error(`"${sel}" is not a valid CSS selector.`);
     }
+  }
+}
+
+// Shared deep traversal for plain CSS selectors: yields matches in `root`, then inside open shadow
+// roots and accessible same-origin iframes. When `firstOnly` is true, tries native querySelector
+// first in each scope and lets `queryDeep` stop the generator on the first real match.
+function* iterPlain(root, raw, sel, firstOnly) {
+  const seen = firstOnly ? null : new Set();
+  function* visit(scope) {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    let hit;
+    if (firstOnly) {
+      try {
+        hit = scope.querySelector(raw);
+      } catch {
+        throw new Error(`"${sel}" is not a valid CSS selector.`);
+      }
+      if (hit && !isOwnUi(hit)) yield hit;
+    }
+    if (!firstOnly || hit) {
+      let matches;
+      try {
+        matches = scope.querySelectorAll(raw);
+      } catch {
+        throw new Error(`"${sel}" is not a valid CSS selector.`);
+      }
+      for (const el of matches) {
+        if (seen?.has(el) || isOwnUi(el)) continue;
+        seen?.add(el);
+        yield el;
+      }
+    }
+    // Descend into open shadow roots and accessible same-origin iframes inside this scope.
+    for (const el of scope.querySelectorAll('*')) {
+      if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
+      const sh = shadowOf(el);
+      if (sh) yield* visit(sh);
+      const fd = frameDocOf(el);
+      if (fd) yield* visit(fd);
+    }
+  }
+  // If `root` itself is an element with a shadow root or same-origin iframe, include its interior too.
+  yield* visit(root);
+  if (root?.nodeType === 1) {
+    const sh = shadowOf(root);
+    if (sh) yield* visit(sh);
+    const fd = frameDocOf(root);
+    if (fd) yield* visit(fd);
   }
 }
 
@@ -343,46 +453,14 @@ export function queryAllDeep(root, sel) {
     }
     return current;
   }
-
-  const out = [];
-  const seen = new Set();
-  const visit = (scope) => {
-    if (!scope || typeof scope.querySelectorAll !== 'function') return;
-    let matches;
-    try {
-      matches = scope.querySelectorAll(raw);
-    } catch {
-      throw new Error(`"${sel}" is not a valid CSS selector.`);
-    }
-    for (const el of matches) {
-      if (!seen.has(el) && !isOwnUi(el)) {
-        seen.add(el);
-        out.push(el);
-      }
-    }
-    // Descend into open shadow roots and accessible same-origin iframes inside this scope.
-    const all = scope.querySelectorAll('*');
-    for (const el of all) {
-      if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
-      const sh = shadowOf(el);
-      if (sh) visit(sh);
-      const fd = frameDocOf(el);
-      if (fd) visit(fd);
-    }
-  };
-  // If `root` itself is an element with a shadow root or same-origin iframe, include its interior too.
-  visit(root);
-  if (root?.nodeType === 1) {
-    const sh = shadowOf(root);
-    if (sh) visit(sh);
-    const fd = frameDocOf(root);
-    if (fd) visit(fd);
-  }
-  return out;
+  return [...iterPlain(root, raw, sel, false)];
 }
 
 export function queryDeep(root, sel) {
-  return queryAllDeep(root, sel)[0] ?? null;
+  const raw = String(sel ?? '').trim();
+  if (!raw) return null;
+  if (raw.includes('>>>')) return queryAllDeep(root, sel)[0] ?? null;
+  return iterPlain(root, raw, sel, true).next().value ?? null;
 }
 
 export function hash(str) {

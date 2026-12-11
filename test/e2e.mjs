@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import * as esbuild from 'esbuild';
 import { parseSkill } from '../src/panel/agentskills.js';
 import { startFakeServer } from './fake-server.mjs';
 
@@ -2562,6 +2563,93 @@ try {
   const ownLight = await cell('own-light');
   const ownShadow = await cell('own');
   check('a page-written tag with our interface’s name is read like any other, in a cell with or without a shadow host', ownLight === 'Mine OWN-LIGHT-TEXT' && ownShadow === 'Mine OWN-LIGHT-TEXT OWN-SHADOW-TEXT', JSON.stringify({ ownLight, ownShadow }));
+  const svgStyle = await cell('svg-style');
+  const svgScript = await cell('svg-script');
+  check('inline SVG style and script elements are left out of extracted text while SVG title and text stay readable', svgStyle === 'Graph Sales' && svgScript === 'Graph Sales', JSON.stringify({ svgStyle, svgScript }));
+  const outputPrice = await cell('output-price');
+  const blockSpans = await cell('block-spans');
+  const shadowBlockSpans = await cell('shadow-block-spans');
+  const inlineDivs = await cell('inline-divs');
+  const contentsWrap = await cell('contents-wrap');
+  const hiddenBox = await cell('hidden-box');
+  const svgWords = await cell('svg-words');
+  const svgLink = await cell('svg-link');
+  const flexSpans = await cell('flex-spans');
+  const gridSpans = await cell('grid-spans');
+  const buyInlineBlock = await cell('buy-inline-block');
+  const deleteBadge = await cell('delete-badge');
+  const adjacentButtons = await cell('adjacent-buttons');
+  const inlineNav = await cell('inline-nav');
+  const imgBetween = await cell('img-between');
+  const inputBetween = await cell('input-between');
+  check(
+    'word spacing joins only when tag and layout agree it is inline (plus display:contents), and falls back inside display:none',
+    outputPrice === '$19.99' &&
+      blockSpans === 'Price Total' &&
+      shadowBlockSpans === 'Price Total' &&
+      inlineDivs === 'Wire less' &&
+      contentsWrap === '$19.99' &&
+      hiddenBox === 'Before OneTwo Three Four After' &&
+      svgWords === 'Jan Feb 10%' &&
+      svgLink === '10%' &&
+      flexSpans === 'FlexA FlexB' &&
+      gridSpans === 'GridA GridB' &&
+      buyInlineBlock === 'Buy now' &&
+      deleteBadge === 'Delete 3' &&
+      adjacentButtons === 'Save Cancel' &&
+      inlineNav === 'Home About' &&
+      imgBetween === 'A B' &&
+      inputBetween === 'Qty pcs',
+    JSON.stringify({
+      outputPrice,
+      blockSpans,
+      shadowBlockSpans,
+      inlineDivs,
+      contentsWrap,
+      hiddenBox,
+      svgWords,
+      svgLink,
+      flexSpans,
+      gridSpans,
+      buyInlineBlock,
+      deleteBadge,
+      adjacentButtons,
+      inlineNav,
+      imgBetween,
+      inputBetween,
+    }),
+  );
+  // Button labels built from inline-block divs or a custom badge must still keep their space so the approval card warns.
+  const dtPane = await context.newPage();
+  watch(dtPane, 'deeptext panel');
+  await dtPane.goto(`chrome-extension://${extId}/panel.html?tab=${dtTab}`);
+  await dtPane.waitForSelector('#input');
+  const askDtCard = async (selector) => {
+    const card = '.approval:not(.allowed):not(.denied)';
+    askedOn.add(`${fake.origin}/deeptext.html`);
+    const before = await dtPane.locator('.msg.assistant').count();
+    await dtPane.fill('#input', `rz-click ${selector}`);
+    await dtPane.press('#input', 'Enter');
+    const asked = !!(await until(async () => (await dtPane.locator(`${card} .deny`).count()) > 0, 5000));
+    const askText = asked ? (await dtPane.locator(`${card} .ask`).last().innerText()).replace(/\s+/g, ' ').trim() : '';
+    const alwaysCount = asked ? await dtPane.locator(`${card} .always`).count() : -1;
+    if (asked) await dtPane.click(`${card} .deny`);
+    await until(async () => (await dtPane.locator('.msg.assistant').count()) > before && !(await dtPane.evaluate(() => document.body.classList.contains('busy'))), 15000);
+    return { asked, askText, alwaysCount };
+  };
+  const buyCard = await askDtCard('#buy-inline-block-btn');
+  const deleteCard = await askDtCard('#delete-badge-btn');
+  await dtPane.close();
+  check(
+    'approval cards keep pay and delete warnings for buttons built from inline-block divs or custom badges',
+    buyCard.asked &&
+      buyCard.askText === 'This looks like it spends money. Allow a click on the button “Buy now”?' &&
+      buyCard.alwaysCount === 0 &&
+      deleteCard.asked &&
+      deleteCard.askText === 'This looks like it deletes something. Allow a click on the button “Delete 3”?' &&
+      deleteCard.alwaysCount === 0,
+    JSON.stringify({ buyCard, deleteCard }),
+  );
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.
   // The frame in the page gets the content script too, so every such world is wrapped and the counts are added up.
   const dtEval = async (expression) => {
@@ -2587,6 +2675,22 @@ try {
   const one = Object.fromEntries(Object.entries(cost).map(([d, v]) => [d, JSON.parse(v)]));
   // One read touches each box once and scans nothing again: reads = boxes + the root, never a sweep of the whole subtree.
   check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
+  const findCost = {};
+  for (const depth of [40, 80, 160]) {
+    await dt.evaluate((n) => nest(n), depth);
+    await dtEval('globalThis.__count && (__count.entries = __count.kids = 0)');
+    const res = await dtTool('find', { text: `w${depth - 1}` });
+    const worlds = (await dtEval('JSON.stringify(globalThis.__count)')).filter(Boolean).map((v) => JSON.parse(v));
+    findCost[depth] = {
+      kids: worlds.reduce((a, w) => a + w.kids, 0),
+      found: !!res?.result?.includes(`w${depth - 1}`),
+    };
+  }
+  check(
+    'finding words inside nested boxes scales linearly with depth at 40, 80 and 160',
+    [40, 80, 160].every((d) => findCost[d].found) && findCost[160].kids < findCost[40].kids * 6,
+    JSON.stringify(findCost),
+  );
   // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
   const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
   check('nothing is left out of a read for carrying our tag name, id or class: inside a page-written host, deep inside, in a shadow root inside or its own, and look-alikes', JSON.stringify(probes) === JSON.stringify(['INSIDE-DIRECT', 'INSIDE-DEEP', 'LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY', 'INSIDE-SHADOW', 'OWN-SHADOW']), JSON.stringify(probes));
@@ -2596,6 +2700,91 @@ try {
   await dtTool('find', { text: 'w99' });
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
+  const domBundle = (await esbuild.build({ entryPoints: [path.join(root, 'src/content/dom.js')], bundle: true, write: false, format: 'iife', globalName: '__dom' })).outputFiles[0].text;
+  const checkDeepTextMap = async (page) => {
+    await page.addScriptTag({ content: domBundle });
+    return page.evaluate(() => {
+      const { deepText, deepTextMap, queryAllDeep } = globalThis.__dom;
+      const map = deepTextMap(document.body);
+      const diffs = [];
+      for (const [el, got] of map) {
+        const want = deepText(el);
+        if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
+      }
+      for (const el of queryAllDeep(document.body, '*')) {
+        if (!map.has(el)) {
+          const single = deepTextMap(el).get(el) ?? '';
+          const want = deepText(el);
+          if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
+        }
+      }
+      return { count: map.size, diffs };
+    });
+  };
+  const dtMapCheck = await checkDeepTextMap(dt);
+  await dt.evaluate(() => {
+    document.getElementById('nest')?.remove();
+    wide(300);
+  });
+  await until(() => dt.evaluate(() => !!document.getElementById('block-frame')?.contentDocument?.body?.textContent?.includes('FRAME-HEADING')));
+  await dtEval('globalThis.__count && (__count.entries = __count.kids = 0)');
+  const wideText = await dtTool('read_text', { all: true });
+  const wideEntries = (await dtEval('globalThis.__count?.entries')).reduce((a, n) => a + (n || 0), 0);
+  check(
+    'checking whether wide rows hold a block stops at the first match and still detects shadow and frame blocks',
+    wideEntries < 100 && !!wideText?.result?.includes('### SHADOW-HEADING') && !!wideText?.result?.includes('### FRAME-HEADING'),
+    JSON.stringify({ wideEntries, hasShadow: !!wideText?.result?.includes('### SHADOW-HEADING'), hasFrame: !!wideText?.result?.includes('### FRAME-HEADING') }),
+  );
+  const queryParity = await dt.evaluate(() => {
+    const { queryAllDeep, queryDeep } = globalThis.__dom;
+    const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#frame >>> p', 'x-box >>> h3', '#host >>> .missing', '#nonexistent', 'h3, p'];
+    const roots = [
+      document,
+      document.body,
+      document.getElementById('probes'),
+      document.getElementById('shadow-wrap'),
+      document.getElementById('frame-wrap'),
+      document.getElementById('host').shadowRoot,
+      document.querySelector('#shadow-wrap x-box').shadowRoot,
+    ];
+    const diffs = [];
+    if (roots.some((r) => !r)) diffs.push({ missingRoot: true });
+    for (const r of roots) {
+      for (const s of sels) {
+        const a = queryDeep(r, s);
+        const b = queryAllDeep(r, s)[0] ?? null;
+        if (a !== b) diffs.push({ root: r?.id || r?.nodeName, sel: s, got: a?.tagName, want: b?.tagName });
+      }
+    }
+    const errOf = (fn) => {
+      try {
+        fn();
+        return null;
+      } catch (e) {
+        return e?.message ?? String(e);
+      }
+    };
+    for (const r of roots) {
+      for (const bad of ['bad[', '#host >>>']) {
+        const ea = errOf(() => queryDeep(r, bad));
+        const eb = errOf(() => queryAllDeep(r, bad));
+        if (!ea || ea !== eb) diffs.push({ root: r?.id || r?.nodeName, sel: bad, ea, eb });
+      }
+    }
+    const ea = errOf(() => queryDeep(document, '#host >>> bad['));
+    const eb = errOf(() => queryAllDeep(document, '#host >>> bad['));
+    if (!ea || ea !== eb) diffs.push({ root: 'document', sel: '#host >>> bad[', ea, eb });
+    return diffs;
+  });
+  check('queryDeep returns the exact same element as queryAllDeep(...)[0] across light, own-UI, shadow and frame scopes', queryParity.length === 0, JSON.stringify(queryParity));
+  const fixMapCheck = await checkDeepTextMap(site);
+  await dt.goto(`${fake.origin}/realistic.html`);
+  const realMapCheck = await checkDeepTextMap(dt);
+  check(
+    'deepTextMap matches deepText byte for byte on every element across the test fixtures',
+    dtMapCheck.count > 100 && fixMapCheck.count > 20 && realMapCheck.count > 10 && !dtMapCheck.diffs.length && !fixMapCheck.diffs.length && !realMapCheck.diffs.length,
+    JSON.stringify({ dtMapCheck, fixMapCheck, realMapCheck }),
+  );
   await dt.close();
 
   // ── a page that writes our interface's tag name around its own buttons gets no cover from it ──
@@ -2893,6 +3082,9 @@ try {
     typeof tugMoves === 'number' && tugMoves < 50 && tugPoint === true && tugOk && tugAsk.asked && !tugAsk.failed,
     JSON.stringify({ tugMoves, tugPoint, tugMark, tugTarget, tugAsk }),
   );
+  // The shared text walk must agree with the single-element read on the forged-tag page too.
+  const fgMapCheck = await checkDeepTextMap(fg.page);
+  check('deepTextMap matches deepText byte for byte on the forged-tag page', fgMapCheck.count > 10 && !fgMapCheck.diffs.length, JSON.stringify(fgMapCheck).slice(0, 600));
   await fg.pane.close();
   await fg.page.close();
 

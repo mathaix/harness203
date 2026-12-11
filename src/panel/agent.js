@@ -93,9 +93,10 @@ function syncPrompt() {
   if (msgs?.[0]?.role === 'system' && msgs[0].content !== prompt) state.agent.state.messages = [{ ...msgs[0], content: prompt }, ...msgs.slice(1)];
 }
 
-// Tools and the system prompt again, between turns.
-export function refreshAgent() {
-  if (!state.agent || state.busy) return;
+// Tools and the system prompt again, between turns. `beforePrompt` is for submit(), which
+// marks the panel busy before it sends: nothing is running yet, so the tools may change.
+export function refreshAgent(beforePrompt = false) {
+  if (!state.agent || (state.busy && !beforePrompt)) return;
   state.agent.state.tools = buildTools();
   syncPrompt();
 }

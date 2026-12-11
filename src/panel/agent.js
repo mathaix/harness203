@@ -23,14 +23,14 @@ export function getConn() {
 }
 
 function cdpSdk() {
-  const tabId = async () => {
-    const tab = await currentTab();
-    if (!tab?.id) throw new Error('There is no tab to work on.');
-    return tab.id;
+  const tab = async () => {
+    const t = await currentTab();
+    if (!t?.id) throw new Error('There is no tab to work on.');
+    return t;
   };
   return {
-    console: async (opts) => readConsole(await tabId(), opts),
-    network: async (opts) => readNetwork(await tabId(), opts),
+    console: async (opts) => { const t = await tab(); return readConsole(t.id, opts, t.url); },
+    network: async (opts) => { const t = await tab(); return readNetwork(t.id, opts, t.url); },
     clickAt: (x, y, opts) => clickAtVerified(x, y, opts),
     pointInfo: async (x, y) => page({ type: 'pointInfo', x, y }, { frameId: 0 }),
     clickLocated: (opts) => clickLocatedElement(opts),

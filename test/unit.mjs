@@ -6,7 +6,7 @@ import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, verifyPointUnchanged } from '../src/panel/cdp.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { folderTools } from '../src/panel/tools.js';
 import { checkTools, free, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { state } from '../src/panel/state.js';
@@ -572,4 +572,21 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
   );
   await wrapped.execute('id1', {});
   assert.deepEqual(seen, [{ risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', kind: 'tool', ask: 'Allow demo?' }]);
+});
+
+test('reading console or network never attaches or starts recording on a tab that is not being watched', async () => {
+  const prevChrome = globalThis.chrome;
+  const attached = [];
+  globalThis.chrome = { debugger: { attach: async (t) => attached.push(t.tabId), sendCommand: async () => ({}), detach: async () => {}, onEvent: { addListener() {} }, onDetach: { addListener() {} } }, permissions: { contains: async () => true }, tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } } };
+  try {
+    assert.match(await readConsole(4242, {}), /not|watch/i);
+    assert.match(await readNetwork(4242, {}), /not|watch/i);
+    // A watched tab that is now on another site is refused too.
+    _seedWatchSession(4343, 'https://shop.example/cart', { consoleEntries: [{ level: 'error', text: 'SHOP-ERROR' }] });
+    const elsewhere = await readConsole(4343, {}, 'https://bank.example/');
+    assert.ok(!elsewhere.includes('SHOP-ERROR'), elsewhere);
+    assert.deepEqual(attached, []);
+  } finally {
+    globalThis.chrome = prevChrome;
+  }
 });

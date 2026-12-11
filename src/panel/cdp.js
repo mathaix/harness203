@@ -491,20 +491,32 @@ export async function cdpTypeText(tabId, text, pressEnter = false) {
 
 // ───────────────────────── diagnostics readers ─────────────────────────
 
-export async function readConsole(tabId, { level = 'all', limit = 50, clear = false } = {}) {
-  const wasWatching = watchingTabs.has(tabId);
+// Recording is started only by the user (startWatchingTab). A read never attaches or starts
+// recording by itself: an unwatched tab, or one that has left the site where watching
+// started, gets the "not watching" answer.
+function watchedSession(tabId, url) {
+  const s = sessions.get(tabId);
+  if (!watchingTabs.has(tabId) || !s?.watchSite) return null;
+  if (url && siteOf(url) !== s.watchSite) return null;
+  return s;
+}
+
+export async function readConsole(tabId, { level = 'all', limit = 50, clear = false } = {}, url = '') {
+  const watched = watchedSession(tabId, url);
+  if (!watched) return formatConsoleEntries([], { level, limit, watching: false });
   const s = await attach(tabId, { enableDiagnostics: true });
   await new Promise((r) => setTimeout(r, 120));
-  const out = formatConsoleEntries(s.console, { level, limit, watching: wasWatching || s.console.length > 0 });
+  const out = formatConsoleEntries(s.console, { level, limit, watching: true });
   if (clear) s.console.length = 0;
   return out;
 }
 
-export async function readNetwork(tabId, { filter = '', failedOnly = false, limit = 50, clear = false } = {}) {
-  const wasWatching = watchingTabs.has(tabId);
+export async function readNetwork(tabId, { filter = '', failedOnly = false, limit = 50, clear = false } = {}, url = '') {
+  const watched = watchedSession(tabId, url);
+  if (!watched) return formatNetworkEntries([], { filter, failedOnly, limit, watching: false });
   const s = await attach(tabId, { enableDiagnostics: true });
   await new Promise((r) => setTimeout(r, 120));
-  const out = formatNetworkEntries(s.network, { filter, failedOnly, limit, watching: wasWatching || s.network.length > 0 });
+  const out = formatNetworkEntries(s.network, { filter, failedOnly, limit, watching: true });
   if (clear) {
     s.network.length = 0;
     s.byRequestId.clear();

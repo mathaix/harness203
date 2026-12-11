@@ -419,7 +419,7 @@ const TOOLS = {
     });
   },
 
-  async scroll({ target, to } = {}) {
+  scroll({ target, to } = {}) {
     const el = target ? resolve(target) : null;
     const dir = ['down', 'up', 'top', 'bottom', 'into_view'].includes(to) ? to : 'down';
     if (dir === 'into_view') {
@@ -432,14 +432,9 @@ const TOOLS = {
     const step = Math.max(80, box.clientHeight * 0.85);
     // Ask for the move and let the browser keep it in range. A newest-first chat pane
     // (column-reverse) runs from 0 at the bottom to negative at the top, so we must not clamp at 0.
-    box.scrollTop = dir === 'top' ? -1e9 : dir === 'bottom' ? 1e9 : box.scrollTop + (dir === 'up' ? -step : step);
-    // A smooth scroll is still moving and a snap can pull it somewhere else, so read where it is
-    // only once it rests: the same position three times, 50ms apart, or one and a half seconds.
-    for (let same = 0, last = box.scrollTop, i = 0; same < 2 && i < 30; i++) {
-      await new Promise((done) => setTimeout(done, 50));
-      same = box.scrollTop === last ? same + 1 : 0;
-      last = box.scrollTop;
-    }
+    // Move at once, even where the page asks for smooth scrolling: a smooth scroll is still moving
+    // when we read the position, and in a tab that is not showing it does not move at all.
+    box.scrollTo({ top: dir === 'top' ? -1e9 : dir === 'bottom' ? 1e9 : box.scrollTop + (dir === 'up' ? -step : step), behavior: 'instant' });
     const end = Math.max(0, box.scrollHeight - box.clientHeight);
     // ponytail: a reversed pane is known by a negative position or column-reverse; other ways to reverse one (rtl writing modes) would read as an ordinary box.
     const reversed = box.scrollTop < 0 || getComputedStyle(box).flexDirection === 'column-reverse';

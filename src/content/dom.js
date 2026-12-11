@@ -496,8 +496,8 @@ export function riskOf(el, { typing, press_enter } = {}) {
 }
 
 // Stable serialization for the page-controlled facts an approval card described.
-export function approvalFingerprint({ tag = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
-  return JSON.stringify([tag, role, label, href, action, risk]);
+export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
+  return JSON.stringify([tag, type, role, label, href, action, risk]);
 }
 
 export function outline(root, budget) {

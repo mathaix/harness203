@@ -23,9 +23,9 @@ import { contrast, themeFrom } from '../src/panel/theme.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
 
 test('approval fingerprints cover every page-controlled fact shown or acted on', () => {
-  const original = { tag: 'BUTTON', role: 'button', label: 'the button “Continue”', href: 'https://shop.example/next', action: 'https://shop.example/send', risk: '' };
+  const original = { tag: 'BUTTON', type: 'submit', role: 'button', label: 'the button “Continue”', href: 'https://shop.example/next', action: 'https://shop.example/send', risk: '' };
   assert.equal(approvalFingerprint(original), approvalFingerprint({ ...original }));
-  for (const field of ['tag', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
+  for (const field of ['tag', 'type', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
 });
 
 test('a recorded step is read back into what to do', () => {

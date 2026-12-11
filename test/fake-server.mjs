@@ -287,7 +287,7 @@ export function startFakeServer() {
       return { text: 'Done: real click.' };
     }
     if (user.includes('approval-binding')) {
-      if (step === 0) return call('click', { target: '#approval-button' });
+      if (step === 0) return call('click', { target: user.includes('approval-binding-late') ? '#late-approval-button' : '#approval-button' });
       return { text: `Done: approval-binding -> ${lastResult}` };
     }
     if (user.includes('cdp-read-console')) {
@@ -459,6 +459,13 @@ export function startFakeServer() {
             next.textContent = 'Buy now';
             next.onclick = () => { window.__swappedClicks = (window.__swappedClicks || 0) + 1; };
             document.querySelector('#approval-button').replaceWith(next);
+          };
+          window.addLateApprovalButton = () => {
+            const next = document.createElement('button');
+            next.id = 'late-approval-button';
+            next.textContent = 'Late control';
+            next.onclick = () => { window.__lateApprovalClicks = (window.__lateApprovalClicks || 0) + 1; };
+            document.body.append(next);
           };
         </script>
       </body></html>`);

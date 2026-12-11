@@ -425,9 +425,9 @@ try {
   watch(bindingPanel, 'approval-binding-panel');
   await bindingPanel.goto(`chrome-extension://${extId}/panel.html?tab=${bindingTabId}`);
   await bindingPanel.waitForSelector('#input');
-  const askBindingClick = async () => {
+  const askBindingClick = async (prompt = 'approval-binding') => {
     const before = await bindingPanel.locator('.msg.assistant').count();
-    await bindingPanel.fill('#input', 'approval-binding');
+    await bindingPanel.fill('#input', prompt);
     await bindingPanel.press('#input', 'Enter');
     await bindingPanel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
     return () => until(async () => (await bindingPanel.locator('.msg.assistant').count()) > before && !(await bindingPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
@@ -453,6 +453,16 @@ try {
   await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
   await redrawnDone();
   check('an identical control redrawn after the question is still clicked after Allow', (await bindingSite.evaluate(() => window.__swappedClicks || 0)) === 2);
+  const lateDone = await askBindingClick('approval-binding-late');
+  await bindingSite.evaluate(() => window.addLateApprovalButton());
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await lateDone();
+  const lateReply = await bindingPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'a target that appears only after inspection is refused after Allow',
+    (await bindingSite.evaluate(() => window.__lateApprovalClicks || 0)) === 0 && lateReply.includes('The page changed after you were asked, so nothing was done. Read the page again.'),
+    lateReply,
+  );
   await bindingPanel.close();
   await bindingSite.close();
 

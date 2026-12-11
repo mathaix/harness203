@@ -34,6 +34,7 @@ const approvalFacts = (el, options) => {
     .join('\n');
   return approvalFingerprint({
     tag: el.tagName,
+    type: el.type || '',
     role: el.getAttribute('role') || '',
     label,
     href: link?.href || '',
@@ -118,7 +119,7 @@ const HANDLERS = {
   tool: ({ name, args, allow }) => runTool(name, args, allow),
   // Locate an element and verify nothing covers it before sending a real mouse/keyboard action.
   // Never clears the field here, so a failed attach never erases the user's text.
-  locate: ({ target, focus } = {}) => {
+  locate: ({ target, focus, typing, press_enter } = {}) => {
     const el = resolve(target);
     setPeek(false);
     el.scrollIntoView({ block: 'center', inline: 'center' });
@@ -132,6 +133,7 @@ const HANDLERS = {
       prevValue: el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? el.value : el.isContentEditable ? el.textContent : null,
       ref: ref(el),
       label: human(el),
+      risk: riskOf(el, { typing, press_enter }),
       desc: describe(el, clip(norm(deepText(el)), 60)),
       origin: location.origin,
       host: location.host,

@@ -23,14 +23,14 @@ export function getConn() {
 }
 
 function cdpSdk() {
-  const tabId = async () => {
-    const tab = await currentTab();
-    if (!tab?.id) throw new Error('There is no tab to work on.');
-    return tab.id;
+  const tab = async () => {
+    const t = await currentTab();
+    if (!t?.id) throw new Error('There is no tab to work on.');
+    return t;
   };
   return {
-    console: async (opts) => readConsole(await tabId(), opts),
-    network: async (opts) => readNetwork(await tabId(), opts),
+    console: async (opts) => { const t = await tab(); return readConsole(t.id, opts, t.url); },
+    network: async (opts) => { const t = await tab(); return readNetwork(t.id, opts, t.url); },
     clickAt: (x, y, opts) => clickAtVerified(x, y, opts),
     pointInfo: async (x, y) => page({ type: 'pointInfo', x, y }, { frameId: 0 }),
     clickLocated: (opts) => clickLocatedElement(opts),
@@ -50,9 +50,11 @@ function buildTools() {
       callPage: (name, args) => callPageTool(name, args),
       approve,
       has: { ...state.pageHas, realInput, watching },
-      cdp: realInput || watching ? cdpSdk() : null,
-      site: hostOf(state.tab?.url),
-      topOrigin: siteOf(state.tab?.url),
+      live: () => {
+        const url = state.tab?.url;
+        const on = isSiteRealInputEnabled(url) || isWatchingTab(state.tab?.id);
+        return { cdp: on ? cdpSdk() : null, site: hostOf(url), topOrigin: siteOf(url) };
+      },
     }),
   );
   tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
@@ -93,9 +95,10 @@ function syncPrompt() {
   if (msgs?.[0]?.role === 'system' && msgs[0].content !== prompt) state.agent.state.messages = [{ ...msgs[0], content: prompt }, ...msgs.slice(1)];
 }
 
-// Tools and the system prompt again, between turns.
-export function refreshAgent() {
-  if (!state.agent || state.busy) return;
+// Tools and the system prompt again, between turns. `beforePrompt` is for submit(), which
+// marks the panel busy before it sends: nothing is running yet, so the tools may change.
+export function refreshAgent(beforePrompt = false) {
+  if (!state.agent || (state.busy && !beforePrompt)) return;
   state.agent.state.tools = buildTools();
   syncPrompt();
 }

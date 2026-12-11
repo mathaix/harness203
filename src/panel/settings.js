@@ -1,7 +1,7 @@
 // The Settings view (memory, traces, destinations and switches) and the Tools view (tool servers).
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
-import { detachAfterTurn, hasDebuggerPermission, isWatchingTab, onWatchChange, releasePermissionIfUnused, requestDebuggerPermission, startWatchingTab, stopWatchingTab } from './cdp.js';
+import { detachAfterTurn, detachIfUnused, hasDebuggerPermission, isWatchingTab, onWatchChange, startWatchingTab, stopWatchingTab } from './cdp.js';
 import { checkTools } from './grants.js';
 import { FORMATS, checkDestination, checkServerUrl } from './destinations.js';
 import { $, download, h, plural, uid } from './dom.js';
@@ -192,7 +192,7 @@ export function renderRealInput() {
                 const next = sites.filter((x) => x !== site);
                 await saveSettings({ realInputSites: next });
                 if (state.tab?.id && siteOf(state.tab.url) === site) await detachAfterTurn(state.tab.id);
-                await releasePermissionIfUnused(next);
+                await detachIfUnused(next);
                 refreshAgent();
               },
             },
@@ -247,11 +247,10 @@ export function wireSettings() {
     }
     const sites = state.settings.realInputSites ?? [];
     if (e.target.checked) {
-      const granted = (await hasDebuggerPermission()) || (await requestDebuggerPermission());
-      if (!granted) {
+      if (!(await hasDebuggerPermission())) {
         e.target.checked = false;
         status.className = 'test bad';
-        status.textContent = 'Chrome permission was not granted, so real mouse and keyboard stays off.';
+        status.textContent = 'Chrome is blocking the debugger for this extension (often a work or school policy), so real mouse and keyboard stays off.';
         return;
       }
       await saveSettings({ realInputSites: [...new Set([...sites, here])] });
@@ -262,7 +261,7 @@ export function wireSettings() {
       const next = sites.filter((x) => x !== here);
       await saveSettings({ realInputSites: next });
       if (state.tab?.id) await detachAfterTurn(state.tab.id);
-      await releasePermissionIfUnused(next);
+      await detachIfUnused(next);
       status.textContent = `Turned off for ${hostOf(here)}.`;
       refreshAgent();
     }
@@ -283,7 +282,7 @@ export function wireSettings() {
       const started = await startWatchingTab(tabId, state.tab?.url);
       if (!started) {
         status.className = 'test bad';
-        status.textContent = 'Chrome permission was not granted, so watching did not start.';
+        status.textContent = 'Chrome is blocking the debugger for this extension (often a work or school policy), so watching did not start.';
         return;
       }
       status.className = 'test ok';
@@ -410,7 +409,7 @@ async function syncRealInputPermission() {
     const status = $('real-input-status');
     if (status) {
       status.className = 'test';
-      status.textContent = 'Chrome permission for real mouse and keyboard was removed. Toggle a site back on to grant it again.';
+      status.textContent = 'Chrome is blocking the debugger for this extension (often a work or school policy), so real mouse and keyboard cannot work.';
     }
   }
 }

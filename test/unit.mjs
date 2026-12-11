@@ -6,9 +6,9 @@ import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
 import { isHitTargetAllowed } from '../src/content/dom.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, releasePermissionIfUnused, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { folderTools, pageTools } from '../src/panel/tools.js';
 import { checkTools, free, isReadOnlyTabTool, mayReadTab, READ_ONLY_TAB_TOOLS, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, verifyPointUnchanged } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isAttachableUrl, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames, tameTabText } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
@@ -400,10 +400,11 @@ test('frame tracking isolates tabs and keeps edited frames reachable for undo af
   assert.deepEqual(frameIdsForUndo(101), []);
 });
 
-test('manifest keeps debugger strictly optional, keeps lazy frame injection, and upload_file never accepts a file path', () => {
+test('manifest holds debugger as a required permission, keeps lazy frame injection, and upload_file never accepts a file path', () => {
   const manifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  assert.ok(!manifest.permissions.includes('debugger'), 'debugger must never be an install-time permission');
-  assert.ok(manifest.optional_permissions?.includes('debugger'), 'debugger must be in optional_permissions');
+  // Chrome refuses "debugger" as an optional permission and silently drops it, so it must be required.
+  assert.ok(manifest.permissions.includes('debugger'), 'debugger must be in permissions');
+  assert.ok(!manifest.optional_permissions?.includes('debugger'), 'Chrome drops debugger from optional_permissions');
   assert.ok(!manifest.content_scripts[0].all_frames, 'content script should inject lazily into frames instead of all_frames on every site');
   assert.ok(systemPrompt().includes('save_images'), 'system prompt steers image downloads to save_images');
   assert.ok(/\+ Tabs/.test(systemPrompt()) && /Never say a site blocks you/.test(systemPrompt()), 'system prompt points to + Tabs for a site the model cannot see');
@@ -496,17 +497,10 @@ test('CDP diagnostics redact secrets, explain DevTools conflicts, resolve nested
   }
 });
 
-test('watching stops and clears buffers on cross-site navigation, and debugger permission is released when unused', async () => {
+test('watching stops and clears buffers on cross-site navigation, and the debugger detaches when unused', async () => {
   const prevChrome = globalThis.chrome;
-  const removed = [];
-  globalThis.chrome = {
-    permissions: {
-      remove: async (req) => {
-        removed.push(req);
-        return true;
-      },
-    },
-  };
+  const detached = [];
+  globalThis.chrome = { debugger: { detach: async ({ tabId }) => detached.push(tabId) } };
   const prevSettings = { ...state.settings };
   try {
     state.settings = { ...prevSettings, realInputSites: [] };
@@ -514,25 +508,27 @@ test('watching stops and clears buffers on cross-site navigation, and debugger p
       consoleEntries: [{ level: 'error', text: 'cart error' }],
       networkEntries: [{ method: 'GET', url: 'https://shop.example/api', status: 500 }],
     });
+    sess.attached = true;
     assert.equal(isWatchingTab(909), true);
     // Same-site navigation keeps watching and keeps recorded entries.
     assert.equal(await handleTabNavigation(909, 'https://shop.example/checkout'), false);
     assert.equal(isWatchingTab(909), true);
     assert.equal(sess.console.length, 1);
 
-    // Moving to another site (e.g. a bank) stops watching, clears buffers, and returns unused permission.
+    // Moving to another site (e.g. a bank) stops watching, clears buffers, and detaches.
     assert.equal(await handleTabNavigation(909, 'https://bank.example/accounts'), true);
     assert.equal(isWatchingTab(909), false);
     assert.equal(sess.console.length, 0);
     assert.equal(sess.network.length, 0);
-    assert.deepEqual(removed, [{ permissions: ['debugger'] }]);
+    assert.deepEqual(detached, [909]);
 
-    // Keeping one site enabled prevents releasing the permission; removing the last site releases it.
-    removed.length = 0;
-    assert.equal(await releasePermissionIfUnused(['https://strict.example']), false);
-    assert.equal(removed.length, 0);
-    assert.equal(await releasePermissionIfUnused([]), true);
-    assert.deepEqual(removed, [{ permissions: ['debugger'] }]);
+    // A site still using real input keeps the debugger available; with none left it detaches everywhere.
+    sess.attached = true;
+    detached.length = 0;
+    assert.equal(await detachIfUnused(['https://strict.example']), false);
+    assert.equal(detached.length, 0);
+    assert.equal(await detachIfUnused([]), true);
+    assert.deepEqual(detached, [909]);
   } finally {
     state.settings = prevSettings;
     globalThis.chrome = prevChrome;
@@ -577,6 +573,32 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
   );
   await wrapped.execute('id1', {});
   assert.deepEqual(seen, [{ risk: 'pay', pointTarget: 'e4', pointFrame: 'f2', kind: 'tool', ask: 'Allow demo?' }]);
+
+  // A tool sees where the tab is when it runs, not where it was when the tools were built.
+  let now = { cdp: {}, site: 'a.example', topOrigin: 'https://a.example' };
+  const sawSites = [];
+  const [liveTool] = folderTools([{ manifest: { name: 'where', label: 'Where', description: 'Where.' }, run: async (_p, sdk) => (sawSites.push([sdk.site, !!sdk.cdp]), { result: 'ok', summary: 'ok' }) }], { callPage: async () => ({}), approve: async () => {}, live: () => now });
+  await liveTool.execute('id2', {});
+  now = { cdp: null, site: 'b.example', topOrigin: 'https://b.example' };
+  await liveTool.execute('id3', {});
+  assert.deepEqual(sawSites, [['a.example', true], ['b.example', false]]);
+});
+
+test('reading console or network never attaches or starts recording on a tab that is not being watched', async () => {
+  const prevChrome = globalThis.chrome;
+  const attached = [];
+  globalThis.chrome = { debugger: { attach: async (t) => attached.push(t.tabId), sendCommand: async () => ({}), detach: async () => {}, onEvent: { addListener() {} }, onDetach: { addListener() {} } }, permissions: { contains: async () => true }, tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } } };
+  try {
+    assert.match(await readConsole(4242, {}), /not|watch/i);
+    assert.match(await readNetwork(4242, {}), /not|watch/i);
+    // A watched tab that is now on another site is refused too.
+    _seedWatchSession(4343, 'https://shop.example/cart', { consoleEntries: [{ level: 'error', text: 'SHOP-ERROR' }] });
+    const elsewhere = await readConsole(4343, {}, 'https://bank.example/');
+    assert.ok(!elsewhere.includes('SHOP-ERROR'), elsewhere);
+    assert.deepEqual(attached, []);
+  } finally {
+    globalThis.chrome = prevChrome;
+  }
 });
 
 test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-overhead schemas (#5)', async () => {
@@ -698,8 +720,8 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   // Manifest adds zero new permissions for multi-tab (static source and built extension manifest).
   const staticManifest = JSON.parse(readFileSync(new URL('../static/manifest.json', import.meta.url), 'utf8'));
   assert.deepEqual([...staticManifest.permissions].sort(), ['scripting', 'sidePanel', 'storage']);
-  assert.deepEqual([...(staticManifest.optional_permissions ?? [])].sort(), ['debugger']);
+  assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...builtManifest.permissions].sort(), ['downloads', 'scripting', 'sidePanel', 'storage']);
-  assert.deepEqual([...(builtManifest.optional_permissions ?? [])].sort(), ['debugger']);
+  assert.deepEqual([...builtManifest.permissions].sort(), ['debugger', 'downloads', 'scripting', 'sidePanel', 'storage']);
+  assert.deepEqual(builtManifest.optional_permissions ?? [], []);
 });

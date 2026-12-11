@@ -358,6 +358,12 @@ async function resolveClickCoords(tabId, frameId, loc) {
   return { x: loc.x + off.left, y: loc.y + off.top };
 }
 
+// The tools were offered when the turn began. The tab may have gone to another site since, so
+// real input is checked again against where the tab is now, before the debugger attaches.
+async function requireRealInput(tab) {
+  if (!(await isRealInputReadyFor(tab.url))) throw new Error('Real mouse and keyboard control is turned off for this site. Turn it on in Settings first.');
+}
+
 // Click a verified element using real CDP mouse events (used by upload_file).
 // Attaches first, then re-measures & re-hit-tests live right before clicking so layout shifts
 // or overlays that appeared while the user answered the approval card can never be clicked.
@@ -365,6 +371,7 @@ export async function clickLocatedElement({ target, frame, found } = {}) {
   const tab = await currentTab();
   if (!tab?.id) throw new Error('There is no tab to work on.');
   const { frameId, params } = resolveFrameTarget({ target, frame });
+  await requireRealInput(tab);
   await attach(tab.id);
   const fresh = await page({ type: 'tool', name: 'upload_file', args: { target: params.target } }, { tabId: tab.id, frameId });
   if (found?.origin && fresh.origin !== found.origin) {
@@ -382,6 +389,7 @@ export async function clickLocatedElement({ target, frame, found } = {}) {
 export async function clickAtVerified(x, y, { clickCount = 1, expected = null } = {}) {
   const tab = await currentTab();
   if (!tab?.id) throw new Error('There is no tab to work on.');
+  await requireRealInput(tab);
   await attach(tab.id);
   if (expected) {
     const now = await page({ type: 'pointInfo', x, y }, { tabId: tab.id, frameId: 0 });

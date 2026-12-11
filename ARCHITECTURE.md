@@ -200,9 +200,11 @@ origin and untrusted-content attribution. Frame lists and edited-frame sets are
 tracked per tab so tab switches never leak frame IDs and Undo reaches every edited
 frame.
 
-**Opt-in real mouse & keyboard control and tab watching (CDP).** Off by default and
-gated behind Chrome's `optional_permissions: ["debugger"]` (never requested at install),
-managed solely in `src/panel/cdp.js`.
+**Opt-in real mouse & keyboard control and tab watching (CDP).** Off by default: real
+input is turned on one site at a time, and watching is started by the user. Chrome does
+not allow `debugger` as an optional permission (it silently drops it), so the tools that
+need it declare `"permission": "debugger"` and the extension holds it from install.
+Managed solely in `src/panel/cdp.js`.
 - **Per-site real input (`settings.realInputSites`):** Turned on per site in Settings →
   Permissions. On enabled sites, `click` and `type` verify nothing covers the target
   element (`hitCheck`), resolve exact nested-frame offsets via Chrome's live frame tree
@@ -216,8 +218,8 @@ managed solely in `src/panel/cdp.js`.
   Extras before reproducing an issue, and stopped automatically when the user presses
   Stop, closes the panel, or navigates the tab to a different site (wiping recorded
   buffers immediately so activity from another site is never mixed in). When no site
-  uses real input and no tab is being watched, the optional `debugger` permission is
-  returned to Chrome via `chrome.permissions.remove`. Captures bounded, redacted
+  uses real input and no tab is being watched, the debugger is detached from every tab
+  (`detachIfUnused`), so Chrome's "debugging this browser" banner does not linger. Captures bounded, redacted
   console messages and network metadata (stripping cookies, sign-in headers, tokens,
   JWTs, API keys, and marker-spoofing brackets) and exposes `read_console` and
   `read_network` (each always asking approval before sending to the model).

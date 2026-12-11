@@ -2,7 +2,8 @@
 //   - real mouse clicks & keyboard typing on strict sites (per-site opt-in),
 //   - opening Chrome's native file picker (so the user chooses files, never the model),
 //   - user-started watching of page console errors and network requests (redacted).
-// Off by default and gated behind Chrome's optional "debugger" permission.
+// Off by default: real input is turned on one site at a time, and watching is started by the user.
+// Chrome does not allow "debugger" as an optional permission, so the extension holds it from install.
 import { state } from './state.js';
 import { siteOf } from './urls.js';
 
@@ -179,29 +180,12 @@ export async function hasDebuggerPermission() {
   }
 }
 
-export async function requestDebuggerPermission() {
-  try {
-    if (!globalThis.chrome?.permissions?.request) return false;
-    return await chrome.permissions.request({ permissions: ['debugger'] });
-  } catch {
-    return false;
-  }
-}
-
-export async function removeDebuggerPermission() {
-  try {
-    if (!globalThis.chrome?.permissions?.remove) return false;
-    return await chrome.permissions.remove({ permissions: ['debugger'] });
-  } catch {
-    return false;
-  }
-}
-
-// Return Chrome's optional debugger permission once no site uses real input and no tab is watched.
-export async function releasePermissionIfUnused(sites = state.settings.realInputSites ?? []) {
+// Detach from every tab once no site uses real input and no tab is watched, so Chrome's
+// "debugging this browser" banner never lingers.
+export async function detachIfUnused(sites = state.settings.realInputSites ?? []) {
   if (sites.length > 0 || watchingTabs.size > 0) return false;
   await detachAll();
-  return removeDebuggerPermission();
+  return true;
 }
 
 export function isSiteRealInputEnabled(url) {
@@ -339,7 +323,7 @@ function ensureListeners() {
     sessions.delete(tabId);
     if (watchingTabs.delete(tabId)) {
       notifyWatch();
-      releasePermissionIfUnused().catch(() => {});
+      detachIfUnused().catch(() => {});
     }
   });
   chrome.tabs?.onUpdated?.addListener((tabId, info) => {
@@ -360,7 +344,7 @@ export async function handleTabNavigation(tabId, newUrl) {
   if (wasWatching) {
     notifyWatch();
     await detach(tabId);
-    await releasePermissionIfUnused();
+    await detachIfUnused();
   }
   return wasWatching;
 }
@@ -378,7 +362,7 @@ export function _seedWatchSession(tabId, url, { consoleEntries = [], networkEntr
 export async function attach(tabId, { enableDiagnostics = false } = {}) {
   if (!tabId) throw new Error('There is no tab to attach to.');
   if (!(await hasDebuggerPermission())) {
-    throw new Error('Real mouse and keyboard permission has not been granted. Turn it on for this site in Settings first.');
+    throw new Error('Chrome is blocking the debugger for this extension (often a work or school policy), so this cannot be done here.');
   }
   ensureListeners();
   const s = getSession(tabId);
@@ -424,8 +408,7 @@ export async function detachAll() {
 
 export async function startWatchingTab(tabId, url = '') {
   if (!tabId) throw new Error('There is no tab to watch.');
-  const ok = (await hasDebuggerPermission()) || (await requestDebuggerPermission());
-  if (!ok) return false;
+  if (!(await hasDebuggerPermission())) return false;
   const s = await attach(tabId, { enableDiagnostics: true });
   clearBuffers(s);
   s.watchSite = siteOf(url);
@@ -444,7 +427,7 @@ export async function stopWatchingTab(tabId) {
   watchingTabs.delete(tabId);
   notifyWatch();
   await detach(tabId);
-  await releasePermissionIfUnused();
+  await detachIfUnused();
 }
 
 async function send(tabId, method, params = {}) {
@@ -508,20 +491,32 @@ export async function cdpTypeText(tabId, text, pressEnter = false) {
 
 // ───────────────────────── diagnostics readers ─────────────────────────
 
-export async function readConsole(tabId, { level = 'all', limit = 50, clear = false } = {}) {
-  const wasWatching = watchingTabs.has(tabId);
+// Recording is started only by the user (startWatchingTab). A read never attaches or starts
+// recording by itself: an unwatched tab, or one that has left the site where watching
+// started, gets the "not watching" answer.
+function watchedSession(tabId, url) {
+  const s = sessions.get(tabId);
+  if (!watchingTabs.has(tabId) || !s?.watchSite) return null;
+  if (url && siteOf(url) !== s.watchSite) return null;
+  return s;
+}
+
+export async function readConsole(tabId, { level = 'all', limit = 50, clear = false } = {}, url = '') {
+  const watched = watchedSession(tabId, url);
+  if (!watched) return formatConsoleEntries([], { level, limit, watching: false });
   const s = await attach(tabId, { enableDiagnostics: true });
   await new Promise((r) => setTimeout(r, 120));
-  const out = formatConsoleEntries(s.console, { level, limit, watching: wasWatching || s.console.length > 0 });
+  const out = formatConsoleEntries(s.console, { level, limit, watching: true });
   if (clear) s.console.length = 0;
   return out;
 }
 
-export async function readNetwork(tabId, { filter = '', failedOnly = false, limit = 50, clear = false } = {}) {
-  const wasWatching = watchingTabs.has(tabId);
+export async function readNetwork(tabId, { filter = '', failedOnly = false, limit = 50, clear = false } = {}, url = '') {
+  const watched = watchedSession(tabId, url);
+  if (!watched) return formatNetworkEntries([], { filter, failedOnly, limit, watching: false });
   const s = await attach(tabId, { enableDiagnostics: true });
   await new Promise((r) => setTimeout(r, 120));
-  const out = formatNetworkEntries(s.network, { filter, failedOnly, limit, watching: wasWatching || s.network.length > 0 });
+  const out = formatNetworkEntries(s.network, { filter, failedOnly, limit, watching: true });
   if (clear) {
     s.network.length = 0;
     s.byRequestId.clear();

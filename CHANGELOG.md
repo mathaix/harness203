@@ -2,6 +2,20 @@
 
 Notable changes to Harness203. Versions follow the `version` in `static/manifest.json`.
 
+## 0.2.1
+
+**Fixed**
+
+- Real mouse and keyboard, file uploads, click at a point, and watching a tab now work. In 0.2.0 Chrome dropped the debugger permission because it cannot be optional, so these features could not be turned on.
+
+**Permissions**
+
+- The debugger permission is now asked for at install, so Chrome's install warning mentions it. The features stay off until you turn real mouse and keyboard on for a site, or start watching a tab, and the debugger detaches when nothing uses it.
+
+**Checked**
+
+- The browser tests now press Allow and check the effect: a real click lands, click at a point lands, the file picker opens on the right field, and watching returns a page error.
+
 ## 0.2.0
 
 **New**
@@ -16,12 +30,12 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Permissions**
 
-- Chrome's debugger permission is optional. It is asked for only when you turn on real mouse and keyboard or watch a tab, and given back when nothing uses it.
+- Chrome's debugger permission was meant to be optional. Chrome does not allow that and dropped it, so the features above did not work in this version (fixed in 0.2.1).
 
 **Known limits**
 
 - Closed Shadow DOM, and frames that block scripts, are not read or changed.
-- The browser tests cannot grant the debugger permission, so real clicks are checked by hand, not by the tests.
+- The browser tests could not grant the debugger permission, so real clicks were not tested (fixed in 0.2.1).
 
 ## 0.1.0: first public release
 

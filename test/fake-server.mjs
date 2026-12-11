@@ -282,6 +282,14 @@ export function startFakeServer() {
       if (step === 0) return call('upload_file', { target: '#cross-upload', frame: fid });
       return { text: 'Done: upload cross.' };
     }
+    if (user.includes('cdp-real-click')) {
+      if (step === 0) return call('click', { target: '#clear-btn' });
+      return { text: 'Done: real click.' };
+    }
+    if (user.includes('cdp-read-console')) {
+      if (step === 0) return call('read_console', {});
+      return { text: `Done: console -> ${lastResult.slice(0, 400)}` };
+    }
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
@@ -458,6 +466,10 @@ export function startFakeServer() {
         <iframe id="tiny-tracker" src="http://localhost:${port}/cross-frame.html?tiny=1" style="width:1px;height:1px"></iframe>
         <div style="height:2000px"></div>
         <script>
+          // Count only clicks the browser marks as real (a script's click() is not trusted).
+          window.__trustedClicks = { clear: 0, pay: 0 };
+          document.getElementById('clear-btn').addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.clear++);
+          document.getElementById('pay-btn').addEventListener('click', (e) => e.isTrusted && window.__trustedClicks.pay++);
           window.__shadowClicks = 0;
           window.__shadowVal = '';
           window.__sameFrameClicks = 0;

@@ -68,8 +68,6 @@ const copyStatic = () => {
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
-  const optPerms = [...new Set([...(manifest.optional_permissions ?? []), ...manifests.map((m) => m.optionalPermission).filter(Boolean)])];
-  if (optPerms.length) manifest.optional_permissions = optPerms;
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
 };
 

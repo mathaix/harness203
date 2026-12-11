@@ -313,9 +313,10 @@ is shown in the panel only.
    sits in the live host. Every property of the host is set with
    `!important` from inside its shadow root (`all: initial !important`, then
    its position and `pointer-events: none`), so a page's styles cannot move,
-   scale, fade or hide it, or make it catch the pointer. If a page moves the
-   host under an element of its own, whose transform or opacity would carry
-   it along, it goes straight back onto `<html>`.
+   scale, fade or hide it, or make it catch the pointer. The host belongs
+   directly on `<html>`, where no element of the page's can carry it along
+   with its own transform or opacity: each time anything of ours is shown or
+   an outline is placed again, a host the page moved goes back there first.
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at

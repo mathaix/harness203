@@ -145,6 +145,7 @@ export function mark(els) {
   let raf = 0;
   const sync = () => {
     raf = 0;
+    ui(); // puts our host back on <html> if the page moved it since the outline was drawn
     // Batch all layout reads before style writes to avoid layout thrashing.
     const rects = marks.map(({ el }) => viewportRect(el));
     for (let i = 0; i < marks.length; i++) {

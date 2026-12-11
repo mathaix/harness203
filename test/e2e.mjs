@@ -2516,23 +2516,26 @@ try {
   const veiledFind = await fg.act('find', { text: 'Drag a box' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
-  // A page may move our host into its own content. It goes straight back onto <html>, and what it holds stays left out.
-  const movedTo = await fgGet(async () => {
-    const real = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
-    document.getElementById('late-row').append(real);
-    const at = real.parentElement.id;
-    await new Promise((r) => setTimeout(r, 50));
-    return [at, real.parentElement === document.documentElement];
+  // A page may move our host into its own content. What it holds stays left out, and the next time we show anything
+  // the host goes back onto <html>.
+  const movedTo = await fgGet(() => {
+    window.__moved = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+    document.getElementById('late-row').append(window.__moved);
+    return window.__moved.parentElement.id;
   });
   const movedRead = await fg.act('read_page');
   const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgMsg({ type: 'point' });
+  const movedBack = await fgGet(() => window.__moved.parentElement === document.documentElement);
+  await fgGet(() => window.__moved.parentElement === document.documentElement || document.documentElement.append(window.__moved));
   await fg.page.keyboard.press('Escape');
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
-    'our own interface is left out of reading, goes back onto <html> when the page moves it into its content, is never named as covering a button, and is not described at its point',
+    'our own interface is left out of reading, goes back onto <html> when next used after the page moves it into its content, is never named as covering a button, and is not described at its point',
     !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
-      JSON.stringify(movedTo) === '["late-row",true]' && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
-    JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedRow }),
+      movedTo === 'late-row' && movedBack && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
+    JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedBack, movedRow }),
   );
   // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.
   const intoHost = await fgGet(() => window.intoRealHost());
@@ -2608,10 +2611,13 @@ try {
       if (how === 'inline') host.style.setProperty(prop, value, 'important');
       if (how === 'sheet') document.head.append(Object.assign(document.createElement('style'), { id: 'host-style', textContent: `html > :not(head):not(body) { ${prop}: ${value} !important; }` }));
       if (how === 'wrap') {
+        // Taken off <html> and put deep inside an element the page has moved.
         const wrap = Object.assign(document.createElement('div'), { id: 'wrap' });
         wrap.style.transform = value;
+        wrap.innerHTML = '<section><div><p id="deep"></p></div></section>';
         document.body.append(wrap);
-        wrap.append(host);
+        host.remove();
+        document.getElementById('deep').append(host);
       }
     }, [prop, how, value]);
     await fgMsg({ type: 'point', target: '#harmless', scroll: false });
@@ -2622,10 +2628,10 @@ try {
     });
     await fgMsg({ type: 'point' });
     await fgGet(() => {
-      const host = [...document.querySelectorAll('*')].find((c) => c.parentElement?.id === 'wrap') ?? [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+      const host = document.querySelector('#deep > *') ?? [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
       host?.removeAttribute('style');
       document.getElementById('host-style')?.remove();
-      if (host?.parentElement?.id === 'wrap') document.documentElement.append(host);
+      if (host?.parentElement?.id === 'deep') document.documentElement.append(host);
       document.getElementById('wrap')?.remove();
     });
     const near = (a, b) => Math.abs(a - b) <= 2;

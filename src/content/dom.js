@@ -279,6 +279,50 @@ export function deepText(node) {
   return out;
 }
 
+// Walk a subtree once, bottom-up, filling `map` with element -> its deepText string.
+// Returns `map`. Every element visited gets the exact same string that deepText(el) produces.
+export function deepTextMap(node, map = new Map()) {
+  if (!node || node.nodeType !== 1) return map;
+  if (isOwnUi(node) || SKIP.has(node.tagName)) {
+    map.set(node, '');
+    return map;
+  }
+  const walk = (n) => {
+    if (n.nodeType === 3) return [n.nodeValue || '', false, false];
+    if (n.nodeType !== 1) return ['', false, false];
+    if (n.tagName === 'BR') {
+      map.set(n, '');
+      return ['', true, true];
+    }
+    if (SKIP.has(n.tagName)) {
+      map.set(n, '');
+      return ['', false, false];
+    }
+    let text = '';
+    let lead = false;
+    let trail = false;
+    for (const c of kids(n)) {
+      const [ct, cl, cr] = walk(c);
+      if (ct) {
+        if (text) text += trail || cl ? ' ' + ct : ct;
+        else {
+          text = ct;
+          lead = lead || cl;
+        }
+        trail = cr;
+      } else if (cl || cr) {
+        if (text) trail = true;
+        else lead = true;
+      }
+    }
+    map.set(n, text);
+    const own = !INLINE.has(n.tagName);
+    return [text, own || lead, own || trail];
+  };
+  walk(node);
+  return map;
+}
+
 // Validate a CSS selector, including optional ">>>" segments for stepping across shadow/frame boundaries.
 export function checkSelector(sel) {
   const parts = String(sel ?? '').split('>>>').map((p) => p.trim());

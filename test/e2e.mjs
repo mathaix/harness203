@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import * as esbuild from 'esbuild';
 import { parseSkill } from '../src/panel/agentskills.js';
 import { startFakeServer } from './fake-server.mjs';
 
@@ -2356,6 +2357,22 @@ try {
   const one = Object.fromEntries(Object.entries(cost).map(([d, v]) => [d, JSON.parse(v)]));
   // One read touches each box once and scans nothing again: reads = boxes + the root, never a sweep of the whole subtree.
   check('reading one subtree visits each node once and sweeps nothing again, at depths 40, 80 and 160', [40, 80, 160].every((d) => one[d].kids === d + 1 && one[d].entries === 0), JSON.stringify(one));
+  const findCost = {};
+  for (const depth of [40, 80, 160]) {
+    await dt.evaluate((n) => nest(n), depth);
+    await dtEval('globalThis.__count && (__count.entries = __count.kids = 0)');
+    const res = await dtTool('find', { text: `w${depth - 1}` });
+    const worlds = (await dtEval('JSON.stringify(globalThis.__count)')).filter(Boolean).map((v) => JSON.parse(v));
+    findCost[depth] = {
+      kids: worlds.reduce((a, w) => a + w.kids, 0),
+      found: !!res?.result?.includes(`w${depth - 1}`),
+    };
+  }
+  check(
+    'finding words inside nested boxes scales linearly with depth at 40, 80 and 160',
+    [40, 80, 160].every((d) => findCost[d].found) && findCost[160].kids < findCost[40].kids * 6,
+    JSON.stringify(findCost),
+  );
   // Which elements count as ours is decided one node at a time; the answer must stay the same, and cost no ancestor search per step.
   const probes = (await dtTool('extract', { rows: '.probe', fields: { t: '' } })).table?.rows?.map((r) => r[0]);
   check('only elements inside our interface host are left out of a read: directly inside, deep inside, in a shadow root inside, and in its own shadow root; look-alikes and plain elements stay', JSON.stringify(probes) === JSON.stringify(['LOOKALIKE-NAME', 'LOOKALIKE-TAG', 'ORDINARY']), JSON.stringify(probes));
@@ -2365,6 +2382,36 @@ try {
   await dtTool('find', { text: 'w99' });
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
+  const domBundle = (await esbuild.build({ entryPoints: [path.join(root, 'src/content/dom.js')], bundle: true, write: false, format: 'iife', globalName: '__dom' })).outputFiles[0].text;
+  const checkDeepTextMap = async (page) => {
+    await page.addScriptTag({ content: domBundle });
+    return page.evaluate(() => {
+      const { deepText, deepTextMap, queryAllDeep } = globalThis.__dom;
+      const map = deepTextMap(document.body);
+      const diffs = [];
+      for (const [el, got] of map) {
+        const want = deepText(el);
+        if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
+      }
+      for (const el of queryAllDeep(document.body, '*')) {
+        if (!map.has(el)) {
+          const single = deepTextMap(el).get(el) ?? '';
+          const want = deepText(el);
+          if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
+        }
+      }
+      return { count: map.size, diffs };
+    });
+  };
+  const dtMapCheck = await checkDeepTextMap(dt);
+  const fixMapCheck = await checkDeepTextMap(site);
+  await dt.goto(`${fake.origin}/realistic.html`);
+  const realMapCheck = await checkDeepTextMap(dt);
+  check(
+    'deepTextMap matches deepText byte for byte on every element across the test fixtures',
+    dtMapCheck.count > 100 && fixMapCheck.count > 20 && realMapCheck.count > 10 && !dtMapCheck.diffs.length && !fixMapCheck.diffs.length && !realMapCheck.diffs.length,
+    JSON.stringify({ dtMapCheck, fixMapCheck, realMapCheck }),
+  );
   await dt.close();
 
   // A page with a strict content security policy and Trusted Types.

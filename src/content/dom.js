@@ -337,6 +337,69 @@ export function checkSelector(sel) {
   }
 }
 
+// Shared deep traversal for plain CSS selectors: yields matches in `root`, then inside open shadow
+// roots and accessible same-origin iframes. When `firstOnly` is true, tries native querySelector
+// first in each scope and stops as soon as a real (non-harness203-ui) match is yielded.
+function* iterPlain(root, raw, sel, firstOnly) {
+  const seen = new Set();
+  function* visit(scope) {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    if (firstOnly && typeof scope.querySelector === 'function') {
+      let hit;
+      try {
+        hit = scope.querySelector(raw);
+      } catch {
+        throw new Error(`"${sel}" is not a valid CSS selector.`);
+      }
+      if (hit && !isOwnUi(hit)) {
+        yield hit;
+        return;
+      }
+      // If the native first match belongs to our own interface, a later light-DOM match may still exist.
+      if (hit) {
+        for (const el of scope.querySelectorAll(raw)) {
+          if (!seen.has(el) && !isOwnUi(el)) {
+            seen.add(el);
+            yield el;
+            return;
+          }
+        }
+      }
+    } else {
+      let matches;
+      try {
+        matches = scope.querySelectorAll(raw);
+      } catch {
+        throw new Error(`"${sel}" is not a valid CSS selector.`);
+      }
+      for (const el of matches) {
+        if (!seen.has(el) && !isOwnUi(el)) {
+          seen.add(el);
+          yield el;
+        }
+      }
+    }
+    if ('firstElementChild' in scope && !scope.firstElementChild) return;
+    // Descend into open shadow roots and accessible same-origin iframes inside this scope.
+    const all = scope.querySelectorAll('*');
+    for (const el of all) {
+      if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
+      const sh = shadowOf(el);
+      if (sh) yield* visit(sh);
+      const fd = frameDocOf(el);
+      if (fd) yield* visit(fd);
+    }
+  }
+  // If `root` itself is an element with a shadow root or same-origin iframe, include its interior too.
+  yield* visit(root);
+  if (root?.nodeType === 1) {
+    const sh = shadowOf(root);
+    if (sh) yield* visit(sh);
+    const fd = frameDocOf(root);
+    if (fd) yield* visit(fd);
+  }
+}
+
 // Query every matching element under `root`, descending into open shadow roots and accessible same-origin iframes.
 // Supports both plain CSS selectors and "host >>> inner" shadow/frame-piercing selectors.
 export function queryAllDeep(root, sel) {
@@ -372,46 +435,14 @@ export function queryAllDeep(root, sel) {
     }
     return current;
   }
-
-  const out = [];
-  const seen = new Set();
-  const visit = (scope) => {
-    if (!scope || typeof scope.querySelectorAll !== 'function') return;
-    let matches;
-    try {
-      matches = scope.querySelectorAll(raw);
-    } catch {
-      throw new Error(`"${sel}" is not a valid CSS selector.`);
-    }
-    for (const el of matches) {
-      if (!seen.has(el) && !isOwnUi(el)) {
-        seen.add(el);
-        out.push(el);
-      }
-    }
-    // Descend into open shadow roots and accessible same-origin iframes inside this scope.
-    const all = scope.querySelectorAll('*');
-    for (const el of all) {
-      if (SKIP.has(el.tagName) || isOwnUi(el)) continue;
-      const sh = shadowOf(el);
-      if (sh) visit(sh);
-      const fd = frameDocOf(el);
-      if (fd) visit(fd);
-    }
-  };
-  // If `root` itself is an element with a shadow root or same-origin iframe, include its interior too.
-  visit(root);
-  if (root?.nodeType === 1) {
-    const sh = shadowOf(root);
-    if (sh) visit(sh);
-    const fd = frameDocOf(root);
-    if (fd) visit(fd);
-  }
-  return out;
+  return [...iterPlain(root, raw, sel, false)];
 }
 
 export function queryDeep(root, sel) {
-  return queryAllDeep(root, sel)[0] ?? null;
+  const raw = String(sel ?? '').trim();
+  if (!raw) return null;
+  if (raw.includes('>>>')) return queryAllDeep(root, sel)[0] ?? null;
+  return iterPlain(root, raw, sel, true).next().value ?? null;
 }
 
 export function hash(str) {

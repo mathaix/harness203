@@ -2404,6 +2404,34 @@ try {
     });
   };
   const dtMapCheck = await checkDeepTextMap(dt);
+  await dt.evaluate(() => {
+    document.getElementById('nest')?.remove();
+    wide(300);
+  });
+  await until(() => dt.evaluate(() => !!document.getElementById('block-frame')?.contentDocument?.body?.textContent?.includes('FRAME-HEADING')));
+  await dtEval('globalThis.__count && (__count.entries = __count.kids = 0)');
+  const wideText = await dtTool('read_text', { all: true });
+  const wideEntries = (await dtEval('globalThis.__count?.entries')).reduce((a, n) => a + (n || 0), 0);
+  check(
+    'checking whether wide rows hold a block stops at the first match and still detects shadow and frame blocks',
+    wideEntries < 100 && !!wideText?.result?.includes('### SHADOW-HEADING') && !!wideText?.result?.includes('### FRAME-HEADING'),
+    JSON.stringify({ wideEntries, hasShadow: !!wideText?.result?.includes('### SHADOW-HEADING'), hasFrame: !!wideText?.result?.includes('### FRAME-HEADING') }),
+  );
+  const queryParity = await dt.evaluate(() => {
+    const { queryAllDeep, queryDeep } = globalThis.__dom;
+    const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#nonexistent', 'h3, p'];
+    const roots = [document, document.body, document.getElementById('probes'), document.getElementById('shadow-wrap'), document.getElementById('frame-wrap')];
+    const diffs = [];
+    for (const r of roots) {
+      for (const s of sels) {
+        const a = queryDeep(r, s);
+        const b = queryAllDeep(r, s)[0] ?? null;
+        if (a !== b) diffs.push({ root: r?.id || r?.nodeName, sel: s, got: a?.tagName, want: b?.tagName });
+      }
+    }
+    return diffs;
+  });
+  check('queryDeep returns the exact same element as queryAllDeep(...)[0] across light, own-UI, shadow and frame scopes', queryParity.length === 0, JSON.stringify(queryParity));
   const fixMapCheck = await checkDeepTextMap(site);
   await dt.goto(`${fake.origin}/realistic.html`);
   const realMapCheck = await checkDeepTextMap(dt);

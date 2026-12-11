@@ -5,7 +5,7 @@ import test from 'node:test';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';
-import { approvalFingerprint, deepText, deepTextMap, isHitTargetAllowed } from '../src/content/dom.js';
+import { approvalFingerprint, deepText, deepTextMap, isHitTargetAllowed, queryAllDeep, queryDeep } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -1003,4 +1003,66 @@ test('deepTextMap matches deepText byte for byte on inline, block, break, empty 
   const insideUi = root.childNodes.find((c) => c.tagName === 'HARNESS203-UI').childNodes[0];
   assert.equal(deepTextMap(insideUi).get(insideUi), deepText(insideUi));
   assert.equal(map.get(root), ' Wireless after blockA   blockB leadBreakend');
+});
+
+test('queryDeep stops at the first real match and stays identical to queryAllDeep(...)[0]', () => {
+  const doc = { defaultView: { HTMLElement: class {} } };
+  const makeScope = (matchesBySel, all) => {
+    const scope = {
+      nodeType: 1,
+      tagName: 'DIV',
+      localName: 'div',
+      ownerDocument: doc,
+      firstElementChild: all[0] ?? null,
+      qsaCalls: 0,
+      qsCalls: 0,
+      querySelector(sel) {
+        this.qsCalls++;
+        if (sel === 'bad[') throw new SyntaxError('invalid');
+        return (matchesBySel[sel] ?? [])[0] ?? null;
+      },
+      querySelectorAll(sel) {
+        this.qsaCalls++;
+        if (sel === 'bad[') throw new SyntaxError('invalid');
+        return sel === '*' ? all : matchesBySel[sel] ?? [];
+      },
+    };
+    return scope;
+  };
+  const uiHost = { nodeType: 1, tagName: 'HARNESS203-UI', localName: 'harness203-ui', ownerDocument: doc };
+  const ownP = { nodeType: 1, tagName: 'P', localName: 'p', parentElement: uiHost, ownerDocument: doc };
+  const realP = { nodeType: 1, tagName: 'P', localName: 'p', parentElement: null, ownerDocument: doc };
+  const sh1P = { nodeType: 1, tagName: 'P', localName: 'p', parentElement: null, ownerDocument: doc };
+  const sh2P = { nodeType: 1, tagName: 'P', localName: 'p', parentElement: null, ownerDocument: doc };
+  const sh1 = makeScope({ p: [sh1P] }, [sh1P]);
+  const sh2 = makeScope({ p: [sh2P] }, [sh2P]);
+  const host1 = { nodeType: 1, tagName: 'X-ONE', localName: 'x-one', shadowRoot: sh1, ownerDocument: doc };
+  const host2 = { nodeType: 1, tagName: 'X-TWO', localName: 'x-two', shadowRoot: sh2, ownerDocument: doc };
+
+  // Fast path: native querySelector finds a real match without calling querySelectorAll.
+  const light = makeScope({ p: [realP] }, [realP, host1]);
+  assert.equal(queryDeep(light, 'p'), realP);
+  assert.equal(light.qsCalls, 1);
+  assert.equal(light.qsaCalls, 0);
+  assert.equal(queryDeep(light, 'p'), queryAllDeep(light, 'p')[0]);
+
+  // Own-UI first match is skipped and the next real light-DOM match wins before shadow roots.
+  const mixed = makeScope({ p: [ownP, realP] }, [uiHost, ownP, realP, host1]);
+  assert.equal(queryDeep(mixed, 'p'), realP);
+  assert.equal(sh1.qsCalls, 0);
+  assert.equal(queryDeep(mixed, 'p'), queryAllDeep(mixed, 'p')[0]);
+
+  // Shadow fallback stops at the first matching shadow root and never visits the second.
+  const deep = makeScope({ p: [] }, [host1, host2]);
+  assert.equal(queryDeep(deep, 'p'), sh1P);
+  assert.equal(sh1.qsCalls, 1);
+  assert.equal(sh2.qsCalls, 0);
+  assert.equal(sh2.qsaCalls, 0);
+  assert.equal(queryDeep(deep, 'p'), queryAllDeep(deep, 'p')[0]);
+
+  // Empty element skips querySelectorAll('*') completely.
+  const empty = makeScope({}, []);
+  assert.equal(queryDeep(empty, 'p'), null);
+  assert.equal(empty.qsaCalls, 0);
+  assert.throws(() => queryDeep(empty, 'bad['), /not a valid CSS selector/);
 });

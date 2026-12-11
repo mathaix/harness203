@@ -44,6 +44,42 @@
         }
         document.body.append(root);
       };
+      // A wide list of n inline-wrapped rows holding blocks, plus blocks hidden only inside a shadow root or frame.
+      window.wide = (n) => {
+        document.getElementById('wide')?.remove();
+        const root = document.createElement('div');
+        root.id = 'wide';
+        const deep = document.createElement('div');
+        deep.id = 'deep-blocks';
+        deep.append('Before ');
+        const shadowWrap = document.createElement('span');
+        shadowWrap.id = 'shadow-wrap';
+        const box = document.createElement('x-box');
+        box.attachShadow({ mode: 'open' }).innerHTML = '<h3>SHADOW-HEADING</h3><p>SHADOW-BODY</p>';
+        shadowWrap.append(box);
+        const frameWrap = document.createElement('span');
+        frameWrap.id = 'frame-wrap';
+        const frame = document.createElement('iframe');
+        frame.id = 'block-frame';
+        frame.style.cssText = 'width:160px;height:60px';
+        frame.srcdoc = '<h3>FRAME-HEADING</h3><p>FRAME-BODY</p>';
+        frameWrap.append(frame);
+        deep.append(shadowWrap, ' ', frameWrap, ' After');
+        root.append(deep);
+        for (let i = 0; i < n; i++) {
+          const row = document.createElement('span');
+          row.className = 'wrow';
+          const card = document.createElement('div');
+          const p1 = document.createElement('p');
+          p1.textContent = `Row ${i}`;
+          const p2 = document.createElement('p');
+          p2.textContent = `Detail ${i}`;
+          card.append(p1, p2);
+          row.append(card);
+          root.append(row);
+        }
+        document.body.append(root);
+      };
     </script>
   </body>
 </html>

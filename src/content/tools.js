@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
 import { clip, h } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -91,28 +91,6 @@ function pressKey(el, name) {
   const go = el.dispatchEvent(new win.KeyboardEvent('keydown', k));
   el.dispatchEvent(new win.KeyboardEvent('keyup', k));
   return go;
-}
-
-// Follow activeElement down through open shadow roots and same-origin iframes.
-function deepActiveElement(doc = document) {
-  let el = doc.activeElement;
-  for (let depth = 0; el && depth < 12; depth++) {
-    const sh = shadowOf(el);
-    if (sh?.activeElement && sh.activeElement !== el) {
-      el = sh.activeElement;
-      continue;
-    }
-    if (el.tagName === 'IFRAME') {
-      try {
-        if (el.contentDocument?.activeElement) {
-          el = el.contentDocument.activeElement;
-          continue;
-        }
-      } catch {}
-    }
-    break;
-  }
-  return el && el !== document.body ? el : document.body;
 }
 
 // The index covers what is showing. When parts of the page are folded away, say so, so

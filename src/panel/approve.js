@@ -23,6 +23,7 @@ const RISK_SAYS = {
   send: 'This looks like it sends or submits something.',
   private: 'This is a private field.',
 };
+const APPROVAL_CHANGED = 'The page changed after you were asked, so nothing was done. Read the page again.';
 
 const QUESTION = {
   open: (r) => `Go to ${hostOf(r.url) || 'this address'}${r.tabTitle ? ` in your ${tameTabTitle(r.tabTitle, 40)} tab (${hostOf(r.tabSite)})` : ''}?`,
@@ -103,6 +104,7 @@ export async function approve(request) {
       if (pointed && !destination?.attached) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
       if (state.trace) traceStep(state.trace, { approval: ask, allowed: ok, ...(ok ? { choice } : {}) });
       if (!ok) return reject(new Error('The user declined this action.'));
+      if (acting && (pointed || request.tool === 'press_key') && !seen?.binding) return reject(new Error(APPROVAL_CHANGED));
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : acting && seen?.binding ? { binding: seen.binding } : undefined);
     };
     // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.

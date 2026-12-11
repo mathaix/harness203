@@ -404,14 +404,16 @@ export async function clickLocatedElement({ target, frame, found } = {}) {
 // Click at viewport (x, y) using real CDP mouse events (used by click_at).
 // Attaches first, then re-checks pointInfo right before clicking so the target cannot swap
 // underneath the user between seeing the approval prompt and clicking Allow.
-export async function clickAtVerified(x, y, { clickCount = 1, expected = null } = {}) {
-  const tab = await currentTab();
+export async function clickAtVerified(x, y, { clickCount = 1, expected = null, tabId = 0, frameId = 0 } = {}) {
+  const tab = tabId ? await chrome.tabs.get(tabId) : await currentTab();
   if (!tab?.id) throw new Error('There is no tab to work on.');
   await requireRealInput(tab);
   await attach(tab.id);
   if (expected) {
-    const now = await page({ type: 'pointInfo', x, y }, { tabId: tab.id, frameId: 0 });
-    verifyPointUnchanged(expected, now, x, y);
+    const checkX = frameId ? expected.x : x;
+    const checkY = frameId ? expected.y : y;
+    const now = await page({ type: 'pointInfo', x: checkX, y: checkY }, { tabId: tab.id, frameId });
+    verifyPointUnchanged(expected, now, checkX, checkY);
   }
   await cdpClickAt(tab.id, x, y, { clickCount });
 }
@@ -429,7 +431,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
 
   await attach(tabId);
   // Re-locate and hit-test live right after attaching, immediately before clicking/typing.
-  const loc = await page({ type: 'locate', target: clean.target, binding, ...originCheck }, { tabId, frameId });
+  const loc = await page({ type: 'locate', target: clean.target, binding, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck }, { tabId, frameId });
   if (!loc.inViewport) throw new Error(`Could not reach ${loc.label} because it is not visible on screen.`);
   if (!loc.hitOk) {
     throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
@@ -437,7 +439,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
 
   const { x, y } = await resolveClickCoords(tabId, frameId, loc);
   if (name === 'click') {
-    await cdpClickAt(tabId, x, y);
+    await clickAtVerified(x, y, { expected: loc, tabId, frameId });
     return { ok: true, result: `Clicked ${loc.desc}.`, summary: `Clicked ${loc.label}` };
   }
 
@@ -445,7 +447,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
     throw new Error(`${loc.ref} is a ${loc.tag.toLowerCase()}, which cannot be typed into.`);
   }
   try {
-    await cdpClickAt(tabId, x, y);
+    await clickAtVerified(x, y, { expected: loc, tabId, frameId });
     await page({ type: 'field:select', target: clean.target, ...originCheck }, { tabId, frameId });
     await cdpTypeText(tabId, clean.text, !!clean.press_enter);
   } catch (err) {

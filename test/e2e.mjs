@@ -47,7 +47,7 @@ const context = await chromium.launchPersistentContext(profileDir, {
   headless: !headed,
   ...(executablePath ? { executablePath } : { channel: 'chromium' }),
   viewport: { width: 1100, height: 800 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP insecure.test 127.0.0.1'],
 });
 
 const logs = [];
@@ -442,9 +442,9 @@ try {
   watch(bindingPanel, 'approval-binding-panel');
   await bindingPanel.goto(`chrome-extension://${extId}/panel.html?tab=${bindingTabId}`);
   await bindingPanel.waitForSelector('#input');
-  const askBindingClick = async () => {
+  const askBindingClick = async (prompt = 'approval-binding') => {
     const before = await bindingPanel.locator('.msg.assistant').count();
-    await bindingPanel.fill('#input', 'approval-binding');
+    await bindingPanel.fill('#input', prompt);
     await bindingPanel.press('#input', 'Enter');
     await bindingPanel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
     return () => until(async () => (await bindingPanel.locator('.msg.assistant').count()) > before && !(await bindingPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
@@ -470,6 +470,32 @@ try {
   await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
   await redrawnDone();
   check('an identical control redrawn after the question is still clicked after Allow', (await bindingSite.evaluate(() => window.__swappedClicks || 0)) === 2);
+  await bindingSite.evaluate(() => document.querySelector('#focus-search').focus());
+  const movedFocusDone = await askBindingClick('approval-focus-key');
+  await bindingSite.evaluate(() => document.querySelector('#focus-buy').focus());
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await movedFocusDone();
+  const movedFocusReply = await bindingPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'an untargeted Enter is refused when focus moves after the question',
+    (await bindingSite.evaluate(() => [window.__searchEnters || 0, window.__buyEnters || 0])).join() === '0,0' && movedFocusReply.includes('The page changed after you were asked, so nothing was done. Read the page again.'),
+    movedFocusReply,
+  );
+  await bindingSite.evaluate(() => document.querySelector('#focus-search').focus());
+  const sameFocusDone = await askBindingClick('approval-focus-key');
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await sameFocusDone();
+  check('an untargeted Enter still reaches the unchanged focused control after Allow', (await bindingSite.evaluate(() => window.__searchEnters || 0)) === 1);
+  const lateDone = await askBindingClick('approval-binding-late');
+  await bindingSite.evaluate(() => window.addLateApprovalButton());
+  await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
+  await lateDone();
+  const lateReply = await bindingPanel.locator('.msg.assistant').last().innerText();
+  check(
+    'a target that appears only after inspection is refused after Allow',
+    (await bindingSite.evaluate(() => window.__lateApprovalClicks || 0)) === 0 && lateReply.includes('The page changed after you were asked, so nothing was done. Read the page again.'),
+    lateReply,
+  );
   await bindingPanel.close();
   await bindingSite.close();
 
@@ -1919,6 +1945,32 @@ try {
   await mtPanel.close();
   await mtB.close();
   await mtA.close();
+
+  // A non-trustworthy HTTP origin must load the content script and mint approval bindings.
+  const insecureOrigin = `http://insecure.test:${new URL(fake.origin).port}`;
+  const insecureSite = await context.newPage();
+  watch(insecureSite, 'insecure-http-page');
+  await insecureSite.goto(`${insecureOrigin}/fixture.html`);
+  const insecureTabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${insecureOrigin}/*`);
+  const insecureRead = await sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: 'tool', name: 'read_page', args: {} }, { frameId: 0 }), insecureTabId);
+  check(
+    'page tools answer on a plain HTTP hostname that is not potentially trustworthy',
+    (await insecureSite.evaluate(() => isSecureContext)) === false && insecureRead?.ok === true && insecureRead.result.includes('Original heading'),
+    JSON.stringify({ secure: await insecureSite.evaluate(() => isSecureContext), insecureRead }),
+  );
+  const insecurePanel = await context.newPage();
+  watch(insecurePanel, 'insecure-http-panel');
+  await insecurePanel.goto(`chrome-extension://${extId}/panel.html?tab=${insecureTabId}`);
+  await insecurePanel.waitForSelector('#input');
+  const insecureBefore = await insecurePanel.locator('.msg.assistant').count();
+  await insecurePanel.fill('#input', 'press the button');
+  await insecurePanel.press('#input', 'Enter');
+  await insecurePanel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
+  await insecurePanel.click('.approval:not(.allowed):not(.denied) .allow');
+  const insecureFinished = await until(async () => (await insecurePanel.locator('.msg.assistant').count()) > insecureBefore && !(await insecurePanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+  check('an approved bound click works on the plain HTTP hostname', !!insecureFinished && (await insecureSite.evaluate(() => document.querySelector('#buy').dataset.clicks)) === '1');
+  await insecurePanel.close();
+  await insecureSite.close();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

@@ -36,6 +36,28 @@ export function shadowOf(el) {
   }
 }
 
+// Follow focus through open shadow roots and same-origin frames as one page tree.
+export function deepActiveElement(doc = document) {
+  let el = doc.activeElement;
+  for (let depth = 0; el && depth < 12; depth++) {
+    const sh = shadowOf(el);
+    if (sh?.activeElement && sh.activeElement !== el) {
+      el = sh.activeElement;
+      continue;
+    }
+    if (el.tagName === 'IFRAME') {
+      try {
+        if (el.contentDocument?.activeElement) {
+          el = el.contentDocument.activeElement;
+          continue;
+        }
+      } catch {}
+    }
+    break;
+  }
+  return el && el !== doc.body ? el : doc.body;
+}
+
 // Hidden, tiny, or known ad-network iframes add noise without content the user cares about.
 const AD_FRAME = /(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|googletagmanager\.com|googletagservices\.com|amazon-adsystem\.com|adnxs\.com|criteo\.(com|net)|taboola\.com|outbrain\.com|facebook\.com\/tr\b)/i;
 
@@ -496,8 +518,8 @@ export function riskOf(el, { typing, press_enter } = {}) {
 }
 
 // Stable serialization for the page-controlled facts an approval card described.
-export function approvalFingerprint({ tag = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
-  return JSON.stringify([tag, role, label, href, action, risk]);
+export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '' } = {}) {
+  return JSON.stringify([tag, type, role, label, href, action, risk]);
 }
 
 export function outline(root, budget) {

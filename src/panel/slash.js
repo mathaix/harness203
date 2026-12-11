@@ -31,12 +31,12 @@ const commands = () => {
   const builtInNames = new Set(BUILT_IN.map((c) => c.name));
   return all.map((c) => {
     const clash = all.filter((o) => o.name === c.name).length > 1;
-    // Built-ins win when typed directly, so tell the user on their own row how to run it.
+    // Built-ins win when typed directly, so put the note first so the three-line clamp never hides it.
     const shadowed = clash && !c.builtin && builtInNames.has(c.name);
     if (!shadowed) return { ...c, clash, shadowed };
     const note = `Your ${c.routine ? 'routine' : 'skill'}. Pick it here: typing /${c.name} runs the built-in.`;
     const base = c.routine && !c.routine.description ? '' : c.about.trim();
-    const about = !base ? note : `${/[.!?]$/.test(base) ? base : `${base}.`} ${note}`;
+    const about = base ? `${note} ${base}` : note;
     return { ...c, about, clash, shadowed };
   });
 };

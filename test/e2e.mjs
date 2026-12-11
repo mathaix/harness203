@@ -1032,8 +1032,36 @@ try {
   await panel.click('#nav-skills');
   await sleep(250);
   await panel.fill('#input', '/wat');
-  const watRows = await panel.locator('#slash-menu button[data-command="watch"]').evaluateAll((bs) => bs.map((b) => ({ title: b.querySelector('b')?.textContent ?? '', sub: b.querySelector('span')?.textContent ?? '' })));
-  const watHasNote = watRows.length === 2 && !watRows[0].sub.startsWith('Skill:') && watRows[1].sub.includes('Your skill') && watRows[1].sub.includes('/watch') && watRows[1].sub.includes('built-in');
+  const watNote = 'Your skill. Pick it here: typing /watch runs the built-in.';
+  const watRows = await panel.locator('#slash-menu button[data-command="watch"]').evaluateAll(
+    (bs, note) =>
+      bs.map((b) => {
+        const span = b.querySelector('span');
+        const sub = span?.textContent ?? '';
+        const box = span?.getBoundingClientRect();
+        let noteVisible = false;
+        const at = sub.indexOf(note);
+        if (span && box && at >= 0 && span.firstChild?.nodeType === Node.TEXT_NODE) {
+          const range = document.createRange();
+          range.setStart(span.firstChild, at);
+          range.setEnd(span.firstChild, at + note.length);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          noteVisible =
+            rects.length > 0 &&
+            rects.every(
+              (r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1,
+            );
+        }
+        return { title: b.querySelector('b')?.textContent ?? '', sub, noteVisible };
+      }),
+    watNote,
+  );
+  const watHasNote =
+    watRows.length === 2 &&
+    !watRows[0].sub.startsWith('Skill:') &&
+    watRows[1].sub.startsWith(watNote) &&
+    watRows[1].sub.includes('Watches prices on this page.') &&
+    watRows[1].noteVisible;
   const chatsBeforeWatchClash = fake.stats.chat;
   await panel.fill('#input', '/watch');
   await panel.press('#input', 'Enter');
@@ -1059,7 +1087,7 @@ try {
   });
   await until(async () => !(await agentSkills()).agentSkills?.some((s) => s.name === 'watch'));
 
-  // Shadowed rows keep existing !/? endings without a stray period and clamp long descriptions to three lines.
+  // Shadowed rows put the note first so the three-line clamp trims the description and never hides the note.
   const routinesBeforeShadow = (await sw.evaluate(() => chrome.storage.local.get('routines'))).routines ?? [];
   const longQuestion = `Check every detail on this page ${'across every section, heading, table, and note carefully '.repeat(12)}before deciding?`;
   await sw.evaluate((list) => chrome.storage.local.set({ routines: list }), [
@@ -1069,25 +1097,59 @@ try {
   ]);
   await sleep(300);
   await panel.fill('#input', '/');
-  const shadowInfo = await panel.evaluate(() => {
-    const read = (cmd) => {
-      const span = document.querySelector(`#slash-menu button.shadowed[data-command="${cmd}"] span`);
-      if (!span) return null;
-      const cs = getComputedStyle(span);
-      return { text: span.textContent, clamp: cs.webkitLineClamp, clientHeight: span.clientHeight, scrollHeight: span.scrollHeight };
-    };
-    return { look: read('look'), fresh: read('new') };
-  });
+  const lookNote = 'Your routine. Pick it here: typing /look runs the built-in.';
+  const newNote = 'Your routine. Pick it here: typing /new runs the built-in.';
+  const shadowInfo = await panel.evaluate(
+    ([ln, nn]) => {
+      const read = (cmd, note) => {
+        const span = document.querySelector(`#slash-menu button.shadowed[data-command="${cmd}"] span`);
+        if (!span) return null;
+        const text = span.textContent ?? '';
+        const cs = getComputedStyle(span);
+        const box = span.getBoundingClientRect();
+        const at = text.indexOf(note);
+        let noteRects = [];
+        let noteVisible = false;
+        if (at >= 0 && span.firstChild?.nodeType === Node.TEXT_NODE) {
+          const range = document.createRange();
+          range.setStart(span.firstChild, at);
+          range.setEnd(span.firstChild, at + note.length);
+          noteRects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          noteVisible =
+            noteRects.length > 0 &&
+            noteRects.every(
+              (r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1,
+            );
+        }
+        return {
+          text,
+          startsWithNote: text.startsWith(note),
+          noteVisible,
+          clamp: cs.webkitLineClamp,
+          clientHeight: span.clientHeight,
+          scrollHeight: span.scrollHeight,
+          box: { top: Math.round(box.top), bottom: Math.round(box.bottom) },
+          noteBounds: noteRects.length
+            ? { top: Math.round(Math.min(...noteRects.map((r) => r.top))), bottom: Math.round(Math.max(...noteRects.map((r) => r.bottom))) }
+            : null,
+        };
+      };
+      return { look: read('look', ln), fresh: read('new', nn) };
+    },
+    [lookNote, newNote],
+  );
   check(
-    'shadowed slash menu rows avoid stray periods after ! or ? and clamp long descriptions to three lines',
+    'shadowed slash menu rows put the note first and keep it visible when long descriptions clamp to three lines',
     !!shadowInfo.look &&
       !!shadowInfo.fresh &&
-      shadowInfo.look.text.includes('before deciding? Your routine.') &&
-      !shadowInfo.look.text.includes('?.') &&
-      shadowInfo.fresh.text.includes('right now! Your routine.') &&
-      !shadowInfo.fresh.text.includes('!.') &&
+      shadowInfo.look.startsWithNote &&
+      shadowInfo.look.noteVisible &&
+      shadowInfo.look.text.includes('Check every detail on this page') &&
       shadowInfo.look.clamp === '3' &&
-      shadowInfo.look.scrollHeight > shadowInfo.look.clientHeight,
+      shadowInfo.look.scrollHeight > shadowInfo.look.clientHeight &&
+      shadowInfo.fresh.startsWithNote &&
+      shadowInfo.fresh.noteVisible &&
+      shadowInfo.fresh.text === `${newNote} Start fresh right now!`,
     JSON.stringify(shadowInfo),
   );
   await panel.fill('#input', '');

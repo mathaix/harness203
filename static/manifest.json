@@ -2,11 +2,10 @@
   "manifest_version": 3,
   "name": "Harness203: Browser Assistant",
   "short_name": "Harness203",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Ask any page, extract clean tables, restyle layouts, and automate tasks—with your own AI model (Claude, OpenAI, Ollama).",
   "minimum_chrome_version": "116",
   "permissions": ["sidePanel", "storage", "scripting"],
-  "optional_permissions": ["debugger"],
   "host_permissions": ["<all_urls>"],
   "action": {
     "default_title": "Open Harness203, your browser assistant",

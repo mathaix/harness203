@@ -2,7 +2,8 @@
 //   - real mouse clicks & keyboard typing on strict sites (per-site opt-in),
 //   - opening Chrome's native file picker (so the user chooses files, never the model),
 //   - user-started watching of page console errors and network requests (redacted).
-// Off by default and gated behind Chrome's optional "debugger" permission.
+// Off by default: real input is turned on one site at a time, and watching is started by the user.
+// Chrome does not allow "debugger" as an optional permission, so the extension holds it from install.
 import { state } from './state.js';
 import { siteOf } from './urls.js';
 
@@ -179,29 +180,12 @@ export async function hasDebuggerPermission() {
   }
 }
 
-export async function requestDebuggerPermission() {
-  try {
-    if (!globalThis.chrome?.permissions?.request) return false;
-    return await chrome.permissions.request({ permissions: ['debugger'] });
-  } catch {
-    return false;
-  }
-}
-
-export async function removeDebuggerPermission() {
-  try {
-    if (!globalThis.chrome?.permissions?.remove) return false;
-    return await chrome.permissions.remove({ permissions: ['debugger'] });
-  } catch {
-    return false;
-  }
-}
-
-// Return Chrome's optional debugger permission once no site uses real input and no tab is watched.
-export async function releasePermissionIfUnused(sites = state.settings.realInputSites ?? []) {
+// Detach from every tab once no site uses real input and no tab is watched, so Chrome's
+// "debugging this browser" banner never lingers.
+export async function detachIfUnused(sites = state.settings.realInputSites ?? []) {
   if (sites.length > 0 || watchingTabs.size > 0) return false;
   await detachAll();
-  return removeDebuggerPermission();
+  return true;
 }
 
 export function isSiteRealInputEnabled(url) {
@@ -339,7 +323,7 @@ function ensureListeners() {
     sessions.delete(tabId);
     if (watchingTabs.delete(tabId)) {
       notifyWatch();
-      releasePermissionIfUnused().catch(() => {});
+      detachIfUnused().catch(() => {});
     }
   });
   chrome.tabs?.onUpdated?.addListener((tabId, info) => {
@@ -360,7 +344,7 @@ export async function handleTabNavigation(tabId, newUrl) {
   if (wasWatching) {
     notifyWatch();
     await detach(tabId);
-    await releasePermissionIfUnused();
+    await detachIfUnused();
   }
   return wasWatching;
 }
@@ -424,8 +408,7 @@ export async function detachAll() {
 
 export async function startWatchingTab(tabId, url = '') {
   if (!tabId) throw new Error('There is no tab to watch.');
-  const ok = (await hasDebuggerPermission()) || (await requestDebuggerPermission());
-  if (!ok) return false;
+  if (!(await hasDebuggerPermission())) return false;
   const s = await attach(tabId, { enableDiagnostics: true });
   clearBuffers(s);
   s.watchSite = siteOf(url);
@@ -444,7 +427,7 @@ export async function stopWatchingTab(tabId) {
   watchingTabs.delete(tabId);
   notifyWatch();
   await detach(tabId);
-  await releasePermissionIfUnused();
+  await detachIfUnused();
 }
 
 async function send(tabId, method, params = {}) {

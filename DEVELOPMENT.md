@@ -436,6 +436,8 @@ npm run bench:report                            # compare the latest run of each
 
 Price verification proves only that a price displayed in a store-labelled table cell appeared somewhere on that store's page during the run. It cannot prove the price belongs to the named product, seller, or variant; nor does it catch an invented price that happened to occur in the bounded sample. Those remain a person's judgement. Pass rates on these comparison tasks are therefore not a model ranking by themselves.
 
+The catalogue rule is backed by `bench/corpus/tables.json`; change the rule only together with a corpus case. Add any table a reviewer or a live run disputes, and run `node bench/run.mjs --self-check` (or `--corpus` to print every verdict). Redaction cannot identify path-embedded tokens such as `/reset/<token>/confirm`, which remain a known limit.
+
 ### Local stand-in shops
 
 Real retail sites commonly block automated browsers, so `local-tabs-*` tasks use three small shops controlled by this repository. The runner starts `bench/stores/serve.mjs` on free loopback ports only when one of those tasks is selected, replaces `{shopA}`, `{shopB}`, `{shopC}` and `{searchEngine}` in its task, and stops the servers afterwards. They measure the multi-tab journey mechanics and a model's reading and product matching on pages we control, including exact catalogue product, variant and cents checks. They do not show how a model behaves on a real store; the owner checks that by hand in a normal browser. Run `node bench/stores/serve.mjs` to inspect the shops.

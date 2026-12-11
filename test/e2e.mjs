@@ -2510,17 +2510,22 @@ try {
   const veiledFind = await fg.act('find', { text: 'Drag a box' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
-  // A page may move our host into its own content. It is still ours, and still left out.
-  const movedTo = await fgGet(() => { const real = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body); document.getElementById('late-row').append(real); return real.parentElement.id; });
+  // A page may move our host into its own content. It goes straight back onto <html>, and what it holds stays left out.
+  const movedTo = await fgGet(async () => {
+    const real = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+    document.getElementById('late-row').append(real);
+    const at = real.parentElement.id;
+    await new Promise((r) => setTimeout(r, 50));
+    return [at, real.parentElement === document.documentElement];
+  });
   const movedRead = await fg.act('read_page');
   const movedRow = await fg.act('extract', { rows: '#late-row', fields: { t: '' } });
-  await fgGet(() => document.documentElement.append(document.querySelector('#late-row > :last-child')));
   await fg.page.keyboard.press('Escape');
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
-    'our own interface is left out of reading (also when the page moves it into its content), never named as covering a button, and not described at its point',
+    'our own interface is left out of reading, goes back onto <html> when the page moves it into its content, is never named as covering a button, and is not described at its point',
     !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
-      movedTo === 'late-row' && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
+      JSON.stringify(movedTo) === '["late-row",true]' && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
     JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedRow }),
   );
   // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.
@@ -2583,6 +2588,44 @@ try {
     !ownAt.asked && ownAt.reply.includes('That point is on harness203’s own controls, not on the page. Nothing was done.') && !ownAtPoint.label && (await fgGet(() => window.__clicks)).harmless === harmlessBefore,
     JSON.stringify({ ownAtPoint, ownAt }),
   );
+  // ── a page cannot move or hide the outline shown while the user is asked, by styling our host or what holds it ──
+  const ways = [
+    ['transform', 'inline', 'translate(0, 300px)'], ['opacity', 'inline', '0'], ['display', 'inline', 'none'],
+    ['transform', 'sheet', 'scale(0.5)'], ['opacity', 'sheet', '0'], ['display', 'sheet', 'none'], ['zoom', 'inline', '2'], ['ancestor', 'wrap', 'translate(0, 300px)'],
+  ];
+  const outlined = {};
+  await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+  await fgMsg({ type: 'point' });
+  for (const [prop, how, value] of ways) {
+    await fgGet(([prop, how, value]) => {
+      const host = [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+      if (how === 'inline') host.style.setProperty(prop, value, 'important');
+      if (how === 'sheet') document.head.append(Object.assign(document.createElement('style'), { id: 'host-style', textContent: `html > :not(head):not(body) { ${prop}: ${value} !important; }` }));
+      if (how === 'wrap') {
+        const wrap = Object.assign(document.createElement('div'), { id: 'wrap' });
+        wrap.style.transform = value;
+        document.body.append(wrap);
+        wrap.append(host);
+      }
+    }, [prop, how, value]);
+    await fgMsg({ type: 'point', target: '#harmless', scroll: false });
+    const target = await fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect())));
+    const markBox = await inOwn(fg.page, (roots, one) => {
+      const m = one('.mark');
+      return m ? { ...JSON.parse(JSON.stringify(m.getBoundingClientRect())), seen: m.checkVisibility({ opacityProperty: true, visibilityProperty: true }) } : null;
+    });
+    await fgMsg({ type: 'point' });
+    await fgGet(() => {
+      const host = [...document.querySelectorAll('*')].find((c) => c.parentElement?.id === 'wrap') ?? [...document.documentElement.children].find((c) => c !== document.head && c !== document.body);
+      host?.removeAttribute('style');
+      document.getElementById('host-style')?.remove();
+      if (host?.parentElement?.id === 'wrap') document.documentElement.append(host);
+      document.getElementById('wrap')?.remove();
+    });
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    outlined[`${prop} ${how}`] = !!markBox && markBox.seen && near(markBox.left + 3, target.left) && near(markBox.top + 3, target.top) && near(markBox.width - 6, target.width) && near(markBox.height - 6, target.height) ? 'ok' : { markBox, target };
+  }
+  check('the outline shown while asking sits on the real target and shows, whatever styles the page puts on our host or what holds it', Object.values(outlined).every((v) => v === 'ok'), JSON.stringify(outlined));
   // ── a page that defines our old tag name as a custom element of its own cannot hand us that element ──
   // Early: defined before our interface is first made. Late: defined after, then our host is taken away so we make another.
   for (const when of ['early', 'late']) {

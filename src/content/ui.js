@@ -6,13 +6,14 @@ import { claimHost } from './dom.js';
 
 const UI_CSS = `
   :host {
-    all: initial;
-    /* Important, so a page's own styles on the host cannot move it or make it catch the pointer. */
+    /* Every property important: inside a shadow root an important rule wins over the page's own important styles
+       on the host, so a page cannot move, scale, hide or fade our interface, or make it catch the pointer. */
+    all: initial !important;
     position: fixed !important;
     inset: 0 !important;
     z-index: 2147483647 !important;
     pointer-events: none !important;
-    color-scheme: dark light;
+    color-scheme: dark light !important;
     --bg: #0e0d0c;
     --panel: #161513;
     --raised: #201e1b;
@@ -26,8 +27,8 @@ const UI_CSS = `
     --bad: #f87171;
     --bevel: inset 0 1px 0 color-mix(in oklab, #ffffff 7%, transparent);
     --shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.3), var(--bevel);
-    font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-    color: var(--text);
+    font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif !important;
+    color: var(--text) !important;
   }
   @media (prefers-color-scheme: light) {
     :host {
@@ -270,6 +271,11 @@ export function ui() {
   }
   for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, (e) => e.stopPropagation());
   document.documentElement.append(host);
+  // Our host belongs directly on <html>: under an element of the page's, the page's transform, zoom or opacity there
+  // would move or hide our outlines. If the page moves it, it goes straight back; if the page removes it, ui() makes another.
+  new MutationObserver(() => {
+    if (host.isConnected && host.parentNode !== document.documentElement) document.documentElement.append(host);
+  }).observe(document.documentElement, { childList: true });
   return uiRoot;
 }
 

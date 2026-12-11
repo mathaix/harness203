@@ -310,9 +310,12 @@ is shown in the panel only.
    selection in progress before making a new one, so an old host the page puts
    back is an empty shell: the element is page content, and nothing that was in
    its shadow root is read, named or clicked. The area box acts only while it
-   sits in the live host. The host's
-   position and `pointer-events: none` are set with `!important` from inside
-   its shadow root, so a page's styles cannot make it catch the pointer.
+   sits in the live host. Every property of the host is set with
+   `!important` from inside its shadow root (`all: initial !important`, then
+   its position and `pointer-events: none`), so a page's styles cannot move,
+   scale, fade or hide it, or make it catch the pointer. If a page moves the
+   host under an element of its own, whose transform or opacity would carry
+   it along, it goes straight back onto `<html>`.
 2. On release it takes two things from the rectangle. The **words inside it**,
    read from the page's text line by line (`wordsIn`): a piece of text counts
    when most of its lines sit in the box. And the **elements** that sit at

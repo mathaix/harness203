@@ -24,7 +24,16 @@ const tell = (trace, event) => {
 };
 const keptListeners = new Set();
 export const subscribeKept = (listener) => (keptListeners.add(listener), () => keptListeners.delete(listener));
-const keptChanged = () => keptListeners.forEach((listener) => Promise.resolve(listener()).catch(() => {}));
+// One read per change, however many replies are listening. They get the ids that are kept.
+const keptChanged = async () => {
+  if (!keptListeners.size) return;
+  const ids = (await loadTraces().catch(() => [])).map((kept) => kept.id);
+  for (const listener of keptListeners) {
+    try {
+      listener(ids);
+    } catch {}
+  }
+};
 export const subscribeTraces = (listener) => (listeners.add(listener), () => listeners.delete(listener));
 export const tracePhase = (trace, phase) => {
   if (!trace) return;
@@ -77,7 +86,7 @@ export function endTrace(trace, error, save = true) {
   if (error) trace.error = cut(String(error), 2000);
   const stops = trace.steps.map((s) => s.stop);
   trace.outcome = trace.error || stops.includes('error') ? 'error' : stops.includes('aborted') ? 'stopped' : 'ok';
-  trace.failedSteps = trace.steps.filter((s) => s.ok === false || !!s.error || s.stop === 'error').length;
+  trace.failedSteps = trace.steps.filter((s) => (s.ok === false && !/declined this action/i.test(String(s.output))) || !!s.error || s.stop === 'error').length;
   phases.delete(trace);
   tell(trace, 'end');
   return (save ? kept.add(trace) : Promise.resolve()).then((result) => (keptChanged(), result));

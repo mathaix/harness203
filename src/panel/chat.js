@@ -113,7 +113,7 @@ const STEPS = {
 export function stepFor(name) {
   if (STEPS[name]) return STEPS[name];
   const label = state.toolLabels.get(name) || 'a tool server';
-  return ['plug', `Asking ${label}`, `Asked ${label}`, `${label} didn't answer`];
+  return ['plug', `Asking ${label}`, `Asked ${label}`, `${label[0].toUpperCase()}${label.slice(1)} didn't answer`];
 }
 
 export function addToolCard(ev) {

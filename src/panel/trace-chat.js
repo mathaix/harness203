@@ -1,7 +1,7 @@
 // Live run progress and the finished trace controls that sit beside a chat reply.
 import { h } from './dom.js';
-import { currentTracePhase, loadTraces, subscribeKept, subscribeTraces } from './traces.js';
-import { actionsText, duration, hasPicture, runStrip, traceBody } from './trace-view.js';
+import { currentTracePhase, subscribeKept, subscribeTraces } from './traces.js';
+import { actionsText, duration, failedCount, hasPicture, runStrip, traceBody } from './trace-view.js';
 
 let stopLive = null;
 
@@ -12,14 +12,19 @@ export function showTraceProgress(trace) {
   stopLive?.();
   const holder = document.getElementById('thinking');
   if (!holder) return;
+  // The clock ticks four times a second, so it is not read aloud; only a change of phase is.
   const caption = h('div', { class: 'trace-live-caption' });
+  const announce = h('span', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+  let spoken = '';
   const strip = runStrip(trace, { live: true, caption });
   let inspecting = false;
   const setCaption = () => {
     if (inspecting) return;
     const phase = currentTracePhase(trace);
     const at = phase?.at ?? 0;
-    caption.textContent = `${phase?.label || 'Working'} · ${liveTime(Date.now() - Date.parse(trace.startedAt) - at)}`;
+    const label = phase?.label || 'Working';
+    caption.textContent = `${label} · ${liveTime(Date.now() - Date.parse(trace.startedAt) - at)}`;
+    if (label !== spoken) announce.textContent = spoken = label;
   };
   strip.onrestorecaption = () => {
     inspecting = false;
@@ -28,7 +33,10 @@ export function showTraceProgress(trace) {
   strip.addEventListener('pointerover', () => (inspecting = true));
   strip.addEventListener('focusin', () => (inspecting = true));
   holder.className = 'thinking trace-live';
-  holder.replaceChildren(strip, caption);
+  // The conversation is a live log; "off" keeps the ticking clock out of it.
+  holder.removeAttribute('role');
+  holder.setAttribute('aria-live', 'off');
+  holder.replaceChildren(strip, caption, announce);
   setCaption();
 
   let timer = null;
@@ -73,11 +81,12 @@ export function attachTraceSummary(trace, recorded, saved) {
   if (!recorded || !hasPicture(trace)) return;
   const actions = [...document.querySelectorAll('.msg-actions')].filter((node) => node.dataset.traceId === trace.id).at(-1);
   if (!actions || actions.querySelector('.run-summary')) return;
-  const failures = (trace.steps ?? []).filter((step) => step?.ok === false || !!step?.error || step?.stop === 'error').length;
+  const failures = failedCount(trace);
   const summary = h(
     'button',
-    { type: 'button', class: 'run-summary', 'aria-expanded': 'false', 'aria-label': 'Show how this run went' },
+    { type: 'button', class: 'run-summary', 'aria-expanded': 'false' },
     runStrip(trace, { compact: true }),
+    h('span', { class: 'sr-only', text: 'Show how this run went: ' }),
     h('span', { text: [duration(trace.ms), actionsText(trace)].filter(Boolean).join(' · ') }),
     failures ? h('span', { class: 'run-failed', text: `· ${failures} failed` }) : null,
   );
@@ -97,8 +106,10 @@ export function attachTraceSummary(trace, recorded, saved) {
   actions.append(summary);
   // A cleared or pushed-out trace can no longer be opened, so its summary goes too.
   Promise.resolve(saved).then(() => {
-    const off = subscribeKept(async () => {
-      if ((await loadTraces()).some((kept) => kept.id === trace.id)) return;
+    const off = subscribeKept((ids) => {
+      // New chat removes the reply from the page: stop listening.
+      if (!summary.isConnected) return off();
+      if (ids.includes(trace.id)) return;
       off();
       inline?.remove();
       summary.remove();

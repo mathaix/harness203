@@ -8,7 +8,9 @@ const words = (value, fallback, n = 72) => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim() || fallback;
   return text.length > n ? text.slice(0, n - 1) + '…' : text;
 };
-const failedStep = (step) => step?.ok === false || !!step?.error || step?.stop === 'error';
+// Saying no to a question is not a failure. The step ends with the message from approve.js.
+const declinedStep = (step) => step?.ok === false && /declined this action/i.test(String(step.output ?? step.error ?? ''));
+const failedStep = (step) => (step?.ok === false || !!step?.error || step?.stop === 'error') && !declinedStep(step);
 
 // Convert overlapping events into one complete, non-overlapping account of the run.
 export function timeline(trace) {
@@ -22,7 +24,7 @@ export function timeline(trace) {
     if (step?.tool) {
       const from = number(step.at);
       const to = from + number(step.ms);
-      const interval = { kind: 'tool', from, to, step: index, label: words(step.summary, step.tool), failed: step.ok === false };
+      const interval = { kind: 'tool', from, to, step: index, label: words(step.summary, step.tool), failed: failedStep(step) };
       if (to > from) intervals.push(interval);
       tools.push(interval);
       ready = Math.max(ready, to);
@@ -79,7 +81,7 @@ export const modelSpeed = ({ model = 0, output = 0 } = {}) => (number(model) >= 
 const count = (n) => number(n).toLocaleString();
 const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const outcome = (trace) => (trace.outcome === 'ok' ? (trace.failedSteps ? `finished, ${plural(trace.failedSteps, 'step')} failed` : 'finished') : trace.outcome === 'stopped' ? 'stopped' : 'failed');
-const failedCount = (trace) => (trace.steps ?? []).filter(failedStep).length;
+export const failedCount = (trace) => (trace.steps ?? []).filter(failedStep).length;
 // What the person saw happen: tool actions only. Model calls and questions are counted in the totals.
 export const actionCount = (trace) => (trace?.steps ?? []).filter((step) => step?.tool).length;
 export const actionsText = (trace) => (actionCount(trace) ? plural(actionCount(trace), 'action') : '');
@@ -91,6 +93,11 @@ export function headline(trace) {
   const steps = trace?.steps ?? [];
   const total = number(trace?.ms);
   const failures = steps.filter(failedStep);
+  if (!failures.length) {
+    // The question is in the step after the declined one.
+    const no = steps.findIndex(declinedStep);
+    if (no >= 0) return `You declined: ${words(steps[no + 1]?.approval || steps[no].summary || steps[no].tool, 'a step', 80)}`;
+  }
   if (failures.length) {
     const first = failures[0];
     const why = words(first.summary || first.error || first.output || first.tool, 'it did not work', 80);
@@ -184,7 +191,9 @@ function livePicture(trace) {
 
 // The six-pixel visual signature shared by live runs, chat replies and Settings.
 export function runStrip(trace, { live = false, compact = false, caption = null, onActivate = null } = {}) {
-  const root = h(compact ? 'span' : 'div', { class: `run-strip${live ? ' live' : ''}${compact ? ' compact' : ''}`, ...(compact ? { 'aria-hidden': 'true' } : { role: 'group' }) });
+  // Live and compact strips are pictures only: the caption or the reply summary says it in words.
+  const still = live || compact;
+  const root = h(compact ? 'span' : 'div', { class: `run-strip${live ? ' live' : ''}${compact ? ' compact' : ''}`, ...(still ? { 'aria-hidden': 'true' } : { role: 'group' }) });
   let signature = '';
   let nodes = [];
   const restoreCaption = () => root.onrestorecaption?.();
@@ -197,10 +206,11 @@ export function runStrip(trace, { live = false, compact = false, caption = null,
     if (structure && signature !== nextSignature) {
       signature = nextSignature;
       nodes = picture.segments.map((segment) => {
-        const interactive = !compact && segment.step != null;
+        const interactive = !still && segment.step != null;
         const node = h(interactive ? 'button' : 'span', {
           ...(interactive ? { type: 'button' } : {}),
-          ...(!interactive && !compact ? { tabindex: '0' } : {}),
+          ...(!still ? { tabindex: '-1' } : {}),
+          ...(!still && !interactive ? { role: 'img' } : {}),
           class: `trace-segment run-segment ${segment.kind}${segment.failed ? ' hatched' : ''}${segment.live ? ' live-current' : ''}`,
           ...(interactive ? { onclick: () => onActivate?.(segment.step) } : {}),
         });
@@ -213,6 +223,7 @@ export function runStrip(trace, { live = false, compact = false, caption = null,
         return node;
       });
       root.replaceChildren(...nodes);
+      if (!still) nodes[0]?.setAttribute('tabindex', '0');
     }
     picture.segments.forEach((segment, index) => {
       const length = segment.to - segment.from;
@@ -222,11 +233,22 @@ export function runStrip(trace, { live = false, compact = false, caption = null,
       // Weights, not percentages: the segments always add up to the whole bar, even while it grows.
       node.style.flexGrow = String(Math.max(length, 1));
       node.traceDescription = description;
-      if (!compact) node.setAttribute('aria-label', `${segment.kind} segment, ${duration(length)}${segment.failed ? ', failed' : ''}`);
+      if (!still) node.setAttribute('aria-label', description);
     });
-    if (!compact) root.setAttribute('aria-label', `Run timeline, ${duration(picture.ms)}`);
+    if (!still) root.setAttribute('aria-label', `Run timeline, ${duration(picture.ms)}`);
     return picture;
   };
+  // One tab stop for the whole strip; the arrow keys move along it.
+  if (!still)
+    root.addEventListener('keydown', (e) => {
+      const at = nodes.indexOf(document.activeElement);
+      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: nodes.length - 1 }[e.key];
+      if (at < 0 || to == null || !nodes[to]) return;
+      e.preventDefault();
+      nodes[at].setAttribute('tabindex', '-1');
+      nodes[to].setAttribute('tabindex', '0');
+      nodes[to].focus();
+    });
   root.update(true);
   return root;
 }
@@ -285,7 +307,7 @@ export function traceBody(trace, { onClose = null } = {}) {
         ),
     empty ? null : h('div', { text: `${plural(picture.totals.modelCalls, 'model call')} · ${count(sent)} tokens in (${reusePercent(picture.totals)}% reused), ${count(picture.totals.output)} out` }),
   );
-  const caption = h('div', { class: 'trace-caption', text: 'Point to a segment to see its time.', 'aria-live': 'polite' });
+  const caption = h('div', { class: 'trace-caption', text: 'Point to a segment to see its time.', });
   const strip = runStrip(trace, {
     caption,
     onActivate: (index) => {
@@ -326,14 +348,20 @@ export function traceBody(trace, { onClose = null } = {}) {
   );
 }
 
-export function traceView(trace) {
+// The body is built when the row is first opened, not for every collapsed row.
+export function traceView(trace, open = false) {
   // Each fact stays on one line, so a narrow panel breaks between facts and never inside "14 steps".
   const facts = [when(trace.startedAt), trace.model?.model ?? 'no model', seconds(trace.ms), actionsText(trace), outcome(trace)].filter(Boolean);
   const summaryText = facts.flatMap((fact, i) => [i ? ' · ' : '', h('span', { class: fact === trace.model?.model ? '' : 'nowrap', text: fact })]);
-  return h(
+  const row = h(
     'details',
     { class: `row trace ${trace.outcome === 'ok' && !trace.failedSteps ? 'ok' : 'bad'}` },
     h('summary', {}, h('div', { class: 'main' }, h('div', { class: 'title', text: trace.prompt || '(selection only)' }), h('div', { class: 'sub trace-row-sub' }, hasPicture(trace) ? runStrip(trace, { compact: true }) : null, h('span', {}, ...summaryText)))),
-    traceBody(trace),
   );
+  row.dataset.id = trace.id;
+  const fill = () => row.open && !row.querySelector('.trace-body') && row.append(traceBody(trace));
+  row.addEventListener('toggle', fill);
+  row.open = open;
+  fill();
+  return row;
 }

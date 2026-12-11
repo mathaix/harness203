@@ -19,8 +19,9 @@ import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { delimited } from '../src/panel/tables.js';
+import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
-import { actionsText, duration, hasPicture, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
+import { actionsText, duration, hasPicture, failedCount, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
 
 test('a simple trace divides model, tool and unaccounted time', () => {
   const view = timeline({
@@ -722,4 +723,33 @@ test('only tool actions are counted, and an empty run has no picture', () => {
   assert.equal(actionsText({ steps: [{ at: 1, say: 'x' }] }), '');
   assert.equal(hasPicture({ steps: [] }), false);
   assert.equal(hasPicture(trace), true);
+});
+
+test('saying no to a question is not a failed step', () => {
+  const no = { at: 1, tool: 'click', ok: false, output: 'The user declined this action.', summary: "Didn't click" };
+  const trace = { ms: 1000, outcome: 'ok', steps: [no, { at: 2, approval: 'Allow a click on the button “Buy now”?', allowed: false }] };
+  assert.equal(headline(trace), 'You declined: Allow a click on the button “Buy now”?');
+  assert.equal(failedCount(trace), 0);
+  assert.equal(timeline(trace).segments.some((s) => s.failed), false);
+  const broke = { at: 3, tool: 'type', ok: false, output: 'Element is gone', summary: "Couldn't type" };
+  assert.equal(failedCount({ steps: [no, broke] }), 1);
+  assert.equal(headline({ ms: 1000, steps: [no, broke] }), "One step failed: Couldn't type");
+});
+
+test('many listening replies cause one read of the kept traces per change', async () => {
+  const prevChrome = globalThis.chrome;
+  let reads = 0;
+  globalThis.chrome = { storage: { local: { get: async () => (reads++, { traces: [{ id: 'a' }] }), set: async () => {}, remove: async () => {} } } };
+  const heard = [];
+  const offs = Array.from({ length: 20 }, () => subscribeKept((ids) => heard.push(ids.join())));
+  try {
+    await clearTraces();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(reads, 1);
+    assert.equal(heard.length, 20);
+    assert.equal(heard[0], 'a');
+  } finally {
+    offs.forEach((off) => off());
+    globalThis.chrome = prevChrome;
+  }
 });

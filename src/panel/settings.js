@@ -60,7 +60,9 @@ export async function renderTraces() {
   const matches = traces.filter((trace) => traceMatchesFilter(trace, traceFilter));
   const shown = (traceAll ? matches : matches.slice(-5)).toReversed();
   const more = matches.length > shown.length ? h('button', { type: 'button', class: 'ghost trace-more', text: `Show all ${matches.length}`, onclick: () => ((traceAll = true), renderTraces()) }) : null;
-  $('traces-list').replaceChildren(...(shown.length ? shown.map(traceView) : [h('p', { class: 'hint trace-empty', text: 'No runs match.' })]), ...(more ? [more] : []));
+  // A row the person has open stays open when the list is drawn again.
+  const opened = new Set([...$('traces-list').querySelectorAll('.row.trace[open]')].map((row) => row.dataset.id));
+  $('traces-list').replaceChildren(...(shown.length ? shown.map((trace) => traceView(trace, opened.has(trace.id))) : [h('p', { class: 'hint trace-empty', text: 'No runs match.' })]), ...(more ? [more] : []));
 }
 
 export async function connectServers() {

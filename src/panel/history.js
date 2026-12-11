@@ -1,6 +1,6 @@
 // History: a plain record of use, for people to read. One entry per question:
 // the page it was about, what was asked, and what was reported back.
-// entry = { id, traceId, at, url, title, asked, about, reported, did, result, error, model }.
+// entry = { id, at, url, title, asked, about, reported, did, result, error, model }.
 // Traces hold the technical detail of the same runs; history is kept far longer.
 import { keptList, store } from './store.js';
 

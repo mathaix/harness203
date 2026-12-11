@@ -321,6 +321,14 @@ export function startFakeServer() {
       if (step === 0) return call('type', { target: '#far-input', text: 'far text' });
       return { text: `Done: smooth type -> ${lastResult}` };
     }
+    if (user.includes('smooth-scroll-down')) {
+      if (step === 0) return call('scroll', { to: 'down' });
+      return { text: `Done: smooth scroll down -> ${lastResult}` };
+    }
+    if (user.includes('smooth-scroll-bottom')) {
+      if (step === 0) return call('scroll', { to: 'bottom' });
+      return { text: `Done: smooth scroll bottom -> ${lastResult}` };
+    }
     if (user.includes('cdp-real-editor')) {
       if (step === 0) return call('type', { target: '#nested-editor', text: 'Real editor text' });
       return { text: `Done: real editor -> ${lastResult}` };

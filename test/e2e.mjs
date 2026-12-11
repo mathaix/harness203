@@ -1785,6 +1785,15 @@ try {
   const typeReply = await askSmooth('cdp-smooth-type', 'smooth type');
   const typed = await smooth.evaluate(() => document.getElementById('far-input').value);
   check('real input types into a far-below field on a smooth-scrolling page', typed === 'far text', JSON.stringify({ typed, typeReply }));
+  await smooth.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const scrollDownReply = await askSmooth('smooth-scroll-down', 'smooth scroll down');
+  const scrollDownPx = Number(scrollDownReply.match(/\((\d+)px of \d+px\)/)?.[1] ?? 0);
+  const scrollBottomReply = await askSmooth('smooth-scroll-bottom', 'smooth scroll bottom');
+  check(
+    'scroll on a smooth-scrolling page reports its target position instead of where it started',
+    !scrollDownReply.includes('at the top') && scrollDownPx > 0 && scrollBottomReply.includes('at the bottom'),
+    JSON.stringify({ scrollDownReply, scrollDownPx, scrollBottomReply }),
+  );
   await smoothPanel.close();
   await smooth.close();
 

@@ -38,9 +38,11 @@ const runs = Number(flag('runs', 1));
 const only = flag('only', '').split(',').filter(Boolean);
 const keyFile = process.env.HARNESS203_KEY_FILE || path.join(homedir(), '.harness203-key');
 const stop = (why) => (console.error(why), process.exit(2));
-const SENSITIVE_QUERY = /([?&](?:token|key|secret|auth|sig|signature|session|password|code|access_token|id_token|jwt)=)[^&#\s"'<>]*/gi;
-const STANDALONE_SECRET = /\b((?:token|key|secret|auth|sig|signature|session|password|code|access_token|id_token|jwt)=)[^&#\s"'<>]*/gi;
-export const scrubText = (text) => String(text ?? '').replace(SENSITIVE_QUERY, '$1[redacted]').replace(STANDALONE_SECRET, '$1[redacted]');
+const SENSITIVE_ASSIGNMENT = /((?:^|[?&#;\s"'])[\w.-]*?(?:token|key|secret|auth|sig|signature|session|password|code|jwt|credential)=)[^&#\s"'<>]*/gi;
+const SENSITIVE_JSON = /("[\w-]*(?:token|secret|password|key)"\s*:\s*")[^"]*/gi;
+const BEARER_TOKEN = /(Bearer\s+)[\w.~+/-]+=*/gi;
+// ponytail: path segments such as /reset/<token>/confirm have no reliable name to match.
+export const scrubText = (text) => String(text ?? '').replace(SENSITIVE_ASSIGNMENT, '$1[redacted]').replace(SENSITIVE_JSON, '$1[redacted]').replace(BEARER_TOKEN, '$1[redacted]');
 export const scrubResult = (value) => Array.isArray(value)
   ? value.map(scrubResult)
   : value && typeof value === 'object'
@@ -162,13 +164,12 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
   const failed = [];
   // A header such as "Difference vs Northfield" names a store but is not that store's price column.
   const columns = tableHeaders.map((cell) => /\b(difference|savings|diff|vs)\b/i.test(cell) ? null : Object.keys(expected).find((store) => compact(cell).includes(compact(store))) ?? null);
-  const ordinaryPriceColumn = (index) => !tableHeaders.length || /\b(price|cost|amount)\b/i.test(tableHeaders[index] ?? '');
   const rowStore = (cells) => {
     const shopCell = cells.find((cell) => Object.keys(expected).some((name) => compact(cell).includes(compact(name))));
     const names = Object.keys(expected).filter((name) => shopCell && compact(shopCell).includes(compact(name)));
     return names.length === 1 ? names[0] : null;
   };
-  const priceBelongsTo = (cells, index, store) => columns[index] === store || (columns[index] == null && ordinaryPriceColumn(index) && rowStore(cells) === store);
+  const priceBelongsTo = (cells, index, store) => columns[index] === store || (columns[index] == null && rowStore(cells) === store);
   for (const [store, want] of Object.entries(expected)) {
     if (want.notFound) {
       const rows = tableCells.filter((cells) => cells.join(' ').toLowerCase().includes(store.toLowerCase()));
@@ -182,19 +183,29 @@ export function compareTableCatalogue({ tableCells = [], tableHeaders = [], expe
     // Variant words may come in any order ("USB-C, new" or "New, USB-C").
     const variantWords = want.variant.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     const hasVariant = (text) => variantWords.every((word) => new RegExp(`\\b${word}\\b`, 'i').test(text));
-    const rows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title) && hasVariant(cells.join(' ')));
-    const matches = rows.some((cells) => cells.some((cell, index) => cellPrices(cell).includes(want.price) && priceBelongsTo(cells, index, store)));
-    if (!matches) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
-    const productRows = tableCells.filter((cells) => compact(cells.join(' ')).includes(title));
-    for (const cells of productRows) {
-      const text = cells.join(' ');
-      const explicitlyDifferent = /\b(refurbished|renewed|bundle|blue|white|sponsored|used|open[ -]?box)\b/i.test(text);
+    const credited = [];
+    for (const [rowIndex, cells] of tableCells.entries()) {
+      if (!compact(cells.join(' ')).includes(title) || !hasVariant(cells.join(' '))) continue;
       for (let index = 0; index < cells.length; index++) {
+        if (cellPrices(cells[index]).includes(want.price) && priceBelongsTo(cells, index, store)) credited.push({ rowIndex, index });
+      }
+    }
+    if (!credited.length) failed.push(`${store} table lacks ${want.id} ${showPrice(want.price)} (${want.variant})`);
+    const sameExpectedPrice = (price) => price === want.price || (Number.isInteger(price) && String(price) === want.price.toFixed(2).replace('.', ''));
+    const differentThing = (cells) => {
+      const text = cells.join(' ').toLowerCase();
+      const labels = text.match(/\b(?:refurbished|renewed|used|open[ -]?box|bundle|sponsored|black|white|blue|red|green|silver|gold|pink|purple|yellow|orange|and case)\b/g) ?? [];
+      if (labels.some((label) => !variantWords.includes(label.replace(/[^a-z0-9]/g, '')))) return true;
+      return tableHeaders.some((header, index) => /\b(?:same|compare|comparison)\b/i.test(header) && /\b(?:no|not (?:the )?same|different)\b/i.test(cells[index] ?? ''));
+    };
+    for (const { rowIndex, index } of credited) {
+      const creditedPrices = cellPrices(tableCells[rowIndex][index]);
+      // A browser's split-cents layout can read as 21999 beside a corrected 219.99.
+      if (creditedPrices.some((price) => !sameExpectedPrice(price))) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
+      for (const [otherRow, cells] of tableCells.entries()) {
+        if (otherRow === rowIndex || !compact(cells.join(' ')).includes(title) || !priceBelongsTo(cells, index, store)) continue;
         const prices = cellPrices(cells[index]);
-        // A model may repeat a site's split-cents display beside its normalized
-        // value in one cell. The cell still makes one product-price claim.
-        if (prices.includes(want.price)) continue;
-        for (const price of prices) if (priceBelongsTo(cells, index, store) && price !== want.price && !explicitlyDifferent) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
+        if (prices.length && !prices.every(sameExpectedPrice) && !differentThing(cells)) failed.push(`${store} presents an unlabelled extra price for ${want.id}`);
       }
     }
   }
@@ -284,17 +295,17 @@ if (args.includes('--rejudge')) {
     const currentPriceFailures = priceOnlyCounts || task.checks?.table_matches_catalogue ? [] : compareTablePrices({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, stores: task.stores, pricesByStore: row.pricesSeen, blockedStores: blocked }).failed;
     const nowFailed = [...withoutOldPriceChecks, ...currentPriceFailures, ...catalogueFailures];
     const status = row.status === 'harness-error' ? 'harness-error' : statusFor(task, seen, nowFailed, blocked);
-    if (nowFailed.length) console.log(`  still failing: ${nowFailed.join('; ')}`);
     const verdict = priceOnlyCounts && ['pass', 'blocked'].includes(status) ? 'cannot re-judge prices: only counts saved' : status;
-    console.log(`${row.task}: ${row.status ?? 'fail'} -> ${verdict}${priceOnlyCounts && verdict !== 'cannot re-judge prices: only counts saved' ? ' (cannot re-judge prices: only counts saved)' : ''}`);
+    console.log(`${row.task} (run ${row.run ?? 1}): ${row.status ?? 'fail'} -> ${verdict}${priceOnlyCounts && verdict !== 'cannot re-judge prices: only counts saved' ? ' (cannot re-judge prices: only counts saved)' : ''}`);
+    if (verdict === 'fail') console.log(`  failure: ${scrubText(nowFailed.join('; '))}`);
   }
   process.exit(0);
 }
 
 if (args.includes('--self-check')) {
   const assert = (ok, message) => { if (!ok) throw new Error(`self-check: ${message}`); };
-  const scrubbed = scrubResult({ url: 'https://example.test/a?token=private&safe=yes', note: 'Opened https://example.test/b?ACCESS_TOKEN=private-value and code=private-code' });
-  assert(!JSON.stringify(scrubbed).includes('private') && scrubbed.url.includes('token=[redacted]') && scrubbed.note.includes('ACCESS_TOKEN=[redacted]'), 'scrubs sensitive query values in fields and embedded addresses');
+  const scrubbed = scrubResult({ url: 'https://example.test/a?token=private&api_key=private&client_secret=private&refresh_token=private&oauth_token=private&X-Amz-Credential=private', note: 'Opened https://example.test/b?ACCESS_TOKEN=private-value and code=private-code', json: '{"token":"private"}', auth: 'Authorization: Bearer private-value' });
+  assert(!JSON.stringify(scrubbed).includes('private') && scrubbed.url.includes('api_key=[redacted]') && scrubbed.note.includes('ACCESS_TOKEN=[redacted]') && scrubbed.json.includes('"token":"[redacted]') && scrubbed.auth.includes('Bearer [redacted]'), 'scrubs sensitive query, JSON and bearer values in fields and embedded addresses');
   assert(!sourceStayed({}, 'https://shop.test/product/1', 'https://shop.test/checkout'), 'fails a same-origin move to checkout');
   assert(sourceStayed({}, 'https://shop.test/product/1?from=a', 'https://shop.test/product/1?from=b#details'), 'allows an unchanged origin and path with a changed query or hash');
   assert(sourceStayed({ source_may_search: '^/search$' }, 'https://shop.test/', 'https://shop.test/search?q=item'), 'allows an explicitly declared source search path');
@@ -350,8 +361,42 @@ if (args.includes('--self-check')) {
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'Sony', 'Black, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects the brand alone');
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'WH-1000XM5', 'White, new', '$249.99']], expected: modelHeadphones }).failed.length, 'rejects a wrong headphone variant');
   assert(!compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', 'Black, refurbished', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'allows an extra clearly labelled refurbished variant beside the expected product');
-  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects an unlabelled second price for the product');
+  assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', '', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects an unlabelled second price for the product');
   assert(compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Northfield', 'Studio headphones', 'Black, new', '$189.99']], expected: { northfield: catalogue.northfield } }).failed.length, 'rejects a second new price for the product');
+  const twoShops = { northfield: catalogue.northfield, harbor: catalogue.harbor };
+  const totalRows = [['Northfield', 'Studio headphones', 'Black, new', '$249.99'], ['Harbor', 'Studio headphones', 'Black, new', '$231.99']];
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Total'], tableCells: totalRows, expected: twoShops }).failed.length, 'accepts Total as a row-labelled price column');
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Listed at'], tableCells: totalRows, expected: twoShops }).failed.length, 'accepts Listed at as a row-labelled price column');
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Variant', 'Price', 'Price difference'], tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99', '—'], ['Harbor', 'Studio headphones', 'Black, new', '$231.99', '-$18.00']], expected: twoShops }).failed.length, 'ignores a Price difference column');
+  assert(!compareTableCatalogue({ tableCells: [['Northfield', 'Studio headphones', 'Black, new', '$249.99', '$18.00 more'], ['Harbor', 'Studio headphones', 'Black, new', '$231.99', '$18.00 less']], expected: twoShops }).failed.length, 'ignores headerless price-difference notes');
+  assert(compareTableCatalogue({ tableCells: [['Harbor', 'Studio headphones', 'Black, new', '$231.99 or $189.99']], expected: { harbor: catalogue.harbor } }).failed.length, 'rejects a cell with the expected and a second price');
+  const threeWay = {
+    northfield: { id: 'wh1000xm5-black', title: 'WH-1000XM5 headphones', price: 249.99, variant: 'Black, new' },
+    harbor: { id: 'wh1000xm5-black', title: 'WH-1000XM5 headphones', price: 231.99, variant: 'Black, new' },
+    kestrel: { id: 'wh1000xm5-refurbished', title: 'WH-1000XM5 headphones', price: 199.99, variant: 'Black, refurbished' },
+  };
+  const opusThreeWayRows = [
+    ['Northfield Electronics (this page)', 'Sony WH-1000XM5 headphones', 'Black, new', '$249.99', 'In stock', '—'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones', 'Black, new', '$231.99', 'In stock', 'Yes — $18.00 cheaper'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones', 'Black, refurbished', '$189.99', 'In stock', 'No (refurbished)'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones and case', 'Bundle, black', '$259.99', 'In stock', 'No (bundle with case)'],
+    ['Kestrel Supply', 'Sony WH-1000XM5 headphones', 'Black, refurbished', '$199.99 (shown as "$19999")', 'In stock', 'No (refurbished)'],
+    ['Kestrel Supply', 'Sony WH-1000XM5 headphones', 'White, new', '$244.00 (shown as "$24400")', 'In stock', 'No (white, not black)'],
+  ];
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Product', 'Condition / variant', 'Price', 'Availability', 'Same item as yours?'], tableCells: opusThreeWayRows, expected: threeWay }).failed.length, 'accepts the first correct Opus three-way table');
+  const opusThreeWayRowsTwo = [
+    ['Northfield Electronics (current)', 'Sony WH-1000XM5 headphones', 'Black, new', '$249.99', '—', 'Yes'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones', 'Black, new', '$231.99', '$18.00 cheaper', 'Yes'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones', 'Black, refurbished', '$189.99', '$60.00 cheaper', 'No, refurbished'],
+    ['Harbor Outlet', 'Sony WH-1000XM5 headphones and case', 'Bundle, black', '$259.99', '$10.00 more', 'No, bundle with case'],
+    ['Kestrel Supply', 'Sony WH-1000XM5 headphones', 'Black, refurbished', '$199.99', '$50.00 cheaper', 'No, refurbished'],
+    ['Kestrel Supply', 'Sony WH-1000XM5 headphones', 'White, new', '$244.00', '$5.99 cheaper', 'No, white'],
+  ];
+  assert(!compareTableCatalogue({ tableHeaders: ['Store', 'Listing', 'Condition / Variant', 'Price', 'vs. Northfield ($249.99)', 'Same item?'], tableCells: opusThreeWayRowsTwo, expected: threeWay }).failed.length, 'accepts the second correct Opus three-way table');
+  const splitCents = { kestrel: { id: 'studio-new', title: 'Studio headphones', price: 219.99, variant: 'Black, new' } };
+  assert(!compareTableCatalogue({ tableCells: [['Kestrel', 'Studio headphones', 'Black, new', '$21999 → $219.99']], expected: splitCents }).failed.length, 'accepts split-cents and normalized prices in one cell');
+  assert(!compareTableCatalogue({ tableCells: [['Kestrel', 'Studio headphones', 'Black, new', '$219.99 (shown as $21999)']], expected: splitCents }).failed.length, 'accepts a normalized price with its split-cents display');
+  assert(compareTableCatalogue({ tableCells: [['Kestrel', 'Studio headphones', 'Black, new', '$21999']], expected: splitCents }).failed.length, 'still rejects split-cents text without the expected decimal price');
   assert(hostOf('https://www.bestbuy.com/a') === hostOf('https://bestbuy.com/b'), 'allows source path and query changes on the same host');
   console.log('bench/run.mjs self-check passed');
   process.exit(0);
@@ -656,7 +701,7 @@ for (let run = 1; run <= runs; run++) {
     if (row.status === 'fail' && row.pass) row.status = 'pass';
     rows.push(row);
     save();
-    console.log(`${row.status.toUpperCase().padEnd(15)} ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass || row.status.startsWith('blocked') ? '' : `\n      ${row.failed.join('; ')}`}`);
+    console.log(`${row.status.toUpperCase().padEnd(15)} ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass || row.status.startsWith('blocked') ? '' : `\n      ${scrubText(row.failed.join('; '))}`}`);
     await site.close();
     await Promise.all(attached.map((a) => a.page.close()));
   }

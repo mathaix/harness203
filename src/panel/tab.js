@@ -1,9 +1,10 @@
 // The page in the current tab: talking to its content script (including embedded frames),
 // waiting for it, moving it.
-import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, tameTabAddress, tameTabText, tameTabTitle, verifyPointUnchanged } from './cdp.js';
+import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, verifyPointUnchanged } from './cdp.js';
 import { clip } from '../lib.js';
 import { detachTabMessage, isApprovedTabLanding, isAttachableUrl, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
 import { current, state } from './state.js';
+import { tameTabAddress, tameTabText, tameTabTitle } from './tame.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
 
 // A panel is pinned to one tab by its address (panel.html?tab=<id>), which is how the

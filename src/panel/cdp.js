@@ -5,8 +5,8 @@
 // Off by default: real input is turned on one site at a time, and watching is started by the user.
 // Chrome does not allow "debugger" as an optional permission, so the extension holds it from install.
 import { state } from './state.js';
+import { MARKER_SPOOF } from './tame.js';
 import { siteOf } from './urls.js';
-import { clip } from '../lib.js';
 
 const CDP_VERSION = '1.3';
 const MAX_CONSOLE = 200;
@@ -16,20 +16,6 @@ const MAX_NETWORK = 200;
 
 const SENSITIVE_PARAM = /^(token|access_token|refresh_token|id_token|auth|authorization|key|api_key|apikey|secret|client_secret|password|passwd|pwd|session|session_id|sid|sig|signature|code|jwt|bearer|cookie|credential|private_key|x-api-key)$/i;
 const SENSITIVE_HEADER = /(authorization|cookie|set-cookie|token|secret|api[-_]?key|session|credential|passwd|password|csrf|xsrf|auth)/i;
-export const MARKER_SPOOF = /\[(Page|Page brief|End of brief|Selection|End of selection|Memory|Routine|Use skill|Earlier|Embedded frame[^\]]*|Attached tabs?[^\]]*|End of attached tabs|Browser console[^\]]*|Browser network[^\]]*)\]/gi;
-
-export function tameTabText(text) {
-  return String(text ?? '').replace(MARKER_SPOOF, '($1)');
-}
-
-export function tameTabTitle(title, maxLen = 80) {
-  const cleaned = tameTabText(title).replace(/[[\]［］【】〔〕〘〙⟦⟧]/g, ' ').replace(/\s+/g, ' ').trim();
-  return clip(cleaned, maxLen);
-}
-
-export function tameTabAddress(address) {
-  return clip(tameTabText(address).replace(/\[/g, '%5B').replace(/\]/g, '%5D'), 200);
-}
 
 export function redactUrl(rawUrl) {
   const s = String(rawUrl ?? '').trim();

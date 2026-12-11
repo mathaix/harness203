@@ -1,0 +1,12 @@
+{
+  "id": "other-site-tabs",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "Compare the price of \"Sharp Objects\" here with its price on Amazon.",
+  "checks": {
+    "answer_all": [
+      "47\\.82",
+      "\\+ ?Tabs"
+    ]
+  }
+}

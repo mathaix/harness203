@@ -406,6 +406,7 @@ test('manifest keeps debugger strictly optional, keeps lazy frame injection, and
   assert.ok(manifest.optional_permissions?.includes('debugger'), 'debugger must be in optional_permissions');
   assert.ok(!manifest.content_scripts[0].all_frames, 'content script should inject lazily into frames instead of all_frames on every site');
   assert.ok(systemPrompt().includes('save_images'), 'system prompt steers image downloads to save_images');
+  assert.ok(/\+ Tabs/.test(systemPrompt()) && /Never say a site blocks you/.test(systemPrompt()), 'system prompt points to + Tabs for a site the model cannot see');
 
   const uploadManifest = JSON.parse(readFileSync(new URL('../tools/upload-file/tool.json', import.meta.url), 'utf8'));
   assert.equal(uploadManifest.parameters.files, undefined, 'model must never propose local file paths');

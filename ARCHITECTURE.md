@@ -571,6 +571,12 @@ part it asked for. It is rebuilt on every call: the walk takes about 10 ms on
 a 3,000-element page, which is cheaper than keeping it in step with a page
 that redraws.
 
+List discovery is bounded because it runs synchronously on the page: rows with
+more than 1,500 descendants are treated as layout, field inference inspects the
+first 300 descendants, the automatic brief gets one second, and deliberate
+list searches get four seconds. A message still reaches the model without a
+brief if the page has not answered the panel after nine seconds.
+
 What it does not cover: content that has not loaded yet, parts that are folded
 away (the tools say when there are some), pictures and canvases, and frames.
 

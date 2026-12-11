@@ -428,7 +428,8 @@ npm run bench -- claude-haiku-5-5 --only books-price,youtube-seek
 npm run bench:report                            # compare the latest run of each model
 ```
 
-- **Tasks** are one JSON file each in `bench/tasks/`: the site, the address, the instruction, the tools a good run uses, and the checks that decide a pass. To add a task, add a file. The checks are listed at the top of `bench/run.mjs`.
+- **Tasks** are one JSON file each in `bench/tasks/`: the site, the address, the instruction, the tools a good run uses, and the checks that decide a pass. To add a task, add a file. A task can attach other tabs with `attach: [{ url, settle_ms? }]`; the runner opens the panel for the source tab and selects each attachment through its Tabs menu. Multi-tab checks can require the source URL to stay unchanged, navigation or final URLs on attached tabs, answer-or-table text, or cap attached navigations with `attached_nav_max`. The other checks are listed at the top of `bench/run.mjs`.
+- **Questions and browser UI.** The default saves `autoApprove: true` and clicks ordinary Allow buttons; `--ask` saves it as false while still answering those cards. It always declines a card that says it spends money and records a failed row. Use `--headed` to show the browser. If a site shows a known bot-block page before the prompt, its row is `blocked-by-site`; one that appears during a run is `blocked`. Neither counts as a pass or failure.
 - **The key** is read from `~/.harness203-key` (or the file named in `HARNESS203_KEY_FILE`), as `npm run try` does. It is never printed or saved.
 - **Each run** is saved in `bench/results/` (not kept in git) with its full trace.
 - **The report** is `bench/report.html`: for each model, tasks passed, time for each run, model calls, tokens, tool calls that failed, and expected tools that were never called; then every trace, step by step.

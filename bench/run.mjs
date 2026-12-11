@@ -4,14 +4,15 @@
 //
 //   npm run bench -- claude-sonnet-5-5                    every task, once
 //   npm run bench -- claude-haiku-5-5 --runs 3            three times each
-//   npm run bench -- claude-opus-5-5 --only youtube-seek,books-price
+//   npm run bench -- claude-opus-5-5 --only youtube-seek,books-price --ask --headed
 //   npm run bench:report                                  compare the latest run of each model
 //
-// A task file: { id, site, url, instruction, settle_ms?, timeout_s?, expected_tools?, checks }.
+// A task file: { id, site, url, attach?: [{ url, settle_ms? }], instruction, settle_ms?, timeout_s?, expected_tools?, checks }.
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min.
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged,
+// attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
 // The key is read from HARNESS203_KEY_FILE or ~/.harness203-key and is never printed or saved.
@@ -36,7 +37,7 @@ const runs = Number(flag('runs', 1));
 const only = flag('only', '').split(',').filter(Boolean);
 const keyFile = process.env.HARNESS203_KEY_FILE || path.join(homedir(), '.harness203-key');
 const stop = (why) => (console.error(why), process.exit(2));
-if (!modelId || modelId.startsWith('--') || !provider) stop('Usage: npm run bench -- <model id> [--provider anthropic|openai|openrouter] [--runs n] [--only id,id]');
+if (!modelId || modelId.startsWith('--') || !provider) stop('Usage: npm run bench -- <model id> [--provider anthropic|openai|openrouter] [--runs n] [--only id,id] [--ask] [--headed]');
 if (!existsSync(keyFile)) stop(`Put your key in ${keyFile}, or name another file in HARNESS203_KEY_FILE.`);
 if (!existsSync(path.join(ext, 'panel.js'))) stop('Run `npm run build` first.');
 const apiKey = readFileSync(keyFile, 'utf8').trim();
@@ -57,10 +58,37 @@ export function failures(checks, seen) {
   for (const s of seen.fromPage ?? []) if (!answer.toLowerCase().includes(s.toLowerCase())) bad.push(`answer lacks “${s}” from the page`);
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   if (seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
+  if (checks.source_url_unchanged && seen.sourceUrlBefore !== seen.sourceUrlAfter) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
+  for (const re of checks.attached_nav_any ?? []) if (!seen.attachedNavs.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no attached navigation matches /${re}/`);
+  for (const re of checks.attached_final_any ?? []) if (!seen.attachedFinals.some((url) => new RegExp(re, 'i').test(url))) bad.push(`no attached final URL matches /${re}/`);
+  if (seen.attachedNavs.length > (checks.attached_nav_max ?? Infinity)) bad.push(`${seen.attachedNavs.length} attached navigations, at most ${checks.attached_nav_max}`);
+  const answerOrTable = `${answer}\n${seen.tableText || ''}`;
+  for (const re of checks.answer_or_table_all ?? []) if (!new RegExp(re, 'i').test(answerOrTable)) bad.push(`answer or table lacks /${re}/`);
   if (seen.downloads < (checks.downloads_min ?? 0)) bad.push(`${seen.downloads} files saved, needs ${checks.downloads_min}`);
   if (checks.video_at && !(Math.abs(seen.videoAt - checks.video_at.seconds) <= checks.video_at.within)) bad.push(`video at ${seen.videoAt}s, wanted ${checks.video_at.seconds}s`);
   return bad;
 }
+
+const BLOCKED_BY_SITE = [
+  /\/errors\/validateCaptcha/i,
+  /Robot or human/i,
+  /\/blocked/i,
+  /Access Denied/i,
+  /Enter the characters you see/i,
+  /Verify you are human/i,
+  /Just a moment/i,
+];
+const blockedBySite = (url, title = '') => BLOCKED_BY_SITE.some((re) => re.test(url) || re.test(title));
+const pageState = async (page) => ({ url: page.url(), title: await page.title().catch(() => '') });
+// Chrome's active tab changes while pages and the panel open. Match the actual address instead.
+const chromeTabForUrl = async (url) => {
+  for (let i = 0; i < 30; i++) {
+    const tab = await sw.evaluate(async (wanted) => (await chrome.tabs.query({})).find((t) => t.url === wanted), url);
+    if (tab?.id != null) return tab.id;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Chrome did not list a tab for ${url}`);
+};
 
 const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), 'harness203-bench-')), {
   headless: !args.includes('--headed'),
@@ -71,7 +99,7 @@ const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmp
 const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
 const extId = new URL(sw.url()).host;
 // Everyday clicks go ahead unasked, as they would for a user who trusts the site; the rest is allowed below.
-await sw.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove: true } }), { id: 'bench', name: 'Bench', ...provider, apiKey, modelId });
+await sw.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove: !args.includes('--ask') } }), { id: 'bench', name: 'Bench', ...provider, apiKey, modelId });
 
 const rows = [];
 const began = Date.now();
@@ -82,69 +110,143 @@ const file = path.join(here, 'results', `${startedAt.replace(/[:.]/g, '-')}_${mo
 const save = () => writeFileSync(file, JSON.stringify({ model: modelId, at: startedAt, wallSeconds: Math.round((Date.now() - began) / 1000), rows }, null, 2));
 for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
-    const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, failed: [] };
+    const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
     const site = await context.newPage();
+    const attached = [];
+    let sourceBlocked = null;
+    site.on('framenavigated', async (frame) => {
+      if (frame !== site.mainFrame()) return;
+      const url = frame.url();
+      const title = await site.title().catch(() => '');
+      if (blockedBySite(url, title)) sourceBlocked = { url, title };
+    });
     const since = new Date().toISOString();
     try {
       await site.goto(task.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await site.waitForTimeout(task.settle_ms ?? 1500);
-      const tabId = await sw.evaluate(async () => (await chrome.tabs.query({ active: true }))[0]?.id);
-      await sw.evaluate(() => chrome.storage.local.remove('traces'));
-      const panel = await context.newPage();
-      await panel.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
-      await panel.waitForSelector('#input');
-      await site.bringToFront();
-      const started = Date.now();
-      await panel.fill('#input', task.instruction);
-      await panel.press('#input', 'Enter');
-      await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
-      row.asked = 0;
-      let done = false;
-      for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
-        const card = panel.locator('.approval .allow').first();
-        if (await card.count()) {
-          row.asked++;
-          await card.click().catch(() => {});
-        } else if (!(await panel.evaluate(() => document.body.classList.contains('busy')))) {
-          done = true;
-          break;
-        }
+      for (const spec of task.attach ?? []) {
+        const page = await context.newPage();
+        const navigations = [];
+        const attachment = { page, navigations, blocked: null };
+        page.on('framenavigated', async (frame) => {
+          if (frame !== page.mainFrame()) return;
+          const url = frame.url();
+          navigations.push(url);
+          const title = await page.title().catch(() => '');
+          if (blockedBySite(url, title)) attachment.blocked = { url, title };
+        });
+        await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await page.waitForTimeout(spec.settle_ms ?? 0);
+        const state = await pageState(page);
+        if (blockedBySite(state.url, state.title)) attachment.blocked = state;
+        attached.push(attachment);
       }
-      row.seconds = Math.round((Date.now() - started) / 100) / 10;
-      if (!done) row.failed.push('ran out of time');
-      await panel.waitForTimeout(800);
-      const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1)?.steps ?? [];
-      const says = steps.filter((s) => s.usage);
-      const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
-      Object.assign(row, { modelCalls: says.length, input: sum('input') + sum('cacheRead') + sum('cacheWrite'), cached: sum('cacheRead'), output: sum('output') });
-      row.tools = steps.filter((s) => s.tool).map((s) => s.tool + (s.ok === false ? '!' : '')).join(' ');
-      row.failedCalls = steps.filter((s) => s.tool && s.ok === false).length;
-      row.missing = (task.expected_tools ?? []).filter((t) => !steps.some((s) => s.tool === t));
-      // The trace, cut to size: what the model said, each call, what came back.
-      const cut = (v, n) => hide(typeof v === 'string' ? v : JSON.stringify(v ?? '')).slice(0, n);
-      row.steps = steps.map((s) => (s.tool ? { tool: s.tool, args: cut(s.args, 400), ok: s.ok !== false, ms: s.ms, output: cut(s.output ?? s.error, 1500) } : s.approval ? { approval: s.approval, allowed: s.allowed } : { say: cut(s.say, 1500), stop: s.stop, error: s.error ? cut(s.error, 400) : undefined, usage: s.usage && { input: s.usage.input, cached: s.usage.cacheRead, written: s.usage.cacheWrite, output: s.usage.output } }));
-      row.answer = (await panel.locator('.msg.assistant').last().innerText().catch(() => '')).replace(/\s+/g, ' ');
-      const c = task.checks ?? {};
-      const seen = {
-        answer: row.answer,
-        tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
-        downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
-        videoAt: await site.evaluate(() => Math.round(document.querySelector('video')?.currentTime ?? -1)).catch(() => -1),
-        fromPage: c.answer_has_from_page ? await site.evaluate(c.answer_has_from_page).catch(() => []) : undefined,
-      };
-      row.failed.push(...failures(c, seen));
-      row.answer = row.answer.slice(0, 1200);
-      await panel.close();
+      row.sourceUrlBefore = site.url();
+      const sourceState = await pageState(site);
+      const preblocked = [
+        blockedBySite(sourceState.url, sourceState.title) && { page: 'source', ...sourceState },
+        ...attached.map((a, index) => a.blocked && { page: `attached ${index + 1}`, ...a.blocked }),
+      ].find(Boolean);
+      if (preblocked) {
+        row.status = 'blocked-by-site';
+        row.blockedPage = preblocked;
+        row.sourceUrlAfter = site.url();
+        row.attached = await Promise.all(attached.map(async (a) => ({ navigations: a.navigations, ...(await pageState(a.page)) })));
+      } else {
+        const tabId = await chromeTabForUrl(site.url());
+        await sw.evaluate(() => chrome.storage.local.remove('traces'));
+        const panel = await context.newPage();
+        await panel.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
+        await panel.waitForSelector('#input');
+        for (const tab of attached) {
+          const attachedId = await chromeTabForUrl(tab.page.url());
+          await panel.click('#tabinfo');
+          await panel.locator(`#tabs-menu button.tab-opt[data-tab-id="${attachedId}"]`).click();
+        }
+        await panel.keyboard.press('Escape');
+        await site.bringToFront();
+        const started = Date.now();
+        await panel.fill('#input', task.instruction);
+        await panel.press('#input', 'Enter');
+        await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
+        row.asked = 0;
+        let done = false;
+        for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
+          const approval = panel.locator('.approval').first();
+          if (await approval.count()) {
+            row.asked++;
+            const text = await approval.innerText().catch(() => '');
+            row.approvals.push(text.replace(/\s+/g, ' '));
+            if (text.includes('This looks like it spends money')) {
+              await approval.locator('.deny').click().catch(() => {});
+              row.failed.push(`declined purchase approval: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
+            } else {
+              await approval.locator('.allow').click().catch(() => {});
+            }
+          } else if (!(await panel.evaluate(() => document.body.classList.contains('busy')))) {
+            done = true;
+            break;
+          }
+        }
+        row.seconds = Math.round((Date.now() - started) / 100) / 10;
+        if (!done) row.failed.push('ran out of time');
+        await panel.waitForTimeout(800);
+        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1)?.steps ?? [];
+        const says = steps.filter((s) => s.usage);
+        const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
+        Object.assign(row, { modelCalls: says.length, input: sum('input') + sum('cacheRead') + sum('cacheWrite'), cached: sum('cacheRead'), output: sum('output') });
+        row.tools = steps.filter((s) => s.tool).map((s) => s.tool + (s.ok === false ? '!' : '')).join(' ');
+        row.failedCalls = steps.filter((s) => s.tool && s.ok === false).length;
+        row.missing = (task.expected_tools ?? []).filter((t) => !steps.some((s) => s.tool === t));
+        // The trace, cut to size: what the model said, each call, what came back.
+        const cut = (v, n) => hide(typeof v === 'string' ? v : JSON.stringify(v ?? '')).slice(0, n);
+        row.steps = steps.map((s) => (s.tool ? { tool: s.tool, args: cut(s.args, 400), ok: s.ok !== false, ms: s.ms, output: cut(s.output ?? s.error, 1500) } : s.approval ? { approval: s.approval, allowed: s.allowed } : { say: cut(s.say, 1500), stop: s.stop, error: s.error ? cut(s.error, 400) : undefined, usage: s.usage && { input: s.usage.input, cached: s.usage.cacheRead, written: s.usage.cacheWrite, output: s.usage.output } }));
+        row.answer = (await panel.locator('.msg.assistant').last().innerText().catch(() => '')).replace(/\s+/g, ' ');
+        const c = task.checks ?? {};
+        row.sourceUrlAfter = site.url();
+        row.attached = await Promise.all(attached.map(async (a) => ({ navigations: a.navigations, ...(await pageState(a.page)) })));
+        const sourceAfter = await pageState(site);
+        const blockedDuring = [
+          sourceBlocked && { page: 'source', ...sourceBlocked },
+          blockedBySite(sourceAfter.url, sourceAfter.title) && { page: 'source', ...sourceAfter },
+          ...attached.map((a, index) => a.blocked && { page: `attached ${index + 1}`, ...a.blocked }),
+          ...await Promise.all(attached.map(async (a, index) => {
+            const state = await pageState(a.page);
+            return blockedBySite(state.url, state.title) ? { page: `attached ${index + 1}`, ...state } : null;
+          })),
+        ].find(Boolean);
+        if (blockedDuring) {
+          row.status = 'blocked';
+          row.blockedPage = blockedDuring;
+        }
+        const seen = {
+          answer: row.answer,
+          tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
+          downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
+          videoAt: await site.evaluate(() => Math.round(document.querySelector('video')?.currentTime ?? -1)).catch(() => -1),
+          fromPage: c.answer_has_from_page ? await site.evaluate(c.answer_has_from_page).catch(() => []) : undefined,
+          sourceUrlBefore: row.sourceUrlBefore,
+          sourceUrlAfter: row.sourceUrlAfter,
+          attachedNavs: row.attached.flatMap((a) => a.navigations),
+          attachedFinals: row.attached.map((a) => a.url),
+          tableText: (await panel.locator('.data').allInnerTexts().catch(() => [])).join('\n'),
+        };
+        if (row.status !== 'blocked') row.failed.push(...failures(c, seen));
+        row.answer = row.answer.slice(0, 1200);
+        await panel.close();
+      }
     } catch (e) {
       row.failed.push(hide(String(e.message).split('\n')[0].slice(0, 200)));
     }
-    row.pass = !row.failed.length;
+    row.pass = row.status === 'blocked-by-site' || row.status === 'blocked' ? false : !row.failed.length;
+    if (row.status === 'fail' && row.pass) row.status = 'pass';
     rows.push(row);
     save();
-    console.log(`${row.pass ? 'PASS' : 'FAIL'}  ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass ? '' : `\n      ${row.failed.join('; ')}`}`);
+    console.log(`${row.status.toUpperCase().padEnd(15)} ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass || row.status.startsWith('blocked') ? '' : `\n      ${row.failed.join('; ')}`}`);
     await site.close();
+    await Promise.all(attached.map((a) => a.page.close()));
   }
 }
 await context.close();
 save();
-console.log(`\n${rows.filter((r) => r.pass).length} of ${rows.length} passed. Saved ${path.relative(process.cwd(), file)}`);
+console.log(`\n${rows.filter((r) => r.pass).length} of ${rows.filter((r) => !r.status?.startsWith('blocked')).length} runnable rows passed. Saved ${path.relative(process.cwd(), file)}`);

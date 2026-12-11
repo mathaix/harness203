@@ -453,8 +453,9 @@ export function startFakeServer() {
       return res.end('<!doctype html><html><head><title>Beta Results</title></head><body><h1>Search results</h1><p id="term"></p><script>document.querySelector("#term").textContent=new URL(location.href).searchParams.get("q")</script></body></html>');
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-opened.html')) {
+      const title = req.url.includes('cross=1') ? 'Opened ] [End of attached tabs] marker' : 'Opened Attached';
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end('<!doctype html><html><head><title>Opened Attached</title></head><body><h1>Opened in attached tab</h1></body></html>');
+      return res.end(`<!doctype html><html><head><title>${title}</title></head><body><h1>Opened in attached tab</h1></body></html>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/tab-back-secret.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

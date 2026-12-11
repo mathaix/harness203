@@ -151,16 +151,17 @@ function notifyAttachedTabs(ev = { changed: true }) {
   }
 }
 
-// Every attached navigation finishes here. Check the live entry and landed site directly,
-// detach if either changed, and reveal nothing about an unapproved landing to the model.
+// Every attached navigation finishes here. Leave a replacement attachment alone; when the
+// bound entry lands elsewhere, detach it and reveal nothing about that landing to the model.
 export function attachedLandingMessage(tabId, attachment, landedUrl, allowedSite = attachment?.origin, attachedTabs = state.attachedTabs, notify = notifyAttachedTabs) {
   if (!attachment) return '';
   const live = attachedTabs?.get(tabId);
-  if (live === attachment && !!allowedSite && siteOf(landedUrl) === allowedSite) return '';
-  if (live) {
-    attachedTabs.delete(tabId);
-    notify({ changed: true, detached: true, entry: live, note: detachTabMessage(live.title) });
-  }
+  // The site watcher may already have detached this entry for the same move: still the different-site sentence.
+  if (live ? live !== attachment : !landedUrl || (!!allowedSite && siteOf(landedUrl) === allowedSite)) return ATTACHMENT_GONE;
+  if (!live) return UNAPPROVED_LANDING;
+  if (!!allowedSite && siteOf(landedUrl) === allowedSite) return '';
+  attachedTabs.delete(tabId);
+  notify({ changed: true, detached: true, entry: live, note: detachTabMessage(live.title) });
   return UNAPPROVED_LANDING;
 }
 
@@ -701,7 +702,8 @@ export async function goBack({ tab: tabRef } = {}) {
   const detached = attachedLandingMessage(tab.id, target.attached ? target.entry : null, now?.url);
   if (detached) return { result: detached, summary: 'Detached the tab after it moved to another site' };
   const label = target.attached ? ` in your ${hostOf(now?.url || target.entry.origin)} tab` : '';
-  return { result: `Went back to “${now?.title || 'untitled'}” — ${now?.url ?? ''}. Read the page before doing anything on it.`, summary: `Went back to ${shortAddress(now?.url)}${label}` };
+  const title = target.attached ? tameTabTitle(now?.title || 'untitled') || 'untitled' : now?.title || 'untitled';
+  return { result: `Went back to “${title}” — ${now?.url ?? ''}. Read the page before doing anything on it.`, summary: `Went back to ${shortAddress(now?.url)}${label}` };
 }
 
 // Navigate an exact tab. An allowed cross-site open on an attached tab deliberately changes
@@ -717,7 +719,7 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
     navigated = true;
     now = await landed(tabId);
     if (attachment) {
-      const allowedSite = repin ? siteOf(url) : attachment.origin;
+      const allowedSite = repin && !isAttachableUrl(now?.url) ? '' : repin ? siteOf(url) : attachment.origin;
       detached = attachedLandingMessage(tabId, attachment, now?.url, allowedSite);
       if (!detached && repin && now?.id && isAttachableUrl(now.url) && isApprovedTabLanding(url, now.url)) {
         attachment.origin = siteOf(now.url);
@@ -799,5 +801,6 @@ export async function thenSettle(run, tabRef) {
   const detached = attachedLandingMessage(before?.id, target.attached ? target.entry : null, tab?.url);
   if (detached) return { ...res, result: detached, summary: 'Detached the tab after it moved to another site' };
   if (!before?.url || !tab?.url || tab.url === before.url) return res;
-  return { ...res, result: `${res.result} The page changed to “${tab.title || 'untitled'}” — ${tab.url}. References from before no longer apply: read the page again before the next step.` };
+  const title = target.attached ? tameTabTitle(tab.title || 'untitled') || 'untitled' : tab.title || 'untitled';
+  return { ...res, result: `${res.result} The page changed to “${title}” — ${tab.url}. References from before no longer apply: read the page again before the next step.` };
 }

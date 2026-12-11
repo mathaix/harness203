@@ -1694,6 +1694,7 @@ try {
   const panelUrlBeforeOpen = mtA.url();
   const approvedOpenUrl = `${fake.origin}/tab-opened.html?cross=1`;
   const opened = await askMtWithApprovals(`mt-attached-open-cross targetTab=t${mtBId} openUrl=${approvedOpenUrl}`, 1);
+  const openedToolOut = await mtPanel.locator('.tool[data-tool="open_page"] pre.out').last().textContent();
   const pinnedAtApprovedSite = await askMt(`mt-attached-origin targetTab=t${mtBId}`, `attached-origin=${fake.origin}`);
   check(
     'approved cross-site open_page names the tab and address, re-pins at that site, and leaves the panel tab alone',
@@ -1702,10 +1703,12 @@ try {
       opened.asks[0]?.includes('127.0.0.1') &&
       opened.addresses[0] === approvedOpenUrl &&
       mtB.url() === approvedOpenUrl &&
+      openedToolOut.includes('Opened (End of attached tabs) marker') &&
+      !openedToolOut.includes('] [End of attached tabs]') &&
       pinnedAtApprovedSite &&
       (await mtPanel.locator('#chips .chip.tab-chip').count()) === 1 &&
       mtA.url() === panelUrlBeforeOpen,
-    JSON.stringify({ opened, pinnedAtApprovedSite, panelUrlBeforeOpen, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
+    JSON.stringify({ opened, openedToolOut, pinnedAtApprovedSite, panelUrlBeforeOpen, panelUrlAfter: mtA.url(), attachedUrl: mtB.url() }),
   );
 
   // 4b. Removing the attachment while approval is open cancels that attachment's navigation.

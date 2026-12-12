@@ -3264,6 +3264,22 @@ try {
       await srv.locator('#server-notes').innerText(),
     );
     await srv.click('#server-cancel');
+
+    // Each saved server shows a generic mark from its name and host, drawn from the panel's own sprite.
+    const keep = await savedServers();
+    const local = fake.origin.replace('127.0.0.1', 'localhost');
+    await sw.evaluate(
+      (list) => chrome.storage.local.set({ servers: list }),
+      [...keep, { id: 'gh', name: 'GitHub issues', url: `${fake.origin}/mcp`, ask: true }, { id: 'fb', name: 'local feedback', url: `${local}/mcp`, ask: true }, { id: 'nt', name: 'Team notes', url: `${fake.origin}/mcp`, ask: true }],
+    );
+    const markOf = (name) => srv.locator('#servers-list .row.server', { hasText: name }).locator('.server-mark use').getAttribute('href');
+    await until(async () => (await srv.locator('#servers-list .row.server').count()) === keep.length + 3);
+    check('a server named "GitHub issues" shows the code mark, "local feedback" the plug, "Team notes" the notes mark', (await markOf('GitHub issues')) === '#i-code' && (await markOf('local feedback')) === '#i-plug' && (await markOf('Team notes')) === '#i-notes', [await markOf('GitHub issues'), await markOf('local feedback'), await markOf('Team notes')].join());
+    const uses = await srv.evaluate(() => [...document.querySelectorAll('#servers-list use')].map((u) => [u.getAttribute('href'), u.getAttribute('href')?.startsWith('#') && document.getElementById(u.getAttribute('href').slice(1))?.tagName === 'symbol']));
+    check('every mark in the server list points inside the panel, so no icon is fetched', uses.length >= keep.length + 3 && uses.every(([, inside]) => inside), JSON.stringify(uses));
+    await shot('4-list-marks');
+    check('the server list fits a narrow panel', await fits());
+    await sw.evaluate((list) => chrome.storage.local.set({ servers: list }), keep);
     await srv.close();
   }
 } catch (e) {

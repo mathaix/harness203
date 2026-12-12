@@ -4,9 +4,9 @@
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
 import { checkServerUrl } from './destinations.js';
-import { $, clip, h, plural, uid } from './dom.js';
+import { $, clip, h, icon, plural, uid } from './dom.js';
 import { checkTools } from './grants.js';
-import { cleanHeaders, explain, fillNotes, headerLines, parseHeaderLines, parseSetup, redact } from './mcp-setup.js';
+import { cleanHeaders, explain, fillNotes, headerLines, markFor, parseHeaderLines, parseSetup, redact } from './mcp-setup.js';
 import { ToolServer } from './mcp.js';
 import { state } from './state.js';
 import { store } from './store.js';
@@ -71,6 +71,7 @@ function renderServers() {
           return h(
             'div',
             { class: 'row server ' + (server?.status ?? 'idle') },
+            icon(markFor(cfg), 'server-mark'),
             h(
               'div',
               { class: 'main' },

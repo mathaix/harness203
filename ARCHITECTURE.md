@@ -363,9 +363,37 @@ An electric amber light travels round the panel, the message box, each approval 
 Model Context Protocol over HTTP. On connect it initializes a session and
 lists the server's tools. The panel wraps each one as an agent tool named
 `<server>__<tool>` and adds it beside the page tools. Calls go straight from
-the panel to the server, with a bearer token if one is saved. Each call shows
-an approval card unless "ask first" is switched off for that server, or an
-agent skill the user allowed in this turn names it (see Agent skills).
+the panel to the server, with a bearer token and any extra headers that are
+saved. Each call shows an approval card unless "ask first" is switched off for
+that server, or an agent skill the user allowed in this turn names it (see
+Agent skills).
+
+Setting one up is helped by `src/panel/mcp-setup.js`, pure functions with no
+page, `chrome.*` or network, and `src/panel/servers-ui.js`, the Tools view.
+
+- **Pasting a setup.** The block a tool's instructions give (`mcpServers`,
+  VS Code's `servers`, named servers, or one bare server) fills Name, Address,
+  Access token (from `Authorization: Bearer`) and Extra headers. A server that
+  starts a program is explained, not filled: an extension cannot start one.
+  Placeholders such as `${API_KEY}` are left empty and named.
+- **Extra headers** are kept on the server entry as `headers`. They are sent
+  under our own headers, so ours win, and `cleanHeaders` leaves out names we
+  set ourselves (content-type, accept, session and protocol headers, cookie,
+  origin, host), invalid names, and values with line breaks. At most 20, each
+  at most 4,000 characters. The list shows how many there are, never the values.
+- **Test** connects with what is in the form and saves nothing. The address
+  check is the same as for Connect.
+- **Why it failed.** A failed connect carries `status` and `kind` (`http`,
+  `network`, `timeout`, `notjson`, `stream`, `rpc`). `explain` turns them into
+  one plain sentence, and the server's own words follow, shortened, with the
+  token and every header value replaced by `•••` (`redact`). Errors from tool
+  calls are redacted the same way before the model sees them.
+- **Marks.** Each saved server shows a generic mark (code, chat, notes, tasks,
+  database, search, calendar, mail, files, or a plug), picked by `markFor`
+  from whole words of its name and host. They are symbols in the panel's own
+  sprite: no company logo, no request for an icon.
+- Extra headers do not change what a grant is keyed on: a server's grant is
+  still its tool list's fingerprint.
 
 ## Memory
 
@@ -542,7 +570,7 @@ Everything is in Chrome's local extension storage on this device, unencrypted.
 |---|---|
 | `providers` | Saved providers: `{ id, name, api, baseUrl, apiKey, models }` |
 | `activeModel` | The model in use: `{ providerId, modelId }` |
-| `servers` | Saved tool servers: `{ id, name, url, token, ask }` |
+| `servers` | Saved tool servers: `{ id, name, url, token, headers, ask }` |
 | `destinations` | Saved destinations: `{ id, name, url, headers, format }` |
 | `settings` | `{ autoApprove, trusted, trustedSkills, dev, memory, traces, history }`: skip approval for clicks and typing, sites where everyday clicks and typing are not asked about, agent skills always allowed, show technical details, memory on, trace recording on, history on |
 | `history` | Pages, questions and answers, up to 500 |

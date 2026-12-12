@@ -135,7 +135,10 @@ export function wireServers() {
     else if (servers.length > 1) picks.replaceChildren(...servers.map((s) => h('button', { type: 'button', class: 'ghost', text: `Use ${s.name || s.url}`, onclick: () => fill(s, said) })));
   });
 
+  // Counts each opening and closing of the form, so a Test that answers late does not write on a different form.
+  let formTurn = 0;
   openServerForm = (existing = null) => {
+    formTurn++;
     sf.reset();
     clearMessages();
     sf.dataset.id = existing?.id ?? '';
@@ -152,6 +155,7 @@ export function wireServers() {
   };
   $('add-server').addEventListener('click', () => openServerForm(null));
   const closeServerForm = () => {
+    formTurn++;
     sf.dataset.id = '';
     sf.hidden = true;
     $('add-server').hidden = false;
@@ -186,8 +190,10 @@ export function wireServers() {
     const button = $('server-try');
     button.disabled = true;
     result.textContent = 'Connecting…';
+    const turn = formTurn;
     const server = await new ToolServer({ id: '', ...cfg, ask: true }).connect();
     button.disabled = false;
+    if (turn !== formTurn) return;
     if (server.status === 'ready') {
       result.className = 'test ok';
       result.textContent = `Connected. It offers ${plural(server.tools.length, 'tool')}.`;

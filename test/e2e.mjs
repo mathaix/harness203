@@ -3243,7 +3243,7 @@ try {
     const echoed = await until(async () => (await srv.locator('#server-test .why-detail').innerText()).includes('•••'));
     check(
       'a key the server repeats in its error never shows in the panel',
-      !!echoed && (await srv.locator('#server-test .why-say').innerText()).startsWith('The server had a problem of its own (500).') && !(await srv.evaluate(() => document.body.innerText)).includes('sekret-echo-4471'),
+      !!echoed && (await srv.locator('#server-test .why-say').innerText()).startsWith('The server had a problem of its own (500).') && !(await srv.evaluate(() => document.body.innerText)).includes('sekret'),
       await srv.locator('#server-test').innerText(),
     );
     await shot('3-failed-test');

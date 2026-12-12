@@ -1136,6 +1136,9 @@ test('the client sends extra headers under its own, and keeps them out of its er
     assert.deepEqual(echoed.problem, { status: 500, kind: 'http' });
     assert.ok(!echoed.error.includes('sekret-999'), echoed.error);
     assert.match(echoed.error, /^500 Internal Server Error: broken, and you sent x-api-key=•••$/);
+    // A long error is cut at 200 characters. A key that crosses the cut is masked whole, not left half showing.
+    const cut = await new ToolServer({ url: `${fake.origin}/mcp-echo?pad=159`, headers: { 'X-API-Key': 'sekret-999-and-a-long-tail' } }).connect();
+    assert.ok(!cut.error.includes('sekret') && cut.error.endsWith('x-api-key=•••'), cut.error);
 
     const page = await new ToolServer({ url: `${fake.origin}/mcp-page` }).connect();
     assert.deepEqual(page.problem, { status: 200, kind: 'notjson' });

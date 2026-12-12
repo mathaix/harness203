@@ -84,7 +84,8 @@ export class ToolServer {
     if (session) this.session = session;
     if (notify) return undefined;
     if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).slice(0, 200);
+      // Mask first, cut second: cut first and a key that crosses the cut is left half showing, no longer a match.
+      const detail = redact(await res.text().catch(() => ''), secrets).slice(0, 200);
       throw fail(`${res.status} ${res.statusText}${detail ? ': ' + detail : ''}`, res.status, 'http');
     }
     const type = res.headers.get('content-type') || '';

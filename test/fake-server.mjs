@@ -824,7 +824,7 @@ export function startFakeServer() {
       }
       if (req.url.startsWith('/mcp-page')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Welcome</title><h1>Welcome to our site</h1>');
       if (req.url.startsWith('/mcp-403')) return res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden');
-      if (req.url.startsWith('/mcp-echo')) return res.writeHead(500, { 'content-type': 'text/plain' }).end(`broken, and you sent x-api-key=${req.headers['x-api-key'] ?? ''}`);
+      if (req.url.startsWith('/mcp-echo')) return res.writeHead(500, { 'content-type': 'text/plain' }).end(`${'x'.repeat(Number(new URL(req.url, 'http://x').searchParams.get('pad')) || 0)}broken, and you sent x-api-key=${req.headers['x-api-key'] ?? ''}`);
       if (req.url.startsWith('/mcp')) return mcp(res, body);
       res.writeHead(404).end('not found');
     });

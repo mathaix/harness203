@@ -123,6 +123,8 @@ export function cleanHeaders(obj, { token = '' } = {}) {
 }
 
 // Text with each secret replaced. Very short values are skipped: they would blank out ordinary words.
+// ponytail: masks exact copies only. A server that sends a key back encoded, in another case or in pieces is not
+// caught, and neither is a secret under 4 characters. The server holds the key already; this stops accidents.
 export function redact(text, secrets) {
   let out = String(text ?? '');
   const list = [...new Set((secrets ?? []).map((s) => String(s ?? '').trim()).filter((s) => s.length >= 4))].sort((a, b) => b.length - a.length);

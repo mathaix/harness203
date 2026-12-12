@@ -139,7 +139,10 @@ try {
   // ── built-in agent skills are bundled by the build ──
   const bundled = JSON.parse(readFileSync(path.join(ext, 'skills.json'), 'utf8'));
   const builder = parseSkill(readFileSync(path.join(root, 'skills/skill-builder/SKILL.md'), 'utf8'));
-  check('the build bundles the skill-builder skill, as it parses, and no others', bundled.length === 1 && bundled[0].name === 'skill-builder' && bundled[0].body === builder.body && bundled[0].body.includes('save_skill') && !bundled[0].servers.length, bundled.map((s) => s.name).join());
+  const creators = parseSkill(readFileSync(path.join(root, 'skills/local-creators/SKILL.md'), 'utf8'));
+  const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
+  const bundledCreators = bundled.find((s) => s.name === 'local-creators');
+  check('the build bundles the skill-builder and local-creators skills, as they parse, and no others', bundled.length === 2 && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
 
   // ── first-time terms of service gate shows once before setup ──
   const firstRun = await context.newPage();

@@ -539,6 +539,7 @@ details.doc-item:not([open])::details-content, details.group:not([open])::detail
 .row .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .row.server.error .sub { color: var(--bad); }
+.row.server .server-mark { align-self: flex-start; margin-top: 2px; color: var(--muted); }
 .ghost { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-block-size: 26px; min-inline-size: 26px; padding: 3px 7px; border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .ghost:hover:not(:disabled) { color: var(--text); background: var(--raised); }
 .ghost.danger:hover:not(:disabled) { color: var(--bad); background: color-mix(in oklab, var(--bad) 11%, transparent); }
@@ -576,6 +577,13 @@ form details[open] { display: grid; gap: 9px; }
 .test:empty { display: none; }
 .test.ok { color: var(--good); }
 .test.bad { color: var(--bad); }
+.field-hint { margin-top: -6px; font-size: 11px; color: var(--muted); }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks:empty { display: none; }
+.picks button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Why a tool server did not connect: our plain sentence, then the server's own words, small. */
+.why { display: grid; gap: 2px; margin-top: 3px; font-size: 12px; color: var(--bad); overflow-wrap: anywhere; white-space: normal; }
+.why-detail { font-size: 11px; color: var(--muted); font-family: var(--mono); }
 
 .switch { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; }
 .switch input { margin-top: 3px; }

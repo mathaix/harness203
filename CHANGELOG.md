@@ -8,6 +8,9 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 - Attach other open tabs to a chat from the Tabs button or `/tabs`. The model can read them and act on them (click, type, press keys, scroll, open an address, go back). Every action asks under the same rules as on the page you are on, and the question names the tab and its site. A tab that moves to another site is detached and can no longer be used.
 - `/watch` starts and stops watching a tab for errors and requests from the chat. A Watching chip beside the tab name shows the error count and stops it when pressed. Stopping clears what was recorded.
+- Adding a tool server is easier. Paste the setup block from the tool's instructions and the form fills itself in. Extra headers, such as an API key header, can be added. Test tries the server before you save it.
+- When a tool server does not connect, the Tools view says why in a plain sentence, then shows the server's own words with your keys hidden.
+- Each saved tool server shows a small mark for what it does, such as code, chat, notes or mail.
 - A run strip grows in the chat while the model works, and each reply carries a small strip with its time and actions. Pressing it opens that run's trace under the reply, with a one-line summary, the timeline and the steps. Under Settings, Extras, Traces you can filter runs to failed, slow or ones that asked you something, and copy or download a single trace.
 
 **Changed**

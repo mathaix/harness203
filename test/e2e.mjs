@@ -1,6 +1,7 @@
 // End-to-end check: loads the built extension into Chromium and drives it
 // against a scripted fake model. Run with: npm test
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3286,6 +3287,119 @@ try {
   check('on a page with a strict policy edit set_html rewrites the paragraph', !!(await strictGet(() => !!document.querySelector('#sp #rz-edit'))), strictEdit);
   await strict.pane.close();
   await strict.page.close();
+
+  // ── adding a tool server: paste its setup, test it, read why it failed ──
+  {
+    const srv = await openPanel();
+    await srv.setViewportSize({ width: 360, height: 760 });
+    // HARNESS203_SHOTS=<folder> saves pictures of the form in light and dark, to look at by eye.
+    const shot = async (name) => {
+      if (!process.env.HARNESS203_SHOTS) return;
+      await srv.locator('#tools-view').evaluate((v) => v.lastElementChild.scrollIntoView({ block: 'end' }));
+      for (const colorScheme of ['light', 'dark']) {
+        await srv.emulateMedia({ colorScheme });
+        await sleep(600); // the colours ease over
+
+        await srv.screenshot({ path: path.join(process.env.HARNESS203_SHOTS, `${name}-${colorScheme}.png`), fullPage: true });
+      }
+    };
+    const fits = () => srv.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const form = (n) => srv.locator(`#server-form [name=${n}]`);
+    const values = async () => Promise.all(['name', 'url', 'token', 'headers'].map((n) => form(n).inputValue()));
+    const savedServers = async () => (await sw.evaluate(() => chrome.storage.local.get('servers'))).servers ?? [];
+    await srv.click('#nav-tools');
+    await srv.click('#add-server');
+    await shot('1-empty-form');
+    await form('setup').fill(JSON.stringify({ mcpServers: { acme: { type: 'http', url: `${fake.origin}/mcp-key`, headers: { Authorization: 'Bearer tok-77', 'X-API-Key': 'k-123' } } } }, null, 2));
+    check('pasting a one-server setup fills name, address, token and extra headers', JSON.stringify(await values()) === JSON.stringify(['acme', `${fake.origin}/mcp-key`, 'tok-77', 'X-API-Key: k-123']), JSON.stringify(await values()));
+    await shot('2-after-paste');
+
+    const before = (await savedServers()).length;
+    const heard = fake.stats.mcpKeyHeaders.length;
+    await srv.click('#server-try');
+    const okSaid = await until(async () => (await srv.locator('#server-test').innerText()) === 'Connected. It offers 1 tool.');
+    check(
+      'Test with the right header says how many tools the server offers, saves nothing, and the server got the header',
+      !!okSaid && (await savedServers()).length === before && fake.stats.mcpKeyHeaders.slice(heard).some((hd) => hd['x-api-key'] === 'k-123' && hd.authorization === 'Bearer tok-77'),
+      await srv.locator('#server-test').innerText(),
+    );
+
+    // The result was about the address that was tested. Change the address and it goes.
+    const urlWas = await form('url').inputValue();
+    await form('url').fill(`${urlWas}-other`);
+    const wentStale = (await srv.locator('#server-test').innerText()) === '';
+    await form('url').fill(urlWas);
+    // An address that answers with JSON but is no tool server is not called connected.
+    await form('url').fill(`${fake.origin}/mcp-empty`);
+    await srv.click('#server-try');
+    const emptySaid = await until(async () => (await srv.locator('#server-test .why-say').innerText()).startsWith('This address answered, but not as a tool server does.'));
+    await form('url').fill(urlWas);
+    check('a Test result goes when the address changes, and an address that only answers with JSON is not called connected', wentStale && !!emptySaid, JSON.stringify({ wentStale, emptySaid }));
+
+    await form('headers').fill('');
+    await srv.click('#server-try');
+    check('Test without the key says the server refused the token or key', !!(await until(async () => (await srv.locator('#server-test .why-say').innerText()).startsWith('The server refused the access token or key.'))), await srv.locator('#server-test').innerText());
+
+    await form('url').fill(`${fake.origin}/mcp-page`);
+    await srv.click('#server-try');
+    check('Test on an address that gives a web page says so', !!(await until(async () => (await srv.locator('#server-test .why-say').innerText()) === 'This address returned a web page, not a tool server. Check the path: it often ends in /mcp.')), await srv.locator('#server-test').innerText());
+
+    const closedPort = await new Promise((resolve) => {
+      const s = createNetServer().listen(0, '127.0.0.1', () => {
+        const p = s.address().port;
+        s.close(() => resolve(p));
+      });
+    });
+    await form('url').fill(`http://127.0.0.1:${closedPort}/mcp`);
+    await srv.click('#server-try');
+    check('Test on a port nothing listens on says nothing answered there', !!(await until(async () => (await srv.locator('#server-test .why-say').innerText()) === `Nothing answered at 127.0.0.1:${closedPort}. Is the server running?`)), await srv.locator('#server-test').innerText());
+
+    // The server repeats the key it was sent in its error. The panel shows its words without the key.
+    await form('url').fill(`${fake.origin}/mcp-echo`);
+    await form('headers').fill('X-API-Key: sekret-echo-4471');
+    await srv.click('#server-try');
+    const echoed = await until(async () => (await srv.locator('#server-test .why-detail').innerText()).includes('•••'));
+    check(
+      'a key the server repeats in its error never shows in the panel',
+      !!echoed && (await srv.locator('#server-test .why-say').innerText()).startsWith('The server had a problem of its own (500).') && !(await srv.evaluate(() => document.body.innerText)).includes('sekret'),
+      await srv.locator('#server-test').innerText(),
+    );
+    await shot('3-failed-test');
+    check('the form fits a narrow panel', await fits());
+
+    await form('setup').fill(JSON.stringify({ servers: { first: { url: 'https://one.example/mcp' }, second: { url: 'https://two.example/mcp', headers: { 'X-Team': 'blue' } } } }));
+    const picks = srv.locator('#server-picks button');
+    const pickNames = await until(async () => ((await picks.count()) === 2 ? (await picks.allInnerTexts()).join('|') : ''));
+    await picks.nth(1).click();
+    check('pasting a two-server setup offers one button each, and the pressed one fills the form', pickNames === 'Use first|Use second' && JSON.stringify(await values()) === JSON.stringify(['second', 'https://two.example/mcp', '', 'X-Team: blue']), `${pickNames} ${JSON.stringify(await values())}`);
+
+    await srv.click('#server-cancel');
+    await srv.click('#add-server');
+    await form('setup').fill(JSON.stringify({ mcpServers: { files: { command: 'npx', args: ['-y', 'files-server'] } } }));
+    check(
+      'a setup that starts a program says the extension cannot, and fills nothing',
+      !!(await until(async () => (await srv.locator('#server-notes').innerText()).startsWith('files is set up to start a program on your computer (npx). A browser extension cannot start programs.'))) && (await values()).every((v) => v === ''),
+      await srv.locator('#server-notes').innerText(),
+    );
+    await srv.click('#server-cancel');
+
+    // Each saved server shows a generic mark from its name and host, drawn from the panel's own sprite.
+    const keep = await savedServers();
+    const local = fake.origin.replace('127.0.0.1', 'localhost');
+    await sw.evaluate(
+      (list) => chrome.storage.local.set({ servers: list }),
+      [...keep, { id: 'gh', name: 'GitHub issues', url: `${fake.origin}/mcp`, ask: true }, { id: 'fb', name: 'local feedback', url: `${local}/mcp`, ask: true }, { id: 'nt', name: 'Team notes', url: `${fake.origin}/mcp`, ask: true }],
+    );
+    const markOf = (name) => srv.locator('#servers-list .row.server', { hasText: name }).locator('.server-mark use').getAttribute('href');
+    await until(async () => (await srv.locator('#servers-list .row.server').count()) === keep.length + 3);
+    check('a server named "GitHub issues" shows the code mark, "local feedback" the plug, "Team notes" the notes mark', (await markOf('GitHub issues')) === '#i-code' && (await markOf('local feedback')) === '#i-plug' && (await markOf('Team notes')) === '#i-notes', [await markOf('GitHub issues'), await markOf('local feedback'), await markOf('Team notes')].join());
+    const uses = await srv.evaluate(() => [...document.querySelectorAll('#servers-list use')].map((u) => [u.getAttribute('href'), u.getAttribute('href')?.startsWith('#') && document.getElementById(u.getAttribute('href').slice(1))?.tagName === 'symbol']));
+    check('every mark in the server list points inside the panel, so no icon is fetched', uses.length >= keep.length + 3 && uses.every(([, inside]) => inside), JSON.stringify(uses));
+    await shot('4-list-marks');
+    check('the server list fits a narrow panel', await fits());
+    await sw.evaluate((list) => chrome.storage.local.set({ servers: list }), keep);
+    await srv.close();
+  }
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

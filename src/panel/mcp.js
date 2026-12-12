@@ -1,8 +1,15 @@
 // A small Model Context Protocol client for remote tool servers that speak
 // Streamable HTTP (JSON-RPC over POST, replies as JSON or an event stream).
 // Covers what harness203 needs: connect, list tools, call a tool.
+import { cleanHeaders, redact, redactAll } from './mcp-setup.js';
 
 const PROTOCOL = '2025-06-18';
+
+// An error that says what kind of failure it was, so the panel can explain it plainly.
+// kind: 'http' | 'network' | 'timeout' | 'notjson' | 'stream' | 'rpc'.
+function failure(message, status, kind) {
+  return Object.assign(new Error(message), { status, kind });
+}
 
 // Read an event stream until the reply to our request arrives.
 async function readEventStream(response, id) {
@@ -40,42 +47,65 @@ async function readEventStream(response, id) {
 
 export class ToolServer {
   constructor(config) {
-    this.config = config; // { id, name, url, token, ask }
+    this.config = config; // { id, name, url, token, headers, ask }
     this.tools = [];
     this.status = 'idle';
     this.error = '';
+    this.problem = null; // { status, kind } of the last failed connect
     this.nextId = 0;
     this.session = null;
     this.protocol = null;
   }
 
   async rpc(method, params, { notify = false, timeoutMs = 0 } = {}) {
-    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
-    if (this.config.token) headers.authorization = `Bearer ${this.config.token}`;
+    const { token } = this.config;
+    const extra = cleanHeaders(this.config.headers, { token }).headers;
+    // The user's extra headers go first, so the ones the protocol needs always win.
+    const headers = { ...extra, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    if (token) headers.authorization = `Bearer ${token}`;
     if (this.session) headers['mcp-session-id'] = this.session;
     if (this.protocol) headers['mcp-protocol-version'] = this.protocol;
     const id = notify ? undefined : ++this.nextId;
     const body = { jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }), ...(notify ? {} : { id }) };
+    // A server may repeat what it was sent in its error. The token and header values never go further.
+    const secrets = [token, ...Object.values(extra)];
+    const fail = (message, status, kind) => failure(redact(message, secrets), status, kind);
 
     const init = { method: 'POST', headers, body: JSON.stringify(body) };
     if (timeoutMs > 0) init.signal = AbortSignal.timeout(timeoutMs);
-    const res = await fetch(this.config.url, init);
+    let res;
+    try {
+      res = await fetch(this.config.url, init);
+    } catch (e) {
+      const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      throw fail(String(e?.message || e), 0, timedOut ? 'timeout' : 'network');
+    }
     const session = res.headers.get('mcp-session-id');
     if (session) this.session = session;
     if (notify) return undefined;
     if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).slice(0, 200);
-      throw new Error(`${res.status} ${res.statusText}${detail ? ': ' + detail : ''}`);
+      // Mask first, cut second: cut first and a key that crosses the cut is left half showing, no longer a match.
+      const detail = redact(await res.text().catch(() => ''), secrets).slice(0, 200);
+      throw fail(`${res.status} ${res.statusText}${detail ? ': ' + detail : ''}`, res.status, 'http');
     }
     const type = res.headers.get('content-type') || '';
-    const msg = type.includes('text/event-stream') ? await readEventStream(res, id) : await res.json();
-    if (msg.error) throw new Error(msg.error.message || 'The server returned an error.');
+    let msg;
+    try {
+      msg = type.includes('text/event-stream') ? await readEventStream(res, id) : await res.json();
+    } catch (e) {
+      // An event stream that never answers our request is how an older (SSE) server behaves.
+      throw fail(String(e?.message || e), res.status, type.includes('text/event-stream') ? 'stream' : 'notjson');
+    }
+    if (msg?.error) throw fail(msg.error.message || 'The server returned an error.', res.status, 'rpc');
+    // Any address that answers with JSON gets this far. Only an answer to our request counts.
+    if (!msg || typeof msg !== 'object' || !('result' in msg)) throw fail('The reply was not an answer to the request.', res.status, 'shape');
     return msg.result;
   }
 
   async connect() {
     this.status = 'connecting';
     this.error = '';
+    this.problem = null;
     try {
       this.session = null;
       this.protocol = null;
@@ -88,21 +118,27 @@ export class ToolServer {
         },
         { timeoutMs: 30_000 },
       );
-      this.protocol = init?.protocolVersion || PROTOCOL;
+      if (typeof init?.protocolVersion !== 'string') throw failure('The server did not say which protocol it speaks.', 200, 'shape');
+      this.protocol = init.protocolVersion;
       await this.rpc('notifications/initialized', undefined, { notify: true, timeoutMs: 30_000 });
       const listed = await this.rpc('tools/list', {}, { timeoutMs: 30_000 });
-      this.tools = listed?.tools ?? [];
+      if (!Array.isArray(listed?.tools)) throw failure('The server did not list its tools.', 200, 'shape');
+      this.tools = listed.tools;
       this.status = 'ready';
     } catch (e) {
       this.tools = [];
       this.status = 'error';
       this.error = String(e?.message || e);
+      this.problem = { status: e?.status ?? 0, kind: e?.kind ?? 'rpc' };
     }
     return this;
   }
 
   // Tool calls carry no short client timeout: cutting off a slow server-side job can cause retries and duplicate side effects.
-  call(name, args) {
-    return this.rpc('tools/call', { name, arguments: args });
+  // What a tool sends back is masked like an error: a tool that fails may repeat the key it was sent, and its
+  // words go to the model and into traces.
+  async call(name, args) {
+    const { token } = this.config;
+    return redactAll(await this.rpc('tools/call', { name, arguments: args }), [token, ...Object.values(cleanHeaders(this.config.headers, { token }).headers)]);
   }
 }

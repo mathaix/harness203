@@ -36,6 +36,14 @@
       <symbol id="i-scroll" viewBox="0 0 24 24"><path d="M12 4v16M7.5 8.5L12 4l4.5 4.5M7.5 15.5L12 20l4.5-4.5" /></symbol>
       <symbol id="i-skill" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" /></symbol>
       <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4" /></symbol>
+      <!-- Generic marks for saved tool servers (markFor in src/panel/mcp-setup.js). Never a company's logo. -->
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" /></symbol>
+      <symbol id="i-notes" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 2.5v3M15 2.5v3M8.5 10h7M8.5 14h7M8.5 18h4" /></symbol>
+      <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M4 7l2 2 3.5-3.5M4 15l2 2 3.5-3.5M12 8h8M12 16h8" /></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.5" /><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="M3.5 7l8.5 6 8.5-6" /></symbol>
+      <symbol id="i-files" viewBox="0 0 24 24"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
       <symbol id="i-note" viewBox="0 0 24 24"><path d="M7 3h10v18l-5-4-5 4z" /></symbol>
       <symbol id="i-trace" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
@@ -304,13 +312,20 @@
       <div id="servers-list"></div>
       <button id="add-server" type="button" class="add"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add a tool server</button>
       <form id="server-form" hidden autocomplete="off">
+        <label>Paste the server's setup (optional)<textarea name="setup" rows="3" spellcheck="false" aria-describedby="server-setup-hint"></textarea></label>
+        <span id="server-setup-hint" class="field-hint">The block of text a tool's instructions give you, starting with {</span>
+        <div id="server-picks" class="picks"></div>
+        <div id="server-notes" class="test" role="status"></div>
         <label>Name<input name="name" placeholder="What to call it" /></label>
         <label>Address<input name="url" placeholder="https://…/mcp" spellcheck="false" required /></label>
         <label>Access token<input name="token" type="password" placeholder="Only if the server needs one" spellcheck="false" /></label>
+        <label>Extra headers (optional)<textarea name="headers" rows="2" placeholder="X-API-Key: your key" spellcheck="false"></textarea></label>
         <div class="actions">
           <button type="submit" class="primary">Connect</button>
+          <button type="button" id="server-try" class="ghost">Test</button>
           <button type="button" id="server-cancel" class="ghost">Cancel</button>
         </div>
+        <div id="server-test" class="test" aria-live="polite"></div>
         <div id="server-error" class="test bad" role="alert"></div>
       </form>
     </section>

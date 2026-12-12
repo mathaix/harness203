@@ -14,7 +14,8 @@ import { loadMemory, memoryBlock } from './memory.js';
 import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
 import { renderRecBar, renderRoutines, replayRoutine, wireRoutines } from './routines-ui.js';
 import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.js';
-import { applySettings, connectServers, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
+import { applySettings, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
+import { connectServers, wireServers } from './servers-ui.js';
 import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
 import { currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, landed, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
@@ -619,6 +620,7 @@ function wire() {
 
   wireProviders();
   wireSettings();
+  wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });
   wireAgentSkills(() => {

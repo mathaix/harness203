@@ -978,3 +978,215 @@ test('many listening replies cause one read of the kept traces per change', asyn
     globalThis.chrome = prevChrome;
   }
 });
+
+// ── easier tool server setup: pasting a setup block, extra headers, plain explanations, marks ──
+import { cleanHeaders, explain, fillNotes, headerLines, markFor, parseHeaderLines, parseSetup, redact } from '../src/panel/mcp-setup.js';
+import { ToolServer } from '../src/panel/mcp.js';
+import { startFakeServer } from './fake-server.mjs';
+import { createServer as netServer } from 'node:net';
+
+test('a pasted setup is read in each shape apps give it', () => {
+  const one = { url: 'https://tools.example/mcp', headers: { Authorization: 'Bearer tok-1', 'X-API-Key': 'k-1' } };
+  const want = { name: 'acme', url: 'https://tools.example/mcp', token: 'tok-1', headers: { 'X-API-Key': 'k-1' }, blanks: [] };
+  assert.deepEqual(parseSetup(JSON.stringify({ mcpServers: { acme: one } })), { servers: [want], notes: [] }, 'mcpServers');
+  assert.deepEqual(parseSetup(JSON.stringify({ servers: { acme: { type: 'http', ...one } } })), { servers: [want], notes: [] }, 'servers (VS Code)');
+  assert.deepEqual(parseSetup(JSON.stringify({ acme: one })), { servers: [want], notes: [] }, 'named servers');
+  assert.deepEqual(parseSetup(JSON.stringify(one)), { servers: [{ ...want, name: '' }], notes: [] }, 'one bare server');
+  assert.equal(parseSetup(JSON.stringify({ a: { serverUrl: 'https://a.example/mcp' } })).servers[0].url, 'https://a.example/mcp', 'serverUrl');
+  assert.equal(parseSetup(JSON.stringify({ a: { httpUrl: 'https://b.example/mcp' } })).servers[0].url, 'https://b.example/mcp', 'httpUrl');
+  // Instructions often wrap the block in a code fence.
+  assert.equal(parseSetup('```json\n' + JSON.stringify({ mcpServers: { acme: one } }) + '\n```').servers[0].name, 'acme', 'a fenced block');
+  assert.deepEqual(parseSetup('   '), { servers: [], notes: [] }, 'nothing pasted, nothing said');
+});
+
+test('a server that starts a program is explained, not filled', () => {
+  const stdio = parseSetup(JSON.stringify({ mcpServers: { files: { command: 'npx', args: ['-y', 'some-server', '--key', 'SECRET-ARG'] } } }));
+  assert.deepEqual(stdio.servers, []);
+  assert.deepEqual(stdio.notes, ['files is set up to start a program on your computer (npx). A browser extension cannot start programs. If this tool also gives a web address, often ending in /mcp, paste that into Address.']);
+  assert.ok(!stdio.notes.join().includes('SECRET-ARG'), 'the arguments, which can hold a key, are not repeated');
+  const mixed = parseSetup(JSON.stringify({ mcpServers: { web: { url: 'https://w.example/mcp' }, local: { command: 'uvx' } } }));
+  assert.deepEqual(mixed.servers.map((s) => s.name), ['web']);
+  assert.equal(mixed.notes.length, 1);
+  assert.match(mixed.notes[0], /^local is set up to start a program on your computer \(uvx\)\./);
+  assert.ok(!/bridge|link/i.test(mixed.notes[0]), 'promises no bridge');
+});
+
+test('text that is not a setup block says how to paste it', () => {
+  const said = ['That is not a setup block. Paste the whole block, from the first { to the last }.'];
+  assert.deepEqual(parseSetup('npx -y some-server').notes, said);
+  assert.deepEqual(parseSetup('{ "mcpServers": { "a": ').notes, said);
+  assert.deepEqual(parseSetup('[1, 2]').notes, said);
+  assert.deepEqual(parseSetup('{}').notes, ['No tool server address was found in that block.']);
+});
+
+test('placeholders are left empty and named', () => {
+  const s = parseSetup(JSON.stringify({ mcpServers: { a: { url: 'https://<your-server>/mcp', headers: { Authorization: 'Bearer ${API_KEY}', 'X-API-Key': '<your-key>', 'X-Team': 'blue' } } } })).servers[0];
+  assert.deepEqual(s, { name: 'a', url: '', token: '', headers: { 'X-API-Key': '', 'X-Team': 'blue' }, blanks: ['Address', 'Access token', 'X-API-Key'] });
+  assert.deepEqual(fillNotes(s), ['Fill in Address: the setup had a placeholder there.', 'Fill in Access token: the setup had a placeholder there.', 'Fill in X-API-Key: the setup had a placeholder there.']);
+  for (const v of ['${input:token}', '{{TOKEN}}', '$GITHUB_TOKEN', 'YOUR_API_KEY', 'your-token']) assert.deepEqual(parseSetup(JSON.stringify({ url: 'https://a.example/mcp', headers: { 'X-Key': v } })).servers[0].blanks, ['X-Key'], v);
+  assert.deepEqual(parseSetup(JSON.stringify({ url: 'https://a.example/mcp', headers: { 'X-Key': 'sk-live-123' } })).servers[0].blanks, [], 'a real value is kept');
+});
+
+test('a bearer Authorization header in any case becomes the access token; any other stays a header', () => {
+  const s = parseSetup(JSON.stringify({ url: 'https://a.example/mcp', headers: { AUTHORIZATION: 'bEaReR   x-777 ' } })).servers[0];
+  assert.equal(s.token, 'x-777');
+  assert.deepEqual(s.headers, {});
+  const basic = parseSetup(JSON.stringify({ url: 'https://a.example/mcp', headers: { authorization: 'Basic abc=' } })).servers[0];
+  assert.deepEqual([basic.token, basic.headers], ['', { authorization: 'Basic abc=' }]);
+});
+
+test('extra headers go to lines and back unchanged', () => {
+  const headers = { 'X-API-Key': 'k: with colon', 'X-Team': 'blue' };
+  assert.equal(headerLines(headers), 'X-API-Key: k: with colon\nX-Team: blue');
+  assert.deepEqual(parseHeaderLines(headerLines(headers)), { headers, problems: [] });
+  assert.deepEqual(parseHeaderLines('\n  X-A : 1 \r\n\n'), { headers: { 'X-A': '1' }, problems: [] });
+  const bad = parseHeaderLines('X-A: 1\nsecret-without-colon-123');
+  assert.deepEqual(bad.headers, { 'X-A': '1' });
+  assert.deepEqual(bad.problems, ['Extra headers, line 2, is not in the form "Name: value".']);
+  assert.equal(headerLines(undefined), '');
+});
+
+test('only headers safe to send are kept', () => {
+  for (const name of ['Content-Type', 'accept', 'Content-Length', 'Host', 'Cookie', 'Origin', 'Mcp-Session-Id', 'MCP-Protocol-Version']) {
+    const r = cleanHeaders({ [name]: 'x', 'X-Ok': '1' });
+    assert.deepEqual(r.headers, { 'X-Ok': '1' }, name);
+    assert.equal(r.problems.length, 1, name);
+    assert.ok(r.problems[0].includes(name), name);
+  }
+  assert.deepEqual(cleanHeaders({ Authorization: 'Basic abc' }).headers, { Authorization: 'Basic abc' }, 'kept when there is no token');
+  assert.deepEqual(cleanHeaders({ Authorization: 'Basic abc' }, { token: 't' }).headers, {}, 'left out when a token is given');
+  for (const value of ['a\r\nX-Evil: 1', 'a\nb', 'a\rb', 'a\0b']) assert.deepEqual(cleanHeaders({ 'X-A': value }).headers, {}, JSON.stringify(value));
+  assert.deepEqual(cleanHeaders({ 'Bad Name': '1', 'x(y)': '2' }).headers, {});
+  assert.deepEqual(cleanHeaders({ 'X-A': 'é ok', 'X-B': 'snow ☃' }).headers, { 'X-A': 'é ok' }, 'Latin-1 is fine, past it a browser refuses');
+  assert.deepEqual(cleanHeaders({ 'X-A': 'v'.repeat(4000), 'X-B': 'v'.repeat(4001) }).headers, { 'X-A': 'v'.repeat(4000) });
+  const many = cleanHeaders(Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`X-${i}`, String(i)])));
+  assert.equal(Object.keys(many.headers).length, 20);
+  assert.deepEqual(many.problems, ['Only 20 extra headers are allowed, so the rest were left out.']);
+  assert.deepEqual(cleanHeaders(null), { headers: {}, problems: [] });
+});
+
+test('secrets are replaced in what a server says back', () => {
+  assert.equal(redact('key=sk-12345 and sk-12345 again, tok-9 too', ['sk-12345', 'tok-9', 'abc']), 'key=••• and ••• again, ••• too');
+  assert.equal(redact('the abc word stays', ['abc', '', null]), 'the abc word stays', 'values under 4 characters are left alone');
+  assert.equal(redact('long-secret-value', ['long', 'long-secret-value']), '•••', 'the longer secret goes first');
+});
+
+test('each way a server can fail has its plain sentence', () => {
+  const remote = 'https://tools.example/mcp';
+  const local = 'http://127.0.0.1:8123/mcp';
+  const refused = 'The server refused the access token or key. Check it, and whether this server wants it in a header such as X-API-Key.';
+  assert.equal(explain({ status: 401, kind: 'http', url: remote }), refused);
+  assert.equal(explain({ status: 401, kind: 'http', url: local }), refused);
+  assert.equal(explain({ status: 403, kind: 'http', url: remote }), refused);
+  for (const url of [local, 'http://localhost:3000/mcp'])
+    assert.equal(explain({ status: 403, kind: 'http', url, extensionId: 'abcdef' }), "The server refused this extension. Some local servers only accept callers they list: allow chrome-extension://abcdef in the server's settings.");
+  for (const status of [404, 405]) assert.equal(explain({ status, kind: 'http', url: remote }), 'Nothing at this address answers as a tool server. Check the path: it often ends in /mcp.');
+  const sse = 'This looks like an older address (SSE). harness203 needs the newer one, usually ending in /mcp.';
+  assert.equal(explain({ status: 405, kind: 'http', url: 'https://tools.example/sse' }), sse);
+  assert.equal(explain({ status: 200, kind: 'stream', url: remote }), sse);
+  assert.equal(explain({ kind: 'network', url: local }), 'Nothing answered at 127.0.0.1:8123. Is the server running?');
+  assert.equal(explain({ kind: 'network', url: remote }), 'Could not reach tools.example. Check the address and your connection.');
+  assert.equal(explain({ kind: 'timeout', url: remote }), 'The server did not answer in 30 seconds.');
+  assert.equal(explain({ status: 200, kind: 'notjson', url: remote }), 'This address returned a web page, not a tool server. Check the path: it often ends in /mcp.');
+  assert.equal(explain({ status: 502, kind: 'http', url: remote }), 'The server had a problem of its own (502). Try again, or check the server.');
+  assert.equal(explain({ status: 200, kind: 'rpc', url: remote }), 'Could not connect.');
+  assert.equal(explain({ status: 418, kind: 'http', url: remote }), 'Could not connect.');
+});
+
+test('a saved server gets a generic mark from whole words of its name and host', () => {
+  const cases = [
+    [{ name: 'GitHub issues', url: 'https://x.example/mcp' }, 'code'],
+    [{ name: 'Team', url: 'https://mcp.slack.example/mcp' }, 'chat'],
+    [{ name: 'My notes', url: 'https://x.example/mcp' }, 'notes'],
+    [{ name: 'Work', url: 'https://mcp.linear.app/mcp' }, 'tasks'],
+    [{ name: 'Orders db', url: 'http://localhost:5000/mcp' }, 'database'],
+    [{ name: 'Brave', url: '' }, 'search'],
+    [{ name: 'Cal', url: 'https://x.example/mcp' }, 'calendar'],
+    [{ name: 'Gmail', url: 'https://x.example/mcp' }, 'mail'],
+    [{ name: 'Shared drive', url: 'https://x.example/mcp' }, 'files'],
+    // First match wins: a git server that also says "chat".
+    [{ name: 'git chat', url: '' }, 'code'],
+    // Not inside other words: "cal" in "local", "db" in "feedback", "git" in "digital".
+    [{ name: 'local feedback', url: 'http://localhost:9/mcp' }, 'plug'],
+    [{ name: 'digital', url: 'https://localdb.example/mcp' }, 'plug'],
+    [{}, 'plug'],
+  ];
+  for (const [server, mark] of cases) assert.equal(markFor(server), mark, JSON.stringify(server));
+});
+
+test('the client sends extra headers under its own, and keeps them out of its errors', async () => {
+  const prevChrome = globalThis.chrome;
+  globalThis.chrome = { runtime: { getManifest: () => ({ version: 'test' }) } };
+  const fake = await startFakeServer();
+  try {
+    // A header that tries to replace ours is left out, and the key reaches the server.
+    const keyed = await new ToolServer({ url: `${fake.origin}/mcp-key`, headers: { 'X-API-Key': 'k-123', Accept: 'text/html', 'Mcp-Session-Id': 'forged' } }).connect();
+    assert.equal(keyed.status, 'ready', keyed.error);
+    assert.deepEqual(keyed.tools.map((t) => t.name), ['echo']);
+    const seen = fake.stats.mcpKeyHeaders.at(-1);
+    assert.equal(seen['x-api-key'], 'k-123');
+    assert.equal(seen.accept, 'application/json, text/event-stream');
+    assert.equal(seen['mcp-session-id'], 'sess-1', 'the session the server gave, not the pasted one');
+
+    const without = await new ToolServer({ url: `${fake.origin}/mcp-key` }).connect();
+    assert.deepEqual([without.status, without.problem], ['error', { status: 401, kind: 'http' }]);
+
+    // The server repeats the key in its error: the message keeps the server's words, without the key.
+    const echoed = await new ToolServer({ url: `${fake.origin}/mcp-echo`, token: 'tok-abcdef', headers: { 'X-API-Key': 'sekret-999' } }).connect();
+    assert.deepEqual(echoed.problem, { status: 500, kind: 'http' });
+    assert.ok(!echoed.error.includes('sekret-999'), echoed.error);
+    assert.match(echoed.error, /^500 Internal Server Error: broken, and you sent x-api-key=•••$/);
+    // A long error is cut at 200 characters. A key that crosses the cut is masked whole, not left half showing.
+    const cut = await new ToolServer({ url: `${fake.origin}/mcp-echo-long`, headers: { 'X-API-Key': 'sekret-999-and-a-long-tail' } }).connect();
+    assert.ok(!cut.error.includes('sekret') && cut.error.endsWith('x-api-key=•••'), cut.error);
+
+    // A tool that fails and repeats the key: masked in its text and in its structured result, before anyone reads it.
+    const tooled = await new ToolServer({ url: `${fake.origin}/mcp-toolecho`, token: 'tok-abcdef', headers: { 'X-API-Key': 'sekret-tool-77' } }).connect();
+    assert.equal(tooled.status, 'ready', tooled.error);
+    const failed = await tooled.call('echo', { text: 'x' });
+    assert.equal(failed.isError, true);
+    assert.ok(!JSON.stringify(failed).includes('sekret'), JSON.stringify(failed));
+    assert.deepEqual([failed.content[0].text, failed.structuredContent.sent.key], ['denied for key •••', '•••']);
+
+    // An address that answers every request with empty JSON is not a tool server, and is not called connected.
+    const empty = await new ToolServer({ url: `${fake.origin}/mcp-empty` }).connect();
+    assert.deepEqual([empty.status, empty.problem, empty.tools.length], ['error', { status: 200, kind: 'shape' }, 0]);
+    assert.match(explain({ ...empty.problem, url: `${fake.origin}/mcp-empty` }), /^This address answered, but not as a tool server does\./);
+
+    const page = await new ToolServer({ url: `${fake.origin}/mcp-page` }).connect();
+    assert.deepEqual(page.problem, { status: 200, kind: 'notjson' });
+    const refused = await new ToolServer({ url: `${fake.origin}/mcp-403` }).connect();
+    assert.deepEqual(refused.problem, { status: 403, kind: 'http' });
+
+    // A port nothing listens on.
+    const port = await new Promise((resolve) => {
+      const s = netServer().listen(0, '127.0.0.1', () => {
+        const p = s.address().port;
+        s.close(() => resolve(p));
+      });
+    });
+    const closed = await new ToolServer({ url: `http://127.0.0.1:${port}/mcp` }).connect();
+    assert.deepEqual(closed.problem, { status: 0, kind: 'network' });
+  } finally {
+    await fake.close();
+    globalThis.chrome = prevChrome;
+  }
+});
+
+test("extra headers do not change a server's tool fingerprint, so a saved grant still applies", async () => {
+  const prevChrome = globalThis.chrome;
+  globalThis.chrome = { runtime: { getManifest: () => ({ version: 'test' }) } };
+  const fake = await startFakeServer();
+  try {
+    const plain = await new ToolServer({ url: `${fake.origin}/mcp` }).connect();
+    const keyed = await new ToolServer({ url: `${fake.origin}/mcp-key`, headers: { 'X-API-Key': 'k-123' } }).connect();
+    assert.equal(keyed.status, 'ready', keyed.error);
+    const print = await toolsPrint(plain.tools);
+    assert.equal(await toolsPrint(keyed.tools), print);
+    const saved = { id: 's1', name: 'Acme', url: `${fake.origin}/mcp`, ask: false, toolsPrint: print };
+    assert.equal(await checkTools({ ...saved, headers: { 'X-API-Key': 'k-123' } }, keyed.tools), null, 'nothing changes, and "ask first" stays as the user left it');
+  } finally {
+    await fake.close();
+    globalThis.chrome = prevChrome;
+  }
+});

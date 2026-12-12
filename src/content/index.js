@@ -73,6 +73,7 @@ const useApprovalBinding = (binding, target) => {
 
 const HANDLERS = {
   ping: ({ brief: wanted } = {}) => ({
+    documentId,
     url: location.href,
     origin: location.origin,
     title: document.title,
@@ -261,11 +262,18 @@ if (!window.__harness203Loaded) {
         // A read of an attached tab names the site the user attached. The page checks it here,
         // at the moment of reading, so a tab that just moved to another site never answers.
         if (msg.expectOrigin && location.origin !== msg.expectOrigin) throw new Error(MOVED);
+        // A reload changes documentId. A same-document route change only changes the URL.
+        // An old outline still needs clearing after a route change in the same document.
+        const clearing = msg.type === 'point' && !msg.target;
+        if (msg.expected && (msg.expected.documentId !== documentId || (!clearing && msg.expected.url !== location.href))) {
+          respond({ ok: false, stale: true, error: APPROVAL_CHANGED });
+          return;
+        }
         if (msg.binding && (msg.type === 'tool' || msg.type === 'locate')) useApprovalBinding(msg.binding, msg.type === 'tool' ? msg.args?.target : msg.target);
         const r = await fn(msg);
         respond({ ok: true, ...r });
       } catch (e) {
-        respond({ ok: false, error: String(e?.message || e) });
+        respond({ ok: false, stale: e?.message === APPROVAL_CHANGED, error: String(e?.message || e) });
       }
     })();
     return true;

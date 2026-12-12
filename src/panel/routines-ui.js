@@ -1,12 +1,13 @@
 // Routines in the panel: recording one, reviewing and editing it, replaying it, and listing them.
 import { getConn, onAgentEvent } from './agent.js';
-import { approve } from './approve.js';
+import { executeAction } from './executor.js';
+import { approve, DeclinedError } from './approve.js';
 import { addNote, append, scrollDown } from './chat.js';
 import { $, clip, download, h, icon, plural, uid } from './dom.js';
 import { draftRoutine } from './engine.js';
 import { exportRoutine, importRoutine, parseDraft, parseStep, removeRoutine, saveRoutine, sentences } from './routines.js';
 import { state } from './state.js';
-import { currentTab, landed, page, thenSettle } from './tab.js';
+import { bindTarget, currentTab, landed, page, StaleTargetError } from './tab.js';
 import { hostOf, siteOf } from './urls.js';
 import { closeMenus, onView, showView } from './views.js';
 
@@ -121,9 +122,10 @@ function reviewRoutine(routine) {
 // Carry out a routine's steps directly on the page, with no model, for as long as each
 // step is written the way the recorder writes it and what it names can be found.
 // Returns how far it got, and why it stopped if it did.
-export async function replayRoutine(routine, values) {
+export async function replayRoutine(routine, values, signal) {
   const total = routine.steps.length;
   for (let done = 0; done < total; done++) {
+    if (signal.aborted) return { done, total, cancelled: true };
     const step = parseStep(routine.steps[done]);
     if (!step) return { done, total, why: 'words' };
     if (step.do === 'arrive') {
@@ -133,27 +135,34 @@ export async function replayRoutine(routine, values) {
     const text = step.blank ? values?.[step.blank] : step.text;
     if ((step.do === 'type' || step.do === 'choose') && (text == null || (step.blank && text === ''))) return { done, total, why: 'value' };
     const hint = (routine.recorded ?? []).find((r) => r.what === step.what && r.selector && r.do === step.do)?.selector;
-    let found;
+    const tool = step.do === 'click' ? 'click' : step.do === 'enter' ? 'press_key' : 'type';
+    let found, bound;
     try {
-      found = await page({ type: 'routine:find', kind: step.kind, saying: step.saying, selector: hint });
-    } catch {
+      bound = await bindTarget(tool, {}, signal);
+      found = await page({ type: 'routine:find', kind: step.kind, saying: step.saying, selector: hint, expected: bound.expected }, bound);
+    } catch (error) {
+      if (signal.aborted) return { done, total, cancelled: true };
+      if (error instanceof StaleTargetError) return { done, total, stale: true };
       return { done, total, why: 'page' };
     }
     if (!found.target) return { done, total, why: 'missing', what: step.what };
     const target = found.target;
-    const [tool, args] = step.do === 'click' ? ['click', { target }] : step.do === 'enter' ? ['press_key', { target, key: 'Enter' }] : ['type', { target, text }];
+    const args = tool === 'click' ? { target } : tool === 'press_key' ? { target, key: 'Enter' } : { target, text };
     // Shown and recorded exactly like a step the model takes.
     const id = 'routine-' + uid();
     const end = (isError, out, summary) => onAgentEvent({ type: 'tool_execution_end', toolCallId: id, toolName: tool, isError, result: { content: [{ type: 'text', text: out }], details: { summary } } });
     onAgentEvent({ type: 'tool_execution_start', toolCallId: id, toolName: tool, args });
     try {
-      const binding = (await approve({ kind: 'act', tool, params: args }))?.binding;
-      const res = await thenSettle(() => page({ type: 'tool', name: tool, args, binding }));
+      // Recorded steps always use DOM events, even on real-input sites.
+      const res = await executeAction({ tool, args, target: bound, signal, approve, domOnly: true });
       end(false, res.result, res.summary || '');
     } catch (e) {
       const message = String(e?.message || e);
       end(true, message, '');
-      return /declined/i.test(message) ? { done, total, declined: true } : { done, total, why: 'failed' };
+      if (signal.aborted) return { done, total, cancelled: true };
+      if (e instanceof DeclinedError) return { done, total, declined: true };
+      if (e instanceof StaleTargetError) return { done, total, stale: true };
+      return { done, total, why: 'failed' };
     }
   }
   return { done: total, total };

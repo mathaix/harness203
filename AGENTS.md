@@ -39,6 +39,7 @@ Files that are a boundary. Keep each to its one job:
 |---|---|
 | `src/panel/engine.js` | The only file that imports the Pi model libraries |
 | `src/panel/grants.js` | The only place that decides what runs without a question, and the only place a lasting "yes" is saved |
+| `src/panel/executor.js` | Sequences interactive actions for chat and routine replay. Permission decisions stay in `grants.js` and callers report results |
 | `src/panel/approve.js` | Shows the approval card. It decides nothing |
 | `src/panel/store.js` | The only way into saved storage |
 | `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |

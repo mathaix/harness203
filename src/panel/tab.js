@@ -168,11 +168,14 @@ export function attachTab(tab) {
 }
 
 export function detachTab(tabId) {
-  return state.attachedTabs.delete(Number(tabId));
+  const removed = state.attachedTabs.delete(Number(tabId));
+  if (removed) notifyAttachedTabs({ changed: true, removed: true, tabId: Number(tabId) });
+  return removed;
 }
 
 export function clearAttachedTabs() {
   state.attachedTabs.clear();
+  notifyAttachedTabs();
 }
 
 // For the user's picker menu only: never sent to the model.
@@ -257,6 +260,11 @@ export async function page(msg, { frameId = 0, tabId: explicitTabId } = {}) {
   try {
     res = await ask();
   } catch {
+    // Once a bound operation was sent it may have acted. Never inject and retry it.
+    if (msg.expected) {
+      if (msg.type === 'tool') throw new StaleTargetError('The page stopped responding. The action may have completed. Check the page before trying again.');
+      throw new StaleTargetError();
+    }
     // Inject lazily into the exact frame requested (never loading into ad frames on every site).
     try {
       await chrome.scripting.executeScript({
@@ -268,6 +276,7 @@ export async function page(msg, { frameId = 0, tabId: explicitTabId } = {}) {
     }
     res = await ask();
   }
+  if (res?.stale) throw new StaleTargetError();
   if (!res?.ok) throw new Error(res?.error || 'The page did not answer.');
   return res;
 }
@@ -275,16 +284,93 @@ export async function page(msg, { frameId = 0, tabId: explicitTabId } = {}) {
 // Resolve a model-supplied tab reference through the attached-tab allowlist. Callers still
 // decide approval and execution; this only identifies the exact live destination.
 export async function resolveTabTarget(tool, tabRef) {
+  const initial = state.attachedTabs.get(parseTabRef(tabRef));
   const panelTab = await currentTab().catch(() => null);
+  if (!panelTab?.id) throw new StaleTargetError();
   const explicit = tabRef !== undefined && tabRef !== null && String(tabRef).trim() !== '';
   if (!explicit) return { tab: panelTab, attached: false, entry: null };
   const tabId = parseTabRef(tabRef);
   if (tabId && tabId === panelTab?.id) return { tab: panelTab, attached: false, entry: null };
   const live = tabId ? await chrome.tabs.get(tabId).catch(() => null) : null;
   const verdict = mayUseAttachedTab(tool, tabId, live?.url ?? '', state.attachedTabs);
-  if (!verdict.ok) throw new Error(verdict.error);
+  if (verdict.entry && verdict.entry !== initial) throw new StaleTargetError(ATTACHMENT_GONE);
+  if (!verdict.ok) {
+    // A live lookup can see the move before Chrome's tab-change event arrives.
+    if (verdict.reason === 'origin-changed') {
+      if (!live) detachTab(tabId);
+      else notifyAttachedTabs(reconcileAttachedTabUpdate(tabId, { url: live.url || 'about:blank' }));
+    }
+    throw new StaleTargetError(verdict.error);
+  }
+  verdict.entry.url = live.url;
+  if (live.title) verdict.entry.title = live.title;
   if (live?.discarded) throw new Error('That tab is sleeping in Chrome to save memory. Click it once in Chrome to wake it up, then try again.');
   return { tab: live, attached: true, entry: verdict.entry };
+}
+
+export class StaleTargetError extends Error {
+  constructor(message = 'The page changed after you were asked, so nothing was done. Read the page again.') {
+    super(message);
+    this.name = 'StaleTargetError';
+  }
+}
+
+// Keep the original attachment by identity. Detaching and adding the same tab
+// again must not revive work the user discarded.
+function checkAttachment(target, signal) {
+  signal?.throwIfAborted();
+  if (target.attached && state.attachedTabs.get(target.tab.id) !== target.entry) throw new StaleTargetError(ATTACHMENT_GONE);
+}
+
+export async function bindTarget(tool, args = {}, signal) {
+  signal?.throwIfAborted();
+  const target = await resolveTabTarget(tool, args.tab);
+  const { frameId } = resolveFrameTarget(args);
+  const allowed = mayUseAttachedTabFrame(target.attached, frameId);
+  if (!allowed.ok) throw new Error(allowed.error);
+  const tabId = target.tab.id;
+  const expectOrigin = target.entry?.origin;
+  checkAttachment(target, signal);
+  // Chrome can navigate away from a blank or restricted tab even though
+  // we cannot run a content script there. Only navigation can use this path.
+  if ((tool === 'open_page' || tool === 'go_back') && !isAttachableUrl(target.tab.url)) {
+    return { ...target, tabId, frameId: 0, expected: null };
+  }
+  const { documentId, url } = await page({ type: 'ping', expectOrigin }, { tabId, frameId });
+  checkAttachment(target, signal);
+  if (!documentId || (!frameId && target.tab.url !== url)) throw new StaleTargetError();
+  return { ...target, tabId, frameId, expectOrigin, expected: { documentId, url } };
+}
+
+export async function assertTarget(target, signal) {
+  checkAttachment(target, signal);
+  const { tabId, frameId, expected, expectOrigin } = target;
+  if (expected) {
+    await page({ type: 'ping', expected, expectOrigin }, { tabId, frameId });
+  } else {
+    const live = await chrome.tabs.get(tabId).catch(() => null);
+    if (!live || live.url !== target.tab.url) throw new StaleTargetError();
+  }
+  checkAttachment(target, signal);
+}
+
+// Close a question immediately on navigation, closure or manual detach.
+// The content script still checks the document and URL at dispatch.
+export function watchTarget(target, cancel) {
+  const removed = (id) => { if (id === target.tabId) cancel(new StaleTargetError()); };
+  const updated = (id, info) => {
+    if (info.status === 'loading' || (info.url && info.url !== target.tab.url)) removed(id);
+  };
+  const off = onAttachedTabsChange(() => {
+    if (target.attached && state.attachedTabs.get(target.tabId) !== target.entry) cancel(new StaleTargetError(ATTACHMENT_GONE));
+  });
+  chrome.tabs.onRemoved.addListener(removed);
+  chrome.tabs.onUpdated.addListener(updated);
+  return () => {
+    off();
+    chrome.tabs.onRemoved.removeListener(removed);
+    chrome.tabs.onUpdated.removeListener(updated);
+  };
 }
 
 // Enumerate visible, non-ad cross-origin subframes on demand and inject content.js only into those.
@@ -385,50 +471,53 @@ async function requireRealInput(tab) {
 // Click a verified element using real CDP mouse events (used by upload_file).
 // Attaches first, then re-measures & re-hit-tests live right before clicking so layout shifts
 // or overlays that appeared while the user answered the approval card can never be clicked.
-export async function clickLocatedElement({ target, frame, found } = {}) {
-  const tab = await currentTab();
+export async function clickLocatedElement({ target, frame, found } = {}, bound, signal) {
+  const tab = bound.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
   const { frameId, params } = resolveFrameTarget({ target, frame });
   await requireRealInput(tab);
   await attach(tab.id);
-  const fresh = await page({ type: 'tool', name: 'upload_file', args: { target: params.target } }, { tabId: tab.id, frameId });
+  const fresh = await page({ type: 'tool', name: 'upload_file', args: { target: params.target }, expected: bound.expected }, { tabId: tab.id, frameId });
   if (found?.origin && fresh.origin !== found.origin) {
     throw new Error('Stopped before opening the file picker because the embedded frame changed while waiting for approval.');
   }
   if (!fresh?.inViewport) throw new Error(`Stopped before opening the file picker because ${fresh?.label || 'the field'} moved off screen.`);
   if (!fresh?.hitOk) throw new Error(`Stopped before clicking ${fresh.label || 'that element'} because ${fresh.blockedBy || 'another element'} is covering it.`);
   const { x, y } = await resolveClickCoords(tab.id, frameId, fresh);
+  await assertTarget(bound, signal);
   await cdpClickAt(tab.id, x, y);
 }
 
 // Click at viewport (x, y) using real CDP mouse events (used by click_at).
 // Attaches first, then re-checks pointInfo right before clicking so the target cannot swap
 // underneath the user between seeing the approval prompt and clicking Allow.
-export async function clickAtVerified(x, y, { clickCount = 1, expected = null, tabId = 0, frameId = 0 } = {}) {
-  const tab = tabId ? await chrome.tabs.get(tabId) : await currentTab();
-  if (!tab?.id) throw new Error('There is no tab to work on.');
+export async function clickAtVerified(x, y, { clickCount = 1, expected = null } = {}, bound, signal) {
+  const { tab, frameId } = bound;
   await requireRealInput(tab);
   await attach(tab.id);
   if (expected) {
     const checkX = frameId ? expected.x : x;
     const checkY = frameId ? expected.y : y;
-    const now = await page({ type: 'pointInfo', x: checkX, y: checkY }, { tabId: tab.id, frameId });
+    const now = await page({ type: 'pointInfo', x: checkX, y: checkY, expected: bound.expected }, { tabId: tab.id, frameId });
     verifyPointUnchanged(expected, now, checkX, checkY);
   }
+  await assertTarget(bound, signal);
   await cdpClickAt(tab.id, x, y, { clickCount });
 }
 
 // Per-site real mouse/keyboard execution for click and type (never runs blind double-click retries).
 // Attaches first and measures + hit-tests immediately before dispatching input.
-async function runRealInputAction(tabId, name, clean, frameId, targetSite, expectOrigin = '', binding) {
+async function runRealInputAction(target, name, clean, targetSite, binding, signal) {
+  const { tabId, frameId, expected, expectOrigin } = target;
   if (name !== 'click' && name !== 'type') return null;
   if (!(await isRealInputReadyFor(targetSite))) return null;
-  const originCheck = expectOrigin ? { expectOrigin } : {};
+  const originCheck = { expectOrigin, expected };
 
   // Check element tag first without attaching if it's a <select> (which uses DOM directly).
   const pre = await page({ type: 'locate', target: clean.target, ...originCheck }, { tabId, frameId });
   if (name === 'type' && pre.tag === 'SELECT') return null;
 
+  checkAttachment(target, signal);
   await attach(tabId);
   // Re-locate and hit-test live right after attaching, immediately before clicking/typing.
   const loc = await page({ type: 'locate', target: clean.target, binding, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck }, { tabId, frameId });
@@ -446,6 +535,7 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
   };
   if (name === 'click') {
     const { x, y } = await livePoint();
+    checkAttachment(target, signal);
     await cdpClickAt(tabId, x, y);
     return { ok: true, result: `Clicked ${loc.desc}.`, summary: `Clicked ${loc.label}` };
   }
@@ -455,12 +545,15 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
   }
   try {
     const { x, y } = await livePoint();
+    checkAttachment(target, signal);
     await cdpClickAt(tabId, x, y);
+    checkAttachment(target, signal);
     await page({ type: 'field:select', target: clean.target, ...originCheck }, { tabId, frameId });
+    checkAttachment(target, signal);
     await cdpTypeText(tabId, clean.text, !!clean.press_enter);
   } catch (err) {
     // Restore previous text if real typing failed after selecting the field.
-    if (loc.prevValue != null) {
+    if (loc.prevValue != null && !signal?.aborted && !(err instanceof StaleTargetError)) {
       await page({ type: 'field:restore', target: clean.target, value: loc.prevValue, ...originCheck }, { tabId, frameId }).catch(() => {});
     }
     throw err;
@@ -475,69 +568,28 @@ async function runRealInputAction(tabId, name, clean, frameId, targetSite, expec
 // Run a page tool, routing to an attached tab when `tab` is given, to a
 // cross-origin embedded frame when `frame` or a `f<id>:` ref is given, and augmenting
 // top-level searches/maps with visible cross-origin frames.
-export async function callPageTool(name, params = {}, allow, binding) {
-  const tab = await currentTab().catch(() => null);
-  const tabId = tab?.id;
-  const rawParams = { ...(params || {}) };
-  const hasExplicitTab = rawParams.tab !== undefined && rawParams.tab !== null && String(rawParams.tab).trim() !== '';
-  const targetTabId = hasExplicitTab ? parseTabRef(rawParams.tab) : 0;
-  delete rawParams.tab;
-
-  if (hasExplicitTab && targetTabId !== tabId) {
-    const live = targetTabId ? await chrome.tabs.get(targetTabId).catch(() => null) : null;
-    const verdict = mayUseAttachedTab(name, targetTabId, live?.url ?? '', state.attachedTabs);
-    if (!verdict.ok) {
-      if (verdict.reason === 'origin-changed') {
-        state.attachedTabs.delete(targetTabId);
-        if (!live) {
-          notifyAttachedTabs({ changed: true, removed: true, tabId: targetTabId });
-          throw new Error('That tab was closed and is no longer attached to this chat.');
-        }
-        notifyAttachedTabs({ changed: true, detached: true, entry: verdict.entry, note: verdict.error });
-      }
-      throw new Error(verdict.error);
-    }
-    if (live?.discarded) {
-      throw new Error('That tab is sleeping in Chrome to save memory. Click it once in Chrome to wake it up, then try again.');
-    }
-    if (live?.url) verdict.entry.url = live.url;
-    if (live?.title) verdict.entry.title = live.title;
-    const { frameId, params: clean } = resolveFrameTarget(rawParams);
-    const attachedFrame = mayUseAttachedTabFrame(true, frameId);
-    if (!attachedFrame.ok) throw new Error(attachedFrame.error);
-    // The page refuses if it is no longer on the attached site, closing the gap between the
-    // check above and the read (including a fresh content script injected after a move).
-    let res;
-    try {
-      const realRes = await runRealInputAction(targetTabId, name, clean, 0, verdict.entry.origin, verdict.entry.origin, binding);
-      res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding, expectOrigin: verdict.entry.origin }, { tabId: targetTabId, frameId: 0 }));
-    } catch (e) {
-      const now = await chrome.tabs.get(targetTabId).catch(() => null);
-      if (!now) {
-        if (state.attachedTabs.delete(targetTabId)) notifyAttachedTabs({ changed: true, removed: true, tabId: targetTabId });
-        throw new Error('That tab was closed and is no longer attached to this chat.');
-      }
-      if (siteOf(now.url ?? '') !== verdict.entry.origin) {
-        const note = detachTabMessage(verdict.entry.title);
-        if (state.attachedTabs.delete(targetTabId)) notifyAttachedTabs({ changed: true, detached: true, entry: verdict.entry, note });
-        throw new Error(note);
-      }
-      throw e;
-    }
-    const shortTitle = clip(tameTabTitle(verdict.entry.title || verdict.entry.origin || 'attached tab', 40), 32);
+export async function callPageTool(name, params, { target, signal, allow, binding, domOnly = false }) {
+  const { tabId, frameId, entry, expected, expectOrigin } = target;
+  const { params: clean } = resolveFrameTarget(params);
+  delete clean.tab;
+  const meta = frameId ? frameInfo(tabId, frameId) : null;
+  const site = frameId ? meta?.origin : siteOf(target.tab.url);
+  checkAttachment(target, signal);
+  const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal);
+  checkAttachment(target, signal);
+  const res = real ?? await page({ type: 'tool', name, args: clean, allow, binding, expected, expectOrigin }, { tabId, frameId });
+  // Actions may navigate. thenSettle checks the actual landing for those.
+  if (name !== 'click' && name !== 'type' && name !== 'press_key') await assertTarget(target, signal);
+  if (entry) {
+    const shortTitle = clip(tameTabTitle(entry.title || entry.origin || 'attached tab', 40), 32);
     return {
       ...res,
-      result: `${attachedTabBanner(verdict.entry)}\n${tameTabText(res.result)}`,
-      summary: res.summary ? `${res.summary} (${shortTitle}, ${tameTabAddress(hostOf(verdict.entry.origin))})` : res.summary,
+      result: `${attachedTabBanner(entry)}\n${tameTabText(res.result)}`,
+      summary: res.summary ? `${res.summary} (${shortTitle}, ${tameTabAddress(hostOf(entry.origin))})` : res.summary,
     };
   }
-
-  const { frameId, params: clean } = resolveFrameTarget(rawParams);
   if (frameId > 0) {
-    const meta = tabId ? frameInfo(tabId, frameId) : null;
-    const realRes = tabId ? await runRealInputAction(tabId, name, clean, frameId, meta?.origin, '', binding) : null;
-    const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding }, { tabId, frameId }));
-    if (tabId && EDIT_TOOLS.has(name) && !res.outside?.length) recordEditedFrame(tabId, frameId);
+    if (EDIT_TOOLS.has(name) && !res.outside?.length) recordEditedFrame(tabId, frameId);
     const body = prefixFrameRefs(res.result, frameId);
     const label = meta?.host ? ` (in frame on ${meta.host})` : '';
     return {
@@ -547,8 +599,6 @@ export async function callPageTool(name, params = {}, allow, binding) {
     };
   }
 
-  const realRes = tabId ? await runRealInputAction(tabId, name, clean, 0, siteOf(tab?.url), '', binding) : null;
-  const res = realRes ?? (await page({ type: 'tool', name, args: clean, allow, binding }, { tabId, frameId: 0 }));
   const frames = tabId ? crossOriginFrames(tabId) : [];
   if (!frames.length || clean.root) return res;
 
@@ -583,6 +633,7 @@ export async function callPageTool(name, params = {}, allow, binding) {
         } catch {}
       }),
     );
+    await assertTarget(target, signal);
     if (extras.length) return { ...res, result: `${res.result}\n\n${extras.join('\n\n')}` };
   }
   return res;
@@ -676,18 +727,18 @@ export async function landed(tabId = null) {
     tab = await getTab().catch(() => tab);
   }
   try {
-    await page({ type: 'settle' }, { tabId: tab?.id });
+    if (tab?.id) await page({ type: 'settle' }, { tabId: tab.id });
   } catch {
     // A page harness203 cannot work on. The next step will say so.
   }
   return (await getTab().catch(() => null)) ?? tab;
 }
 
-export async function goBack({ tab: tabRef } = {}) {
-  const target = await resolveTabTarget('go_back', tabRef);
+export async function goBack({ tab: tabRef } = {}, signal) {
+  const target = await bindTarget('go_back', { tab: tabRef }, signal);
   const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
-  if (target.attached && state.attachedTabs.get(tab.id) !== target.entry) throw new Error(ATTACHMENT_GONE);
+  await assertTarget(target, signal);
   try {
     await chrome.tabs.goBack(tab.id);
   } catch {
@@ -792,11 +843,12 @@ export async function lookAtPage() {
   };
 }
 
-export async function thenSettle(run, tabRef) {
-  const target = await resolveTabTarget('click', tabRef);
+export async function thenSettle(run, target, signal) {
   const before = target.tab;
   const res = await run();
-  const tab = await landed(before?.id);
+  signal?.throwIfAborted();
+  const tab = await landed(before.id);
+  signal?.throwIfAborted();
   const detached = attachedLandingMessage(before?.id, target.attached ? target.entry : null, tab?.url);
   if (detached) return { ...res, result: detached, summary: 'Detached the tab after it moved to another site' };
   if (!before?.url || !tab?.url || tab.url === before.url) return res;

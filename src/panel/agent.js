@@ -9,7 +9,7 @@ import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { callPageTool, clickAtVerified, clickLocatedElement, currentTab, goBack, landed, lookAtPage, navigateTab, page, resolveTabTarget, thenSettle } from './tab.js';
+import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
 import { tameTabAddress, tameTabTitle } from './tame.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
@@ -23,23 +23,19 @@ export function getConn() {
   return state.conn;
 }
 
-function cdpSdk() {
-  const tab = async () => {
-    const t = await currentTab();
-    if (!t?.id) throw new Error('There is no tab to work on.');
-    return t;
-  };
+function cdpSdk(target, signal) {
+  const tab = target.tab;
   return {
-    console: async (opts) => { const t = await tab(); return readConsole(t.id, opts, t.url); },
-    network: async (opts) => { const t = await tab(); return readNetwork(t.id, opts, t.url); },
-    clickAt: (x, y, opts) => clickAtVerified(x, y, opts),
-    pointInfo: async (x, y) => page({ type: 'pointInfo', x, y }, { frameId: 0 }),
-    clickLocated: (opts) => clickLocatedElement(opts),
+    console: async (opts) => { await assertTarget(target, signal); return readConsole(tab.id, opts, tab.url); },
+    network: async (opts) => { await assertTarget(target, signal); return readNetwork(tab.id, opts, tab.url); },
+    clickAt: (x, y, opts) => clickAtVerified(x, y, opts, target, signal),
+    pointInfo: (x, y) => page({ type: 'pointInfo', x, y, expected: target.expected }, { tabId: tab.id }),
+    clickLocated: (opts) => clickLocatedElement(opts, target, signal),
   };
 }
 
 function buildTools() {
-  const tools = pageTools({ callPage: callPageTool, approve, act: thenSettle, keepTable, multiTab: state.attachedTabs.size > 0 });
+  const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
@@ -48,13 +44,14 @@ function buildTools() {
   const watching = isWatchingTab(state.tab?.id);
   tools.push(
     ...folderTools(FOLDER_TOOLS, {
-      callPage: (name, args) => callPageTool(name, args),
+      bindTarget,
+      callPage: callPageTool,
       approve,
       has: { ...state.pageHas, realInput, watching },
-      live: () => {
-        const url = state.tab?.url;
-        const on = isSiteRealInputEnabled(url) || isWatchingTab(state.tab?.id);
-        return { cdp: on ? cdpSdk() : null, site: hostOf(url), topOrigin: siteOf(url) };
+      live: (target, signal) => {
+        const url = target.tab.url;
+        const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
+        return { cdp: on ? cdpSdk(target, signal) : null, site: hostOf(url), topOrigin: siteOf(url) };
       },
     }),
   );
@@ -133,8 +130,8 @@ export function onAgentEvent(ev) {
 
 // The model's open_page tool. Another website is only opened with the user's say-so,
 // because an address can carry information away with it.
-async function openPage({ url, tab: tabRef }) {
-  const target = await resolveTabTarget('open_page', tabRef);
+async function openPage({ url, tab: tabRef }, signal) {
+  const target = await bindTarget('open_page', { tab: tabRef }, signal);
   const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
   let to;
@@ -145,7 +142,8 @@ async function openPage({ url, tab: tabRef }) {
   }
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
   const changesSite = siteOf(to.href) !== siteOf(tab.url);
-  if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) });
+  if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) }, { target, signal });
+  await assertTarget(target, signal);
   const moved = await navigateTab(tab.id, to.href, target.attached ? { attachment: target.entry, repin: changesSite } : undefined);
   if (moved.detached) throw new Error(moved.detached);
   const now = moved.tab;

@@ -2,7 +2,7 @@
 import { ensureAgent, refreshAgent } from './agent.js';
 import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
-import { approve } from './approve.js';
+import { approve, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
 import { routineSites } from './grants.js';
 import { quoted } from '../lib.js';
@@ -17,7 +17,7 @@ import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.j
 import { applySettings, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
 import { connectServers, wireServers } from './servers-ui.js';
 import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
-import { currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, landed, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
+import { assertTarget, bindTarget, currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, navigateTab, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
 import { addFeedback, beginTrace, endTrace, traceStep } from './traces.js';
 import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
@@ -34,13 +34,10 @@ function syncSendState() {
   sendBtn.disabled = !state.busy && !$('input').value.trim() && !state.selections.length;
 }
 
-// Stop pressed while the page is still being gathered: there is no request to cancel yet, so
-// this is remembered and nothing is sent.
-let stopped = false;
-
+// Stop also works while gathering the page or replaying steps before a model request.
 function setBusy(on) {
   state.busy = on;
-  if (on) stopped = false;
+  state.runController = on ? new AbortController() : null;
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';
   $('send').title = label;
@@ -119,6 +116,7 @@ export async function submit(text, selections = state.selections, routine = null
   // Busy from the moment of sending: gathering the page below can take seconds on a heavy
   // page, and a second Enter in that time would start a second request.
   setBusy(true);
+  const { signal } = state.runController;
   showThinking();
   let where = { url: state.tab?.url ?? '', title: state.tab?.title ?? '' };
   let trace = null;
@@ -178,15 +176,18 @@ export async function submit(text, selections = state.selections, routine = null
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
-    if (stopped) {
+    if (signal.aborted) {
       ask = false;
       addNote('Stopped before anything was sent.');
     } else if (routine) {
       // The steps are carried out directly for as long as that works. The model is only
       // called for what is left, if anything.
-      const ran = await replayRoutine(routine, values);
+      const ran = await replayRoutine(routine, values, signal);
       const n = ran.done + 1;
-      if (ran.declined) {
+      if (signal.aborted || ran.stale) {
+        ask = false;
+        addNote(ran.stale ? 'The page changed. The routine stopped.' : 'Stopped.');
+      } else if (ran.declined) {
         ask = false;
         addNote(`Stopped at step ${n}, because you declined.`);
       } else if (ran.done === ran.total) {
@@ -215,7 +216,7 @@ export async function submit(text, selections = state.selections, routine = null
       }
     }
     if (picked) state.pickedSkills.add(picked);
-    if (ask) await agent.prompt(`${context}\n\n${told}`);
+    if (ask && !signal.aborted) await agent.prompt(`${context}\n\n${told}`);
   } catch (e) {
     crash = String(e?.message || e);
     addNote(crash, 'error');
@@ -226,6 +227,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.loadedSkills.clear();
     detachAfterTurn(state.tab?.id).catch(() => {});
     if (trace) {
+      if (signal.aborted && !trace.steps.some((s) => s.stop === 'aborted')) traceStep(trace, { stop: 'aborted' });
       const saved = endTrace(trace, crash, !!state.settings.traces);
       if (state.settings.history) addEntry(historyEntry(trace, crash));
       state.lastTrace = trace.id;
@@ -301,28 +303,29 @@ async function runRoutine(routine) {
   showView('chat');
   if (state.busy || state.rec) return;
   if (!current()) return openSettings(true);
-  const tab = await currentTab().catch(() => null);
   const blanks = blanksOf(routine);
   const defaults = blankDefaults(routine);
   // Something typed in the message box first fills the blank, when there is just one.
   const typed = $('input').value.trim();
   const fills = !!typed && blanks.length === 1;
   if (fills) defaults[blanks[0]] = typed;
-  const startUrl = /^https?:/.test(routine.startUrl ?? '') && !samePage(tab?.url, routine.startUrl) ? routine.startUrl : '';
-  let answer;
+  let answer, target, startUrl;
   try {
-    answer = await approve({ kind: 'routine', name: routine.name, blanks, defaults, startUrl });
-  } catch {
-    return; // declined: nothing happens
+    target = await bindTarget('open_page');
+    startUrl = /^https?:/.test(routine.startUrl ?? '') && !samePage(target.tab.url, routine.startUrl) ? routine.startUrl : '';
+    answer = await approve({ kind: 'routine', name: routine.name, blanks, defaults, startUrl }, { target });
+    await assertTarget(target);
+  } catch (error) {
+    if (!(error instanceof DeclinedError)) addNote(error.message, 'error');
+    return;
   }
   const values = answer?.values ?? (blanks.length ? defaults : {});
   if (blanks.length) saveRoutine({ ...routine, last: values }); // offered again next time
   state.runApproved = true;
   state.runOrigins = routineSites(routine);
   try {
-    if (answer?.goFirst && tab?.id) {
-      await chrome.tabs.update(tab.id, { url: startUrl });
-      await landed();
+    if (answer?.goFirst) {
+      await navigateTab(target.tabId, startUrl);
       await refreshTab();
     }
     await submit(fills ? '' : $('input').value, [], routine, values);
@@ -535,7 +538,7 @@ function wire() {
   const slashKey = wireSlash(runCommand);
   $('send').addEventListener('click', () => {
     if (!state.busy) return send();
-    stopped = true;
+    state.runController?.abort(new DOMException('Stopped.', 'AbortError'));
     state.agent?.abort();
   });
   $('input').addEventListener('input', () => {

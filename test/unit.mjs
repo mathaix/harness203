@@ -666,6 +666,7 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
     ],
     {
       callPage: async () => ({}),
+      bindTarget: async () => ({}),
       approve: async (req) => seen.push(req),
     },
   );
@@ -675,7 +676,7 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
   // A tool sees where the tab is when it runs, not where it was when the tools were built.
   let now = { cdp: {}, site: 'a.example', topOrigin: 'https://a.example' };
   const sawSites = [];
-  const [liveTool] = folderTools([{ manifest: { name: 'where', label: 'Where', description: 'Where.' }, run: async (_p, sdk) => (sawSites.push([sdk.site, !!sdk.cdp]), { result: 'ok', summary: 'ok' }) }], { callPage: async () => ({}), approve: async () => {}, live: () => now });
+  const [liveTool] = folderTools([{ manifest: { name: 'where', label: 'Where', description: 'Where.' }, run: async (_p, sdk) => (sawSites.push([sdk.site, !!sdk.cdp]), { result: 'ok', summary: 'ok' }) }], { bindTarget: async () => ({}), callPage: async () => ({}), approve: async () => {}, live: () => now });
   await liveTool.execute('id2', {});
   now = { cdp: null, site: 'b.example', topOrigin: 'https://b.example' };
   await liveTool.execute('id3', {});
@@ -797,7 +798,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
 
   // pageTools: multiTab: false omits `tab` completely (single-tab schemas unchanged);
   // multiTab: true adds `tab` only to the supported page and browser tools.
-  const stub = { callPage: async () => ({ result: 'ok' }), approve: async () => {}, act: async (fn) => fn(), keepTable: () => 't1' };
+  const stub = { bindTarget: async (_tool, args) => ({ tab: args.tab }), callPage: async () => ({ result: 'ok' }), approve: async () => {}, settle: async (fn) => fn(), keepTable: () => 't1' };
   const soloTools = pageTools({ ...stub, multiTab: false });
   for (const t of soloTools) {
     assert.equal('tab' in (t.parameters?.properties ?? {}), false, `solo ${t.name} must not have tab`);
@@ -824,6 +825,19 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
     await t.execute('id', { target: 'h1', text: 'hello', tab: 't42' });
   }
   assert.deepEqual(reached, ['approve', 'click', 'approve', 'type']);
+
+  // Stop between an affirmative reply and dispatch also prevents the action.
+  const controller = new AbortController();
+  const stopped = pageTools({
+    ...stub, multiTab: true,
+    approve: async (_request, { target, signal }) => {
+      assert.equal(target.tab, 't42');
+      assert.equal(signal, controller.signal);
+      controller.abort();
+    },
+    callPage: () => assert.fail('dispatched after Stop'),
+  });
+  await assert.rejects(stopped.find((t) => t.name === 'press_key').execute('id', { key: 'Enter', tab: 't42' }, controller.signal), { name: 'AbortError' });
 
   // Folder tools refuse `tab` instead of silently falling back to the panel tab.
   const gotFolderArgs = [];

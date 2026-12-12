@@ -541,6 +541,31 @@ try {
     await bindingPanel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
     return () => until(async () => (await bindingPanel.locator('.msg.assistant').count()) > before && !(await bindingPanel.evaluate(() => document.body.classList.contains('busy'))), 15000);
   };
+  // Keep a reference to the old button so removing the card alone cannot pass.
+  await askBindingClick();
+  const stoppedAllow = await bindingPanel.locator('.approval .allow').elementHandle();
+  const stoppedTrust = await bindingPanel.locator('.approval .always').elementHandle();
+  await bindingPanel.click('#send');
+  const stoppedIdle = await until(async () => !(await bindingPanel.locator('body.busy, .approval').count()), 3000);
+  await stoppedAllow.evaluate((button) => button.click());
+  await stoppedTrust.evaluate((button) => button.click());
+  check('Stop settles the approval and a queued Allow or trust click has no effect',
+    !!stoppedIdle && !(await bindingSite.evaluate(() => window.__approvalClicks)) &&
+    !(await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.trusted?.length)));
+
+  for (const change of ['route', 'reload']) {
+    const finished = await askBindingClick();
+    const oldButton = await bindingPanel.locator('.approval .allow').elementHandle();
+    await ours(bindingSite).wait('.mark');
+    if (change === 'route') await bindingSite.evaluate(() => history.pushState(null, '', '?order=2'));
+    else await bindingSite.reload();
+    const dismissed = await until(async () => !(await bindingPanel.locator('.approval').count()), 3000);
+    await oldButton.evaluate((button) => button.click());
+    check(`a ${change} invalidates the old approval even on the same origin`,
+      !!dismissed && !!(await finished()) && !(await bindingSite.evaluate(() => window.__approvalClicks)) &&
+      (await ours(bindingSite).count('.mark')) === 0);
+  }
+  await bindingSite.goto(`${fake.origin}/approval-binding.html`);
   const swappedDone = await askBindingClick();
   await bindingSite.evaluate(() => window.swapApprovalButton());
   await bindingPanel.click('.approval:not(.allowed):not(.denied) .allow');
@@ -594,6 +619,12 @@ try {
     (await bindingSite.evaluate(() => window.__lateApprovalClicks || 0)) === 0 && lateReply.includes('The page changed after you were asked, so nothing was done. Read the page again.'),
     lateReply,
   );
+  // Chrome can open a website from a blank tab without scripting that tab.
+  await bindingSite.goto('about:blank');
+  const openedFromBlank = await askBindingClick(`roam far from ${fake.origin}`);
+  await bindingPanel.click('.approval .allow');
+  check('opening a site from a blank tab still asks and navigates the pinned tab',
+    !!(await openedFromBlank()) && bindingSite.url().endsWith('/fixture.html?far=1'));
   await bindingPanel.close();
   await bindingSite.close();
 
@@ -743,6 +774,19 @@ try {
   check('each repeated step shows as a plain line', (await panel.locator('.tool.done .what').allTextContents()).slice(-2).join(' | ') === 'Typed into the field “Search” | Clicked the button “Buy now”', (await panel.locator('.tool.done .what').allTextContents()).slice(-2).join(' | '));
   check('the chat shows the run by the skill name and the value given', (await panel.locator('.msg.user .text').last().innerText()) === 'Run routine: Search and buy (search term: plums)', await panel.locator('.msg.user .text').last().innerText());
   check('the value is remembered for the next run', (await skills())[0]?.last?.['search term'] === 'plums');
+
+  const replayTrace = await sw.evaluate(async () => (await chrome.storage.local.get('traces')).traces.at(-1));
+  check('replay records each action once', replayTrace.steps.filter((s) => s.tool).map((s) => s.tool).join() === 'type,click');
+  await panel.click('#routines');
+  await panel.click('#routines-menu button[data-routine]');
+  await panel.click('.approval .allow');
+  await panel.waitForSelector('.approval .deny');
+  const pendingReplay = await panel.locator('.approval .allow').elementHandle();
+  await panel.click('#send');
+  const replayStopped = await until(async () => !(await panel.locator('body.busy, .approval').count()), 3000);
+  await pendingReplay.evaluate((button) => button.click());
+  check('Stop during replay cancels the pending step without a model fallback',
+    !!replayStopped && (await clicks()) === clicksBefore + 2 && fake.stats.chat === chatsBeforeRun);
 
   // A step in the user's own words: the model carries on from there, told what is already done.
   await panel.click('#nav-settings');
@@ -2253,6 +2297,29 @@ try {
     JSON.stringify({ menuStayedOpen, betaChecked, chipText, twoTabsText, multiSchemaOk, compareOk, stepShowsTab, tableShown, chipPersisted }),
   );
 
+  // Detach after the real content script responds but before the panel consumes
+  // the result. Reattaching the very same tab must not revive the old read.
+  await mtPanel.evaluate(() => {
+    const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+    chrome.tabs.sendMessage = async (id, msg, opts) => {
+      const reply = await send(id, msg, opts);
+      if (msg.name === 'read_text') {
+        chrome.tabs.sendMessage = send;
+        await new Promise((resolve) => { window.releaseRead = resolve; });
+      }
+      return reply;
+    };
+  });
+  const delayed = askMt(`mt-unattached unattached=t${mtBId}`, 'no longer attached');
+  await mtPanel.waitForFunction(() => !!window.releaseRead);
+  await mtPanel.locator('#chips .chip.tab-chip button').click();
+  await mtPanel.click('#tabinfo');
+  await betaOpt.click();
+  await mtPanel.keyboard.press('Escape');
+  await mtPanel.evaluate(() => window.releaseRead());
+  check('a read delivered after detach and reattach cannot reach the model',
+    (await delayed) && !(await mtPanel.locator('.tool[data-tool="read_text"] pre.out').last().textContent()).includes('$24 per seat'));
+
   // /tabs slash command opens #tabs-menu
   await mtPanel.fill('#input', '/tabs');
   await mtPanel.press('#input', 'Enter');
@@ -2321,8 +2388,10 @@ try {
   await mtPanel.press('#input', 'Enter');
   const removedOpenAsked = !!(await until(async () => (await mtPanel.locator('.approval').count()) > 0, 8000));
   if (removedOpenAsked) {
+    const oldAllow = await mtPanel.locator('.approval .allow').elementHandle();
     await mtPanel.locator(`#chips .chip.tab-chip[data-tab-id="${mtBId}"] button`).click();
-    await mtPanel.locator('.approval .allow').click();
+    check('detach dismisses the pending question without waiting for Allow', await mtPanel.locator('.approval').count() === 0);
+    await oldAllow.evaluate((button) => button.click());
   }
   const removedOpenFinished = !!(await until(
     async () =>

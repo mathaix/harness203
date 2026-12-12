@@ -9,9 +9,9 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, mayUseAttachedTabFrame, trustSite } from './grants.js';
+import { allowServer, allowSkill, free, trustSite } from './grants.js';
 import { state } from './state.js';
-import { frameInfo, page, resolveFrameTarget, resolveTabTarget } from './tab.js';
+import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
 import { currentTracePhase, tracePhase, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
@@ -23,7 +23,12 @@ const RISK_SAYS = {
   send: 'This looks like it sends or submits something.',
   private: 'This is a private field.',
 };
-const APPROVAL_CHANGED = 'The page changed after you were asked, so nothing was done. Read the page again.';
+export class DeclinedError extends Error {
+  constructor() {
+    super('The user declined this action.');
+    this.name = 'DeclinedError';
+  }
+}
 
 const QUESTION = {
   open: (r) => `Go to ${hostOf(r.url) || 'this address'}${r.tabTitle ? ` in your ${tameTabTitle(r.tabTitle, 40)} tab (${hostOf(r.tabSite)})` : ''}?`,
@@ -46,44 +51,49 @@ const QUESTION = {
 };
 
 // A click or typing is looked at first: what it is on, and whether it looks risky.
-async function look({ tool, params }, frameId, tabId, expectOrigin) {
+async function look({ tool, params }, { frameId, tabId, expected, expectOrigin }) {
   const keys = tool === 'press_key';
   try {
     return await page(
-      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter, activates: keys && ['Enter', 'Space'].includes(params?.key), ...(expectOrigin ? { expectOrigin } : {}) },
+      { type: 'describe', expected, target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter, activates: keys && ['Enter', 'Space'].includes(params?.key), ...(expectOrigin ? { expectOrigin } : {}) },
       { frameId, tabId },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof StaleTargetError) throw error;
     return null;
   }
 }
 
 // Resolves when the user allows the request (for a routine, with the values they gave);
 // rejects when they decline.
-export async function approve(request) {
+export async function approve(request, { target: destination, signal = state.runController?.signal } = {}) {
+  signal?.throwIfAborted();
   const { kind } = request;
   const acting = kind === 'act';
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
-  const destination = acting ? await resolveTabTarget(request.tool, request.params?.tab) : null;
-  const attachedFrame = mayUseAttachedTabFrame(destination?.attached, frameId);
-  if (!attachedFrame.ok) throw new Error(attachedFrame.error);
   const tab = acting ? destination.tab : null;
-  const seen = acting ? await look({ tool: request.tool, params: routed.params }, frameId, tab?.id, destination.entry?.origin) : null;
+  const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) : null;
   const topSite = acting ? siteOf(tab?.url) : '';
   const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
   const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
   const site = acting ? (frameId ? frameSite : topSite) : '';
   const req = acting ? { ...request, params: routed.params, crossOriginFrame, frameSite, ...(destination.attached ? { tabTitle: destination.entry.title, tabSite: destination.entry.origin } : {}) } : request;
-  if (await free(kind, req, seen, site)) return;
+  const allowed = await free(kind, req, seen, site);
+  signal?.throwIfAborted();
+  // A skipped card still used the observed risk to get a decision. Keep
+  // that observation bound to the element until dispatch.
+  if (allowed) return seen?.binding ? { binding: seen.binding } : undefined;
   const ask = QUESTION[kind](req, seen);
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
   const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
   const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
-  const pointFrameId = acting ? frameId : toolPoint?.frameId ?? 0;
+  const pointFrameId = destination?.frameId ?? toolPoint?.frameId ?? 0;
   const pointed = !!pointTarget;
   // A tool's outline never scrolls: click_at clicks fixed coordinates, so scrolling would move its target away.
-  if (pointed && !destination?.attached) page({ type: 'point', target: pointTarget, scroll: acting }, { frameId: pointFrameId }).catch(() => {});
+  const point = (target) => page({ type: 'point', target, scroll: acting, expected: destination?.expected },
+    { frameId: pointFrameId, tabId: destination?.tabId }).catch(() => {});
+  if (pointed && !destination?.attached) point(pointTarget);
 
   let asked;
   let working = 'Working on it';
@@ -101,17 +111,38 @@ export async function approve(request) {
       e.preventDefault();
       settle(false);
     };
-    const settle = (ok, choice = 'once') => {
+    let settled = false;
+    let unwatch;
+    const abort = () => settle(false, null, signal.reason);
+    const settle = (ok, choice = 'once', error = null) => {
+      if (settled) return;
+      settled = true;
+      unwatch?.();
+      signal?.removeEventListener('abort', abort);
       document.removeEventListener('keydown', onEsc);
       card.remove(); // the step's own line says what happened next
-      if (pointed && !destination?.attached) page({ type: 'point' }, { frameId: pointFrameId }).catch(() => {});
+      if (pointed && !destination?.attached) point();
+      if (error) return reject(error);
       if (state.trace) {
         traceStep(state.trace, { approval: ask, asked, allowed: ok, ...(ok ? { choice } : {}) });
         tracePhase(state.trace, { kind: 'tool', label: working });
       }
-      if (!ok) return reject(new Error('The user declined this action.'));
-      if (acting && (pointed || request.tool === 'press_key') && !seen?.binding) return reject(new Error(APPROVAL_CHANGED));
+      if (!ok) return reject(new DeclinedError());
+      if (acting && (pointed || request.tool === 'press_key') && !seen?.binding) return reject(new StaleTargetError());
       resolve(routine ? { values: Object.fromEntries(blanks.map((l) => [l.lastChild.dataset.blank, l.lastChild.value.trim()])), goFirst: !!goFirst?.checked } : acting && seen?.binding ? { binding: seen.binding } : undefined);
+    };
+    // A detached card can still have a queued click. Validate before writing
+    // a lasting choice as well as before dispatching the action.
+    const allow = async (choice, remember) => {
+      if (settled) return;
+      try {
+        if (destination) await assertTarget(destination, signal);
+        if (settled) return;
+        if (remember) await remember();
+        settle(true, choice);
+      } catch (error) {
+        settle(false, null, error);
+      }
     };
     // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.
     const skill = kind === 'skill';
@@ -122,17 +153,14 @@ export async function approve(request) {
     const buttons = h(
       'div',
       { class: 'buttons' },
-      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : lasting ? 'Allow once' : 'Allow', onclick: () => settle(true) }),
+      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : lasting ? 'Allow once' : 'Allow', onclick: () => allow('once') }),
       lasting &&
         h('button', {
           type: 'button',
           class: 'chat',
           text: skill ? 'Allow for this chat' : `Allow ${request.serverName} for this chat`,
           title: 'No more questions about this in this conversation. New chat asks again.',
-          onclick: async () => {
-            await forChat();
-            settle(true, 'chat');
-          },
+          onclick: () => allow('chat', forChat),
         }),
       // "Always" reuses the switches in Settings: trusted skills, and a server's "ask first".
       lasting &&
@@ -141,12 +169,11 @@ export async function approve(request) {
           class: 'always',
           text: skill ? 'Always allow this skill' : `Always allow ${request.serverName}`,
           title: 'Never ask about this again. Undo it in Settings.',
-          onclick: async () => {
-            await forChat(); // applies at once, before the saved setting comes back round
+          onclick: () => allow('always', async () => {
+            await forChat();
             if (skill) await allowSkill(request.name, 'always');
             else await allowServer(request.serverId, 'always');
-            settle(true, 'always');
-          },
+          }),
         }),
       // For everyday clicks and typing, the user can stop being asked on this one site.
       acting &&
@@ -157,10 +184,7 @@ export async function approve(request) {
           class: 'always',
           text: `Don’t ask again on ${hostOf(site)}`,
           title: 'Clicks and typing on this site will go ahead without a question. Buying, sending and deleting still ask. Undo this in Settings.',
-          onclick: async () => {
-            await trustSite(site);
-            settle(true, 'site');
-          },
+          onclick: () => allow('site', () => trustSite(site)),
         }),
       denyBtn,
     );
@@ -188,7 +212,14 @@ export async function approve(request) {
     working = was ? `${was}${quoted ? ` ${quoted}` : ''}` : 'Working on it';
     if (state.trace) tracePhase(state.trace, { kind: 'wait', label: 'Waiting for you', at: asked });
     document.addEventListener('keydown', onEsc);
-    for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), settle(true)));
+    signal?.addEventListener('abort', abort, { once: true });
+    if (destination) {
+      const cancel = (error) => settle(false, null, error);
+      unwatch = watchTarget(destination, cancel);
+      // Catch a detach or navigation during inspection, before the listeners existed.
+      assertTarget(destination, signal).catch(cancel);
+    }
+    for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), allow('once')));
     if (blanks[0]) {
       blanks[0].lastChild.focus();
       blanks[0].lastChild.select();

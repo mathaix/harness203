@@ -1,5 +1,6 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
+import { executeAction } from './executor.js';
 import { isAttachedTabTool } from './grants.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
@@ -14,8 +15,9 @@ function tool(name, label, description, properties, required, run) {
     description,
     parameters: { type: 'object', properties, required },
     executionMode: 'sequential',
-    execute: async (_id, params) => {
-      const { result, image, ...details } = await run(params ?? {});
+    execute: async (_id, params, signal) => {
+      signal?.throwIfAborted();
+      const { result, image, ...details } = await run(params ?? {}, signal);
       return { content: [...(image ? [{ type: 'image', ...image }] : []), { type: 'text', text: String(result) }], details };
     },
   };
@@ -24,18 +26,19 @@ const TARGET = { type: 'string', description: 'An element reference such as e12 
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
 const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to use that tab instead of the active tab.' };
 
-export function pageTools({ callPage, approve, act, keepTable, multiTab = false }) {
+export function pageTools({ bindTarget, callPage, approve, settle, keepTable, multiTab = false }) {
   const make = (name, label, description, properties, required, gated) => {
     const props = multiTab && isAttachedTabTool(name) ? { ...properties, tab: TAB } : properties;
-    return tool(name, label, description, props, required, async (params) => {
-      const binding = gated ? (await approve({ kind: 'act', tool: name, params }))?.binding : undefined;
-      // Clicks and typing make the page react, so they are followed by a pause for it to settle.
-      let res = gated && act ? await act(() => callPage(name, params, undefined, binding), params?.tab) : await callPage(name, params, undefined, binding);
+    return tool(name, label, description, props, required, async (params, signal) => {
+      const target = await bindTarget(name, params, signal);
+      let res = gated
+        ? await executeAction({ tool: name, args: params, target, signal, approve, callPage, settle })
+        : await callPage(name, params, { target, signal });
       // The page script makes no change that would load from another website until the user
       // has allowed that website. It names them; they are sent back only once allowed.
       if (res.outside?.length) {
-        await approve({ kind: 'load', sites: res.outside });
-        res = await callPage(name, params, res.outside);
+        await approve({ kind: 'load', sites: res.outside }, { target, signal });
+        res = await callPage(name, params, { target, signal, allow: res.outside });
         if (res.outside?.length) throw new Error('That change would load from more websites than were allowed, so it was not made.');
       }
       const summary = res.summary || '';
@@ -251,7 +254,7 @@ export function pageTools({ callPage, approve, act, keepTable, multiTab = false 
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { callPage, approve, has = {}, live = () => ({}) }) {
+export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}) }) {
   const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
     throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
@@ -259,10 +262,10 @@ export function folderTools(entries, { callPage, approve, has = {}, live = () =>
   return entries
     .filter(({ manifest: m }) => !m.applies || has[m.applies])
     .map(({ manifest: m, run }) => {
-      const sdk = () => {
-        const { cdp = null, site = '', topOrigin = '' } = live();
+      const sdk = (target, signal) => {
+        const { cdp = null, site = '', topOrigin = '' } = live(target, signal);
         return {
-        page: (args) => callPage(m.name, withoutTab(args)),
+        page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
         // The tool writes its own question. Nothing switches this question off; only presentation
         // hints (risk warning and page outline) may be passed, never a different approval kind.
         approve: (ask, opts) => {
@@ -273,14 +276,18 @@ export function folderTools(entries, { callPage, approve, has = {}, live = () =>
             ...(typeof o.pointFrame === 'string' && o.pointFrame ? { pointFrame: o.pointFrame } : {}),
             kind: 'tool',
             ask: String(ask),
-          });
+          }, { target, signal });
         },
         ...(cdp ? { cdp } : {}),
         site,
         topOrigin,
         };
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], run ? (params) => run(withoutTab(params), sdk()) : (params) => callPage(m.name, withoutTab(params)));
+      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
+        const args = withoutTab(params);
+        const target = await bindTarget(m.name, args, signal);
+        return run ? run(args, sdk(target, signal)) : callPage(m.name, args, { target, signal });
+      });
     });
 }
 

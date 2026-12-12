@@ -84,8 +84,13 @@ Every message is an object with a `type` field. Every reply is
 3. When the model calls a page tool, the panel sends a `tool` message to the
    page script, which runs it and returns a text result. Tools run one at a
    time.
-4. `click`, `type` and `press_key` first show an approval card in the chat and
-   wait. When the card names an element, its approval is bound to that exact
+4. Chat and routine replay call `executeAction()` for `click`, `type` and
+   `press_key`. It calls `approve()`, which consults `grants.js` and waits for
+   a card when required. It passes the same target and any element binding to
+   `tab.js` for dispatch and waits for the page to settle. Pi emits the tool
+   events for chat. The executor returns the result or throws an error.
+   Even when a card is skipped, a successful inspection binds the action to
+   the observed element. When the card names an element, its approval is bound to that exact
    live element and description; a redraw makes the call stop without acting.
    An identical control redrawn as a new element is accepted only when the call
    named it by a selector that matches exactly one element and what the card
@@ -95,6 +100,26 @@ Every message is an object with a `type` field. Every reply is
    focused control), without adding that detail to the card's wording.
    A declined call is returned to the model as an error.
 5. Steps 2 to 4 repeat until the model stops calling tools.
+
+**Validating a target.** `bindTarget()` captures the pinned tab or an explicit
+attachment, its frame, the content script’s random per-document ID and the
+full URL. Detaching and adding a tab again creates a different attachment.
+The content script checks the ID and URL before handling bound messages,
+including after a reload or a route change on the same site. The panel checks
+again before accepting a read. A lost reply to a bound action never triggers
+automatic reinjection and a second attempt.
+
+Stop cancels the run, including a pending approval. A tab closing, navigating
+or being detached also dismisses its pending card. Cleanup removes the outline
+and listeners. A late answer cannot grant permission or start the action.
+Stop cannot undo an action already sent to the page.
+
+Navigation uses the tab and landing checks in `tab.js`. For a blank or restricted
+source where Chrome cannot run a content script, navigation checks the tab ID
+and URL alone. Edits ask about external loads after the content script
+inspects the change. Packaged tools still ask
+their own questions through the SDK. These paths share target checks and
+cancellable approvals without going through `executeAction()`.
 
 The conversation is held in memory in the panel and is not saved. Switching
 model mid-conversation keeps the messages and continues on the new model.
@@ -449,10 +474,12 @@ the raw sentences. If the call fails, the raw sentences stay.
 blank in the steps, and an offer to open the starting page when the tab is
 elsewhere. `replayRoutine` then carries the steps out directly, with no model
 call, while each step is worded as the recorder writes it (`parseStep`) and
-the page script can find what it names (`routine:find`). Each replayed step uses
-the same page tools, approval and settling as a step taken by the model, and
-is shown and traced the same way. At the first step that cannot be replayed,
-an ordinary chat message goes to the model carrying a `[Routine]` block: the
+the page script can find what it names (`routine:find`). Replay uses DOM input
+even on sites where chat uses real mouse and keyboard input. A recorded choice
+uses `type`. Replay sends its own start and end events through `onAgentEvent()`
+so a step appears once in chat and in the trace. Stop, a decline or a stale
+target ends replay without contacting the model. For an ordinary step that
+cannot be replayed, a chat message goes to the model with a `[Routine]` block containing the
 steps, the values, the recorded detail marked as possibly out of date, and how
 many steps are already done. For the whole run, clicks and typing skip their
 individual approval, except those that look like buying, sending or deleting.
@@ -689,7 +716,8 @@ What cannot be taken out, and what is being moved to where it can be.
 | Part | Where |
 |---|---|
 | The agent loop and the model connection (Pi) | `src/panel/engine.js`, `agent.js`, `providers.js` |
-| Approvals | `src/panel/approve.js` |
+| Interactive actions shared by chat and replay | `src/panel/executor.js` |
+| Approvals and permission decisions | `src/panel/approve.js`, `src/panel/grants.js` |
 | The link between the panel and the page, one panel per tab | `src/panel/tab.js`, `static/background.js`, `src/content/index.js` |
 | The page index and the page brief | `src/content/pageindex.js`, `dom.js` |
 | Safety of what the model writes into a page | `src/content/edits.js`, `loads.js` |

@@ -304,13 +304,20 @@
       <div id="servers-list"></div>
       <button id="add-server" type="button" class="add"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add a tool server</button>
       <form id="server-form" hidden autocomplete="off">
+        <label>Paste the server's setup (optional)<textarea name="setup" rows="3" spellcheck="false" aria-describedby="server-setup-hint"></textarea></label>
+        <span id="server-setup-hint" class="field-hint">The block of text a tool's instructions give you, starting with {</span>
+        <div id="server-picks" class="picks"></div>
+        <div id="server-notes" class="test" role="status"></div>
         <label>Name<input name="name" placeholder="What to call it" /></label>
         <label>Address<input name="url" placeholder="https://…/mcp" spellcheck="false" required /></label>
         <label>Access token<input name="token" type="password" placeholder="Only if the server needs one" spellcheck="false" /></label>
+        <label>Extra headers (optional)<textarea name="headers" rows="2" placeholder="X-API-Key: your key" spellcheck="false"></textarea></label>
         <div class="actions">
           <button type="submit" class="primary">Connect</button>
+          <button type="button" id="server-try" class="ghost">Test</button>
           <button type="button" id="server-cancel" class="ghost">Cancel</button>
         </div>
+        <div id="server-test" class="test" aria-live="polite"></div>
         <div id="server-error" class="test bad" role="alert"></div>
       </form>
     </section>

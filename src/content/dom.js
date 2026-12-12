@@ -617,9 +617,20 @@ export function riskOf(el, { typing, press_enter, activates } = {}) {
   if (typing && !(activates && !typeable(el))) {
     if (el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
     if (!press_enter) return '';
-    // Enter in a field sends its form, which is a press of the form's own button: judge it by that button's words.
-    const send = el.form && queryDeep(el.form, 'button:not([type="button"]):not([type="reset"]), input[type="submit"], input[type="image"]');
-    return (send && send !== el && riskOf(send)) || (bigForm(el.form) ? 'send' : '');
+    // Enter in a field sends its form, which is a press of one of the form's buttons: judge it by their words.
+    // Every button the form owns counts, wherever it sits: one outside the form can be tied to it with a form
+    // attribute, and any of several may be the one that says "Buy now". form.elements leaves out picture
+    // buttons, so those are looked for apart.
+    const form = el.form;
+    if (!form) return '';
+    const sends = [...form.elements, ...(form.getRootNode().querySelectorAll?.('input[type="image"]') ?? [])].filter(
+      (b) => b !== el && b.form === form && ((isButton(b) && b.type === 'submit') || (isInput(b) && (b.type === 'submit' || b.type === 'image'))),
+    );
+    for (const b of sends) {
+      const risk = riskOf(b);
+      if (risk) return risk;
+    }
+    return bigForm(form) ? 'send' : '';
   }
   const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
   const text = norm(deepText(top));

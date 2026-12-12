@@ -2623,6 +2623,27 @@ try {
   await rzGet(() => document.getElementById('kp-qty').focus());
   const kpSpace = await rz.ask('rz-key Space');
   await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), kpSettings);
+  // The form's button may sit outside it, tied to it by a form attribute, or come after a harmless first button.
+  await rzGet(() => {
+    const f = Object.assign(document.createElement('form'), { id: 'kp-out' });
+    f.append(Object.assign(document.createElement('input'), { id: 'kp-out-qty', name: 'qty', value: '1' }), Object.assign(document.createElement('button'), { type: 'submit', textContent: 'Update', hidden: true }));
+    const outside = Object.assign(document.createElement('button'), { id: 'kp-out-buy', type: 'submit', textContent: 'Buy now' });
+    outside.setAttribute('form', 'kp-out');
+    window.__kpOut = 0;
+    f.addEventListener('submit', (e) => (e.preventDefault(), window.__kpOut++));
+    document.body.append(f, outside);
+    document.getElementById('kp-out-qty').focus();
+  });
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: { ...s, autoApprove: true } }), kpSettings);
+  const kpOutside = await rz.ask('rz-key Enter');
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), kpSettings);
+  const kpOutSent = await rzGet(() => window.__kpOut);
+  await rzGet(() => (document.getElementById('kp-out').remove(), document.getElementById('kp-out-buy').remove()));
+  check(
+    'Enter in a form whose Buy now button sits outside it, after a hidden harmless one, asks with the spending warning while asking is switched off',
+    kpOutside.asked && kpOutside.cardText.includes('This looks like it spends money.') && kpOutSent === 1,
+    JSON.stringify({ kpOutside, kpOutSent }),
+  );
   const kpSent = await rzGet(() => window.__kpSent);
   await rzGet(() => document.getElementById('kp-form').remove());
   check(

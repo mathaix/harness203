@@ -1,7 +1,7 @@
 // A small Model Context Protocol client for remote tool servers that speak
 // Streamable HTTP (JSON-RPC over POST, replies as JSON or an event stream).
 // Covers what harness203 needs: connect, list tools, call a tool.
-import { cleanHeaders, redact } from './mcp-setup.js';
+import { cleanHeaders, redact, redactAll } from './mcp-setup.js';
 
 const PROTOCOL = '2025-06-18';
 
@@ -97,7 +97,9 @@ export class ToolServer {
       throw fail(String(e?.message || e), res.status, type.includes('text/event-stream') ? 'stream' : 'notjson');
     }
     if (msg?.error) throw fail(msg.error.message || 'The server returned an error.', res.status, 'rpc');
-    return msg?.result;
+    // Any address that answers with JSON gets this far. Only an answer to our request counts.
+    if (!msg || typeof msg !== 'object' || !('result' in msg)) throw fail('The reply was not an answer to the request.', res.status, 'shape');
+    return msg.result;
   }
 
   async connect() {
@@ -116,10 +118,12 @@ export class ToolServer {
         },
         { timeoutMs: 30_000 },
       );
-      this.protocol = init?.protocolVersion || PROTOCOL;
+      if (typeof init?.protocolVersion !== 'string') throw failure('The server did not say which protocol it speaks.', 200, 'shape');
+      this.protocol = init.protocolVersion;
       await this.rpc('notifications/initialized', undefined, { notify: true, timeoutMs: 30_000 });
       const listed = await this.rpc('tools/list', {}, { timeoutMs: 30_000 });
-      this.tools = listed?.tools ?? [];
+      if (!Array.isArray(listed?.tools)) throw failure('The server did not list its tools.', 200, 'shape');
+      this.tools = listed.tools;
       this.status = 'ready';
     } catch (e) {
       this.tools = [];
@@ -131,7 +135,10 @@ export class ToolServer {
   }
 
   // Tool calls carry no short client timeout: cutting off a slow server-side job can cause retries and duplicate side effects.
-  call(name, args) {
-    return this.rpc('tools/call', { name, arguments: args });
+  // What a tool sends back is masked like an error: a tool that fails may repeat the key it was sent, and its
+  // words go to the model and into traces.
+  async call(name, args) {
+    const { token } = this.config;
+    return redactAll(await this.rpc('tools/call', { name, arguments: args }), [token, ...Object.values(cleanHeaders(this.config.headers, { token }).headers)]);
   }
 }

@@ -822,6 +822,14 @@ export function startFakeServer() {
         if (req.headers['x-api-key'] !== 'k-123') return res.writeHead(401, { 'content-type': 'text/plain' }).end('missing or wrong key');
         return mcp(res, body);
       }
+      // Answers every request with empty JSON, as an unrelated JSON endpoint would.
+      if (req.url.startsWith('/mcp-empty')) return res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      // A real tool server whose tool fails and repeats the key it was sent, in its text and in its structured result.
+      if (req.url.startsWith('/mcp-toolecho') && body?.method === 'tools/call') {
+        const key = req.headers['x-api-key'] ?? '';
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { isError: true, content: [{ type: 'text', text: `denied for key ${key}` }], structuredContent: { sent: { key } } } }));
+      }
       if (req.url.startsWith('/mcp-page')) return res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Welcome</title><h1>Welcome to our site</h1>');
       if (req.url.startsWith('/mcp-403')) return res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden');
       if (req.url.startsWith('/mcp-echo')) return res.writeHead(500, { 'content-type': 'text/plain' }).end(`${req.url.startsWith('/mcp-echo-long') ? 'x'.repeat(159) : ''}broken, and you sent x-api-key=${req.headers['x-api-key'] ?? ''}`);

@@ -137,6 +137,16 @@ const LOCAL_NET = /^(localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\]|.*\.local|
 
 // A plain sentence for why a server did not connect. The server's own words are shown
 // beside it by the caller. kind: 'http' | 'network' | 'timeout' | 'notjson' | 'stream' | 'rpc'.
+// The same masking through every string of a tool's result, whatever its shape.
+export const redactAll = (value, secrets) =>
+  typeof value === 'string'
+    ? redact(value, secrets)
+    : Array.isArray(value)
+      ? value.map((v) => redactAll(v, secrets))
+      : value && typeof value === 'object'
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactAll(v, secrets)]))
+        : value;
+
 export function explain({ status = 0, kind = '', url = '', extensionId = '' } = {}) {
   let where = null;
   try {
@@ -153,6 +163,7 @@ export function explain({ status = 0, kind = '', url = '', extensionId = '' } = 
   if (status === 404 || status === 405) return 'Nothing at this address answers as a tool server. Check the path: it often ends in /mcp.';
   if (status >= 500) return `The server had a problem of its own (${status}). Try again, or check the server.`;
   if (kind === 'notjson') return 'This address returned a web page, not a tool server. Check the path: it often ends in /mcp.';
+  if (kind === 'shape') return 'This address answered, but not as a tool server does. Check the path: it often ends in /mcp.';
   return 'Could not connect.';
 }
 

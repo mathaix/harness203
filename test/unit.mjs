@@ -1140,6 +1140,19 @@ test('the client sends extra headers under its own, and keeps them out of its er
     const cut = await new ToolServer({ url: `${fake.origin}/mcp-echo-long`, headers: { 'X-API-Key': 'sekret-999-and-a-long-tail' } }).connect();
     assert.ok(!cut.error.includes('sekret') && cut.error.endsWith('x-api-key=•••'), cut.error);
 
+    // A tool that fails and repeats the key: masked in its text and in its structured result, before anyone reads it.
+    const tooled = await new ToolServer({ url: `${fake.origin}/mcp-toolecho`, token: 'tok-abcdef', headers: { 'X-API-Key': 'sekret-tool-77' } }).connect();
+    assert.equal(tooled.status, 'ready', tooled.error);
+    const failed = await tooled.call('echo', { text: 'x' });
+    assert.equal(failed.isError, true);
+    assert.ok(!JSON.stringify(failed).includes('sekret'), JSON.stringify(failed));
+    assert.deepEqual([failed.content[0].text, failed.structuredContent.sent.key], ['denied for key •••', '•••']);
+
+    // An address that answers every request with empty JSON is not a tool server, and is not called connected.
+    const empty = await new ToolServer({ url: `${fake.origin}/mcp-empty` }).connect();
+    assert.deepEqual([empty.status, empty.problem, empty.tools.length], ['error', { status: 200, kind: 'shape' }, 0]);
+    assert.match(explain({ ...empty.problem, url: `${fake.origin}/mcp-empty` }), /^This address answered, but not as a tool server does\./);
+
     const page = await new ToolServer({ url: `${fake.origin}/mcp-page` }).connect();
     assert.deepEqual(page.problem, { status: 200, kind: 'notjson' });
     const refused = await new ToolServer({ url: `${fake.origin}/mcp-403` }).connect();

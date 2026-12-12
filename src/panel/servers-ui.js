@@ -119,6 +119,14 @@ export function wireServers() {
     error.textContent = '';
   };
 
+  // A Test result is about what was in the form when Test was pressed. Change anything and it goes, and one
+  // still on its way is dropped.
+  sf.addEventListener('input', () => {
+    formTurn++;
+    result.className = 'test';
+    result.replaceChildren();
+  });
+
   // Fill the form from one server of a pasted setup, and say which fields still need the user.
   const fill = (server, said) => {
     if (server.name) sf.elements.name.value = server.name;

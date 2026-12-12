@@ -3218,6 +3218,18 @@ try {
       await srv.locator('#server-test').innerText(),
     );
 
+    // The result was about the address that was tested. Change the address and it goes.
+    const urlWas = await form('url').inputValue();
+    await form('url').fill(`${urlWas}-other`);
+    const wentStale = (await srv.locator('#server-test').innerText()) === '';
+    await form('url').fill(urlWas);
+    // An address that answers with JSON but is no tool server is not called connected.
+    await form('url').fill(`${fake.origin}/mcp-empty`);
+    await srv.click('#server-try');
+    const emptySaid = await until(async () => (await srv.locator('#server-test .why-say').innerText()).startsWith('This address answered, but not as a tool server does.'));
+    await form('url').fill(urlWas);
+    check('a Test result goes when the address changes, and an address that only answers with JSON is not called connected', wentStale && !!emptySaid, JSON.stringify({ wentStale, emptySaid }));
+
     await form('headers').fill('');
     await srv.click('#server-try');
     check('Test without the key says the server refused the token or key', !!(await until(async () => (await srv.locator('#server-test .why-say').innerText()).startsWith('The server refused the access token or key.'))), await srv.locator('#server-test').innerText());

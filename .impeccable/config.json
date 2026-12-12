@@ -1,3 +1,36 @@
 {
-  "buildPath": "code"
+  "buildPath": "code",
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "static/panel.html"
+        ],
+        "createdAt": "2026-12-12T18:19:24.708Z",
+        "reason": "Reviewer: the established light theme from 9066258 pairs warm background and raised surfaces with white panels, coordinated borders and dark ink."
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "static/panel.html"
+        ],
+        "createdAt": "2026-12-12T18:19:24.718Z",
+        "reason": "Reviewer: routines-ui.js shows #recbar only during active routine recording, with a visible recording label."
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "static/panel.html"
+        ],
+        "createdAt": "2026-12-12T18:19:24.729Z",
+        "reason": "Reviewer: run-sheen highlights the current live trace segment only. No content scrolls and reduced motion disables it."
+      }
+    ]
+  }
 }

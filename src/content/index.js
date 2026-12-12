@@ -189,9 +189,9 @@ const HANDLERS = {
     return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
   },
   // What an element is, in plain words, for an approval question.
-  describe: ({ target, typing, press_enter }) => {
+  describe: ({ target, typing, press_enter, activates }) => {
     try {
-      const options = { typing, press_enter };
+      const options = { typing, press_enter, activates };
       const el = approvalElement(target);
       return { text: human(el), risk: riskOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
     } catch {

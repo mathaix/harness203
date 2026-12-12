@@ -47,7 +47,8 @@ export function startFakeServer() {
       if (step > 0) return { text: `Done: rz. ${flat(msgs.filter((m) => m.role === 'tool').at(-1) ?? {})}` };
       if (what === 'click') return call('click', { target });
       if (what === 'type') return call('type', { target, text: 'hello there' });
-      if (what === 'key') return call('press_key', { key: 'ArrowDown' });
+      // "rz-key" presses ArrowDown; "rz-key Enter" presses the key it names. Neither names a target.
+      if (what === 'key') return call('press_key', { key: target || 'ArrowDown' });
       if (what === 'insert') return call('insert_html', { target, position: 'inside_end', html: '<p id="rz-new">Added</p>' });
     }
 
@@ -698,6 +699,7 @@ export function startFakeServer() {
         #snapbox div { height: 200px; scroll-snap-align: start; }
       </style></head><body>
         <div id="chat">${Array.from({ length: 20 }, (_, i) => `<p id="m${i}">Message ${i}</p>`).join('')}</div>
+        <div id="fakerev" style="display:block;flex-direction:column-reverse;height:200px;overflow:auto"><div style="height:1200px">not reversed</div></div>
         <div id="snapbox">${Array.from({ length: 8 }, (_, i) => `<div id="s${i}">Section ${i}</div>`).join('')}</div>
       </body></html>`);
     }
@@ -713,6 +715,7 @@ export function startFakeServer() {
           <p>MAIN-TEXT These biscuits keep for a week in a tin and take twenty minutes to make from start to finish, with nothing more than oats, butter, sugar and a little syrup, and they travel well.</p>
           <section aria-label="Cookie recipes"><h2>More to bake</h2><p>COOKIE-RECIPES-TEXT ginger snaps and shortbread.</p></section>
           <div class="sidebar"><p>MANUAL-SIDEBAR-TEXT chapter list of this manual.</p></div>
+          <p>INLINE-BEFORE you are in <span class="breadcrumb">INLINE-CRUMB</span> right now, INLINE-AFTER.</p>
           <form><label><input type="checkbox" aria-label="Consent to the newsletter"> CONSENT-CHECKBOX-TEXT send me the newsletter</label></form>
           <div class="share-buttons"><a href="#">SHARE-BAR-TEXT</a></div>
           <ul id="pics">
@@ -721,6 +724,7 @@ export function startFakeServer() {
             <li class="pic"><img id="p-nosrc" data-original="https://cdn.example/original.jpg" alt="nosrc"></li>
             <li class="pic"><img id="p-set" data-srcset="/small.jpg 320w, /large.jpg 1280w" alt="set"></li>
             <li class="pic"><img id="p-script" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="javascript:alert(1)" alt="script"></li>
+            <li class="pic"><img id="p-tabbed" src="java&#9;script:alert(2)" data-src="&#1;javascript:alert(3)" alt="tabbed"></li>
           </ul>
         </div>
       </body></html>`);

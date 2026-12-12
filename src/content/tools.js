@@ -30,13 +30,15 @@ function scrollerOf(el) {
 
 // Where a picture comes from. One that loads late keeps nothing, or a tiny placeholder, in src until
 // it scrolls into view, and its real address waits in a data attribute or a list of sizes (the last
-// entry is the largest by convention). An address that would run script is never returned.
+// entry is usually the largest). Only an address a picture can be fetched from is returned, judged after
+// the browser's own reading of it: "java<tab>script:" is javascript: once read, so the raw text proves nothing.
 function pictureAddress(img) {
   const full = (raw) => {
     const s = String(raw ?? '').trim();
-    if (!s || /^(data|javascript):/i.test(s)) return '';
+    if (!s) return '';
     try {
-      return new URL(s, img.baseURI).href;
+      const u = new URL(s, img.baseURI);
+      return ['http:', 'https:', 'blob:', 'file:'].includes(u.protocol) ? u.href : '';
     } catch {
       return '';
     }
@@ -455,7 +457,9 @@ const TOOLS = {
     box.scrollTo({ top: dir === 'top' ? -1e9 : dir === 'bottom' ? 1e9 : box.scrollTop + (dir === 'up' ? -step : step), behavior: 'instant' });
     const end = Math.max(0, box.scrollHeight - box.clientHeight);
     // ponytail: a reversed pane is known by a negative position or column-reverse; other ways to reverse one (rtl writing modes) would read as an ordinary box.
-    const reversed = box.scrollTop < 0 || getComputedStyle(box).flexDirection === 'column-reverse';
+    // column-reverse counts only on a flex box: the style is reported on any box, but does nothing on others.
+    const boxStyle = getComputedStyle(box);
+    const reversed = box.scrollTop < 0 || (/flex/.test(boxStyle.display) && boxStyle.flexDirection === 'column-reverse');
     const landed = reversed ? end + box.scrollTop : box.scrollTop;
     say(box === pageScroller() ? 'Scrolled the page' : `Scrolled ${human(box)}`);
     const where = landed >= end - 2 ? 'at the bottom' : landed <= 0 ? 'at the top' : `${Math.round((landed / (end || 1)) * 100)}% of the way down`;

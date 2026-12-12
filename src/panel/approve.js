@@ -40,7 +40,7 @@ const QUESTION = {
     const tabWhere = tabTitle ? ` in your ${tameTabTitle(tabTitle, 40)} tab (${hostOf(tabSite)})` : '';
     if (tool === 'click') return `${why}Allow a click on ${what}${where}${tabWhere}?`;
     if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}${where}${tabWhere}?`;
-    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target ? ` in ${what}` : ''}${where}${tabWhere}?`;
+    if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target || seen?.risk ? ` in ${what}` : ''}${where}${tabWhere}?`;
     return `Allow this on the page: ${tool}${where}${tabWhere}?`;
   },
 };
@@ -50,7 +50,7 @@ async function look({ tool, params }, frameId, tabId, expectOrigin) {
   const keys = tool === 'press_key';
   try {
     return await page(
-      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter, ...(expectOrigin ? { expectOrigin } : {}) },
+      { type: 'describe', target: params?.target, typing: tool === 'type' || keys, press_enter: keys ? params?.key === 'Enter' : !!params?.press_enter, activates: keys && ['Enter', 'Space'].includes(params?.key), ...(expectOrigin ? { expectOrigin } : {}) },
       { frameId, tabId },
     );
   } catch {

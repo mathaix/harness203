@@ -145,6 +145,9 @@ export function mark(els) {
   let raf = 0;
   const sync = () => {
     raf = 0;
+    // The outline was taken away (we stopped fighting a page for our host, or the page removed it): stop looking,
+    // before ui() below would put the host back or make a new one for nothing.
+    if (!marks.some((m) => m.node.isConnected)) return stop();
     const host = ui().host; // puts our host back on <html> if the page moved it since the outline was drawn
     // A transform on <html> carries our host as well, so place each outline in the host's own coordinates.
     const o = host.getBoundingClientRect();
@@ -166,19 +169,21 @@ export function mark(els) {
   const schedule = () => {
     if (!raf) raf = requestAnimationFrame(sync);
   };
-  sync();
-  addEventListener('scroll', schedule, { capture: true, passive: true });
-  addEventListener('resize', schedule, { passive: true });
-  // A page can move the target, or undo what hid the outline, with no scroll or resize to tell us. An outline
-  // shows only while the user is being asked, so looking again a few times a second for that long is cheap.
-  const again = setInterval(schedule, 250);
-  return () => {
+  let again = 0;
+  const stop = () => {
     clearInterval(again);
     if (raf) cancelAnimationFrame(raf);
     removeEventListener('scroll', schedule, true);
     removeEventListener('resize', schedule);
     for (const { node } of marks) node.remove();
   };
+  sync();
+  addEventListener('scroll', schedule, { capture: true, passive: true });
+  addEventListener('resize', schedule, { passive: true });
+  // A page can move the target, or undo what hid the outline, with no scroll or resize to tell us. An outline
+  // shows only while the user is being asked, so looking again a few times a second for that long is cheap.
+  again = setInterval(schedule, 250);
+  return stop;
 }
 
 // `skills` are the switched-on agent skills, handed over by the panel: [{ name, title, servers }].

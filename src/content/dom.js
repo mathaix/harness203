@@ -609,12 +609,17 @@ const PRIVATE = /card|cc-|cvv|cvc|iban|ssn|passport|security.?code/i;
 const fillable = (f) => (isInput(f) ? !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'].includes(f.type) : isTextArea(f) || isSelect(f)) && shown(f);
 const bigForm = (form) => !!form && ([...form.elements].filter(fillable).length >= 2 || !!queryDeep(form, 'input[type="password"]'));
 
+// Somewhere text goes. An <input> that is really a button (submit, image, button, reset) is not.
+const typeable = (el) => el.isContentEditable || (isField(el) && !(isInput(el) && ['submit', 'image', 'button', 'reset'].includes(el.type)));
 // `activates`: the key being pressed is Enter or Space. On a button or link that is as good as a
 // click, so it is judged like one; in a field it is still typing.
 export function riskOf(el, { typing, press_enter, activates } = {}) {
-  if (typing && !(activates && !isField(el) && !el.isContentEditable)) {
+  if (typing && !(activates && !typeable(el))) {
     if (el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
-    return press_enter && bigForm(el.form) ? 'send' : '';
+    if (!press_enter) return '';
+    // Enter in a field sends its form, which is a press of the form's own button: judge it by that button's words.
+    const send = el.form && queryDeep(el.form, 'button:not([type="button"]):not([type="reset"]), input[type="submit"], input[type="image"]');
+    return (send && send !== el && riskOf(send)) || (bigForm(el.form) ? 'send' : '');
   }
   const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
   const text = norm(deepText(top));

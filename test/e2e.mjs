@@ -2606,6 +2606,30 @@ try {
       (await rzGet(() => window.__kp)) === 2,
     JSON.stringify({ kpArrow, kpEnter, kpOff }),
   );
+  // Enter on an <input> that is a button, and Enter in a field of its small form, both send the form: each is judged by
+  // the button's words and asked about with asking switched off. Space in the field is only typing.
+  await rzGet(() => {
+    const f = Object.assign(document.createElement('form'), { id: 'kp-form' });
+    f.append(Object.assign(document.createElement('input'), { id: 'kp-qty', name: 'qty', value: '1' }), Object.assign(document.createElement('input'), { id: 'kp-sub', type: 'submit', value: 'Buy now' }));
+    window.__kpSent = 0;
+    f.addEventListener('submit', (e) => (e.preventDefault(), window.__kpSent++));
+    document.body.append(f);
+  });
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: { ...s, autoApprove: true } }), kpSettings);
+  await rzGet(() => document.getElementById('kp-sub').focus());
+  const kpSub = await rz.ask('rz-key Enter');
+  await rzGet(() => document.getElementById('kp-qty').focus());
+  const kpField = await rz.ask('rz-key Enter');
+  await rzGet(() => document.getElementById('kp-qty').focus());
+  const kpSpace = await rz.ask('rz-key Space');
+  await sw.evaluate((s) => chrome.storage.local.set({ settings: s }), kpSettings);
+  const kpSent = await rzGet(() => window.__kpSent);
+  await rzGet(() => document.getElementById('kp-form').remove());
+  check(
+    'Enter on a submit input that says Buy now, and Enter in a field of its form, each ask with the spending warning while asking is switched off',
+    kpSub.asked && kpSub.cardText.includes('This looks like it spends money.') && kpField.asked && kpField.cardText.includes('This looks like it spends money.') && !kpSpace.asked && kpSent === 2,
+    JSON.stringify({ kpSub, kpField, kpSpace, kpSent }),
+  );
   const again = await rz.ask('rz-click #again', 1000);
   const againClicks = await rzGet(() => ({ ...window.__clicks }));
   // Counted only for a button still on the page; a click on one the page threw away is counted apart.
@@ -3202,6 +3226,9 @@ try {
   await within(fgGet(() => window.tug()), 1000, 'tug did not return');
   await sleep(2500);
   const tugMoves = await within(fgGet(() => window.__moves), 1000, 'page did not answer in 1s');
+  // Once we have stopped, we stay stopped: nothing of ours puts the host back again while the outline is gone.
+  await sleep(1200);
+  const tugLater = await within(fgGet(() => window.__moves), 1000, 'page did not answer in 1s');
   const tugPoint = await within(fgMsg({ type: 'pointInfo', x: 50, y: 50 }).then((r) => r.ok), 1000, 'content script did not answer in 1s');
   const tugTarget = await within(fgGet(() => JSON.parse(JSON.stringify(document.getElementById('harmless').getBoundingClientRect()))), 1000, null);
   const tugMark = await within(inOwn(fg.page, (roots, one) => JSON.parse(JSON.stringify(one('.mark')?.getBoundingClientRect() ?? null))), 1000, 'no answer');
@@ -3211,8 +3238,8 @@ try {
   const tugOk = tugMark === null || (!!tugTarget && typeof tugMark === 'object' && Math.abs(tugMark.top + 3 - tugTarget.top) <= 2 && Math.abs(tugMark.left + 3 - tugTarget.left) <= 2);
   check(
     'a page that keeps moving our host away does not lock up the page or us: the outline is on its target or gone, and the question can still be answered',
-    typeof tugMoves === 'number' && tugMoves < 50 && tugPoint === true && tugOk && tugAsk.asked && !tugAsk.failed,
-    JSON.stringify({ tugMoves, tugPoint, tugMark, tugTarget, tugAsk }),
+    typeof tugMoves === 'number' && tugMoves < 50 && tugLater === tugMoves && tugPoint === true && tugOk && tugAsk.asked && !tugAsk.failed,
+    JSON.stringify({ tugMoves, tugLater, tugPoint, tugMark, tugTarget, tugAsk }),
   );
   // The shared text walk must agree with the single-element read on the forged-tag page too.
   const fgMapCheck = await checkDeepTextMap(fg.page);

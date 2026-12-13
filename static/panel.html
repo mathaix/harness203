@@ -30,6 +30,16 @@
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" /><path d="M9 12l2.2 2.2L15 10" /></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4" /><path d="M11 12.5L20 3.5M16 7.5l3 3" /></symbol>
       <symbol id="i-read" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></symbol>
+      <symbol id="i-app-tavily" viewBox="0 0 32 32"><path fill="#fb4f4d" d="M3 6h14l-7 12z"/><path fill="#ffb700" d="M17 6h12l-6 11z"/><path fill="#3678ed" d="M10 18l7-12 6 11-7 11z"/></symbol>
+      <symbol id="i-app-exa" viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="7" fill="#254fff"/><path fill="white" d="M8 8h16v4H12v2h10v4H12v2h12v4H8z"/></symbol>
+      <symbol id="i-app-firecrawl" viewBox="0 0 32 32"><path fill="#f55c12" d="M15 1c4 9-6 10-4 16-3-1-3-5-3-5-9 15 7 21 15 16 9-5 4-15 0-19 1 4-1 5-1 5C23 8 19 4 15 1z"/><path fill="#ffbf44" d="M17 15c2 5-6 6-5 11 1 5 9 4 9-1 0-4-3-5-4-10z"/></symbol>
+      <symbol id="i-app-apollo" viewBox="0 0 32 32"><circle fill="#ffdc32" cx="16" cy="16" r="15"/><g stroke="#191913" stroke-width="2.3"><path d="M16 5v22M5 16h22M8 8l16 16M24 8L8 24M12 6l8 20M6 20l20-8M6 12l20 8M20 6l-8 20"/></g></symbol>
+      <symbol id="i-app-clay" viewBox="0 0 32 32"><path fill="#8493fa" d="M3 16a13 13 0 0 1 22-9L16 16z"/><path fill="#fb914a" d="M3 16h13v13A13 13 0 0 1 3 16z"/><path fill="#5cba8e" d="M16 16l10 8a13 13 0 0 1-10 5z"/><circle cx="23" cy="15" r="5" fill="#ffca42"/></symbol>
+      <symbol id="i-app-instantly" viewBox="0 0 32 32"><rect fill="#175dff" x="1" y="1" width="30" height="30" rx="8"/><path fill="white" d="M5 14L27 6l-8 21-4-9 8-8-10 6z"/></symbol>
+      <symbol id="i-app-notion" viewBox="0 0 32 32"><path fill="white" stroke="#171717" stroke-width="2" d="M3 4l19-2 7 5v21L9 30l-6-6zM3 4l6 5 20-2M9 9v21"/><path fill="#171717" d="M11 12l5-1 7 10v-9h-2v-2h6v2h-2v14h-3l-7-10v9h2v2h-6v-2h2V14h-2z"/></symbol>
+      <symbol id="i-app-google-sheets" viewBox="0 0 32 32"><path fill="#108555" d="M5 2h14l8 8v20H5z"/><path fill="#80d9a9" d="M19 2v8h8z"/><path stroke="white" stroke-width="1.6" d="M10 14h12v10H10zM10 19h12M16 14v10"/></symbol>
+      <symbol id="i-app-google-docs" viewBox="0 0 32 32"><path fill="#3479ef" d="M5 2h14l8 8v20H5z"/><path fill="#9bc3ff" d="M19 2v8h8z"/><path stroke="white" stroke-width="1.8" d="M10 15h12M10 19h12M10 23h7"/></symbol>
+      <symbol id="i-app-supabase" viewBox="0 0 32 32"><path fill="#20996d" d="M15 11h14L14 31z"/><path fill="#32d596" d="M17 1v20H2z"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></symbol>
       <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 4l13 6.5-5.5 2-2 5.5z" /></symbol>
       <symbol id="i-type" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6" /></symbol>
@@ -146,8 +156,8 @@
         <p>Harness203 needs a model to think with. You connect one once, from a <b>provider</b>: the company or app that runs it.</p>
         <ol>
           <li>Open <b>Settings</b> and click <b>Add a provider</b>.</li>
-          <li>Choose a provider and paste its <b>key</b>. The list of models appears by itself.</li>
-          <li>Click <b>Save</b>, then go back to the chat.</li>
+          <li>Choose <b>OpenRouter</b> and select <b>Connect with OpenRouter</b> to start with Auto. You can also paste a key or choose another provider.</li>
+          <li>For manual setup, click <b>Save</b>. Choose <b>Start chatting</b>.</li>
           <li>Open any web page and click a suggestion, or type a question and press <b>Enter</b>.</li>
         </ol>
         <table class="doc-table">
@@ -307,19 +317,28 @@
     </section>
 
     <section id="tools-view" hidden>
-      <div class="viewhead"><h2>Tools<span class="count" id="servers-count"></span></h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
-      <p class="hint">A tool server gives the model extra abilities beside the page tools, such as searching your notes or looking something up in another service. Any server that speaks MCP (Model Context Protocol) over HTTP works.</p>
-      <div id="servers-list"></div>
-      <div id="servers-suggested"></div>
-      <button id="add-server" type="button" class="add"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add a tool server</button>
+      <div class="viewhead"><h2>Integrations<span class="count" id="servers-count"></span></h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Chat</button></div>
+      <div id="integration-library">
+        <div class="app-search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+          <input id="find-app" type="search" aria-label="Search integrations" placeholder="Search apps or tasks" />
+          <button id="add-server" type="button" class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Custom MCP</button>
+        </div>
+        <div id="servers-list"></div>
+        <div id="servers-suggested"></div>
+        <button type="button" id="app-webhooks" class="add">Manage webhook destinations</button>
+      </div>
       <form id="server-form" hidden autocomplete="off">
+        <div id="app-heading"></div>
+        <button id="app-signin" type="button" class="primary" hidden></button>
         <label>Paste the server's setup (optional)<textarea name="setup" rows="3" spellcheck="false" aria-describedby="server-setup-hint"></textarea></label>
         <span id="server-setup-hint" class="field-hint">The block of text a tool's instructions give you, starting with {</span>
         <div id="server-picks" class="picks"></div>
         <div id="server-notes" class="test" role="status"></div>
         <label>Name<input name="name" placeholder="What to call it" /></label>
         <label>Address<input name="url" placeholder="https://…/mcp" spellcheck="false" required /></label>
-        <label>Access token<input name="token" type="password" placeholder="Only if the server needs one" spellcheck="false" /></label>
+        <label hidden>Project reference<input name="project" pattern="[a-z0-9]+" spellcheck="false" /></label>
+        <label><span id="app-token-label">Access token</span><input name="token" type="password" placeholder="Only if the server needs one" spellcheck="false" /></label>
         <label>Extra headers (optional)<textarea name="headers" rows="2" placeholder="X-API-Key: your key" spellcheck="false"></textarea></label>
         <div class="actions">
           <button type="submit" class="primary">Connect</button>
@@ -335,7 +354,7 @@
       <div class="viewhead"><h2>Settings</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
 
       <h3>Providers</h3>
-      <p class="hint">A provider is the company or app that runs your models. Add one with your key and its models are listed for you. Switch between them at the bottom of the message box.</p>
+      <p class="hint">Choose who runs your model. Switch models anytime from the chat box.</p>
       <div id="providers-list"></div>
       <div id="provider-ready" class="notice ok" role="status" hidden>
         <span id="provider-ready-text">Model ready.</span>
@@ -343,24 +362,34 @@
       </div>
       <button id="add-provider" type="button" class="add"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add a provider</button>
       <form id="provider-form" hidden autocomplete="off">
-        <label id="preset-row">Provider<select name="preset"></select></label>
+        <fieldset id="preset-row">
+          <legend class="sr-only">Choose a model provider</legend>
+          <div id="provider-options"></div>
+        </fieldset>
+        <div id="provider-edit-title" hidden></div>
+        <div id="router-connect" hidden>
+          <p id="router-intro">Start with Auto and let OpenRouter pick a model for each request.</p>
+          <button id="router-login" type="button" class="primary">Connect with OpenRouter</button>
+          <p id="router-info">Chrome saves your key locally. Model requests use your OpenRouter credits.</p>
+          <div id="router-status" role="status"></div>
+          <button type="button" id="router-manual" class="link" aria-expanded="false" aria-controls="key-row">Use an API key instead</button>
+        </div>
         <label id="key-row">API key<span class="input-row"><input name="apiKey" type="password" spellcheck="false" /><button id="key-toggle" type="button" class="ghost" aria-label="Show API key" aria-pressed="false">Show</button></span></label>
         <div class="field">
-          <span>Models</span>
-          <div id="models-status" class="test" aria-live="polite"></div>
-          <div id="provider-models" class="chips"></div>
-          <div class="addrow">
-            <input name="modelInput" placeholder="Type a model name" aria-label="Model name" spellcheck="false" />
-            <button type="button" id="model-add" class="ghost" hidden title="Use this name even though the provider did not list it">Add</button>
+          <div class="model-heading">
+            <span id="models-label">Starting model</span>
             <button type="button" id="models-find" class="ghost" title="Ask the provider again which models it offers">Refresh</button>
           </div>
-          <div id="found-models" class="found"></div>
+          <div id="models-status" class="test" role="status"></div>
+          <input id="model-filter" type="search" placeholder="Filter models" aria-label="Filter models" spellcheck="false" hidden />
+          <div id="provider-models" role="radiogroup" aria-labelledby="models-label"></div>
+          <div id="model-empty" hidden>No matching models. Clear the filter to see all.</div>
         </div>
         <details id="provider-advanced">
           <summary>Advanced</summary>
-          <label>Name<input name="name" placeholder="What to call this provider" /></label>
+          <label>Address<input name="baseUrl" placeholder="http://localhost:1234/v1" spellcheck="false" /></label>
           <label>Connection<select name="api"></select></label>
-          <label>Address<input name="baseUrl" placeholder="https://…/v1" spellcheck="false" /></label>
+          <label>Name<input name="name" placeholder="What to call this provider" /></label>
         </details>
         <div class="actions">
           <button type="submit" class="primary">Save</button>

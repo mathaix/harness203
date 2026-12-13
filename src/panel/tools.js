@@ -4,7 +4,7 @@ import { executeAction } from './executor.js';
 import { state } from './state.js';
 import { quoted } from '../lib.js';
 import { tameTabText } from './tame.js';
-import { isAttachedTabTool, parallelSearch } from './grants.js';
+import { isAttachedTabTool, parallelSearch, serverApproval } from './grants.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
 
@@ -447,8 +447,8 @@ export function serverTools(server, { approve }) {
       const run = state.creatorRun;
       if (run && run.client !== server) throw new Error('Use the connected Tavily server for this skill.');
       // What a server says about its own tool is a hint, so it can only add a question, never remove one.
-      const risky = t.annotations?.destructiveHint === true;
-      if (server.config.ask !== false || risky) await approve({ kind: 'server', tool: `${server.config.name}: ${t.name}`, params, serverId: server.config.id, serverName: server.config.name, risky });
+      const { risky, ask } = serverApproval(server.config, t);
+      if (ask) await approve({ kind: 'server', tool: `${server.config.name}: ${t.name}`, params, serverId: server.config.id, serverName: server.config.name, risky });
       signal?.throwIfAborted();
       let skipped = 0;
       if (run && t.name === 'tavily_extract') {

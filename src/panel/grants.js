@@ -62,6 +62,15 @@ export async function allowSkill(name, scope) {
   if (scope === 'always') await saveSettings({ trustedSkills: [...new Set([...(state.settings.trustedSkills ?? []), name])], skillPrints: { ...(state.settings.skillPrints ?? {}), [name]: print } });
 }
 
+// A server cannot bypass the existing high-risk card by omitting its hint.
+// Account actions such as starting a campaign can send mail to a whole list.
+export function serverApproval(config, tool) {
+  const words = tool.name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+  const risky = tool.annotations?.destructiveHint === true ||
+    /(?:^|[^a-z])(send|delete|purchase|buy|charge|publish|email_send|launch_campaign|start_campaign|activate_campaign|resume_campaign|campaign_start|campaign_activate|campaign_launch|campaign_resume)(?:[^a-z]|$)/.test(words);
+  return { risky, ask: config.ask !== false || risky };
+}
+
 // For this turn (an approved skill names the server) or this chat (the user said so). A tool
 // the server itself marks as destructive is never covered: it asks every time.
 const serverAllowed = (r) => !r.risky && (state.skillServers.has(r.serverId) || state.chatServers.has(r.serverId));

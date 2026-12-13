@@ -60,6 +60,9 @@ src/panel/                 the side panel:
   creator-search.js, creator-cards.js  Tavily request limits and creator previews
   memory.js, traces.js, history.js, history-ui.js, settings.js
   mcp.js                     client for remote tool servers
+  integrations.js, mcp-auth.js  bundled endpoints and Chrome OAuth
+  notion.js                  direct Notion API connection for Chrome
+  sheets.js                  compare and append a table to Google Sheets
   destinations.js            sending extracted tables
 tools/<name>/              one folder per tool: tool.json, page.js, panel.js (see tools/README.md)
 src/generated/             the tool wiring build.mjs writes from ./tools; not in git
@@ -195,8 +198,16 @@ takes several patterns for the same reason.
 
 ## Providers
 
-- **Something else** covers any OpenAI-compatible endpoint, such as LM Studio.
-  Its address goes under **Advanced**.
+Run `node test/openrouter.mjs` after building to exercise first-run setup in
+an isolated Chrome profile. It simulates the sign-in callback and intercepts
+OpenRouter requests to check PKCE, cancellation, reconnecting and the Auto
+fallback. It also sends a chat message to a simulated endpoint with the new key. Set `HARNESS203_SHOTS` to an existing directory for screenshots.
+Before release, verify the callback with a real OpenRouter account and the
+published extension ID. Revoke the test key in OpenRouter afterwards.
+
+- **Custom endpoint** defaults to OpenAI-compatible chat completions. Enter
+  the API base address under **Endpoint settings**. The picker uses the
+  provider's model list, so a new custom endpoint needs model discovery.
 - **Ollama** refuses requests from browser extensions by default. Quit it and
   start it with `OLLAMA_ORIGINS="chrome-extension://*"` set.
 - Small models struggle with tools. Start with a capable model so that a
@@ -442,8 +453,51 @@ read one before sharing it.
 ## Tool servers
 
 The Tools view takes remote tool servers that speak MCP over HTTP. Their tools
-join the page tools in the same conversation. Each call to a server is shown
-for approval unless "ask first" is switched off for it.
+join the page tools in the same conversation. See the [connection and approval
+rules](ARCHITECTURE.md#tool-servers). Run `node test/integrations.mjs` after
+building for the offline Chromium check. It intercepts HTTPS requests and
+simulates the Chrome sign-in callback and Google token cache. Set `HARNESS203_SHOTS` to an existing
+directory to capture the library, setup, error and export screens.
+
+Run `node test/creator-demo.mjs` for the offline research workflow. It runs
+Find creators twice, previews and appends two profiles to a simulated sheet
+and checks that the second comparison skips both. CI runs these checks and
+the OpenRouter test after the main browser suite.
+
+Before releasing a sign-in option, check a real account with the target
+extension ID. The Chrome callback changes with the extension ID. Providers using
+dynamic registration must accept that callback for a public client. Verify
+that the provider offers the expected tools, that cancelling leaves no saved
+connection, and that refresh and disconnect work. Do not log credentials.
+
+### Google sign-in
+
+Google uses a pre-registered Chrome Extension OAuth client. For a local
+build, first load the extension and copy its ID from `chrome://extensions`.
+Use the store ID for a published build.
+
+1. Enable the [Docs MCP service](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server)
+   and [Sheets MCP service](https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server)
+   in the Google Cloud project that owns the client.
+2. In [Google Auth Platform](https://console.cloud.google.com/auth/clients),
+   configure consent and [create a Chrome Extension client](https://developers.google.com/workspace/guides/create-credentials#chrome-extension)
+   for that ID. Select **Use this client for an AI-powered agent** during
+   creation. Google requires this for delegated MCP access and the choice is
+   permanent. Check that your Workspace administrator allows the connection.
+3. Build with the public client ID and reload the extension. Keep client
+   secrets and access tokens out of the build.
+
+```sh
+HARNESS203_GOOGLE_CLIENT_ID='YOUR_PUBLIC_CLIENT_ID' npm run build
+```
+
+Supply the same variable for subsequent builds and packaging.
+Without it the panel offers setup instructions and temporary token entry.
+The manifest leaves the default scope list empty. The panel uses
+[Chrome Identity](https://developer.chrome.com/docs/extensions/reference/api/identity)
+to request only `https://www.googleapis.com/auth/documents` for Docs or
+`https://www.googleapis.com/auth/spreadsheets` for Sheets at connection time.
+Verify consent, tool discovery and disconnect separately for each service.
 
 ## Privacy details
 

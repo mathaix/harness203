@@ -18,7 +18,10 @@ try {
     settings: { termsAccepted: '2026-12-12' },
     agentSkillsOff: ['find-local-creators'],
     profiles: [{ id: 'fake', name: 'Fake', api: 'openai-completions', baseUrl, modelId: 'fake-model', apiKey: 'placeholder' }],
-    activeProfileId: 'fake', servers: [{ id: 'search', name: 'Web Search', url: 'https://mcp.tavily.com/mcp', ask: true }],
+    activeProfileId: 'fake', servers: [
+      { id: 'search', name: 'Web Search', url: 'https://mcp.tavily.com/mcp', ask: true },
+      { id: 'sheets', name: 'google-sheets', url: 'https://sheetsmcp.googleapis.com/mcp/v1', ask: true },
+    ],
   }), fake.origin + '/v1');
   const panel = await ctx.newPage();
   const requests = [];
@@ -72,6 +75,29 @@ try {
       return route.fulfill({ path: resolve('static/icons/128.png'), contentType: 'image/png' });
     }
     return route.abort();
+  });
+  // Carry the saved rows across two independent searches without using a live workspace.
+  const sheetRows = [], sheetCalls = [];
+  await panel.route('https://sheetsmcp.googleapis.com/**', async (route) => {
+    const { id, method, params } = route.request().postDataJSON();
+    let result = {};
+    if (method === 'initialize') result.protocolVersion = '2025-06-18';
+    if (method === 'tools/list') result.tools = ['get_values', 'append_values'].map((name) => ({ name }));
+    if (method === 'tools/call') {
+      sheetCalls.push(params.name);
+      const { spreadsheetId, range, values } = params.arguments;
+      assert.equal(spreadsheetId, 'creator-sheet');
+      assert.equal(range, "'Shortlist'!A:ZZ");
+      if (params.name === 'get_values') {
+        assert.equal(values, undefined);
+        result = { structuredContent: { range, values: sheetRows } };
+      } else {
+        assert.equal(params.name, 'append_values');
+        sheetRows.push(...values);
+        result = { structuredContent: { content: { updates: { updatedRows: values.length } } } };
+      }
+    }
+    await route.fulfill({ json: { jsonrpc: '2.0', id, result } });
   });
   const bakeryExtracts = [];
   const attachedExtracts = [];
@@ -210,6 +236,33 @@ try {
     assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
     if (process.env.HARNESS203_SHOTS) await panel.screenshot({ animations: 'disabled', path: resolve(process.env.HARNESS203_SHOTS, 'creators-' + width + '.png') });
   }
+  const compare = async () => {
+    await view.locator('.data .send').click();
+    await view.getByRole('button', { name: 'Google Sheets' }).click();
+    await view.locator('.sheet-export input[type=url]').fill('https://docs.google.com/spreadsheets/d/creator-sheet/edit');
+    await view.locator('.sheet-export input:not([type])').fill('Shortlist');
+    await view.getByRole('button', { name: 'Read sheet & compare' }).click();
+    await view.locator('.sheet-preview table').waitFor({ timeout: 5000 });
+  };
+  await compare();
+  const previewRows = await view.locator('.sheet-preview tr').evaluateAll((rows) => rows.map((r) => [...r.cells].map((cell) => cell.textContent)));
+  assert.equal(previewRows.length, 3);
+  assert.deepEqual(sheetCalls, ['get_values']);
+  await view.getByRole('button', { name: 'Append 2 rows' }).click();
+  await view.locator('.datastatus a').waitFor({ timeout: 5000 });
+  assert.deepEqual(sheetRows, previewRows);
+  assert.ok(sheetRows[0].includes('Profile'));
+  await panel.click('#clear');
+  await panel.fill('#input', '/find-creators fixture rides in Acton, Concord and Maynard');
+  await panel.press('#input', 'Enter');
+  await view.locator('.data .send').waitFor({ timeout: 6000 });
+  await panel.locator('#clear:enabled').waitFor({ timeout: 3000 });
+  await compare();
+  assert.match(await view.locator('.sheet-preview').innerText(), /2 skipped by matching Profile links/);
+  assert.equal(await view.locator('.sheet-preview button').count(), 0);
+  assert.deepEqual(sheetCalls, ['get_values', 'append_values', 'get_values']);
+  console.log('PASS creator research, approved Sheets append and duplicate-free second run');
+
   // A mixed extract, links from reel authors, and a final answer longer than the viewport.
   await panel.click('#clear');
   await panel.setViewportSize({ width: 360, height: 800 });

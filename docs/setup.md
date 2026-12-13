@@ -64,17 +64,31 @@ close the terminal.
 Click the Harness203 icon. A panel opens at the side of the window. The first
 time, you will see a short **Terms & Privacy** summary. Click **I agree & continue**,
 and Harness203 opens **Settings** so you can add a provider (the company or app
-that runs your model).
+that runs your model). Each row shows how to connect. Click anywhere on a
+row or use the arrow keys to switch providers. The setup fields appear below
+the list. [Preview the provider picker](images/provider-setup.png).
 
-Press **Add a provider** and pick one:
+**To sign in with OpenRouter**, select **Connect with OpenRouter**. If Chrome
+opens **Sign Up** and you already have an account, click **Sign in** at the
+bottom. Approve access, then select **Start chatting** in Harness203. The extension
+saves the key in Chrome and starts with **Auto**, which picks a model for each
+request. Connecting sends no test prompt. Model requests use your OpenRouter credits.
+
+If you already use another provider, go to **Settings → Add a provider → OpenRouter**.
+If you previously pasted an OpenRouter key, choose **Edit** beside OpenRouter
+to replace it by signing in. **Remove** deletes the key from this extension.
+Use **Manage keys** to revoke it on OpenRouter, including any keys you replaced.
+
+**For manual setup**, choose a provider below. For OpenRouter, select
+**Use an API key instead**.
 
 | Provider | Cost | What you need |
 |---|---|---|
 | **Anthropic (Claude)** | Pay for what you use | A key from Anthropic |
 | **OpenAI** | Pay for what you use | A key from OpenAI |
 | **OpenRouter** | Pay for what you use | A key from OpenRouter, which offers models from many companies |
-| **Ollama (on this computer)** | Free | The Ollama app, and a fairly powerful computer |
-| **Something else** | Varies | For other services; see the [developer guide](../DEVELOPMENT.md) |
+| **Ollama** | Free for local models | The Ollama app running on this computer |
+| **Custom endpoint** | Varies | A server address and a key if required |
 
 A **key** is a long code that works like a password. It lets Harness203 use
 your account with that provider. You create one on the provider's website, in
@@ -87,22 +101,35 @@ Two things to know about keys:
   own.
 - Anyone who has your key can spend from your account, so do not share it.
 
-You do not need to know any model names. Once your key is in, Harness203 asks
-the provider for every model it offers and picks one to start with. With
-OpenRouter it starts on **Auto**, which chooses a suitable model for each
-request. Switch to any other model from the bottom of the message box; when
-the list is long, type a few letters to find one.
+Choose a model from **Starting model**. Harness203 loads the list automatically.
+You can scroll through the whole list or filter it. **Refresh** checks for new
+models. **Test** sends a short prompt that your provider may charge for.
+You can skip it. Select **Save**, then **Start chatting**. To switch models,
+click the model name under the message box.
 
 Start with one of the provider's more capable models. Smaller ones often
 struggle to change pages, and you will not be able to tell whether the model
 or Harness203 is at fault.
 
-**If you chose Ollama:** it refuses requests from browser extensions until you
-allow them. Quit Ollama and start it again with the setting
-`OLLAMA_ORIGINS="chrome-extension://*"`. Harness203 shows this hint when it
-sees the refusal.
+### Ollama and compatible servers
 
-**Optional tool servers.** You can build a skill and run it on the current
+- **Ollama** fills in `http://localhost:11434/v1` and lists installed models.
+  If Ollama refuses extension requests, restart it with
+  `OLLAMA_ORIGINS="chrome-extension://*"`. Local models need no subscription.
+- **Custom endpoint** starts with the same OpenAI-compatible connection.
+  Enter your server's base address, such as `http://localhost:1234/v1` for
+  [LM Studio](https://lmstudio.ai/docs/developer/openai-compat). The server must
+  list its models. Include `/v1` if required, leaving off `/models`.
+- **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
+  and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
+  model list can appear before you enter a key. You can also run `ollama signin`
+  and use [cloud models](https://docs.ollama.com/cloud/models) through the Ollama app.
+  Cloud inference uses account credits and sends prompts and page context to
+  Ollama even when the app runs on your computer.
+
+### Optional tool servers
+
+You can build a skill and run it on the current
 page with just a model. [Find creators](guide.md#find-creators) also needs
 Tavily. Its key goes in **Tools → Web search with Tavily → Set up → Access token**.
 

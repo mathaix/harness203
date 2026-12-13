@@ -894,8 +894,13 @@ try {
   await panel.click('#nav-tools');
   check('Tools at the top shows the tool servers', (await panel.locator('#tools-view #add-server').isVisible()) && !(await panel.locator('#skills-view').isVisible()));
   // ── a suggested tool server fills in the form and leaves the key to the user ──
-  const suggested = panel.locator('#servers-suggested .row.suggested');
-  const suggestedShown = (await suggested.count()) === 1 && (await suggested.innerText()).includes('Web search with Tavily');
+  const apps = panel.locator('#servers-suggested .row.suggested');
+  check('Tools groups ten integrations with local icons', (await apps.count()) === 10 && (await apps.locator('use[href^="#i-app-"]').count()) === 10);
+  await panel.fill('#find-app', 'outreach');
+  check('task search finds Apollo, Clay and Instantly', (await apps.locator('.title').allTextContents()).join() === 'Apollo,Clay,Instantly');
+  await panel.fill('#find-app', '');
+  const suggested = panel.locator('#servers-suggested [data-app="tavily"]');
+  const suggestedShown = (await suggested.count()) === 1 && (await suggested.innerText()).includes('Tavily');
   await suggested.locator('button').click();
   const suggestedForm = await panel.evaluate(() => {
     const f = document.querySelector('#server-form');
@@ -913,6 +918,7 @@ try {
   // ── tool server ──
   await sw.evaluate((url) => chrome.storage.local.set({ servers: [{ id: 'mock', name: 'Mock', url, token: 'tok', ask: true }] }), `${fake.origin}/mcp`);
   await panel.click('#nav-tools');
+  await panel.click('#servers-list .row.server.ready summary');
   check('tool server connects and lists its tools', !!(await until(async () => (await panel.locator('#servers-list .row.server.ready .sub').innerText()).includes('1 tool: echo'))), await panel.locator('#servers-list').innerText());
   await panel.click('#nav-tools');
   const echoing = say('echo something');
@@ -1464,17 +1470,37 @@ try {
   // ── settings: add a provider, then switch models from the chat box ──
   await panel.click('#nav-settings');
   await panel.click('#add-provider');
-  await panel.selectOption('#provider-form select[name=preset]', { label: 'OpenRouter' });
-  check('OpenRouter starts on Auto, and says the list appears once the key is pasted', (await panel.locator('#provider-models .chip.start').innerText()).includes('Auto') && (await panel.locator('#models-status').innerText()).includes('Paste your key'), await panel.locator('#provider-models').innerText());
+  check('the provider picker shows all five options with packaged icons', await panel.evaluate(async () => {
+    const options = [...document.querySelectorAll('#provider-options label')];
+    if (options.length !== 5) return false;
+    const results = await Promise.all(options.map(async (option) => {
+      const mark = option.querySelector('.provider-mark');
+      if (!mark?.getBoundingClientRect().width) return false;
+      if (option.querySelector('input').value === 'custom') return !!mark.querySelector('use[href="#i-plug"]');
+      const url = getComputedStyle(mark).maskImage.match(/^url\("([^"]+)"\)$/)?.[1];
+      if (!url?.startsWith(chrome.runtime.getURL('icons/providers/'))) return false;
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return url;
+    }));
+    return results.every(Boolean) && new Set(results).size === 5;
+  }));
+  await panel.press('#provider-options [value="anthropic"]', 'ArrowDown');
+  check('keyboard navigation selects OpenAI and updates the key field', await panel.isChecked('#provider-options [value="openai"]') && (await panel.getAttribute('#key-row input', 'placeholder')).includes('OpenAI'));
+  await panel.check('#provider-options [value="openrouter"]');
+  check('OpenRouter offers sign-in before manual setup', await panel.locator('#router-login').isVisible() && await panel.locator('#key-row').isHidden());
+  await panel.click('#router-manual');
+  check('OpenRouter starts on Auto, and says the list appears once the key is pasted', (await panel.inputValue('#provider-models :checked')) === 'openrouter/auto' && (await panel.locator('#models-status').innerText()).includes('Paste your key'), await panel.locator('#provider-models').innerText());
   await panel.click('#provider-form button[type=submit]');
   check('a provider that needs a key cannot be saved without one', (await panel.locator('#provider-test').innerText()).includes('Paste your key first'));
-  await panel.selectOption('#provider-form select[name=preset]', { label: 'Something else' });
+  await panel.check('#provider-options [value="custom"]');
   await panel.click('#provider-form button[type=submit]');
   check('a provider cannot be saved without a model', (await panel.locator('#provider-test').innerText()).includes('at least one model'));
   await panel.fill('#provider-form input[name=name]', 'Second');
   await panel.fill('#provider-form input[name=baseUrl]', `${fake.origin}/v1`);
   await panel.press('#provider-form input[name=baseUrl]', 'Tab');
-  check('the list of models loads by itself once the address is entered', !!(await until(async () => (await panel.locator('#models-status').innerText()).includes('Found 2 models') && (await panel.locator('#provider-models .chip.start').innerText()).includes('other-model') && (await panel.locator('#found-models button').allTextContents()).join() === 'third-model')), await panel.locator('#models-status').innerText());
+  check('the list of models loads by itself once the address is entered', !!(await until(async () => (await panel.locator('#models-status').innerText()).includes('Found 2 models') && (await panel.inputValue('#provider-models :checked')) === 'other-model' && (await panel.locator('#provider-models label').allTextContents()).join() === 'other-model,third-model')), await panel.locator('#models-status').innerText());
   await panel.click('#provider-try');
   check('the test button calls the model', !!(await until(async () => (await panel.locator('#provider-test').innerText()).includes('It answered: Hello from the fake model.'))), await panel.locator('#provider-test').innerText());
   await panel.click('#provider-form button[type=submit]');
@@ -1514,15 +1540,23 @@ try {
   // ── a provider with a long list: every model is kept, and found by typing ──
   await panel.click('#nav-settings');
   await panel.click('#add-provider');
-  await panel.selectOption('#provider-form select[name=preset]', { label: 'Something else' });
+  await panel.check('#provider-options [value="custom"]');
   await panel.fill('#provider-form input[name=name]', 'Big');
   await panel.fill('#provider-form input[name=baseUrl]', `${fake.origin}/big/v1`);
   await panel.press('#provider-form input[name=baseUrl]', 'Tab');
   check('a long list is fetched in full, page after page', !!(await until(async () => (await panel.locator('#models-status').innerText()).includes('Found 60 models'))), await panel.locator('#models-status').innerText());
-  check('a long list is not dumped on the form; it asks to be searched', (await panel.locator('#found-models button').count()) === 0 && (await panel.locator('#provider-form input[name=modelInput]').getAttribute('placeholder')).includes('Search 60 models'));
-  await panel.fill('#provider-form input[name=modelInput]', 'model-42');
-  await panel.press('#provider-form input[name=modelInput]', 'Enter');
-  check('typing finds a model and Enter makes it the starting one', (await panel.locator('#provider-models .chip.start').innerText()).includes('big-model-42'), await panel.locator('#provider-models').innerText());
+  check('all 60 models can be browsed without typing in a scrollable list', (await panel.locator('#provider-models label').count()) === 60 &&
+    await panel.locator('#provider-models').evaluate((list) => list.scrollHeight > list.clientHeight && list.clientHeight <= 180));
+  await panel.check('#provider-models input[value="big-model-60"]');
+  await panel.click('#models-find');
+  await panel.waitForSelector('#models-status.ok');
+  check('refresh keeps a chosen model from the last page', await panel.isChecked('#provider-models input[value="big-model-60"]'));
+  await panel.fill('#model-filter', 'unknown-model');
+  await panel.press('#model-filter', 'Enter');
+  check('an unmatched filter cannot add or save a model', await panel.isVisible('#model-empty') && await panel.isVisible('#provider-form'));
+  await panel.fill('#model-filter', 'model-42');
+  await panel.press('#model-filter', 'Enter');
+  check('Enter selects the matching model and restores the full list', (await panel.inputValue('#provider-models :checked')) === 'big-model-42' && (await panel.locator('#provider-models label').count()) === 60);
   await panel.click('#provider-form button[type=submit]');
   const big = await until(async () => {
     const s = await sw.evaluate(() => chrome.storage.local.get(['providers', 'activeModel']));
@@ -1533,7 +1567,7 @@ try {
   check('settings sums the provider up in one line', (await panel.locator('#providers-list .row.provider .sub').last().innerText()) === 'Using big-model-42 · 60 models to choose from', await panel.locator('#providers-list .row.provider .sub').last().innerText());
   await panel.click('#nav-chat');
   await panel.click('#model');
-  check('with many models the menu has a search box and keeps the one in use in view', (await panel.locator('#model-search').isVisible()) && (await panel.locator('#model-menu button.current').innerText()).trim() === 'big-model-42' && (await panel.locator('#model-menu .menuhint').innerText()).includes('20 more from Big'), await panel.locator('#model-menu').innerText().then((t) => t.slice(0, 200)));
+  check('with many models the menu has a search box and keeps the one in use in view', (await panel.locator('#model-search').isVisible()) && (await panel.locator('#model-menu button.current').innerText()).trim() === 'big-model-42' && (await panel.locator('#model-menu button[data-model^="big-model-"]').count()) === 60 && (await panel.locator('#model-menu button[data-model^="big-model-"]').first().getAttribute('data-model')) === 'big-model-42', await panel.locator('#model-menu').innerText().then((t) => t.slice(0, 200)));
   await panel.fill('#model-search', 'model-57');
   check('searching the menu narrows it to what was typed', (await panel.locator('#model-menu button[data-model]').allTextContents()).map((t) => t.trim()).join() === 'big-model-57');
   await panel.fill('#model-search', 'third');
@@ -3509,6 +3543,7 @@ try {
     await form('url').fill(`${fake.origin}/mcp-echo`);
     await form('headers').fill('X-API-Key: sekret-echo-4471');
     await srv.click('#server-try');
+    await srv.click('#server-test .why summary');
     const echoed = await until(async () => (await srv.locator('#server-test .why-detail').innerText()).includes('•••'));
     check(
       'a key the server repeats in its error never shows in the panel',

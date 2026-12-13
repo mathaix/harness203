@@ -40,6 +40,14 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture notion notes')) {
+      const page_id = 'a'.repeat(32);
+      if (step === 0) return call('notion__search_pages', { query: 'Field notes' });
+      if (step === 1) return call('notion__read_page', { page_id });
+      if (step === 2) return call('notion__append_note', { page_id, text: 'New note' });
+      return { text: 'Done with notes.' };
+    }
+
     if (user.includes('[Use skill] find-creators') && user.includes('fixture attached profile')) {
       const post = 'https://www.instagram.com/reel/Taste/';
       if (!step) return call('use_skill', { name: 'find-creators' });

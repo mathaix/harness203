@@ -4,6 +4,7 @@
 // list it reports, fetched for the user, so nobody has to type model names.
 
 import { uid } from '../lib.js';
+import { requestCode } from './pkce.js';
 
 export const PROVIDER_PRESETS = [
   {
@@ -19,13 +20,44 @@ export const PROVIDER_PRESETS = [
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', models: [] },
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', models: ['openrouter/auto'] },
   { key: 'ollama', label: 'Ollama (on this computer)', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Not needed', models: [] },
-  { key: 'custom', label: 'Something else', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
+  { key: 'custom', label: 'Custom endpoint', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
 ];
 
 const trimUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
 
 // OpenRouter's router: it chooses a model for each request.
 const AUTO = 'openrouter/auto';
+
+export const OPENROUTER = PROVIDER_PRESETS.find((p) => p.key === 'openrouter');
+
+// OpenRouter issues a user-controlled API key. Neither the exchange nor
+// model discovery may use an address from the editable provider form.
+export async function connectOpenRouter(signal) {
+  const redirect = chrome.identity.getRedirectURL('provider/openrouter');
+  const url = new URL('https://openrouter.ai/auth');
+  url.search = new URLSearchParams({ callback_url: redirect, key_label: 'Harness203' });
+  const grant = await requestCode(url, redirect, url.origin, signal);
+  const res = await fetch(OPENROUTER.baseUrl + '/auth/keys', {
+    method: 'POST', redirect: 'error', credentials: 'omit',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...grant, code_challenge_method: 'S256' }),
+  });
+  if (!res.ok) throw new Error('OpenRouter could not create a key.');
+  const { key } = await res.json();
+  if (typeof key !== 'string' || !key.trim()) throw new Error('OpenRouter did not return a key.');
+  signal.throwIfAborted();
+  const { name, api, baseUrl } = OPENROUTER;
+  const provider = { name, api, baseUrl, apiKey: key.trim(), auth: 'openrouter', models: [AUTO] };
+  // The key is valid even if the optional model catalog is unavailable.
+  try {
+    const { ids, sees } = await listModels(provider, signal);
+    provider.models = [...new Set([AUTO, ...ids])];
+    if (sees) provider.sees = sees;
+  } catch { /* Auto works without the catalog. Edit can refresh the list. */ }
+  signal.throwIfAborted();
+  return provider;
+}
 
 // What a model is called in the chat box and menus, and a line about it if it needs one.
 export const modelLabel = (id) => (id === AUTO ? 'Auto' : id);
@@ -57,7 +89,7 @@ export function readsPictures({ api, baseUrl, modelId, sees }) {
 
 // Ask a provider which models it offers: { ids, sees }. `sees` lists the ones that can
 // read pictures, when the provider says; otherwise it is left out.
-export async function listModels({ api, baseUrl, apiKey }) {
+export async function listModels({ api, baseUrl, apiKey, auth }, signal) {
   const base = trimUrl(baseUrl);
   if (!base) throw new Error('Enter the address first.');
   let url;
@@ -76,7 +108,11 @@ export async function listModels({ api, baseUrl, apiKey }) {
   for (let page = 0, after = ''; page < 20; page++) {
     let res;
     try {
-      res = await fetch(after ? `${url}${url.includes('?') ? '&' : '?'}after_id=${encodeURIComponent(after)}` : url, { headers, signal: AbortSignal.timeout(15_000) });
+      const timeout = AbortSignal.timeout(15000);
+      res = await fetch(after ? `${url}${url.includes('?') ? '&' : '?'}after_id=${encodeURIComponent(after)}` : url, {
+        headers, credentials: 'omit', redirect: auth === 'openrouter' ? 'error' : 'follow',
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
     } catch (e) {
       throw new Error(`Could not reach ${base}: ${e?.message || e}`, { cause: e });
     }

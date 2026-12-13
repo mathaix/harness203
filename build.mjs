@@ -69,6 +69,15 @@ const copyStatic = () => {
   // The licence and its notices travel with every copy, as the licence requires.
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
+  // Google binds its public OAuth client to one Chrome extension ID.
+  // Per-service scopes are requested when the user connects each app.
+  const google = process.env.HARNESS203_GOOGLE_CLIENT_ID?.trim();
+  if (google) {
+    if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(google)) {
+      throw new Error('HARNESS203_GOOGLE_CLIENT_ID must be a public Chrome Extension OAuth client ID.');
+    }
+    manifest.oauth2 = { client_id: google, scopes: [] };
+  }
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
 };

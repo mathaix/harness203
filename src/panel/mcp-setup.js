@@ -147,6 +147,23 @@ export const redactAll = (value, secrets) =>
         ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactAll(v, secrets)]))
         : value;
 
+// Extract a single diagnostic before truncation. Never dump a response object,
+// HTML error page or unrelated fields into the panel or the model's tool result.
+export function httpDetail(body, secrets, url) {
+  let message = body.trim();
+  if (/^[{[]/.test(message)) {
+    let data;
+    try { data = JSON.parse(message); } catch { return {}; }
+    if (url === 'https://mcp.apollo.io/mcp' && data?.error_details?.code === 'AUTH.AUTHENTICATION.WORKSPACE_DEACTIVATED') {
+      return { kind: 'inactive', message: 'Your Apollo workspace is inactive. Contact support@apollo.io to restore API access.' };
+    }
+    message = [data?.error_description, data?.error?.message, data?.error, data?.message, data?.error_details?.message, data?.detail]
+      .find((v) => typeof v === 'string' && v.trim()) ?? '';
+  }
+  if (/^[<{[]/.test(message.trim())) return {};
+  return { message: redact(message, secrets).replace(/\s+/g, ' ').trim().slice(0, 200) };
+}
+
 export function explain({ status = 0, kind = '', url = '', extensionId = '' } = {}) {
   let where = null;
   try {
@@ -159,6 +176,9 @@ export function explain({ status = 0, kind = '', url = '', extensionId = '' } = 
   if (kind === 'stream' || /\/sse\/?$/i.test(where?.pathname ?? '')) return 'This looks like an older address (SSE). harness203 needs the newer one, usually ending in /mcp.';
   if (status === 403 && LOOPBACK.test(hostname))
     return `The server refused this extension. Some local servers only accept callers they list: allow chrome-extension://${extensionId} in the server's settings.`;
+  if (kind === 'origin') return hostname === 'mcp.notion.com'
+    ? 'Notion declined browser sign-in. Choose “Use API token” to connect.'
+    : 'This server blocks the Chrome extension origin. Ask the server owner to allow chrome-extension://' + extensionId + '.';
   if (status === 401 || status === 403) return 'The server refused the access token or key. Check it, and whether this server wants it in a header such as X-API-Key.';
   if (status === 404 || status === 405) return 'Nothing at this address answers as a tool server. Check the path: it often ends in /mcp.';
   if (status >= 500) return `The server had a problem of its own (${status}). Try again, or check the server.`;

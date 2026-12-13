@@ -1000,10 +1000,10 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
 
   // Manifest adds zero new permissions for multi-tab (static source and built extension manifest).
   const staticManifest = JSON.parse(readFileSync(new URL('../static/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...staticManifest.permissions].sort(), ['scripting', 'sidePanel', 'storage']);
+  assert.deepEqual([...staticManifest.permissions].sort(), ['identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...builtManifest.permissions].sort(), ['debugger', 'downloads', 'scripting', 'sidePanel', 'storage']);
+  assert.deepEqual([...builtManifest.permissions].sort(), ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(builtManifest.optional_permissions ?? [], []);
 });
 
@@ -1114,7 +1114,7 @@ test('many listening replies cause one read of the kept traces per change', asyn
 });
 
 // ── easier tool server setup: pasting a setup block, extra headers, plain explanations, marks ──
-import { cleanHeaders, explain, fillNotes, headerLines, markFor, parseHeaderLines, parseSetup, redact } from '../src/panel/mcp-setup.js';
+import { cleanHeaders, httpDetail, explain, fillNotes, headerLines, markFor, parseHeaderLines, parseSetup, redact } from '../src/panel/mcp-setup.js';
 import { ToolServer } from '../src/panel/mcp.js';
 import { startFakeServer } from './fake-server.mjs';
 import { createServer as netServer } from 'node:net';
@@ -1612,4 +1612,56 @@ test('a creator with comments but missing or weak market evidence is not recomme
   assert.equal(result.cards.length, 2);
   assert.equal(result.picks.length, 0);
   assert.equal(result.rows.length, 0);
+});
+
+import { apps, appFor } from '../src/panel/integrations.js';
+import { serverApproval } from '../src/panel/grants.js';
+import { sheetPlan } from '../src/panel/sheets.js';
+
+test('integration identities follow the configured endpoint and sending always asks', () => {
+  for (const app of apps) assert.equal(appFor(app.url), app);
+  assert.equal(appFor('https://mcp.apollo.io.example/mcp'), undefined);
+  assert.equal(appFor('https://api.clay.com/v3/mcp?next=outside'), undefined);
+  for (const name of ['emailSendNow', 'campaign_activate', 'delete_lead', 'send_email']) {
+    assert.deepEqual(serverApproval({ ask: false }, { name }), { ask: true, risky: true });
+  }
+  assert.equal(serverApproval({ ask: false }, { name: 'get_leads' }).ask, false);
+  assert.equal(serverApproval({ ask: false }, { name: 'get_leads', annotations: { destructiveHint: true } }).ask, true);
+});
+
+test('Sheets only appends new exact profile links, keeps missing links and guards formulas', () => {
+  const columns = ['Name', 'Profile'];
+  const one = ['First', 'https://example.org/one'];
+  const two = ['First', 'https://example.org/two'];
+  const table = { columns, rows: [one, two, two, ['=unsafe', '']] };
+  assert.deepEqual(sheetPlan(table, [columns, one]).values, [two, ["'=unsafe", '']]);
+  assert.deepEqual(sheetPlan(table, []).values, [columns, one, two, ["'=unsafe", '']]);
+  assert.throws(() => sheetPlan(table, [['Profile', 'Name']]), /headings/);
+  assert.throws(() => sheetPlan(table, undefined), /readable/);
+});
+
+import { NOTION_API } from '../src/panel/integrations.js';
+import { callNotion, connectNotion } from '../src/panel/notion.js';
+
+test('server diagnostics select one safe message before shortening the response', () => {
+  const failure = JSON.stringify({ debug: 'a'.repeat(300), error: { message: 'Failed with key-signature' } });
+  assert.equal(httpDetail(failure, ['key-signature']).message, 'Failed with •••');
+  assert.equal(httpDetail('{"error_description":"Check your plan"}').message, 'Check your plan');
+  assert.equal(httpDetail('{"error_details":{"message":"Ask your admin"}}').message, 'Ask your admin');
+  assert.equal(httpDetail('{"secret":"abc"}').message, '');
+  assert.equal(httpDetail('{"invalid":').message, undefined);
+  assert.equal(httpDetail('<html>Bad gateway</html>').message, undefined);
+  assert.equal(httpDetail('{"error_details":{"code":"AUTH.AUTHENTICATION.WORKSPACE_DEACTIVATED"}}', [], 'https://other.example').kind, undefined);
+});
+
+test('Notion API connections separate credentials and constrain page reads and writes', async () => {
+  const cfg = { url: NOTION_API, adapter: 'notion', token: 'example-only' };
+  const id = 'a'.repeat(32);
+  await assert.rejects(connectNotion({ ...cfg, oauth: true }), /API token/);
+  await assert.rejects(connectNotion({ ...cfg, url: 'https://other.example' }), /API token/);
+  await assert.rejects(callNotion(cfg, 'read_page', { page_id: '../users/me' }), /page ID/);
+  await assert.rejects(callNotion(cfg, 'append_note', { page_id: id, text: ' ' }), /note/);
+  await assert.rejects(callNotion(cfg, 'delete_page', { page_id: id }), /Unknown/);
+  assert.match(explain({ kind: 'origin', status: 403, url: 'https://mcp.notion.com/mcp' }), /Notion declined browser sign-in/);
+  assert.match(explain({ kind: 'origin', status: 403, url: 'https://other.example/mcp' }), /server blocks/);
 });

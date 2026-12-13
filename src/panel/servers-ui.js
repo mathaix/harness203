@@ -1,7 +1,8 @@
 // The Tools view: the saved tool servers, and the form that adds one, by hand or from the
 // setup block a tool's instructions give you. Nothing here decides a permission: every
 // server starts as "ask first", and grants.js keeps its rules.
-import { TAVILY, tavilyServer } from './tavily.js';
+import { apps, appFor, NOTION_API, NOTION_HOSTED } from './integrations.js';
+import { authEntry, forgetAuth, googleClient, signIn } from './mcp-auth.js';
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
 import { checkServerUrl } from './destinations.js';
@@ -11,41 +12,28 @@ import { cleanHeaders, explain, fillNotes, headerLines, markFor, parseHeaderLine
 import { ToolServer } from './mcp.js';
 import { state } from './state.js';
 import { store } from './store.js';
-import { inView, onView } from './views.js';
+import { inView, onView, showView } from './views.js';
 
 const saveServers = (servers) => store.set({ servers });
 let openServerForm = null;
-let openSuggested = null;
+const mark = (app, cfg) => app ? icon('app-' + app.name, 'server-mark') : icon(markFor(cfg), 'server-mark custom');
+const group = (title) => h('h3', { class: 'app-group', text: title });
 
-// Tool servers offered by name in the Tools view, each with what it is for and where its key comes from.
-// The name is the one a built-in skill asks for, so setting one up makes that skill usable.
-// Choosing one only fills in the form: the user still pastes their own key and presses Connect.
-const SUGGESTED = [
-  {
-    name: 'tavily',
-    title: 'Web search with Tavily',
-    url: TAVILY,
-    what: 'Use “Find creators” to find people who reach your customers. Tavily receives searches and public links and may charge credits.',
-    keyHelp: 'Paste your Tavily key into Access token. Get one free at app.tavily.com.',
-  },
-];
-// The setup card and creator skill use the same connection, even after a rename.
-const stillSuggested = () => tavilyServer(state.servers, state.toolServers).cfg ? [] : SUGGESTED;
-
-function renderSuggested() {
-  const open = stillSuggested();
-  $('servers-suggested').replaceChildren(
-    ...(open.length ? [h('h3', { class: 'suggested-head', text: 'Suggested' })] : []),
-    ...open.map((s) =>
-      h(
-        'div',
-        { class: 'row server suggested' },
-        icon(markFor(s), 'server-mark'),
-        h('div', { class: 'main' }, h('div', { class: 'title', text: s.title }), h('div', { class: 'sub', text: s.what })),
-        h('button', { type: 'button', class: 'primary', text: 'Set up', 'aria-label': `Set up ${s.title}`, onclick: () => openSuggested?.(s) }),
-      ),
-    ),
-  );
+function renderSuggested(matches) {
+  const shown = [];
+  let last;
+  for (const app of apps) {
+    if (state.servers.some((s) => appFor(s.url) === app) || !matches(app)) continue;
+    if (app.group !== last) shown.push(group(app.group));
+    last = app.group;
+    shown.push(h('div', { class: 'row server suggested', 'data-app': app.name },
+      mark(app),
+      h('div', { class: 'main' }, h('div', { class: 'title', text: app.title }), h('div', { class: 'sub', text: app.what })),
+      h('button', { type: 'button', class: 'ghost setup-app', text: 'Set up', 'aria-label': 'Set up ' + app.title, onclick: () => openServerForm(null, app) }),
+    ));
+  }
+  if (!shown.length && !$('servers-list').childElementCount) shown.push(h('p', { class: 'hint', text: 'No matching apps. Try another search or add a custom MCP server.' }));
+  $('servers-suggested').replaceChildren(...shown);
 }
 
 export async function connectServers() {
@@ -63,7 +51,7 @@ export async function connectServers() {
       state.toolServers.set(cfg.id, server);
       renderServers();
       await server.connect();
-      if (server.status === 'ready') seen.push(await checkTools(cfg, server.tools));
+      if (server.status === 'ready' && state.toolServers.get(cfg.id) === server) seen.push(await checkTools(cfg, server.tools));
     }),
   );
   // Remember the tools each server offers; one whose tools changed goes back to asking first.
@@ -77,70 +65,98 @@ export async function connectServers() {
 // Why a server did not connect: a plain sentence first, then the server's own words, small,
 // shortened, and with the token and every header value taken out in case the server repeated them.
 function whyNot(server, cfg) {
+  if (server.problem?.kind === 'inactive') {
+    return h('div', { class: 'why' },
+      h('div', { class: 'why-say', text: 'Your Apollo workspace is inactive.' }),
+      h('div', { class: 'why-next', text: 'Contact support@apollo.io to restore API access.' }));
+  }
+  if (cfg.url === NOTION_HOSTED && cfg.oauth && server.problem?.kind !== 'origin') {
+    return h('div', { class: 'why' }, h('div', { class: 'why-say', text: 'Notion sign-in failed. Choose “Use API token” to connect.' }));
+  }
+  if (server.problem?.kind === 'notion') return h('div', { class: 'why' }, h('div', { class: 'why-say', text: server.error }));
+  if (server.problem?.status === 403 && server.problem.kind !== 'origin' && appFor(cfg.url)?.oauth?.google) {
+    return h('div', { class: 'why' }, h('div', { class: 'why-say', text: 'Google denied access. Check the MCP service, AI agent client and workspace permissions.' }));
+  }
   const secrets = [cfg.token, ...Object.values(cfg.headers ?? {})];
   const detail = clip(redact(server.error, secrets), 200);
+  let reason = explain({ ...server.problem, url: cfg.url, extensionId: chrome.runtime.id });
+  if (server.problem?.status === 401) {
+    const app = appFor(cfg.url);
+    if (cfg.oauth) reason = 'Sign-in failed. Sign in again to reconnect.';
+    else if (app?.oauth?.google) reason = 'Google rejected the token. Check your access and use a fresh token.';
+    else if (app?.key) reason = app.title + ' rejected the key. Check the key and try again.';
+  }
   return h(
     'div',
     { class: 'why' },
-    h('div', { class: 'why-say', text: explain({ ...server.problem, url: cfg.url, extensionId: chrome.runtime.id }) }),
-    detail ? h('small', { class: 'why-detail', text: detail }) : null,
+    h('div', { class: 'why-say', text: reason }),
+    detail && server.problem?.kind !== 'origin' ? h('details', {},
+      h('summary', { text: 'Technical details' }),
+      h('div', { class: 'why-detail', text: detail })) : null,
   );
 }
 
 function renderServers() {
-  renderSuggested();
-  $('servers-count').textContent = state.servers.length ? String(state.servers.length) : 'none';
-  $('servers-list').replaceChildren(
-    ...(state.servers.length
-      ? state.servers.map((cfg) => {
-          const server = state.toolServers.get(cfg.id);
-          const status =
-            !server || server.status === 'connecting' || server.status === 'idle'
-              ? 'connecting…'
-              : server.status === 'ready'
-                ? `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}: ${server.tools.map((t) => t.name).join(', ')}`
-                : 'could not connect';
-          // How many extra headers, never their values.
-          const extra = Object.keys(cfg.headers ?? {}).length;
-          return h(
-            'div',
-            { class: 'row server ' + (server?.status ?? 'idle') },
-            icon(markFor(cfg), 'server-mark'),
-            h(
-              'div',
-              { class: 'main' },
-              h('div', { class: 'title', text: cfg.name }),
-              h('div', { class: 'sub', text: `${cfg.url}${extra ? ` · ${plural(extra, 'extra header')}` : ''} · ${status}${cfg.toolsChanged ? ' · Its tools changed since you last allowed it, so it asks first again.' : ''}` }),
-              server?.status === 'error' ? whyNot(server, cfg) : null,
-            ),
-            server?.status === 'error'
-              ? h('button', {
-                  type: 'button',
-                  class: 'ghost',
-                  text: 'Retry',
-                  'aria-label': `Retry connecting to ${cfg.name}`,
-                  onclick: () => {
-                    state.toolServers.delete(cfg.id);
-                    connectServers();
-                  },
-                })
-              : null,
-            h(
-              'label',
-              { class: 'check', title: 'Show each call for approval before it is sent' },
-              h('input', { type: 'checkbox', 'aria-label': `Ask before calling ${cfg.name}`, checked: cfg.ask !== false, onchange: (e) => saveServers(state.servers.map((s) => (s.id === cfg.id ? { ...s, ask: e.target.checked, toolsChanged: false } : s))) }),
-              'ask first',
-            ),
-            h('button', { type: 'button', class: 'ghost', text: 'Edit', 'aria-label': `Edit ${cfg.name}`, onclick: () => openServerForm?.(cfg) }),
-            h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${cfg.name}`, onclick: () => saveServers(state.servers.filter((s) => s.id !== cfg.id)) }),
-          );
-        })
-      : [h('p', { class: 'hint empty-hint', text: 'No tool servers connected yet.' })]),
+  const search = $('find-app').value.trim().toLowerCase();
+  const matches = (app, name = '') => [name, app?.title, app?.group, app?.what, app?.oauth && 'OAuth'].join(' ').toLowerCase().includes(search);
+  const saved = state.servers.filter((s) => matches(appFor(s.url), s.name));
+  const count = state.servers.filter((s) => state.toolServers.get(s.id)?.status === 'ready').length;
+  $('servers-list').replaceChildren(...(saved.length ? [group(count ? 'Your connections · ' + count + ' connected' : 'Your connections'), ...saved.map(connection)] : []));
+  renderSuggested(matches);
+}
+
+function connection(cfg) {
+  const server = state.toolServers.get(cfg.id);
+  const app = appFor(cfg.url);
+  const ready = server?.status === 'ready';
+  const failed = server?.status === 'error';
+  const legacy = cfg.url === NOTION_HOSTED && cfg.oauth;
+  const blocked = (legacy && failed) || (app?.name === 'notion' && server?.problem?.kind === 'origin');
+  const inactive = server?.problem?.kind === 'inactive';
+  const extra = Object.keys(cfg.headers ?? {}).length;
+  const action = (text, onclick, style = '') => h('button', {
+    type: 'button', class: 'ghost ' + style, text, 'aria-label': text + ' ' + cfg.name, onclick,
+  });
+  const detail = ready ? h('details', {},
+    h('summary', { text: 'Connected · ' + plural(server.tools.length, 'tool') }),
+    h('div', { text: plural(server.tools.length, 'tool') + ': ' + server.tools.map((t) => t.name).join(', ') }),
+    h('div', { text: new URL(cfg.url).host + (extra ? ' · ' + plural(extra, 'extra header') : '') }),
+  ) : failed ? 'Could not connect' : 'Connecting…';
+  return h('div', { class: 'row server ' + (server?.status ?? 'idle') },
+    mark(app, cfg),
+    h('div', { class: 'main' },
+      h('div', { class: 'title', text: app?.name === cfg.name ? app.title : cfg.name }),
+      h('div', { class: 'sub' }, detail, cfg.toolsChanged ? 'Its tools changed since you last allowed it, so it asks first again.' : ''),
+    ),
+    blocked ? action('Use API token', () => openServerForm(cfg, app), 'setup-app') : failed ? action('Retry', () => { state.toolServers.delete(cfg.id); connectServers(); }) : null,
+    failed ? whyNot(server, cfg) : null,
+    h('div', { class: 'connection-actions' },
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', 'aria-label': 'Ask before calling ' + cfg.name, checked: cfg.ask !== false,
+          onchange: (e) => saveServers(state.servers.map((s) => s.id === cfg.id ? { ...s, ask: e.target.checked, toolsChanged: false } : s)) }),
+        'Ask first'),
+      !blocked && !legacy && !inactive && (cfg.oauth ? action('Sign in again', () => openServerForm(cfg, app)) : action('Edit', () => openServerForm(cfg, cfg.adapter === 'notion' || (app?.oauth?.google && !cfg.headers) ? app : null))),
+      action(cfg.oauth ? 'Disconnect' : 'Remove', async () => {
+        await saveServers(state.servers.filter((s) => s.id !== cfg.id));
+        if (cfg.oauth) await forgetAuth(cfg.id);
+      }, 'danger'),
+    ),
   );
 }
 
 export function wireServers() {
+  $('find-app').addEventListener('input', renderServers);
+  $('app-webhooks').addEventListener('click', () => {
+    showView('settings');
+    const group = $('destinations-group');
+    group.open = true;
+    group.scrollIntoView({ block: 'center' });
+    group.querySelector('summary').focus();
+  });
   const sf = $('server-form');
+  const login = $('app-signin');
+  let app, pending, opener, listScroll;
+  const submit = sf.querySelector('button[type="submit"]');
   const notes = $('server-notes');
   const picks = $('server-picks');
   const result = $('server-test');
@@ -163,7 +179,11 @@ export function wireServers() {
 
   // Fill the form from one server of a pasted setup, and say which fields still need the user.
   const fill = (server, said) => {
-    if (server.name) sf.elements.name.value = server.name;
+    formTurn++;
+    error.textContent = '';
+    result.replaceChildren();
+    sf.elements.setup.value = '';
+    sf.elements.name.value = server.name ?? '';
     sf.elements.url.value = server.url;
     sf.elements.token.value = server.token;
     sf.elements.headers.value = headerLines(server.headers);
@@ -179,59 +199,166 @@ export function wireServers() {
 
   // Counts each opening and closing of the form, so a Test that answers late does not write on a different form.
   let formTurn = 0;
-  openServerForm = (existing = null) => {
+  openServerForm = (existing = null, preset = null) => {
     formTurn++;
+    opener = document.activeElement;
+    listScroll = $('tools-view').scrollTop;
+    app = preset;
     sf.reset();
     clearMessages();
     sf.dataset.id = existing?.id ?? '';
-    if (existing) {
-      sf.elements.name.value = existing.name ?? '';
-      sf.elements.url.value = existing.url ?? '';
-      sf.elements.token.value = existing.token ?? '';
-      sf.elements.headers.value = headerLines(existing.headers);
+    const fields = sf.elements;
+    fields.name.value = existing?.name ?? app?.name ?? '';
+    fields.url.value = app?.url ?? existing?.url ?? '';
+    const notion = app?.name === 'notion';
+    const google = app?.oauth?.google;
+    const configure = google && !googleClient();
+    fields.token.value = notion && !existing?.adapter ? '' : existing?.token ?? '';
+    fields.headers.value = headerLines(existing?.headers);
+    for (const name of ['setup', 'name', 'url', 'headers']) fields[name].parentElement.hidden = !!app;
+    $('server-setup-hint').hidden = !!app;
+    const project = app?.name === 'supabase';
+    fields.project.parentElement.hidden = !project;
+    fields.project.required = project;
+    const oauthOnly = !!app && !app.key;
+    const showToken = (show) => {
+      fields.token.parentElement.hidden = !show;
+      fields.token.required = show && !!app?.key && !app.optional;
+      submit.hidden = $('server-try').hidden = !show;
+    };
+    showToken(!oauthOnly && (!google || configure || !!existing?.token));
+    fields.token.placeholder = app ? (app.optional ? 'Optional' : 'Paste ' + app.key) : 'Only if the server needs one';
+    $('app-token-label').textContent = app?.key ?? 'Access token';
+    $('app-heading').replaceChildren(...(app ? [mark(app), app.title] : [existing ? 'Edit connection' : 'Custom MCP server']));
+    login.hidden = !app?.oauth || !!configure;
+    login.disabled = submit.disabled = $('server-try').disabled = false;
+    if (app) {
+      const guide = h('a', { href: app.docs, target: '_blank', rel: 'noopener noreferrer', text: notion ? 'Get a Notion token' : 'Setup guide' });
+      login.textContent = 'Sign in with ' + (google ? 'Google' : app.title);
+      if (configure) {
+        notes.replaceChildren('This build needs a Google client ID for sign-in. You can use a temporary token below.',
+          h('details', { id: 'google-setup' },
+            h('summary', { text: 'How to enable Google sign-in' }),
+            h('div', {}, 'Enable the ' + app.title + ' MCP service. ', guide, '. Register a ',
+              h('a', { href: 'https://console.cloud.google.com/auth/clients', target: '_blank', rel: 'noopener noreferrer', text: 'Chrome Extension client' }),
+              ' for ', h('code', { text: chrome.runtime.id }), ' and select “Use this client for an AI-powered agent”. Rebuild with ',
+              h('code', { text: 'HARNESS203_GOOGLE_CLIENT_ID' }), ' and reload the extension.')));
+      } else if (notion) {
+        notes.replaceChildren(guide, h('div', { text: app.help }));
+      } else {
+        notes.replaceChildren(app.help + ' ', guide);
+        if (google && !existing?.token) {
+          const manual = h('button', { type: 'button', class: 'ghost', text: 'Use a temporary token', onclick: () => {
+            manual.remove();
+            showToken(true);
+            fields.token.focus();
+          } });
+          notes.append(h('div', {}, manual));
+        }
+      }
     }
-    sf.querySelector('button[type="submit"]').textContent = existing ? 'Save' : 'Connect';
-    $('servers-suggested').hidden = true;
+    submit.className = google && !configure ? 'ghost' : 'primary';
+    submit.textContent = google || notion ? 'Connect with token' : existing ? 'Save' : app?.oauth ? 'Connect with key' : 'Connect';
+    $('integration-library').hidden = true;
     sf.hidden = false;
-    $('add-server').hidden = true;
-    (existing ? sf.elements.name : sf.elements.setup).focus();
+    $('tools-view').scrollTop = 0;
+    if (configure) $('google-setup').querySelector('summary').focus();
+    else if (oauthOnly || google) login.focus();
+    else (project ? fields.project : app ? fields.token : existing ? fields.name : fields.setup).focus();
   };
-  $('add-server').addEventListener('click', () => openServerForm(null));
-  // A suggested server: the name and address are filled in, and the key is the one thing left to give.
-  openSuggested = (s) => {
-    openServerForm(null);
-    sf.elements.name.value = s.name;
-    sf.elements.url.value = s.url;
-    notes.textContent = s.keyHelp;
-    sf.elements.token.focus();
-  };
-  const closeServerForm = () => {
+  $('add-server').addEventListener('click', () => openServerForm());
+  const closeServerForm = (saved = false) => {
     formTurn++;
+    pending?.abort();
+    sf.reset();
+    app = null;
     sf.dataset.id = '';
-    $('servers-suggested').hidden = false;
     sf.hidden = true;
-    $('add-server').hidden = false;
+    $('integration-library').hidden = false;
     clearMessages();
+    const focus = !saved && opener?.isConnected ? opener : $('find-app');
+    $('tools-view').scrollTop = saved ? 0 : listScroll;
+    focus.focus({ preventScroll: true });
+    opener = null;
   };
-  $('server-cancel').addEventListener('click', closeServerForm);
+  $('server-cancel').addEventListener('click', () => closeServerForm());
+  sf.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) closeServerForm();
+  });
+  $('tools-view').addEventListener('viewleave', () => {
+    if (!pending || pending.signal.aborted) return;
+    pending.abort();
+    pending = null;
+    result.replaceChildren();
+    login.disabled = submit.disabled = $('server-try').disabled = false;
+  });
+
+  // A changed endpoint or account gets a fresh ID. Neither a chat grant nor a
+  // saved approval for the old connection applies to the replacement.
+  async function save(cfg, credentials) {
+    const id = sf.dataset.id;
+    const prev = state.servers.find((s) => s.id === id);
+    if (id && !prev) return closeServerForm();
+    const same = prev && !credentials && !prev.oauth && prev.url === cfg.url && prev.token === cfg.token && headerLines(prev.headers) === headerLines(cfg.headers);
+    const entry = { ...(same ? prev : { id: uid(), ask: true }), ...cfg };
+    if (!Object.keys(entry.headers ?? {}).length) delete entry.headers;
+    const servers = prev ? state.servers.map((s) => s.id === id ? entry : s) : [...state.servers, entry];
+    await store.set({ servers, ...(credentials && authEntry(entry.id, credentials)) });
+    if (prev?.oauth) await forgetAuth(id, { keepGoogleToken: credentials?.google && prev.url === cfg.url });
+    closeServerForm(true);
+  }
+
+  login.addEventListener('click', async () => {
+    if (login.hidden || !app?.oauth) return;
+    const request = new AbortController();
+    pending = request;
+    formTurn++;
+    login.disabled = submit.disabled = $('server-try').disabled = true;
+    error.textContent = '';
+    result.className = 'test';
+    result.textContent = 'Finish signing in with ' + app.title + '…';
+    try {
+      const credentials = await signIn(app, request.signal);
+      if (!request.signal.aborted) await save({ name: sf.elements.name.value, url: app.url, oauth: true }, credentials);
+    } catch {
+      if (!request.signal.aborted) {
+        result.replaceChildren();
+        error.textContent = app.oauth.google
+          ? 'Google sign-in did not finish. Check your Chrome account and the OAuth client for this extension.'
+          : app.title + ' sign-in did not finish. ' + (app.key ? 'Try again or use your ' + app.key + '.' : 'Try again or check the setup guide.');
+      }
+    } finally {
+      if (request === pending) {
+        pending = null;
+        login.disabled = submit.disabled = $('server-try').disabled = false;
+      }
+    }
+  });
 
   // What the form holds, checked the same way for Connect and for Test. Throws what to tell the user.
   const readForm = () => {
     const v = (n) => sf.elements[n].value.trim();
-    const parsed = checkServerUrl(v('url'));
+    const parsed = checkServerUrl(app?.url ?? v('url'));
+    if (app?.name === 'supabase') parsed.search = new URLSearchParams({ project_ref: v('project'), read_only: 'true' });
     const token = v('token');
+    if (app?.keyless && !token) return { name: app.name, url: app.keyless, token: '' };
+    if (app?.key && !app.optional && !token) throw new Error('Enter a ' + app.key + '.');
+    if (app?.name === 'notion') return { name: v('name'), url: NOTION_API, adapter: 'notion', token };
+    if (app?.header && token) return { name: app.name, url: app.url, headers: { [app.header]: token }, token: '' };
     const lines = parseHeaderLines(sf.elements.headers.value);
     const clean = cleanHeaders(lines.headers, { token });
     const problems = [...lines.problems, ...clean.problems];
     if (problems.length) throw new Error(problems.join('\n'));
-    return { name: v('name') || parsed.host, url: v('url'), token, headers: clean.headers };
+    return { name: v('name') || parsed.host, url: app ? parsed.href : v('url'), token, headers: clean.headers };
   };
 
   // Test connects with what is in the form and saves nothing. The server is never added to
   // the ones the model can use.
-  $('server-try').addEventListener('click', async () => {
-    if (!sf.elements.url.reportValidity()) return;
-    clearMessages();
+  async function testServer(saveOnSuccess) {
+    if (!sf.reportValidity() || submit.disabled) return;
+    error.textContent = '';
+    result.className = 'test';
+    result.replaceChildren();
     let cfg;
     try {
       cfg = readForm();
@@ -240,24 +367,30 @@ export function wireServers() {
       return;
     }
     const button = $('server-try');
+    if (saveOnSuccess) submit.disabled = login.disabled = true;
     button.disabled = true;
     result.textContent = 'Connecting…';
     const turn = formTurn;
+    const editing = sf.dataset.id;
     const server = await new ToolServer({ id: '', ...cfg, ask: true }).connect();
     button.disabled = false;
+    if (saveOnSuccess && sf.dataset.id === editing) submit.disabled = login.disabled = false;
     if (turn !== formTurn) return;
     if (server.status === 'ready') {
+      if (saveOnSuccess) return save(cfg);
       result.className = 'test ok';
       result.textContent = `Connected. It offers ${plural(server.tools.length, 'tool')}.`;
     } else {
       result.className = 'test bad';
       result.replaceChildren(whyNot(server, cfg));
     }
-  });
+  }
+  $('server-try').addEventListener('click', () => testServer(false));
 
   sf.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!sf.elements.url.value.trim()) return;
+    if (submit.disabled || submit.hidden || !sf.elements.url.value.trim()) return;
+    if (app?.name === 'notion') return testServer(true);
     let cfg;
     try {
       cfg = readForm();
@@ -265,13 +398,7 @@ export function wireServers() {
       error.textContent = String(err.message || err);
       return;
     }
-    const id = sf.dataset.id;
-    const prev = id ? state.servers.find((s) => s.id === id) : null;
-    const entry = { ...(prev ?? {}), id: id || uid(), name: cfg.name, url: cfg.url, token: cfg.token, headers: cfg.headers, ask: prev ? prev.ask : true };
-    if (!Object.keys(entry.headers).length) delete entry.headers;
-    const next = prev ? state.servers.map((s) => (s.id === id ? entry : s)) : [...state.servers, entry];
-    await saveServers(next);
-    closeServerForm();
+    await save(cfg);
   });
 }
 

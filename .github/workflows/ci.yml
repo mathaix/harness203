@@ -29,7 +29,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npm run test:unit
       - run: npx playwright install --with-deps chromium
       # The extension needs a display, so the browser checks run under a virtual one.
       - run: xvfb-run -a npm test
+      - name: Check OpenRouter sign-in and model discovery offline
+        run: node test/openrouter.mjs
+      - name: Check integration setup and OAuth offline
+        run: node test/integrations.mjs
+      - name: Check creator research, export and reuse offline
+        run: node test/creator-demo.mjs

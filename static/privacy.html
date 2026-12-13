@@ -43,8 +43,8 @@
       <h2>2. Information Stored Locally on Your Device</h2>
       <p>All extension data is stored locally on your device using Chrome’s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
       <ul>
-        <li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists, and API keys you enter.</li>
-        <li><strong>Tool servers &amp; destinations:</strong> MCP server URLs/tokens and table webhook URLs/headers you configure.</li>
+        <li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists and API keys you paste or authorize through OpenRouter. Removing a provider deletes the local copy. To revoke a key, delete it with the provider too.</li>
+        <li><strong>Tool servers &amp; destinations:</strong> Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.</li>
         <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
         <li><strong>Memory, routines &amp; skills:</strong> Notes you or the model save, recorded routines, and added <code>SKILL.md</code> files.</li>
         <li><strong>History &amp; traces:</strong> Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.</li>
@@ -55,7 +55,10 @@
       <p>Harness203 sends data off your device <strong>only</strong> to services that you explicitly configure:</p>
       <ul>
         <li><strong>AI Model Providers</strong> (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when <code>/look</code> is used and enabled.</li>
-        <li><strong>MCP Tool Servers:</strong> Receive only the tool arguments needed for calls you approve.</li>
+        <li><strong>MCP Tool Servers:</strong> Receive connection requests and the arguments of permitted calls. For services with dynamic registration, the extension registers a client, opens the service’s sign-in page and exchanges and refreshes tokens directly with that service. Disconnect removes the local credentials. You can revoke access with the service.</li>
+        <li><strong>Direct Notion connections</strong> use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.</li>
+        <li><strong>Google sign-in</strong> asks for read and edit access to documents or spreadsheets when you connect each app. Chrome manages those tokens. Harness203 saves the connection details. If you paste a token manually, Harness203 stores it locally. Content read in chat goes to your chosen model provider.</li>
+        <li><strong>Google Sheets export</strong> sends the spreadsheet ID and range when you compare. Appending sends the previewed rows and, for an empty sheet, column headings.</li>
         <li><strong>Webhook Destinations:</strong> Receive extracted table rows and source page metadata only when you click <strong>Send</strong> on a table.</li>
       </ul>
       <h3>Skills</h3>
@@ -69,6 +72,7 @@
       <ul>
         <li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
         <li><code>storage</code> — saves your local settings, keys, routines, skills, memory, history, and traces on your device.</li>
+        <li><code>identity</code> — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.</li>
         <li><code>scripting</code> &amp; <code>&lt;all_urls&gt;</code> — reads and edits the active page when you ask, enables area selection, and records routines when started by you.</li>
         <li><code>downloads</code> — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.</li>
       </ul>

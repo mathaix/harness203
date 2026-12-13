@@ -131,6 +131,15 @@ built from what the element is and what it says. Element references, selectors
 and tool names are for the model only; they appear in the chat only when
 "Show technical details" is switched on.
 
+## Panel navigation
+
+`src/panel/views.js` keeps a short, in-memory list of sections and scroll positions.
+Back closes a single open editor through its Cancel action, then returns to the
+previous section. Reopening a section already in the list trims the path. Chat
+clears it. The Tools form restores its search, list position and focus when
+cancelled. Leaving Tools or Settings cancels pending sign-in so a late callback
+cannot connect an account after navigation.
+
 ## Conversations
 
 Each tab has a side panel of its own, and each panel holds one conversation.
@@ -183,10 +192,34 @@ picked from the menu in the message box, which has a search box once there
 are many. If that choice no longer exists, the first model of the first
 provider is used.
 
+The provider picker, saved accounts and model menu share one set of icons
+bundled under `static/icons/providers/`. The panel matches a provider's API
+and address to a preset. A custom endpoint keeps the plug icon even if the
+user gives it a familiar provider name.
+
+On first use, the panel offers [OpenRouter sign-in](https://openrouter.ai/docs/guides/overview/auth/oauth)
+alongside manual setup. Only a click starts sign-in. OpenRouter and hosted MCP
+connections share `src/panel/pkce.js`, which generates a fresh verifier and state,
+opens Chrome's sign-in window and checks the callback against that attempt.
+Switching providers or leaving Settings cancels the pending OpenRouter attempt.
+
+`providers.js` exchanges the code and verifier directly at OpenRouter's
+`/api/v1/auth/keys`. The panel stores the resulting API key with the provider
+and marks it with `auth: 'openrouter'`. The editor keeps this key out of form
+fields and fixes the endpoint to OpenRouter. Model discovery can fail without
+blocking setup because Auto is known in advance. Connecting sends no chat prompt.
+Reconnecting replaces the local key only after success. The user can revoke
+old keys separately on OpenRouter.
+
 `src/panel/providers.js` holds the presets and asks a provider for its model
 list: `GET <address>/models` for OpenAI-compatible endpoints, `GET /v1/models`
 for Anthropic, following `has_more` and `last_id` when the list comes in
-pages. The provider form asks by itself when a key or address is entered.
+pages. The provider form loads the list when a key or address is entered.
+Ollama uses the same OpenAI-compatible adapter as a custom endpoint, with
+`http://localhost:11434/v1` filled in. Both setup and the chat menu show the
+whole catalog in a scrollable list. Filtering only changes the visible choices.
+Changing the endpoint invalidates previous results, and a refresh keeps the
+selected model if the provider still offers it.
 `pickStart` chooses the model a new provider starts on: `openrouter/auto`
 (shown as "Auto") for OpenRouter, the newest known Claude model for
 Anthropic, otherwise the first listed model that is meant for chat. Earlier versions stored one "profile" per
@@ -396,6 +429,42 @@ Agent skills).
 Setting one up is helped by `src/panel/mcp-setup.js`, pure functions with no
 page, `chrome.*` or network, and `src/panel/servers-ui.js`, the Tools view.
 
+- **Library.** `src/panel/integrations.js` groups apps by task and binds setup
+  to a bundled endpoint. The library and its SVG symbols work offline. Opening
+  Tools does not contact suggested apps. Configured servers still reconnect
+  when the panel starts. Each connection starts with **Ask first**.
+- **Hosted sign-in.** For providers supporting dynamic registration,
+  `src/panel/mcp-auth.js` registers a public client
+  for the chosen provider and this installation's Chrome callback. Chrome
+  opens the provider's sign-in window. The panel checks the callback, random
+  state and any issuer, then exchanges the code using PKCE S256. The resource
+  and endpoints come from the bundled entry. There is no client secret.
+  Cancel discards late results. The panel refreshes expiring access under a
+  per-connection Web Lock. A request that fails is never automatically replayed.
+  Disconnect removes local credentials. Revoking access at the provider is separate.
+- **Google sign-in.** A [configured build](DEVELOPMENT.md#google-sign-in)
+  uses Chrome Identity. Only a click on **Sign in with Google** can start
+  interactive consent. Docs requests the documents scope and Sheets requests
+  spreadsheets. The panel stores the endpoint and public client ID with a
+  Google marker. Chrome manages the tokens. Each request checks the saved
+  endpoint and client, then asks Chrome silently for that service's scope.
+  HTTP 401 evicts the rejected token without replaying the request. Disconnect
+  removes the marker and attempts to evict that service's cached token.
+  A manually pasted token follows the ordinary server credential path.
+- **Transport.** MCP and OAuth POSTs omit cookies and refuse redirects. The
+  panel masks repeated keys and header values in results and errors. OAuth
+  credentials are stored separately from the server entry and looked up by
+  connection ID and exact endpoint.
+
+- **Direct Notion access.** New connections use the direct API adapter
+  in `src/panel/notion.js`. Older hosted sessions can still refresh. If
+  Notion rejects the extension origin, Tools offers **Use API token**. It
+  accepts a separate token only for `https://api.notion.com/v1`. A successful
+  `GET /users/me` precedes replacement of a saved connection. Failed checks
+  leave the original OAuth entry intact. No origin rewriting or relay is used.
+  The adapter exposes title search, Markdown reading and a plain-text append
+  through the existing tool list, fingerprint and approval path. Appending
+  always requires approval. Results are quoted and stripped of chat markers.
 - **Pasting a setup.** The block a tool's instructions give (`mcpServers`,
   VS Code's `servers`, named servers, or one bare server) fills Name, Address,
   Access token (from `Authorization: Bearer`) and Extra headers. A server that
@@ -408,17 +477,19 @@ page, `chrome.*` or network, and `src/panel/servers-ui.js`, the Tools view.
   at most 4,000 characters. The list shows how many there are, never the values.
 - **Test** connects with what is in the form and saves nothing. The address
   check is the same as for Connect.
-- **Why it failed.** A failed connect carries `status` and `kind` (`http`,
-  `network`, `timeout`, `notjson`, `stream`, `rpc`). `explain` turns them into
-  one plain sentence, and the server's own words follow, shortened, with the
-  token and every header value replaced by `•••` (`redact`). Errors from tool
-  calls are redacted the same way before the model sees them.
-- **Marks.** Each saved server shows a generic mark (code, chat, notes, tasks,
-  database, search, calendar, mail, files, or a plug), picked by `markFor`
-  from whole words of its name and host. They are symbols in the panel's own
-  sprite: no company logo, no request for an icon.
-- Extra headers do not change what a grant is keyed on: a server's grant is
-  still its tool list's fingerprint.
+- **Why it failed.** The panel uses the status and kind of failure to suggest
+  a next step. For example, Apollo can report an inactive workspace with HTTP
+  401. Signing in again cannot restore its API access. For other HTTP failures,
+  `httpDetail` picks a single message from a JSON response, masks credentials
+  before shortening it and discards unrelated fields. The panel puts server
+  diagnostics under **Technical details**. Tool calls use the same masking.
+- **Identity.** Custom endpoints get a generic icon from `markFor`. Changing
+  an endpoint, token or headers, or signing in again, creates a new connection
+  ID. The tool list fingerprint still protects each connection against changes
+  to what the server offers. `serverApproval` in `grants.js` requires one-time
+  approval for destructive hints and recognized high-risk names such as
+  `send_email` or `activate_campaign`. This is a name check, not a guarantee
+  that a tool with an unfamiliar name is harmless.
 
 ## Memory
 
@@ -674,6 +745,17 @@ when the user copies or downloads them.
 
 ## Destinations
 
+`src/panel/sheets.js` adds a user-driven Google Sheets export when a connected
+Sheets endpoint advertises both `get_values` and `append_values`. **Read sheet &
+compare** sends the spreadsheet ID and named tab range to Google. The panel
+compares headings and skips exact matching HTTP(S) links locally. It shows a
+snapshot of the remaining rows with formula-like text escaped. **Append**
+sends that snapshot and adds headers for an empty sheet. It checks the returned
+row count. A changed connection requires another comparison. This is an
+append-only snapshot, so a concurrent edit after comparison can introduce
+duplicates. No collection or sheet contents are stored by the export.
+
+
 `src/panel/destinations.js` sends an extracted table to an address the user
 saved in settings: `{ id, name, url, headers, format }`. It is one HTTP POST of
 JSON from the panel, either a single object holding the rows and where they
@@ -690,9 +772,10 @@ Everything is in Chrome's local extension storage on this device, unencrypted.
 
 | Key | Holds |
 |---|---|
-| `providers` | Saved providers: `{ id, name, api, baseUrl, apiKey, models }` |
+| `providers` | Saved providers with `id`, `name`, `api`, `baseUrl`, `apiKey`, `models` and optional `auth` and `sees` |
 | `activeModel` | The model in use: `{ providerId, modelId }` |
-| `servers` | Saved tool servers: `{ id, name, url, token, headers, ask }` |
+| `servers` | Saved connections with ID, name, URL, approval state, tool fingerprint, optional adapter and either manual credentials or an OAuth flag |
+| `mcpAuth:<id>` | OAuth client ID, endpoint, access token, expiry and refresh token when available. Google sign-in saves only the client ID, endpoint and Google marker |
 | `destinations` | Saved destinations: `{ id, name, url, headers, format }` |
 | `settings` | `{ autoApprove, trusted, trustedSkills, dev, memory, traces, history }`: skip approval for clicks and typing, sites where everyday clicks and typing are not asked about, agent skills always allowed, show technical details, memory on, trace recording on, history on |
 | `history` | Pages, questions and answers, up to 500 |

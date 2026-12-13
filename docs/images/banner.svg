@@ -296,7 +296,7 @@
 
     <!-- Minimal cinema title tagline + 80s billing credit line -->
     <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" text-anchor="middle">
-      <text x="600" y="255" fill="#ede6da" opacity="0.9" font-size="13.5" font-weight="600" letter-spacing="6.5">YOUR PERSONAL BROWSER ASSISTANT</text>
+      <text x="600" y="255" fill="#ede6da" opacity="0.9" font-size="13.5" font-weight="600" letter-spacing="6.5">A COMPLETE BROWSER AGENT HARNESS</text>
       <text x="600" y="281" fill="#e5b869" opacity="0.72" font-size="9.5" font-weight="600" letter-spacing="4.2">CHROME EXTENSION  ·  BUILT ON PI  ·  OPEN SOURCE  ·  COMPLETELY CUSTOMIZABLE</text>
     </g>
 

@@ -1,4 +1,5 @@
 // Tables in the chat: extracted from a page or made by the model, then copied, downloaded or sent.
+import { sheetExport, sheetLabel, sheetsConnections } from './sheets.js';
 import { sendTable } from './destinations.js';
 import { $, clip, download, h, plural } from './dom.js';
 import { state } from './state.js';
@@ -159,16 +160,18 @@ export function tableCard(table, id) {
       say(String(e?.message || e), true);
     }
   };
+  const exportArea = h('div');
   const send = h('button', {
     type: 'button',
     class: 'send',
     text: 'Send',
-    title: 'Send these rows to a destination you set up in Settings',
+    title: 'Save to Google Sheets or send to a webhook',
     onclick: () => {
       const all = state.destinations;
-      if (!all.length) {
+      const sheets = sheetsConnections();
+      if (!all.length && !sheets.length) {
         return say(
-          'No destination yet. Add one under Settings, in Extras, then press Send again.',
+          'No destination yet. Connect Google Sheets in Tools or add a webhook in Settings.',
           false,
           h('button', {
             type: 'button',
@@ -185,8 +188,14 @@ export function tableCard(table, id) {
           }),
         );
       }
-      if (all.length === 1) return deliver(all[0]);
-      menu.replaceChildren(h('span', { text: 'Send to' }), ...all.map((d) => h('button', { type: 'button', text: d.name, onclick: () => deliver(d) })));
+      if (!sheets.length && all.length === 1) return deliver(all[0]);
+      menu.replaceChildren(h('span', { text: 'Save to' }),
+        ...sheets.map((server) => h('button', { type: 'button', text: sheetLabel(server), onclick: () => {
+          menu.hidden = true;
+          exportArea.replaceChildren(sheetExport(server, table, say));
+          exportArea.querySelector('input').focus();
+        } })),
+        ...all.map((d) => h('button', { type: 'button', text: d.name, onclick: () => deliver(d) })));
       menu.hidden = !menu.hidden;
     },
   });
@@ -229,6 +238,7 @@ export function tableCard(table, id) {
     { class: 'data', 'data-table': id },
     h('div', { class: 'datahead' }, h('strong', { class: 'count', text: `${n} row${n === 1 ? '' : 's'}` }), cols, copy, send, csv),
     menu,
+    exportArea,
     status,
     scroll,
     // A table taller than its box says so: the cut-off last row is easy to miss.

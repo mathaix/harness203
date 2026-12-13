@@ -21,6 +21,8 @@ This product bundles third-party software:
 - Pi (@earendil-works/pi-ai, @earendil-works/pi-agent-core), MIT License
 - DOMPurify, used under the Apache License, Version 2.0
 - Chakra Petch typeface, SIL Open Font License 1.1 (static/fonts/OFL.txt)
+- Lobe Icons by LobeHub (Claude, OpenAI, OpenRouter and Ollama), MIT License
+  https://github.com/lobehub/lobe-icons (static/icons/providers/LICENSE.txt)
 - yaml, ISC License
 
 Copyright Eemeli Aro <eemeli@gmail.com>

@@ -13,6 +13,11 @@ tabs for **Chat**, **History**, **Skills**, and **Tools**, plus **Docs** and
 **Settings** icons on the right. **Docs** explains each feature inside the
 panel and has a button to try selecting an area on the page you are on.
 
+**Back** names where you’ll go. From an integration setup, **Back to Tools**
+cancels setup and returns to the same place in the list. You can also press
+Escape in that form. From a provider, skill or routine editor, Back cancels
+the open edit. Choose **Chat** to go straight to the conversation.
+
 | To do this | Do this |
 |---|---|
 | Ask about the page or change it | Type in the box at the bottom and press Enter |
@@ -72,8 +77,7 @@ The table appears in the chat with three buttons:
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.
-- **Send**, to pass the rows to another service you have set up. This is for
-  people who use automation tools; see the [developer guide](../DEVELOPMENT.md).
+- **Send** opens the [Google Sheets export](#save-a-table-to-google-sheets) or sends to a configured webhook. A single webhook with no Sheets connection receives the table immediately.
 
 The model can also make a table of its own results, or show a formatted card
 (such as a preview) in the chat, with a button to copy its HTML. It can add
@@ -174,12 +178,62 @@ are connected. You can switch any skill off. **Add or update a skill from a file
 a `SKILL.md` file and shows it to you in full before you keep it; only keep
 skills from people you trust.
 
+## Connect an app
+
+Open **Tools** and search by app or task. Select **Set up** to see what the app needs. Browsing the list is local. You can also choose **Custom MCP** to paste the setup for an HTTP tool server, or **Manage webhook destinations** to configure table delivery.
+
+| Task | App | How to connect |
+|---|---|---|
+| Search the web | [Tavily](https://docs.tavily.com/documentation/mcp) | Sign in or paste an API key |
+| Find sources and extract pages | [Exa](https://exa.ai/mcp), [Firecrawl](https://docs.firecrawl.dev/mcp-server) | Try limited access or use an API key |
+| Find companies and contacts | [Apollo](https://docs.apollo.io/docs/apollo-mcp) | Sign in or use an API key. Apollo requires model training to be off in your AI account |
+| Enrich leads | [Clay](https://university.clay.com/docs/connect-to-clay-mcp) | Sign in to a workspace |
+| Work with campaigns | [Instantly](https://help.instantly.ai/en/articles/12980002-instantly-mcp-model-context-protocol) | Sign in or use an API key on an eligible plan |
+| Search, read and append notes | [Notion](#connect-notion) | Use a Notion API token |
+| Use documents and spreadsheets | [Google Docs](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server), [Google Sheets](https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server) | Choose **Sign in with Google** for each service. [Source builds need a Google client ID](../DEVELOPMENT.md#google-sign-in). You can also use a temporary OAuth access token issued to an AI-agent client |
+| Query a database | [Supabase](https://supabase.com/docs/guides/ai-tools/mcp) | Supply a project reference and a personal access token. The preset requests read-only access |
+
+The table lists the setup options in the extension. [Live account checks are still in progress](https://github.com/mathaix/harness203/issues/39). For example, an inactive Apollo workspace needs API access restored by Apollo support before you can reconnect. Expand **Technical details** when available to see the server’s message.
+
+Open **Connected** to inspect the tools an app offers. Keep **Ask first** on to review requests. Check the servers a skill will use before approving it. Searches and enrichment may cost credits, and campaign tools can send real messages. **Disconnect** clears the local sign-in. To revoke the authorization itself, use the app's security settings.
+
+## Connect Notion
+
+[Preview the token setup screen](images/notion-setup.png)
+
+Harness203 connects directly to Notion with a token. If you previously saw **Invalid Origin**, you can switch the saved connection in place.
+
+1. In **Tools → Notion**, choose **Use API token** on the failed connection, or **Set up** for a new one.
+2. Open [Notion’s token settings](https://www.notion.so/developers/tokens). Choose **New token**, name it and select the **Notion API** capability. Choose the workspace if prompted. A personal token acts with your access. For narrower access, use an internal connection token and share only the pages you need with that connection.
+3. Paste the token into **Notion API token** and choose **Connect with token**. Keep it out of chat. Harness203 checks it before replacing a saved sign-in. A failed test keeps the previous connection.
+4. Try “Find my Notion page called Field notes and summarize it.” The direct connection can search titles, read the first 16,000 characters of a page and append a plain-text paragraph of up to 2,000 characters. Appending always asks for approval.
+
+A successful switch removes the old sign-in from this browser. You can revoke the old MCP authorization separately in Notion.
+
+## Connect Google Docs or Sheets
+
+In **Tools**, choose **Set up** for the app you need. **Sign in with Google**
+asks for permission to read and edit documents or spreadsheets in your account.
+Connect the other app separately. **Ask first** controls the agent’s use of
+the tools. To revoke Google access, visit [Google Account connections](https://myaccount.google.com/connections).
+
+If you see **How to enable Google sign-in**, this build lacks a registered
+client ID. Expand the instructions for the extension ID and setup links.
+If you use a temporary access token, replace it under **Edit** when it expires.
+
+## Save a table to Google Sheets
+
+1. Connect Google Sheets in **Tools**. Use a blank sheet tab or one with the same column headings in the same order.
+2. On a result table, choose **Send → Google Sheets**. Paste the spreadsheet URL and type the exact tab name.
+3. Choose **Read sheet & compare**. The panel reads the tab and previews the new rows. It skips exact matching links using the first available column in this order — Profile, Source URL, URL, Link, Source. Rows without links are kept.
+4. Review the columns and values. **Append** adds the previewed rows and leaves existing rows alone. Choose **Open spreadsheet** to check the result. On a later run, compare against the same tab to skip links already saved.
+
 ## Find creators
 
 Open a page for the product, service or place you want to promote.
 
-1. Go to **Tools → Web search with Tavily → Set up**. If Tavily is already listed, open that connection instead.
-2. Paste your [Tavily key](https://app.tavily.com/) into **Access token** and press **Connect**. Keep keys out of chat. The server must offer both search and extract.
+1. Go to **Tools → Tavily → Set up**. If Tavily is already listed, open that connection instead.
+2. Choose **Sign in with Tavily** or paste your [Tavily key](https://app.tavily.com/) and press **Connect with key**. Keep keys out of chat. The server must offer both search and extract.
 3. Return to **Chat** and type `/find-creators` with your goal. For example, “Find creators who help couples in Los Angeles plan a weekend at this Joshua Tree rental. Focus on overnight stays.”
 4. Read the search brief. It explains who might book and where those customers live. You can specify a different market, language, platform or number of creators.
 

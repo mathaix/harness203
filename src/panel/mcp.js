@@ -1,7 +1,9 @@
 // A small Model Context Protocol client for remote tool servers that speak
 // Streamable HTTP (JSON-RPC over POST, replies as JSON or an event stream).
 // Covers what harness203 needs: connect, list tools, call a tool.
-import { cleanHeaders, redact, redactAll } from './mcp-setup.js';
+import { callNotion, connectNotion } from './notion.js';
+import { accessToken, clearRejectedToken } from './mcp-auth.js';
+import { cleanHeaders, httpDetail, redact, redactAll } from './mcp-setup.js';
 
 const PROTOCOL = '2025-06-18';
 
@@ -58,7 +60,7 @@ export class ToolServer {
   }
 
   async rpc(method, params, { notify = false, timeoutMs = 0, signal } = {}) {
-    const { token } = this.config;
+    const token = this.config.oauth ? await accessToken(this.config) : this.config.token;
     const extra = cleanHeaders(this.config.headers, { token }).headers;
     // The user's extra headers go first, so the ones the protocol needs always win.
     const headers = { ...extra, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
@@ -71,12 +73,7 @@ export class ToolServer {
     const secrets = [token, ...Object.values(extra)];
     const fail = (message, status, kind) => failure(redact(message, secrets), status, kind);
 
-    const init = { method: 'POST', headers, body: JSON.stringify(body) };
-    if (signal) {
-      init.signal = signal;
-      init.redirect = 'error';
-      init.credentials = 'omit';
-    }
+    const init = { method: 'POST', headers, body: JSON.stringify(body), signal, redirect: 'error', credentials: 'omit' };
     if (timeoutMs > 0) init.signal = AbortSignal.timeout(timeoutMs);
     let res;
     try {
@@ -87,12 +84,17 @@ export class ToolServer {
     }
     const session = res.headers.get('mcp-session-id');
     if (session) this.session = session;
-    if (notify) return undefined;
     if (!res.ok) {
+      if (res.status === 401 && this.config.oauth) await clearRejectedToken(this.config.url, token);
       // Mask first, cut second: cut first and a key that crosses the cut is left half showing, no longer a match.
-      const detail = redact(await res.text().catch(() => ''), secrets).slice(0, 200);
-      throw fail(`${res.status} ${res.statusText}${detail ? ': ' + detail : ''}`, res.status, 'http');
+      const { message: detail, kind } = httpDetail(await res.text().catch(() => ''), secrets, this.config.url);
+      if (kind) throw fail(detail, res.status, kind);
+      if (res.status === 403 && /\binvalid origin\b/i.test(detail)) {
+        throw fail('This server rejected the Chrome extension origin.', 403, 'origin');
+      }
+      throw fail(`${res.status}${res.statusText ? ' ' + res.statusText : ''}${detail ? ': ' + detail : ''}`, res.status, 'http');
     }
+    if (notify) return undefined;
     const type = res.headers.get('content-type') || '';
     let msg;
     try {
@@ -105,7 +107,7 @@ export class ToolServer {
     if (msg?.error) throw fail(msg.error.message || 'The server returned an error.', res.status, 'rpc');
     // Any address that answers with JSON gets this far. Only an answer to our request counts.
     if (!msg || typeof msg !== 'object' || !('result' in msg)) throw fail('The reply was not an answer to the request.', res.status, 'shape');
-    return msg.result;
+    return redactAll(msg.result, secrets);
   }
 
   async connect() {
@@ -113,23 +115,7 @@ export class ToolServer {
     this.error = '';
     this.problem = null;
     try {
-      this.session = null;
-      this.protocol = null;
-      const init = await this.rpc(
-        'initialize',
-        {
-          protocolVersion: PROTOCOL,
-          capabilities: {},
-          clientInfo: { name: 'harness203', version: chrome.runtime.getManifest().version },
-        },
-        { timeoutMs: 30_000 },
-      );
-      if (typeof init?.protocolVersion !== 'string') throw failure('The server did not say which protocol it speaks.', 200, 'shape');
-      this.protocol = init.protocolVersion;
-      await this.rpc('notifications/initialized', undefined, { notify: true, timeoutMs: 30_000 });
-      const listed = await this.rpc('tools/list', {}, { timeoutMs: 30_000 });
-      if (!Array.isArray(listed?.tools)) throw failure('The server did not list its tools.', 200, 'shape');
-      this.tools = listed.tools;
+      this.tools = this.config.adapter === 'notion' ? await connectNotion(this.config) : await this.listTools();
       this.status = 'ready';
     } catch (e) {
       this.tools = [];
@@ -140,11 +126,31 @@ export class ToolServer {
     return this;
   }
 
+  async listTools() {
+    this.session = null;
+    this.protocol = null;
+    const init = await this.rpc(
+      'initialize',
+      {
+        protocolVersion: PROTOCOL,
+        capabilities: {},
+        clientInfo: { name: 'harness203', version: chrome.runtime.getManifest().version },
+      },
+      { timeoutMs: 30_000 },
+    );
+    if (typeof init?.protocolVersion !== 'string') throw failure('The server did not say which protocol it speaks.', 200, 'shape');
+    this.protocol = init.protocolVersion;
+    await this.rpc('notifications/initialized', undefined, { notify: true, timeoutMs: 30_000 });
+    const listed = await this.rpc('tools/list', {}, { timeoutMs: 30_000 });
+    if (!Array.isArray(listed?.tools)) throw failure('The server did not list its tools.', 200, 'shape');
+    return listed.tools;
+  }
+
   // Tool calls carry no short client timeout: cutting off a slow server-side job can cause retries and duplicate side effects.
   // What a tool sends back is masked like an error: a tool that fails may repeat the key it was sent, and its
   // words go to the model and into traces.
   async call(name, args, signal) {
-    const { token } = this.config;
-    return redactAll(await this.rpc('tools/call', { name, arguments: args }, { signal }), [token, ...Object.values(cleanHeaders(this.config.headers, { token }).headers)]);
+    if (this.config.adapter === 'notion') return callNotion(this.config, name, args);
+    return this.rpc('tools/call', { name, arguments: args }, { signal });
   }
 }

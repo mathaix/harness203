@@ -35,7 +35,7 @@ const QUESTION = {
   skill: (r) => `Use the skill “${r.title}”?${r.to?.length ? ` It will send what it reads from this page to ${r.to.join(' and ')}.` : ''}${r.creatorPhotos ? ' Cards automatically load public images from Instagram, TikTok and YouTube.' : ''}`,
   routine: (r) => `Run “${r.name}”?`,
   note: (r) => `Remember this on every site? “${r.note}”`,
-  server: (r) => `${r.risky ? 'This tool says it can change or delete things. ' : ''}Send this to ${r.tool}?`,
+  server: (r) => `${r.risky ? 'This action may send, change or delete data. ' : ''}Send this to ${r.tool}?`,
   tool: (r) => r.ask,
   load: (r) => `This change makes the page load from ${r.sites.map((s) => hostOf(s)).join(' and ')}. What is on this page could be sent there with it. Allow it?`,
   act: ({ tool, params, crossOriginFrame, frameSite, tabTitle, tabSite }, seen) => {

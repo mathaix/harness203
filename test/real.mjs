@@ -82,7 +82,8 @@ try {
 
   // Add the provider through the form.
   await panel.waitForSelector('#provider-form', { state: 'visible', timeout: 10000 });
-  await panel.selectOption('#provider-form select[name=preset]', { label });
+  await panel.check(`#provider-options [value="${which}"]`);
+  if (which === 'openrouter') await panel.click('#router-manual');
   await panel.fill('#provider-form input[name=apiKey]', key);
   await panel.press('#provider-form input[name=apiKey]', 'Tab');
   let status = '';

@@ -40,8 +40,40 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
-    if (user.includes('[Use skill] find-local-creators') && user.includes('fixture bakery')) {
-      if (!step) return call('use_skill', { name: 'find-local-creators' });
+    if (user.includes('[Use skill] find-creators') && user.includes('fixture attached profile')) {
+      const post = 'https://www.instagram.com/reel/Taste/';
+      if (!step) return call('use_skill', { name: 'find-creators' });
+      if (step === 1) return call('find', { tab: user.match(/targetTab=(t\d+)/)[1], text: 'Bakery' });
+      if (step === 2) return call('web_search__tavily_extract', { urls: ['https://shop.example/private', 'https://guide.example/profile'] });
+      if (step === 3) return call('web_search__tavily_search', { query: 'profile preview' });
+      if (step === 5) return call('web_search__tavily_search', { query: 'profile confirmed' });
+      if (step === 4 || step === 6) return call('make_table', {
+        columns: ['Creator', 'Profile', 'Why', 'Posts'],
+        rows: [['Taste guide', step === 4 ? '' : 'https://www.instagram.com/taste/', 'Bakery reviews', post]],
+      });
+      return { text: 'Profile check complete.' };
+    }
+    if (user.includes('[Use skill] find-creators') && user.includes('fixture extension')) {
+      if (!step) return call('use_skill', { name: 'find-creators' });
+      if (step === 1) return call('use_skill', { name: 'find-creators', resource: 'references/market-analysis.md' });
+      if (step === 2) return call('use_skill', { name: 'find-creators', resource: 'assets/creator-schema.json' });
+      if (step === 3) return { tools: ['Browser automation walkthroughs', 'Local model tutorials', 'Research workflow demos', 'Open source extension reviews'].map(query =>
+        ({ name: 'web_search__tavily_search', args: { query } })) };
+      if (step === 7) return call('web_search__tavily_extract', { urls: ['https://tutorials.example/guide19'] });
+      if (step === 8) return call('make_table', {
+        columns: ['Creator', 'Market', 'Profile', 'Why', 'Posts', 'Sample'],
+        rows: Array.from({ length: 20 }, (_, i) => {
+          if (i === 19) return ['@workflow.guide', 'Developers', 'https://www.instagram.com/workflow.guide/', 'Featured in a browser tutorial.', '', ''];
+          const url = 'https://tutorials.example/guide' + i;
+          return ['Guide ' + i, 'Developers using local models', url, 'Shows how to automate research in Chrome.',
+            i ? '' : url + '/one ' + url + '/two', i ? '' : '2/8, October–November'];
+        }),
+      });
+      return { text: 'Extension results complete.' };
+    }
+
+    if (user.includes('[Use skill] find-creators') && user.includes('fixture bakery')) {
+      if (!step) return call('use_skill', { name: 'find-creators' });
       if (step === 1) return call('web_search__tavily_search', { query: 'fixture bakery' });
       const profiles = ['pastry.notes', 'localbrunch', 'beachguide', 'coffeewalks', 'weekendtea', 'taggedonly'];
       const profile = (name) => 'https://www.instagram.com/' + name + '/';
@@ -54,8 +86,8 @@ export function startFakeServer() {
       return { text: 'Bakery results complete.\n\n' + 'Review local post samples before contacting anyone.\n\n'.repeat(24) };
     }
 
-    if (user.includes('[Use skill] find-local-creators') && user.includes('fixture rides')) {
-      if (!step) return call('use_skill', { name: 'find-local-creators' });
+    if (user.includes('[Use skill] find-creators') && user.includes('fixture rides')) {
+      if (!step) return call('use_skill', { name: 'find-creators' });
       if (step === 1) return { tools: ['Concord rides', 'Acton rides', 'Maynard cycling', 'Acton clubs', 'Maynard newsletters', 'Concord bike routes'].map(query =>
         ({ name: 'web_search__tavily_search', args: { query, max_results: 5 } })) };
       // The first pass has names and profile links. The second has stronger
@@ -105,8 +137,28 @@ export function startFakeServer() {
     // The skill builder: load it, then offer a skill for the user to keep or discard.
     if (user.includes('[Use skill] skill-builder') || user.includes('build me a skill')) {
       if (step === 0) return call('use_skill', { name: 'skill-builder' });
+      if (step === 1 && user.includes('[Use skill] skill-builder')) return call('save_skill', { name: 'tidy-recipe', markdown: `---
+name: tidy-recipe
+description: >-
+  Organize a recipe into ingredient cards.
+  Use when the user wants to prepare a meal.
+metadata:
+  harness203-panel: >-
+    {"version":1,"title":"Ingredients","heading":"Ingredient","subtitle":"Amount","groupBy":"Section","summary":"Prep","details":{"Swap":"Substitution"}}
+---
+TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Section, Prep and Swap.` });
       if (step === 1) return call('save_skill', { name: 'tidy-recipe', description: 'Tidies a recipe. Use when the user asks to tidy a recipe.', instructions: 'TIDY-RECIPE-BODY: 1. Read the page. 2. List the steps.' });
       return { text: msgs.at(-1).content.includes('kept') ? 'Done: built.' : 'Done: not kept.' };
+    }
+    if (user.includes('[Use skill] tidy-recipe')) {
+      if (!step) return call('use_skill', { name: 'tidy-recipe' });
+      if (step === 1) return call('make_table', {
+        columns: ['Ingredient', 'Amount', 'Section', 'Prep', 'Swap'],
+        rows: [['Almonds', '1 cup', 'Pantry', 'Toast until golden, then chop.', 'Hazelnuts'],
+          ['Pears', '2 ripe pears', 'Produce', 'Slice thinly.', 'Apples']],
+      });
+      if (step === 2) return call('add_columns', { table: flat(msgs.at(-1)).match(/This table is (t\d+)/)?.[1], columns: { Amount: { 0: '½ cup' } } });
+      return { text: 'Done: ingredients ready.' };
     }
     if (user.includes('build a bad skill')) {
       if (step === 0) return call('save_skill', { name: 'Not A Name', description: 'x', instructions: 'y' });

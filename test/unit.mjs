@@ -7,12 +7,14 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, toolsPrint } from '../src/panel/grants.js';
+import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
-import { buildSkill, MAX_SKILL_VERSIONS, parseSkill, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
+import { parseSkill, skillMarkdown } from '../src/panel/skill-file.js';
+import { parsePanel } from '../src/panel/panel-spec.js';
+import { buildSkill, MAX_SKILL_VERSIONS, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
 import { buildPayload, checkDestination, checkServerUrl } from '../src/panel/destinations.js';
 import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
@@ -134,6 +136,124 @@ test('the model’s draft of a routine is read from inside its reply', () => {
 test('a SKILL.md is read, with required and optional servers', () => {
   const skill = parseSkill('---\nname: tidy-recipe\ndescription: "Tidies things."\nservers: Recipes, Shops?\nother: ignored\n---\nDo the thing.\n');
   assert.deepEqual(skill, { name: 'tidy-recipe', description: 'Tidies things.', servers: ['Recipes'], optional: ['Shops'], body: 'Do the thing.' });
+});
+
+test('YAML skill headers support blocks, metadata and history without granting tools', () => {
+  const skill = parseSkill(`---
+name: tidy-recipe
+description: >-
+  Tidy recipes
+  for busy cooks.
+metadata:
+  harness203-servers: Recipes, Shops?
+  version: "1.0"
+compatibility: Requires an oven
+license: MIT
+allowed-tools: click
+builtin: true
+files: { "scripts/run.js": "forged" }
+---
+Do the thing.`);
+  assert.equal(skill.description, 'Tidy recipes for busy cooks.');
+  assert.deepEqual(skill.servers, ['Recipes']);
+  assert.deepEqual(skill.optional, ['Shops']);
+  assert.equal(skill.header.metadata.version, '1.0');
+  assert.equal(skill.header['allowed-tools'], 'click');
+  assert.equal(skill.builtin, undefined);
+  assert.equal(skill.files, undefined);
+  const simple = buildSkill({ ...skill, header: {}, servers: 'Recipes, Shops?' });
+  assert.ok(!sameSkillContent(skill, simple));
+  const updated = updateSkillRecord(skill, simple);
+  assert.equal(updated.header, undefined);
+  assert.deepEqual(revertSkillRecord(updated).header, skill.header);
+  const read = (fields) => parseSkill('---\nname: test\ndescription: ' + fields + '\n---\nBody');
+  assert.equal(read('x'.repeat(1024)).description.length, 1024);
+  assert.throws(() => read('x'.repeat(1025)), /1024/);
+  assert.throws(() => read('x\ncompatibility: ' + 'x'.repeat(501)), /500/);
+  assert.throws(() => read('x\nmetadata: { author: [1, 2] }'), /metadata/);
+  assert.throws(() => read('x\nname: second'), /YAML/);
+  assert.throws(() => read('&a test\nlicense: *a'), /alias/i);
+});
+
+test('file imports repair legacy headers without relaxing the builder or granting access', () => {
+  const read = (fields) => parseSkill('---\n' + fields + '\n---\nRead.', { legacy: true });
+  const skill = read('Name: recipes\nDescription: Recipes: ingredients\nServers: Food, Shops?\nallowed-tools:\n  - read_text\n  - click');
+  assert.equal(skill.description, 'Recipes: ingredients');
+  assert.deepEqual(skill.servers, ['Food']);
+  assert.deepEqual(skill.optional, ['Shops']);
+  assert.equal(skill.header['allowed-tools'], 'read_text click');
+  assert.deepEqual(parseSkill(skillMarkdown(skill)).header['allowed-tools'], 'read_text click');
+  for (const fields of ['Name: a\ndescription: hello', 'name: a\ndescription: recipe: list', 'name: a\ndescription: hello\nallowed-tools: [click]']) {
+    assert.throws(() => parseSkill('---\n' + fields + '\n---\nBody'));
+  }
+  for (const field of ['name: duplicate', 'allowed-tools: [ { bad: value } ]', 'metadata: { harness203-panel: bad }', 'license: *unknown']) {
+    assert.throws(() => read('Name: a\ndescription: recipe: list\n' + field));
+  }
+});
+
+test('old saved skills without optional servers download as valid Markdown', () => {
+  const old = { name: 'recipes', description: 'Recipes: #1', servers: ['Food'], body: 'Read.' };
+  const restored = parseSkill(skillMarkdown(old));
+  assert.deepEqual(restored.optional, []);
+  assert.deepEqual(restored.servers, old.servers);
+  assert.equal(restored.description, old.description);
+  assert.deepEqual(parseSkill(skillMarkdown({ ...old, servers: undefined })).servers, []);
+});
+
+test('the complete example in Skill Builder parses, downloads and imports with the same layout', async () => {
+  const builder = parseSkill(readFileSync('skills/skill-builder/SKILL.md', 'utf8'));
+  const sample = builder.body.split('```markdown')[1].split('```')[0];
+  const skill = parseSkill(sample);
+  const spec = parsePanel(skill.header.metadata['harness203-panel']);
+  assert.equal(spec.heading, 'Property');
+  assert.equal(spec.details.Price, 'Nightly rate');
+  const file = skillMarkdown({ ...skill, id: 'private-id', history: [{ body: 'private-version' }] });
+  assert.doesNotMatch(file, /private-id|private-version/);
+  assert.deepEqual(parseSkill(file), skill);
+  const different = parseSkill(file.replace('Nightly rate', 'Total price'));
+  assert.notEqual(await skillPrint(skill), await skillPrint(different));
+  assert.notEqual(await skillPrint({ ...skill, panel: spec }), await skillPrint({ ...skill, panel: { ...spec, title: 'Rentals' } }));
+  const legacy = buildSkill({ name: 'recipe-list', description: 'A list: #1', servers: 'Food, Wine?', body: 'Review.' });
+  const imported = parseSkill(skillMarkdown(legacy));
+  assert.deepEqual(imported.servers, ['Food']);
+  assert.deepEqual(imported.optional, ['Wine']);
+  assert.equal(imported.description, legacy.description);
+});
+
+test('a card layout selects fields and never supplies actions or executable content', () => {
+  const base = { version: 1, title: 'Recipes', heading: 'Name' };
+  const read = (extra) => parseSkill('---\nname: example\ndescription: Recipe cards\nmetadata:\n  harness203-panel: >-\n    ' +
+    JSON.stringify({ ...base, ...extra }) + '\n---\nRead.');
+  for (const invalid of [{ version: 2 }, { heading: '' }, { details: [] }, { html: '<script>' }, { onclick: 'send' },
+    { links: true }, { photos: true }, { groupBy: 7 }, { filters: { a: 'Alpha' } }, { details: { Price: { href: 'test' } } }])
+    assert.throws(() => read(invalid), /Invalid card layout/);
+  const creator = parsePanel(readFileSync('skills/find-creators/assets/panel.json', 'utf8'), true);
+  assert.equal(creator.photos, true);
+  assert.equal(creator.groupBy, 'type');
+});
+
+test('built-in resources require the active package fingerprint, exact path and original bytes', async () => {
+  const path = 'references/market-analysis.md';
+  const script = 'scripts/profiles.js';
+  const skill = { builtin: true, name: 'test-package', files: { [path]: 'wrong', [script]: 'source' } };
+  const print = await skillPrint(skill);
+  const prior = state.loadedSkills;
+  state.loadedSkills = new Map();
+  try {
+    await assert.rejects(skillResourceHash(skill, path));
+    state.loadedSkills.set(skill.name, print);
+    assert.equal(await skillResourceHash(skill, path), 'wrong');
+    await assert.rejects(verifySkillResource(skill, path, 'changed'), /changed/);
+    for (const file of [script, '../' + path, 'references/../SKILL.md', 'assets/missing.json', 'constructor'])
+      await assert.rejects(skillResourceHash(skill, file));
+    await assert.rejects(skillResourceHash({ ...skill, builtin: false }, path));
+    for (const changed of [script, path]) {
+      const replacement = { ...skill, files: { ...skill.files, [changed]: 'updated' } };
+      await assert.rejects(skillResourceHash(replacement, path));
+    }
+  } finally {
+    state.loadedSkills = prior;
+  }
 });
 
 test('a file that is not a skill says why', () => {
@@ -1216,15 +1336,61 @@ test('creator discovery stops queued work and caps the number of requests', asyn
   const results = Promise.allSettled(['Acton', 'Concord', 'Maynard', 'Bikes'].map(search));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls, 3);
-  await assert.rejects(search(' ACTON '), /Already searched/);
+  await assert.rejects(search(' ACTON '), /Already searching/);
   controller.abort();
   gate.resolve();
   assert.ok((await results).every((r) => r.status === 'rejected'));
   assert.equal(calls, 3);
 });
 
+test('individual Tavily errors preserve unrelated searches and retries spend the original budget', async () => {
+  const { creatorSearch } = await import('../src/panel/creator-search.js');
+  const run = creatorSearch();
+  let sent = 0;
+  const search = (query, error) => run.dispatch({ name: 'tavily_search', params: { query },
+    signal: new AbortController().signal, check: async () => {}, call: async () => {
+      sent++;
+      if (error instanceof Error) throw error;
+      return error ?? { content: [] };
+    } });
+  const timeout = Object.assign(Error('timeout'), { kind: 'timeout' });
+  await assert.rejects(search('coffee', timeout), /timeout/);
+  assert.equal(sent, 1);
+  await search(' Coffee ');
+  await assert.rejects(search('coffee'), /Already searched/);
+  await search('bread', { isError: true, content: [{ text: 'invalid query' }] });
+  await assert.rejects(search('food', Object.assign(Error('invalid arguments'), { kind: 'rpc' })), /invalid arguments/);
+  await assert.rejects(search('cake', timeout), /timeout/);
+  await assert.rejects(search('cake', timeout), /timeout/);
+  await assert.rejects(search('cake'), /failed/);
+  run.nextReply();
+  for (const query of ['one', 'two', 'three', 'four']) await search(query);
+  run.nextReply();
+  await assert.rejects(search('eleven'), /limit reached/);
+  assert.equal(sent, 10);
+});
+
+test('Tavily authentication, quota and rate-limit failures stop the queue across replies', async () => {
+  const { creatorSearch } = await import('../src/panel/creator-search.js');
+  for (const error of [401, 402, 403, 429, 'Quota exceeded', 'Invalid API key', 'Rate limit exceeded']) {
+    const run = creatorSearch();
+    let calls = 0;
+    const search = (query) => run.dispatch({ name: 'tavily_search', params: { query },
+      signal: new AbortController().signal, check: async () => {}, call: async () => {
+        calls++;
+        if (typeof error === 'number') throw Object.assign(Error('HTTP'), { status: error });
+        if (error === 'Quota exceeded') throw Object.assign(Error(error), { kind: 'rpc' });
+        return { isError: true, content: [{ text: error }] };
+      } });
+    await Promise.allSettled(['one', 'two', 'three', 'four'].map(search));
+    assert.equal(calls, 3);
+    run.nextReply();
+    await assert.rejects(search('five'), /stopped/);
+  }
+});
+
 test('creator output keeps video identities and separates inaccessible comments', async () => {
-  const { creatorResults, publicLink } = await import('../src/panel/creator-results.js');
+  const { creatorResults, publicLink } = await import('../skills/find-creators/scripts/creator-results.js');
   const video = 'https://www.youtube.com/watch?v=abc';
   assert.equal(publicLink(video + '&utm_source=x'), video);
   assert.equal(publicLink('https://www.youtube.com/watch'), '');
@@ -1241,7 +1407,7 @@ test('creator output keeps video identities and separates inaccessible comments'
 });
 
 test('creator batches join only observed profiles and reclassification removes the export', async () => {
-  const { creatorResults } = await import('../src/panel/creator-results.js');
+  const { creatorResults } = await import('../skills/find-creators/scripts/creator-results.js');
   const url = 'https://example.org/guide';
   const links = new Set([url, url + '/', url + '/1', url + '/1/', url + '/2']);
   const records = new Map();
@@ -1282,10 +1448,10 @@ test('photo sources distinguish profiles, posts and unrelated links', async () =
 });
 
 test('local leads keep incomplete cards, separate mentions from authors and require direct evidence for export', async () => {
-  const { creatorResults, observeAuthors, observeLinks, publicLink } = await import('../src/panel/creator-results.js');
+  const { creatorResults, observeAuthors, observeLinks, publicLink } = await import('../skills/find-creators/scripts/creator-results.js');
   const links = new Set();
   const records = new Map();
-  const run = { authors: new Map(), handles: new Set() };
+  const run = { authors: new Map(), handles: new Map() };
   const ig = 'https://www.instagram.com/';
   const reel = ig + 'reel/CaseID';
   const second = ig + 'p/Second';
@@ -1305,8 +1471,10 @@ test('local leads keep incomplete cards, separate mentions from authors and requ
   const early = batch([[...tea, reel + ' ' + second, '2/10'], lead('tagged'), lead('cafe'),
     lead('trails', 'https://www.tiktok.com/@trails'), lead('local0'), lead('local1')]);
   assert.equal(early.cards.length, 6);
-  assert.equal(early.cards[1].url, '');
-  assert.equal(early.cards[2].url, '');
+  assert.equal(early.cards[1].url, ig + 'tagged/');
+  assert.equal(early.cards[2].url, ig + 'cafe/');
+  assert.deepEqual(early.cards[1].posts, []);
+  assert.equal(links.has(ig + 'tagged/'), false);
   assert.deepEqual(early.cards[0].posts, [reel + '/', second + '/']);
   assert.equal(early.cards[3].posts[0], 'https://www.tiktok.com/@trails/video/654');
   assert.equal(early.rows.length, 0);
@@ -1315,7 +1483,133 @@ test('local leads keep incomplete cards, separate mentions from authors and requ
   assert.equal(publicLink(ig + 'TEA.guide'), tea[1]);
   assert.equal(batch([[...tea, reel + ' ' + roundup, '2/10']]).rows.length, 0);
   const final = batch([[...tea, reel + ' ' + second, '2/10'], ...Array.from({ length: 14 }, (_, i) => lead('local' + i))]);
-  assert.equal(final.cards.length, 15);
+  assert.equal(final.cards.length, 18);
   assert.equal(final.rows.length, 1);
   assert.equal(final.cards.filter((c) => c.name === '@tea.guide').length, 1);
+});
+
+test('creator profile links use the observed handle and platform without inventing evidence', async () => {
+  const { creatorResults, observeAuthors, observeLinks } = await import('../skills/find-creators/scripts/creator-results.js');
+  const run = { authors: new Map(), handles: new Map() };
+  const links = new Set();
+  const records = new Map();
+  const body = JSON.stringify({ results: [
+    { url: 'https://www.instagram.com/reel/a', content: 'Thanks @Travel.notes. @shared @explore' },
+    { url: 'https://www.tiktok.com/@foodie/video/123', content: '@shared' },
+    { url: 'https://youtu.be/abcdef', title: 'Featuring @weekend-trip' },
+    { url: 'https://travel.example/', content: 'On Instagram (@getaway) or contact hello@agency.example' },
+  ] });
+  observeAuthors(run, body);
+  observeLinks(links, body);
+  const batch = (rows) => creatorResults({ columns: ['Creator', 'Profile', 'Why'], rows }, links, records, run);
+  const first = batch([
+    ['@Travel.notes', '', 'Stays'], ['@foodie', '', 'Food'], ['@weekend-trip', '', 'Travel'],
+    ['@shared', '', 'Ambiguous'], ['@explore', '', 'Reserved'],
+    ['@getaway', 'https://instagram.com/getaway', 'Travel'],
+    ['@agency.example', 'https://instagram.com/agency.example', 'Email'],
+    ['@unknown', 'https://instagram.com/unknown', 'Unseen'],
+  ]);
+  const profile = 'https://www.instagram.com/travel.notes/';
+  assert.deepEqual(first.cards.map((c) => c.url), [profile, 'https://www.tiktok.com/@foodie',
+    'https://www.youtube.com/@weekend-trip', '', '', 'https://www.instagram.com/getaway/']);
+  assert.equal(links.has(profile), false);
+  assert.equal(first.rows.length, 0);
+  assert.equal(batch([['@travel.notes', 'https://www.tiktok.com/@travel.notes', 'Stays']]).cards[0].url, profile);
+  assert.equal(batch([['@shared', 'https://www.tiktok.com/@shared', 'Cross-check']]).cards.length, 6);
+  links.add(profile);
+  const later = batch([['@travel.notes', profile, 'Stays']]);
+  assert.equal(later.cards.length, 6);
+  assert.doesNotMatch(later.cards[0].gap, /Link built/);
+  observeAuthors(run, JSON.stringify({ results: [{ url: 'https://www.instagram.com/p/Stay/', raw_content: 'Thanks [@from.extract](/from.extract/)' }] }));
+  const extracted = batch([['@from.extract', '', 'Found in post']]).cards.at(-1);
+  assert.equal(extracted.url, 'https://www.instagram.com/from.extract/');
+  assert.equal(links.has(extracted.url), false);
+});
+
+test('formatted search results keep authors scoped to their own result and ambiguous mentions unverified', async () => {
+  const { observeAuthors } = await import('../skills/find-creators/scripts/creator-results.js');
+  const run = { handles: new Map(), authors: new Map() };
+  const ig = 'https://www.instagram.com/';
+  observeAuthors(run, 'Title: First\nURL: ' + ig + 'reel/ABC\nContent: Bakery\n- Author: @tea\n- Mentions: @cake\n\n' +
+    'Title: Second\nURL: ' + ig + 'p/DEF\nContent: Breakfast\n- Author: @toast');
+  assert.deepEqual([...run.authors.get(ig + 'tea/')], [ig + 'reel/ABC/']);
+  assert.deepEqual([...run.authors.get(ig + 'toast/')], [ig + 'p/DEF/']);
+  assert.ok(run.handles.has('cake') && !run.authors.has(ig + 'cake/'));
+  observeAuthors(run, 'URL: ' + ig + 'p/AAA\nURL: ' + ig + 'p/BBB\n- Author: @unclear');
+  assert.ok(run.handles.has('unclear') && !run.authors.has(ig + 'unclear/'));
+});
+
+test('a post-only lead upgrades in place at capacity and keeps evidence without padding the export', async () => {
+  const { creatorResults, observeAuthors } = await import('../skills/find-creators/scripts/creator-results.js');
+  const run = { handles: new Map(), authors: new Map() };
+  const profile = 'https://www.instagram.com/baker/';
+  const post = 'https://www.instagram.com/reel/Proof/';
+  const links = new Set([post]);
+  const records = new Map();
+  const batch = (rows) => creatorResults({ columns: ['Creator', 'Profile', 'Posts', 'Why', 'Pitch'], rows }, links, records, run);
+  const others = Array.from({ length: 19 }, (_, i) => {
+    const url = 'https://guide.example/' + i;
+    links.add(url);
+    return ['Bakery guide', url, '', 'Different creator'];
+  });
+  const first = batch([['Bakery guide', '', post, 'Breakfast', 'Tasting'], ...others]);
+  links.add(profile);
+  observeAuthors(run, { results: [{ url: post, content: '- Author: @baker' }] });
+  const final = batch([['@baker', profile, '', 'Breakfast']]);
+  assert.equal(final.cards.length, 20);
+  assert.equal(final.cards[0].key, first.cards[0].key);
+  assert.equal(final.cards[0].url, profile);
+  assert.equal(final.cards[0].pitch, 'Tasting');
+  assert.deepEqual(final.cards[0].posts, [post]);
+  assert.equal(final.rows.length, 0);
+  assert.equal(batch([['@baker', profile, post, 'More detail']]).cards.length, 20);
+  records.clear();
+  const video = 'https://www.youtube.com/watch?v=Guide123';
+  const channel = 'https://www.youtube.com/@guide';
+  links.add(video);
+  links.add(channel);
+  const videoLead = batch([['Guide', video, '', 'Breakfast']]).cards[0];
+  assert.equal(videoLead.url, '');
+  assert.deepEqual(videoLead.posts, [video]);
+  assert.equal(batch([['Guide', channel, video, 'Breakfast']]).cards.length, 1);
+  assert.equal(batch([['Guide', profile, video, 'Different account']]).cards.length, 2);
+});
+
+test('creator search counts 20 creators separately from partners and uses customer markets for export', async () => {
+  const { creatorResults } = await import('../skills/find-creators/scripts/creator-results.js');
+  const links = new Set();
+  const records = new Map();
+  const columns = 'Type,Creator,Market,Profile,Why,Posts,Sample,Responses,Signals,Threads,Ratings'.split(',');
+  const batch = (rows) => creatorResults({ columns, rows }, links, records);
+  const market = 'Los Angeles weekend travelers';
+  const lead = (id, type = 'Creator') => {
+    const url = 'https://trips.example/' + id;
+    const posts = [url + '/a', url + '/b'];
+    for (const link of [url, ...posts]) links.add(link);
+    return [type, 'Guide ' + id, market, url, 'LA to Joshua Tree overnight trips', posts.join(' '), '2/10', '8', '3', '2/2', '2222'];
+  };
+  const candidates = Array.from({ length: 21 }, (_, i) => lead(i));
+  const first = batch([lead('club', 'Partner'), lead('hotel', 'Excluded'), ...candidates]);
+  assert.equal(first.cards.length, 22);
+  assert.equal(first.rows.length, 20);
+  assert.equal(first.columns[1], 'Market');
+  assert.equal(first.rows[19][1], market);
+  assert.equal(first.picks.length, 3);
+  assert.equal(batch([lead(2, 'Excluded')]).rows.length, 19);
+  const replacement = batch([lead(20)]);
+  assert.equal(replacement.rows.length, 20);
+  assert.ok(replacement.rows.some((row) => row[0] === 'Guide 20'));
+  assert.ok(!replacement.rows.some((row) => row[0] === 'Guide 2'));
+});
+
+test('a creator with comments but missing or weak market evidence is not recommended', async () => {
+  const { creatorResults } = await import('../skills/find-creators/scripts/creator-results.js');
+  const links = new Set(['a', 'b'].flatMap((name) => ['', '1', '2'].map((id) => 'https://' + name + '.example/' + id)));
+  const columns = 'Creator,Market,Profile,Why,Posts,Sample,Responses,Signals,Threads,Ratings'.split(',');
+  const rows = ['a', 'b'].map((name, i) => [name, i ? 'Photography' : '', 'https://' + name + '.example/',
+    'Desert scenery', [1, 2].map((id) => 'https://' + name + '.example/' + id).join(' '), '2/10', '10', '4', '2/2', i ? '2022' : '2222']);
+  const result = creatorResults({ columns, rows }, links);
+  assert.equal(result.cards.length, 2);
+  assert.equal(result.picks.length, 0);
+  assert.equal(result.rows.length, 0);
 });

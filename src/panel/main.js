@@ -224,6 +224,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.trace = null;
     finishCreatorCards(state.creatorRun?.view);
     state.creatorRun = null;
+    state.tablePanel = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.loadedSkills.clear();

@@ -6,7 +6,10 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
-- Find local creators compares bios, posts and audience responses in nearby towns. With Tavily connected, run `/find-local-creators` on a business website. Independent searches can run three at a time. The skill aims for at least five leads when available. Filter up to 15 cards by Creators, Partners or Excluded while checks continue. Jump back to the cards from the final reply. Cards link to evidence and suggest next steps. Public profile pictures and post thumbnails load automatically as creator cards appear. You can cancel loading without stopping the search. Only creators with a local post sample and supporting links appear in the CSV.
+- Skill Builder creates downloadable SKILL.md files and can design result cards with filters and expandable details.
+- Expand a folder in Skills to read its SKILL.md, scripts, references and assets without running the skill.
+- Built-in skills can use bundled JavaScript helpers and load references and templates on demand. Imported SKILL.md files support YAML descriptions and metadata. Imported scripts never run.
+- Run `/find-creators` with Tavily connected. The skill turns the offer into a search brief, tests likely customer markets and looks for up to 20 creators. Review their posts and audience responses, filter partners and exclusions, and export qualifying rows. When a search returns a handle without its profile link, the skill can build the link on the same platform. Public previews load automatically and can be cancelled. Searches run up to three at a time.
 - The Tools view suggests Tavily web search. Set up fills in its name and address; you paste your own key and press Connect.
 - Attach other open tabs to a chat from the Tabs button or `/tabs`. The model can read them and act on them (click, type, press keys, scroll, open an address, go back). Every action asks under the same rules as on the page you are on, and the question names the tab and its site. A tab that moves to another site is detached and can no longer be used.
 - `/watch` starts and stops watching a tab for errors and requests from the chat. A Watching chip beside the tab name shows the error count and stops it when pressed. Stopping clears what was recorded.

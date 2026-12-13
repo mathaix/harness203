@@ -1,6 +1,6 @@
 // What the user has allowed, decided in one place: every rule for going ahead without a
 // question is in `free` below, and every lasting yes is written here. A grant covers exactly
-// the thing it was given for: a skill by a fingerprint of its words and its servers, a tool server by a
+// the thing it was given for: a skill by a fingerprint of its words, files and servers, a tool server by a
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
 import { CREATORS, tavilyServer } from './tavily.js';
@@ -11,7 +11,29 @@ import { tameTabTitle } from './tame.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-export const skillPrint = (s) => sha(JSON.stringify([s.name, s.description, s.body, s.servers ?? [], s.optional ?? []]));
+export const skillPrint = (s) => {
+  const fields = [s.name, s.description, s.body, s.servers ?? [], s.optional ?? []];
+  // Preserve existing approvals for unchanged, single-file skills.
+  if (s.header || s.files) fields.push(s.header, s.files);
+  if (s.panel) fields.push(s.panel);
+  return sha(JSON.stringify(fields));
+};
+
+// A resource is part of a built-in skill already approved for this turn.
+// Match an exact packaged name and verify its bytes before returning it.
+export async function skillResourceHash(skill, path) {
+  const print = await skillPrint(skill);
+  if (!skill.builtin || path === 'assets/panel.json' || typeof path !== 'string' || !/^(references|assets)\//.test(path) ||
+      !Object.hasOwn(skill.files ?? {}, path) || state.agentSkillsOff.includes(skill.name) ||
+      state.loadedSkills.get(skill.name) !== print) {
+    throw new Error('Load the skill first and use a listed reference or asset.');
+  }
+  return skill.files[path];
+}
+
+export async function verifySkillResource(skill, path, text) {
+  if (await sha(text) !== await skillResourceHash(skill, path)) throw new Error('The skill file changed. Reload the extension.');
+}
 
 // Everything a server tells the model about its tools, in a fixed order.
 export const toolsPrint = (tools) => sha(JSON.stringify((tools ?? []).map((t) => JSON.stringify([t.name, t.description ?? '', t.inputSchema ?? null, t.annotations ?? null])).sort()));

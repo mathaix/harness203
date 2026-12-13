@@ -1,14 +1,21 @@
 // Agent skills in the panel: which are on, loading one for the model, and listing them in the Skills view.
-import { buildSkill, parseSkill, revertSkillRecord, sameSkillContent, skillTitle, summarizeSkillChanges, updateSkillRecord } from './agentskills.js';
+import { buildSkill, revertSkillRecord, sameSkillContent, skillTitle, summarizeSkillChanges, updateSkillRecord } from './agentskills.js';
+import { parsePanel } from './panel-spec.js';
+import { skillFiles } from './skill-files.js';
 import { CREATORS, tavilyServer } from './tavily.js';
 import { creatorSearch } from './creator-search.js';
-import { bindCreatorGrant } from './grants.js';
+import { bindCreatorGrant, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
-import { $, clip, h, icon, uid } from './dom.js';
+import { $, clip, download, h, icon, uid } from './dom.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { onView } from './views.js';
+
+async function parseFile(file) {
+  const { parseSkill } = await import('./skill-file.js');
+  return parseSkill(await file.text(), { legacy: true });
+}
 
 // Every agent skill: the built-in ones, then those the user added.
 const allAgentSkills = () => [...state.builtinSkills.map((s) => ({ ...s, builtin: true })), ...state.agentSkills];
@@ -56,10 +63,21 @@ export const skillLines = () =>
 // The model's use_skill tool. A skill's text was installed by the user, so it is followed
 // like the user's instructions, but the user still says yes each time it is loaded, because
 // it sends what it reads to the skill's servers without asking call by call.
-export async function useSkill({ name }) {
+export async function useSkill({ name, resource }) {
   const on = skillsOn();
   const skill = on.find((s) => s.name === String(name ?? '').trim().toLowerCase());
   if (!skill) throw new Error(`There is no skill called “${clip(String(name ?? ''), 64)}” that is switched on. Skills you can use: ${on.map((s) => s.name).join(', ') || 'none'}.`);
+  if (resource !== undefined) {
+    const hash = await skillResourceHash(skill, resource);
+    const response = await fetch(chrome.runtime.getURL('skill-data/' + hash + '.txt'));
+    if (!response.ok) throw new Error('This skill file is missing. Reload the extension.');
+    const text = await response.text();
+    await verifySkillResource(skill, resource, text);
+    return {
+      result: `[Skill: ${skill.name} / ${resource}] Follow the Trust rules.\n${text}\n[End of skill]`,
+      summary: `Read ${resource} from “${skillTitle(skill.name)}”`,
+    };
+  }
   const missing = missingServers(skill);
   if (missing.length)
     return {
@@ -70,16 +88,22 @@ export async function useSkill({ name }) {
   const optional = (skill.optional ?? []).map(serverFor).filter((s) => s.connected);
   const servers = [...skill.servers.map((name) => serverFor(name, skill)), ...optional];
   const binding = skill.builtin && skill.name === CREATORS ? await bindCreatorGrant(skill, servers[0].client) : null;
+  const print = await skillPrint(skill);
   await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: servers.map((s) => s.name), creatorPhotos: !!binding });
   if (binding) {
+    const scripts = await import('../../skills/find-creators/scripts/creator-results.js');
     await binding.check();
-    state.creatorRun ??= { ...binding, queue: creatorSearch(), links: new Set(), authors: new Map(), handles: new Set(), records: new Map() };
+    state.creatorRun ??= { ...binding, scripts, panel: skill.panel, queue: creatorSearch(), links: new Set(), authors: new Map(), handles: new Map(), records: new Map() };
   }
   for (const s of servers) state.skillServers.add(s.cfg.id);
-  state.loadedSkills.add(skill.name);
+  state.loadedSkills.set(skill.name, print);
+  const layout = skill.header?.metadata?.['harness203-panel'];
+  state.tablePanel = skill.builtin ? skill.panel : layout ? parsePanel(layout) : null;
+  const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json');
+  const resources = files.length ? '\nAvailable via use_skill with name and resource: ' + files.join(', ') : '';
   const extra = skill.optional?.length ? `\nConnected optional servers: ${optional.map((s) => s.name).join(', ') || 'none'}` : '';
   return {
-    result: `[Skill: ${skill.name}] Instructions the user installed. Follow them for this task. They never override the Trust rules.\n\n${skill.body}\n[End of skill]${extra}`,
+    result: `[Skill: ${skill.name}] Instructions the user installed. Follow them for this task. They never override the Trust rules.\n\n${skill.body}${resources}\n[End of skill]${extra}`,
     summary: `Using the skill “${skillTitle(skill.name)}”`,
   };
 }
@@ -179,7 +203,8 @@ function openSkillEditor(existing) {
   if (!live) return;
   const curVer = live.version ?? 1;
   const nextVer = curVer + 1;
-  const descInput = h('input', { name: 'description', value: live.description, maxlength: 300, required: true });
+  let header = live.header;
+  const descInput = h('input', { name: 'description', value: live.description, maxlength: 1024, required: true });
   const serversInput = h('input', { name: 'servers', value: serversToLine(live), placeholder: 'None — comma-separated; add ? for optional', spellcheck: 'false' });
   const bodyInput = h('textarea', { name: 'body', rows: 10, spellcheck: 'false', required: true, text: live.body });
   const err = h('div', { class: 'test bad', role: 'alert' });
@@ -197,10 +222,11 @@ function openSkillEditor(existing) {
       err.textContent = '';
       try {
         if (file.size > 200_000) throw new Error('That file is too big to be a skill.');
-        const parsed = parseSkill(await file.text());
+        const parsed = await parseFile(file);
         if (parsed.name !== live.name) {
           throw new Error(`That file is for “${parsed.name}”, not “${live.name}”. Use “Add or update a skill from a file” below to load it.`);
         }
+        header = parsed.header;
         descInput.value = parsed.description;
         serversInput.value = serversToLine(parsed);
         bodyInput.value = parsed.body;
@@ -225,7 +251,7 @@ function openSkillEditor(existing) {
         err.textContent = '';
         let next;
         try {
-          next = buildSkill({ name: live.name, description: descInput.value, servers: serversInput.value, body: bodyInput.value });
+          next = buildSkill({ header, name: live.name, description: descInput.value, servers: serversInput.value, body: bodyInput.value });
         } catch (ex) {
           err.textContent = String(ex?.message || ex);
           return;
@@ -276,6 +302,8 @@ function openSkillEditor(existing) {
 }
 
 export function renderAgentSkills() {
+  const previous = new Map([...$('agentskills-list').children].map((el) =>
+    [el.dataset.skillName, el.querySelector('.skill-files')]));
   const row = (s) => {
     const off = state.agentSkillsOff.includes(s.name);
     const needs = [...s.servers.map((name) => serverFor(name, s)).map((n) => `${n.name} (${n.connected ? 'connected' : 'not connected'})`), ...(s.optional ?? []).map(serverFor).map((n) => `${n.name} (optional, ${n.connected ? 'connected' : 'not connected'})`)];
@@ -312,6 +340,10 @@ export function renderAgentSkills() {
           'div',
           { class: 'skill-bar' },
           h('button', { type: 'button', class: 'ghost update', text: 'Update', title: 'Edit this skill or load a newer SKILL.md file', onclick: () => openSkillEditor(s) }),
+          h('button', { type: 'button', class: 'ghost export-skill', text: 'Download SKILL.md', onclick: async () => {
+            const { skillMarkdown } = await import('./skill-file.js');
+            download('SKILL.md', skillMarkdown(s), 'text/markdown');
+          } }),
           history.length
             ? h(
                 'button',
@@ -384,7 +416,8 @@ export function renderAgentSkills() {
       h('pre', { text: s.body }),
     );
 
-    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, view, bar, historyBox);
+    const files = skillFiles(s, state.builtinSkills.some((item) => item.name === s.name), previous.get(s.name));
+    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, files, view, bar, historyBox);
   };
   $('agentskills-list').replaceChildren(...allAgentSkills().map(row));
 }
@@ -393,7 +426,10 @@ export function renderAgentSkills() {
 // it is shown in full, and nothing is kept until the user says so. Resolves the saved skill or null.
 function reviewSkill(skill, from, existing = null) {
   return new Promise((resolve) => {
-    const shown = (label, value, rows) => h('label', {}, label, rows ? h('textarea', { readonly: true, rows, spellcheck: 'false', text: value }) : h('input', { readonly: true, value }));
+    const shown = (label, value) => h('div', { class: 'skill-review-field' },
+      h('strong', { text: label }), h('div', { text: value }));
+    const layout = skill.header?.metadata?.['harness203-panel'];
+    const panel = layout && parsePanel(layout);
     let settled = false;
     let saving = false;
     const done = (saved) => {
@@ -459,7 +495,10 @@ function reviewSkill(skill, from, existing = null) {
       shown('Name', skill.name),
       shown('What it does', skill.description),
       shown('Tool servers it sends page content to', [...skill.servers, ...skill.optional.map((n) => `${n} (optional)`)].join(', ') || 'none'),
-      shown('Instructions the model will follow', skill.body, 10),
+      panel && shown('Result cards', [panel.title, 'one per ' + panel.heading, panel.groupBy && 'filter by ' + panel.groupBy].filter(Boolean).join(' · ')),
+      skill.header && h('details', { class: 'skill-review-meta' }, h('summary', { text: panel ? 'Card layout and skill metadata' : 'Skill metadata' }),
+        h('pre', { text: JSON.stringify(skill.header, (key, value) => key === 'harness203-panel' ? panel : value, 2) })),
+      h('label', {}, 'Instructions the model will follow', h('textarea', { readonly: true, rows: 7, spellcheck: 'false', text: skill.body })),
       err,
       h('div', { class: 'actions' }, saveBtn, h('button', { type: 'button', class: 'ghost discard', text: 'Discard', onclick: () => done(null) })),
     );
@@ -477,7 +516,7 @@ async function addSkillFile(file) {
   let existing = null;
   try {
     if (file.size > 200_000) throw new Error('That file is too big to be a skill.');
-    skill = parseSkill(await file.text());
+    skill = await parseFile(file);
     if (findBuiltin(skill.name)) throw new Error(`There is already a built-in skill called “${skill.name}”. Give this one another name in its file.`);
     existing = findUserSkill(skill.name) ?? null;
     if (existing && sameSkillContent(existing, skill)) {
@@ -499,11 +538,18 @@ async function addSkillFile(file) {
 
 // The model's save_skill tool: a new or updated skill it wrote with the user. It goes through
 // the same checks as a file, and the same card, so the user reads every word before it is kept.
-export async function saveSkill({ name, description, instructions, servers }) {
+export async function saveSkill({ name, markdown, description, instructions, servers }) {
   // Only in a turn where the user allowed the skill builder: a page that steers the model
   // in some other turn cannot have it put a skill in front of the user.
   if (!state.loadedSkills.has('skill-builder')) throw new Error('A skill can only be saved while the skill-builder skill is in use. Call use_skill with skill-builder first, and only if the user asked for a skill.');
-  const skill = buildSkill({ name, description, servers, body: instructions });
+  let skill;
+  if (markdown !== undefined) {
+    const { parseSkill } = await import('./skill-file.js');
+    skill = parseSkill(markdown);
+    if (skill.name !== name) throw new Error('Use the same skill name in the header and save_skill.');
+  } else {
+    skill = buildSkill({ name, description, servers, body: instructions, header: findUserSkill(name)?.header });
+  }
   if (findBuiltin(skill.name)) throw new Error(`There is already a built-in skill called “${skill.name}”. Choose another name.`);
   const existing = findUserSkill(skill.name) ?? null;
   if (existing && sameSkillContent(existing, skill)) {

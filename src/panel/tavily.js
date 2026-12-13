@@ -1,6 +1,6 @@
 // The built-in creator skill needs this particular service. User-authored skills
 // still resolve their own dependencies by the names in their SKILL.md files.
-export const CREATORS = 'find-local-creators';
+export const CREATORS = 'find-creators';
 export const TAVILY = 'https://mcp.tavily.com/mcp';
 
 export function tavilyEndpoint(url) {

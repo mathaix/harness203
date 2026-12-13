@@ -1,8 +1,20 @@
+// MCP can report an account problem as HTTP, a JSON-RPC error, or a
+// failed tool result. Only inspect error messages, never search content.
+function failureKind(error) {
+  const message = error.message ?? (Array.isArray(error.content) ? error.content.map((part) => part?.text).join(' ') : '');
+  if ([401, 402, 403, 429].includes(error.status) ||
+      /\b(401|402|403|429|unauthori[sz]ed|forbidden|authentication failed|invalid (?:api[ -]?)?key|quota|rate[ -]?limit(?:ed)?|too many requests|usage limit|insufficient credits|out of credits|payment required)\b/i.test(message)) return 'stop';
+  if (error.kind === 'timeout' || error.name === 'TimeoutError' || error.kind === 'network' || error.status === 408 || error.status >= 500 ||
+      /\b(timeout|timed out|temporarily unavailable)\b/i.test(message)) return 'retry';
+  return 'failed';
+}
+
 // Pi supplies one invocation per query. Only network time consumes a slot.
 // The same queue and attempt counters survive every model reply in this turn.
 export function creatorSearch() {
-  const seen = new Set();
+  const searches = new Map();
   const waiting = [];
+  let attempts = 0;
   let running = 0;
   let extracts = 0;
   let stopped = false;
@@ -13,6 +25,7 @@ export function creatorSearch() {
     nextReply() { inReply = 0; },
     async dispatch({ name, params, signal, check, call, timing }) {
       const search = name === 'tavily_search';
+      let attempt;
       const start = performance.now();
       signal.throwIfAborted();
       if (stopped) throw new Error('Tavily stopped this run. Report the results already available.');
@@ -22,12 +35,17 @@ export function creatorSearch() {
         const domains = Array.isArray(params.include_domains) ? params.include_domains.map((d) => d.trim().toLowerCase()).sort() : [];
         if (domains.some((d) => !/^[a-z0-9.-]+$/.test(d))) throw new Error('Use domain names only.');
         const key = JSON.stringify([query, domains]);
-        if (seen.has(key)) throw new Error('Already searched. Reuse the earlier result.');
+        const prior = searches.get(key);
+        if (prior?.state === 'pending') throw new Error('Already searching. Wait for the result.');
+        if (prior?.state === 'done') throw new Error('Already searched. Reuse the earlier result.');
+        if (prior && (prior.state !== 'retry' || prior.retried)) throw new Error('That search failed. Use other results and report the gap.');
         // Some models emit one query per reply. Apply the same total budget.
         if (!inReply) round++;
-        if (inReply >= (round === 1 ? 6 : 4) || seen.size >= 10) throw new Error('Search limit reached. Use the available results.');
+        if (inReply >= (round === 1 ? 6 : 4) || attempts >= 10) throw new Error('Search limit reached. Use the available results.');
         inReply++;
-        seen.add(key);
+        attempts++;
+        attempt = { state: 'pending', retried: !!prior };
+        searches.set(key, attempt);
         params = { query: params.query, max_results: Math.max(1, Math.min(5, Number(params.max_results) || 5)), search_depth: 'basic',
           ...(domains.length ? { include_domains: domains } : {}) };
       } else {
@@ -43,15 +61,19 @@ export function creatorSearch() {
         signal.throwIfAborted();
         if (stopped) throw new Error('No more requests this run.');
         const sent = performance.now();
+        let failure;
         try {
           const result = await call(params);
           signal.throwIfAborted();
-          if (result?.isError) stopped = true;
+          if (result?.isError) failure = result;
           return result;
         } catch (e) {
-          if ([401, 402, 403, 429].includes(e.status) || e.kind === 'rpc') stopped = true;
+          failure = e;
           throw e;
         } finally {
+          const outcome = failure ? failureKind(failure) : 'done';
+          if (outcome === 'stop') stopped = true;
+          if (attempt) attempt.state = outcome;
           timing?.(Math.round(sent - start), Math.round(performance.now() - sent));
         }
       } finally {

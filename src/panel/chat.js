@@ -1,4 +1,5 @@
 // What appears in the conversation: messages, notes, and one line per step the model takes.
+import { tablePanel } from './skill-panel.js';
 import { creatorView } from './creator-cards.js';
 import { htmlCard } from './cards.js';
 import { $, clip, h, icon, markdown } from './dom.js';
@@ -103,6 +104,7 @@ const STEPS = {
   remember: ['note', 'Saving a note', 'Saved a note', "Didn't save the note"],
   read_table: ['table', 'Reading the table', 'Read the table', "Couldn't read the table"],
   add_columns: ['table', 'Adding columns to the table', 'Added columns to the table', "Couldn't add the columns"],
+  save_skill: ['book', 'Reviewing a skill', 'Reviewed a skill', "Couldn't offer the skill"],
   use_skill: ['book', 'Loading a skill', 'Using a skill', "Didn't use the skill"],
   make_table: ['table', 'Making a table', 'Made a table', "Couldn't make the table"],
   show_html: ['eye', 'Making a card', 'Showed a card', "Couldn't show the card"],
@@ -153,12 +155,16 @@ export function finishToolCard(ev) {
   const { table, tableId, creatorCards } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;
-    const view = state.creatorRun.view ??= creatorView(state.creatorRun.signal);
+    const view = state.creatorRun.view ??= creatorView(state.creatorRun);
     const follow = nearBottom(messages());
     if (!view.root.isConnected) append(view.root);
     view.update(creatorCards, table && tableCard(table, tableId));
     if (follow) view.root.scrollIntoView({ block: 'start' });
-  } else if (!ev.isError && table?.rows?.length) append(tableCard(table, tableId));
+  } else if (!ev.isError && table?.rows?.length) {
+    const controls = tableCard(table, tableId);
+    const spec = ev.toolName === 'make_table' && state.tablePanel;
+    append(spec ? tablePanel(spec, table, controls, state.tables.get(tableId)) : controls);
+  }
   if (!ev.isError && ev.result?.details?.html) append(htmlCard(ev.result.details.html, ev.result.details.title));
 }
 
@@ -168,6 +174,6 @@ export function finishCreatorCards(view) {
   const follow = nearBottom(messages());
   const count = view.root.querySelectorAll('.creator-pick').length;
   const jump = () => view.root.scrollIntoView({ block: 'start' });
-  append(h('button', { type: 'button', class: 'creator-jump', text: count === 1 ? 'View 1 local lead' : `View ${count} local leads`, onclick: jump }));
+  append(h('button', { type: 'button', class: 'creator-jump', text: count === 1 ? 'View 1 lead' : `View ${count} leads`, onclick: jump }));
   if (follow) jump();
 }

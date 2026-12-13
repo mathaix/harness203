@@ -25,7 +25,7 @@ const SUGGESTED = [
     name: 'tavily',
     title: 'Web search with Tavily',
     url: TAVILY,
-    what: 'Use “Find local creators” to research nearby audiences. Tavily receives searches and public links and may charge credits.',
+    what: 'Use “Find creators” to find people who reach your customers. Tavily receives searches and public links and may charge credits.',
     keyHelp: 'Paste your Tavily key into Access token. Get one free at app.tavily.com.',
   },
 ];

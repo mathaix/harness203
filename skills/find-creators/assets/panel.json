@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "title": "Leads",
+  "heading": "name",
+  "subtitle": "market",
+  "summary": "why",
+  "status": "status",
+  "badge": "badge",
+  "groupBy": "type",
+  "filters": { "creator": "Creators", "partner": "Partners", "excluded": "Excluded" },
+  "expand": "Evidence and next steps",
+  "details": {
+    "reach": "Reach",
+    "sample": "Relevant posts reviewed",
+    "next": "Check next",
+    "pitch": "Collaboration idea"
+  },
+  "exportTitle": "Creators with supporting posts",
+  "exportGroup": "creator",
+  "photos": true,
+  "links": true
+}

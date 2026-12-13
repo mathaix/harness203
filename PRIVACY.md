@@ -34,7 +34,7 @@ Harness203 sends data off your device **only** to services that you explicitly c
 
 The one exception to the list above is a built-in skill that needs another service to do its job. A skill is a set of instructions you choose to run. A skill sends data only to the tool servers it names, and you are asked before it is used unless you chose to always allow it. A built-in skill that contacts any other service is listed here. It does so only while that skill is running, and never if you do not run it or have switched it off under Skills.
 
-- **Find local creators.** While this skill runs, the panel requests public profile pictures and post thumbnails from Instagram, TikTok, YouTube and their image hosts as its cards appear. Those services can see your IP address and which previews you request. These requests omit cookies and referrers. The panel keeps the pictures in memory for this chat.
+- **Find creators.** While this skill runs, the panel requests public profile pictures and post thumbnails from Instagram, TikTok, YouTube and their image hosts as its cards appear. Those services can see your IP address and which previews you request. These requests omit cookies and referrers. The panel keeps the pictures in memory for this chat.
 
 Your use of any third-party provider, tool server, or destination is governed by that service's own privacy policy and terms of service.
 

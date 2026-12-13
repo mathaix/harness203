@@ -1,4 +1,5 @@
 // What appears in the conversation: messages, notes, and one line per step the model takes.
+import { creatorView } from './creator-cards.js';
 import { htmlCard } from './cards.js';
 import { $, clip, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
@@ -149,7 +150,24 @@ export function finishToolCard(ev) {
   if (ev.isError) c.what.textContent = failed + (/declined/i.test(output) ? ', because you declined' : output.includes(OFF_LIMITS) ? `. ${OFF_LIMITS}` : '');
   else c.what.textContent = ev.result?.details?.summary || done;
   c.out.textContent = clip(output, 6000);
-  const table = ev.result?.details?.table;
-  if (!ev.isError && table?.rows?.length) append(tableCard(table, ev.result.details.tableId));
+  const { table, tableId, creatorCards } = ev.result?.details ?? {};
+  if (!ev.isError && creatorCards && state.creatorRun) {
+    if (!creatorCards.length) return;
+    const view = state.creatorRun.view ??= creatorView(state.creatorRun.signal);
+    const follow = nearBottom(messages());
+    if (!view.root.isConnected) append(view.root);
+    view.update(creatorCards, table && tableCard(table, tableId));
+    if (follow) view.root.scrollIntoView({ block: 'start' });
+  } else if (!ev.isError && table?.rows?.length) append(tableCard(table, tableId));
   if (!ev.isError && ev.result?.details?.html) append(htmlCard(ev.result.details.html, ev.result.details.title));
+}
+
+// A long final answer can put the shortlist many screens above the composer.
+export function finishCreatorCards(view) {
+  if (!view?.root.isConnected) return;
+  const follow = nearBottom(messages());
+  const count = view.root.querySelectorAll('.creator-pick').length;
+  const jump = () => view.root.scrollIntoView({ block: 'start' });
+  append(h('button', { type: 'button', class: 'creator-jump', text: count === 1 ? 'View 1 local lead' : `View ${count} local leads`, onclick: jump }));
+  if (follow) jump();
 }

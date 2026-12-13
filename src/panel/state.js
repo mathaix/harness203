@@ -16,6 +16,7 @@ export const state = {
   agentSkills: [], // agent skills added from a file
   agentSkillsOff: [], // names of agent skills switched off
   builtinSkills: [], // agent skills that ship with the extension
+  creatorRun: null, // one turn, discarded even on Stop
   skillServers: new Set(), // ids of tool servers an approved skill may call unasked, for this turn only
   chatSkills: new Set(), // agent skills allowed for this chat, while the tab stays on this website
   chatServers: new Set(), // ids of tool servers allowed for this chat, while the tab stays on this website
@@ -67,7 +68,7 @@ export async function loadStore() {
   state.destinations = s.destinations ?? [];
   state.routines = s.routines ?? [];
   state.agentSkills = s.agentSkills ?? [];
-  state.agentSkillsOff = s.agentSkillsOff ?? [];
+  state.agentSkillsOff = [...new Set((s.agentSkillsOff ?? []).map((name) => name === 'local-creators' ? 'find-local-creators' : name))];
   state.settings = { ...DEFAULTS, ...(s.settings ?? {}) };
 }
 

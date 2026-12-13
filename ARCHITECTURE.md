@@ -499,8 +499,49 @@ body, read by `parseSkill` in `src/panel/agentskills.js` with limits of 64,
 
 - **Built in.** `skills/<name>/SKILL.md` at the repo root, parsed by
   `build.mjs` into `extension/skills.json`, which the panel fetches at start.
-  The only one is `skill-builder`, which has the model write a skill with the
-  user and offer it through `save_skill`.
+  `skill-builder` has the model write a skill with the user and offer it
+  through `save_skill`. `find-local-creators` finds people who could promote a
+  business. The Tools view suggests the Tavily connection it needs
+  (`SUGGESTED` in `src/panel/servers-ui.js`). The user supplies the key.
+- **Find local creators.** The built-in skill uses the configured Tavily
+  endpoint plus its search and extract capabilities. Custom skills still
+  resolve servers by name. A creator turn captures the approved server and
+  skill fingerprints in `grants.js`. Only its independent Tavily searches
+  opt into Pi parallel execution. The queue in `creator-search.js` caps
+  concurrency at three, with ten searches and two sequential extracts per
+  turn. Stop cancels pending requests. The turn clears its queue and links.
+  The model judges public bios, posts and visible responses. During this skill,
+  `make_table` batches update one list by observed profile URL. The turn holds
+  up to 15 identities. `creator-cards.js` keeps the selected filter and open
+  details as results arrive. The skill asks for at least five leads when
+  supported. All 15 slots are available to incomplete leads, partners or
+  exclusions, even when no creator qualifies for export. A link below the
+  last reply takes the reader back to the cards.
+  Instagram handles with and without a trailing slash match. A reel's explicit
+  author or a TikTok video path can associate an unverified account with a
+  post. A mention alone can support a text-only card. These associations
+  never add URLs to the extract or export allowlist. For a mixed extract,
+  `tools.js` sends only observed URLs and reports skipped requests. An empty
+  batch uses no Tavily credits.
+  `creator-results.js` checks counts and links. A town, a valid sample and
+  two distinct observed posts qualify a creator for the shared table (up to
+  eight rows). Reclassifying a creator removes that row. Recommendations
+  require interest across at least two posts and complete ratings, with
+  up to three highlighted. Inaccessible comments leave audience interest
+  unconfirmed. Observed links
+  establish provenance only. The panel cannot independently verify a model's
+  reading of a source.
+- **Creator photos.** The approved built-in skill automatically loads
+  public images for matching cards in the current filter. Excluded leads
+  are skipped. The view starts up to three downloads at once and shares
+  pending and completed requests across batches. Initials and text links
+  remain when previews are unavailable. Cancel loading photos, Stop and
+  New chat cancel remaining work for that list. `creator-photos.js` recognizes Instagram, TikTok and YouTube
+  paths, checks the public page identity and restricts images to that
+  platform’s image hosts. A YouTube video ID selects its thumbnail directly.
+  Requests omit credentials and referrers and reject redirects. A failed
+  preview keeps the original link. The view retains small raster images in
+  memory, outside model messages, history, traces, exports and ranking.
 - **Optional servers.** A server name ending in `?` (`servers: Recipes,
   Shops?`) is kept in `optional`. It never blocks `use_skill`; when it is
   connected it is named on the approval card and gets the same per-turn skip,

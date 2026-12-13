@@ -6,6 +6,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
+- Find local creators compares bios, posts and audience responses in nearby towns. With Tavily connected, run `/find-local-creators` on a business website. Independent searches can run three at a time. The skill aims for at least five leads when available. Filter up to 15 cards by Creators, Partners or Excluded while checks continue. Jump back to the cards from the final reply. Cards link to evidence and suggest next steps. Public profile pictures and post thumbnails load automatically as creator cards appear. You can cancel loading without stopping the search. Only creators with a local post sample and supporting links appear in the CSV.
+- The Tools view suggests Tavily web search. Set up fills in its name and address; you paste your own key and press Connect.
 - Attach other open tabs to a chat from the Tabs button or `/tabs`. The model can read them and act on them (click, type, press keys, scroll, open an address, go back). Every action asks under the same rules as on the page you are on, and the question names the tab and its site. A tab that moves to another site is detached and can no longer be used.
 - `/watch` starts and stops watching a tab for errors and requests from the chat. A Watching chip beside the tab name shows the error count and stops it when pressed. Stopping clears what was recorded.
 - Adding a tool server is easier. Paste the setup block from the tool's instructions and the form fills itself in. Extra headers, such as an API key header, can be added. Test tries the server before you save it.

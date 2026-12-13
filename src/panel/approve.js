@@ -32,7 +32,7 @@ export class DeclinedError extends Error {
 
 const QUESTION = {
   open: (r) => `Go to ${hostOf(r.url) || 'this address'}${r.tabTitle ? ` in your ${tameTabTitle(r.tabTitle, 40)} tab (${hostOf(r.tabSite)})` : ''}?`,
-  skill: (r) => `Use the skill “${r.title}”?${r.to?.length ? ` It will send what it reads from this page to ${r.to.join(' and ')}.` : ''}`,
+  skill: (r) => `Use the skill “${r.title}”?${r.to?.length ? ` It will send what it reads from this page to ${r.to.join(' and ')}.` : ''}${r.creatorPhotos ? ' Cards automatically load public images from Instagram, TikTok and YouTube.' : ''}`,
   routine: (r) => `Run “${r.name}”?`,
   note: (r) => `Remember this on every site? “${r.note}”`,
   server: (r) => `${r.risky ? 'This tool says it can change or delete things. ' : ''}Send this to ${r.tool}?`,

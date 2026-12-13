@@ -139,10 +139,10 @@ try {
   // ── built-in agent skills are bundled by the build ──
   const bundled = JSON.parse(readFileSync(path.join(ext, 'skills.json'), 'utf8'));
   const builder = parseSkill(readFileSync(path.join(root, 'skills/skill-builder/SKILL.md'), 'utf8'));
-  const creators = parseSkill(readFileSync(path.join(root, 'skills/local-creators/SKILL.md'), 'utf8'));
+  const creators = parseSkill(readFileSync(path.join(root, 'skills/find-local-creators/SKILL.md'), 'utf8'));
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
-  const bundledCreators = bundled.find((s) => s.name === 'local-creators');
-  check('the build bundles the skill-builder and local-creators skills, as they parse, and no others', bundled.length === 2 && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
+  const bundledCreators = bundled.find((s) => s.name === 'find-local-creators');
+  check('the build bundles only skill-builder and find-local-creators with its Tavily dependency', bundled.map((s) => s.name).sort().join() === 'find-local-creators,skill-builder' && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
 
   // ── first-time terms of service gate shows once before setup ──
   const firstRun = await context.newPage();
@@ -877,6 +877,20 @@ try {
   check('Skills at the top shows the skills, and nothing else', (await panel.locator('#skills-view #agentskills-list').isVisible()) && !(await panel.locator('#settings-view').isVisible()) && (await panel.locator('#settings-view #agentskills-list, #settings-view #servers-list').count()) === 0);
   await panel.click('#nav-tools');
   check('Tools at the top shows the tool servers', (await panel.locator('#tools-view #add-server').isVisible()) && !(await panel.locator('#skills-view').isVisible()));
+  // ── a suggested tool server fills in the form and leaves the key to the user ──
+  const suggested = panel.locator('#servers-suggested .row.suggested');
+  const suggestedShown = (await suggested.count()) === 1 && (await suggested.innerText()).includes('Web search with Tavily');
+  await suggested.locator('button').click();
+  const suggestedForm = await panel.evaluate(() => {
+    const f = document.querySelector('#server-form');
+    return { hidden: f.hidden, name: f.elements.name.value, url: f.elements.url.value, token: f.elements.token.value, focus: document.activeElement?.name, note: document.querySelector('#server-notes').textContent };
+  });
+  check(
+    'a suggested tool server fills in its name and address, saves nothing, and leaves the key to the user',
+    suggestedShown && !suggestedForm.hidden && suggestedForm.name === 'tavily' && suggestedForm.url === 'https://mcp.tavily.com/mcp' && suggestedForm.token === '' && suggestedForm.focus === 'token' && suggestedForm.note.includes('Tavily key') && !((await sw.evaluate(() => chrome.storage.local.get('servers'))).servers ?? []).length,
+    JSON.stringify(suggestedForm),
+  );
+  await panel.click('#server-cancel');
   await panel.click('#nav-tools');
   check('pressing it again goes back to the chat', await panel.locator('#chat-view').isVisible());
 

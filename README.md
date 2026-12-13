@@ -88,6 +88,7 @@ events calendar and lists what is on, with links.
 | Record a task once | It repeats the steps when you ask (a **routine**) |
 | "Build a skill" | It writes instructions the model loads when a request matches (a **skill**) |
 | Connect a tool server | The model gains extra abilities through MCP |
+| Run [`/find-local-creators`](docs/features/find-local-creators.md) on a business website | With Tavily connected, compare local creators by town, recent posts and signs of customer interest. Searches use Tavily credits. |
 
 The demos are sped up. Experimental: it is not in the Chrome Web Store yet, and has been tried on
 test pages far more than on real websites.
@@ -146,6 +147,8 @@ this, so Harness203 does not rely on the model noticing.
 | Messages, and the parts of the page the model reads | To the provider you chose. With Ollama, nowhere |
 | Your key | Stays in Chrome on your computer, unencrypted |
 | History, notes and run records | Stay on your computer. Each can be switched off |
+| Approved tool calls and table exports you send | To the tool server or webhook you configured |
+| Public photo previews in Find local creators | Instagram, TikTok, YouTube and their image hosts see your IP address and requested previews. Images load automatically without cookies or referrers. |
 | Anything else | Nowhere. There is no account, server or telemetry |
 
 ### What you should do

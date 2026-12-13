@@ -1,5 +1,8 @@
 // Agent skills in the panel: which are on, loading one for the model, and listing them in the Skills view.
 import { buildSkill, parseSkill, revertSkillRecord, sameSkillContent, skillTitle, summarizeSkillChanges, updateSkillRecord } from './agentskills.js';
+import { CREATORS, tavilyServer } from './tavily.js';
+import { creatorSearch } from './creator-search.js';
+import { bindCreatorGrant } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
 import { $, clip, h, icon, uid } from './dom.js';
@@ -36,15 +39,16 @@ const joinList = (items) => {
 };
 
 // The saved tool server a skill names, matched without regard to case, and whether it is connected.
-export function serverFor(name) {
+export function serverFor(name, skill) {
+  if (skill?.builtin && name === 'tavily') return tavilyServer(state.servers, state.toolServers);
   const cfg = state.servers.find((s) => s.name.trim().toLowerCase() === name.trim().toLowerCase());
   return { name: cfg?.name ?? name, cfg, connected: !!cfg && state.toolServers.get(cfg.id)?.status === 'ready' };
 }
-const missingServers = (skill) => skill.servers.map(serverFor).filter((s) => !s.connected).map((s) => s.name);
+const missingServers = (skill) => skill.servers.map((name) => serverFor(name, skill)).filter((s) => !s.connected).map((s) => s.name);
 
 // The index of skills in the system prompt: one line each, so the model knows what it can load.
 export const skillLines = () =>
-  skillsOn().map((s) => {
+  skillsOn().filter((s) => !s.builtin || !missingServers(s).length).map((s) => {
     const missing = missingServers(s);
     return `- ${s.name}: ${s.description}${missing.length ? ` (needs the ${missing.join(' and ')} tool server, not connected)` : ''}`;
   });
@@ -64,8 +68,13 @@ export async function useSkill({ name }) {
     };
   // Optional servers never block a skill; those that are connected are treated like its own.
   const optional = (skill.optional ?? []).map(serverFor).filter((s) => s.connected);
-  const servers = [...skill.servers.map(serverFor), ...optional];
-  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: servers.map((s) => s.name) });
+  const servers = [...skill.servers.map((name) => serverFor(name, skill)), ...optional];
+  const binding = skill.builtin && skill.name === CREATORS ? await bindCreatorGrant(skill, servers[0].client) : null;
+  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: servers.map((s) => s.name), creatorPhotos: !!binding });
+  if (binding) {
+    await binding.check();
+    state.creatorRun ??= { ...binding, queue: creatorSearch(), links: new Set(), authors: new Map(), handles: new Set(), records: new Map() };
+  }
   for (const s of servers) state.skillServers.add(s.cfg.id);
   state.loadedSkills.add(skill.name);
   const extra = skill.optional?.length ? `\nConnected optional servers: ${optional.map((s) => s.name).join(', ') || 'none'}` : '';
@@ -269,7 +278,7 @@ function openSkillEditor(existing) {
 export function renderAgentSkills() {
   const row = (s) => {
     const off = state.agentSkillsOff.includes(s.name);
-    const needs = [...s.servers.map(serverFor).map((n) => `${n.name} (${n.connected ? 'connected' : 'not connected'})`), ...(s.optional ?? []).map(serverFor).map((n) => `${n.name} (optional, ${n.connected ? 'connected' : 'not connected'})`)];
+    const needs = [...s.servers.map((name) => serverFor(name, s)).map((n) => `${n.name} (${n.connected ? 'connected' : 'not connected'})`), ...(s.optional ?? []).map(serverFor).map((n) => `${n.name} (optional, ${n.connected ? 'connected' : 'not connected'})`)];
     const sub = [s.description, ...(needs.length ? [`Needs ${needs.join(', ')}`] : []), s.builtin ? 'built in' : 'added by you'].join(' · ');
     const toggle = (on) => store.set({ agentSkillsOff: on ? state.agentSkillsOff.filter((n) => n !== s.name) : [...state.agentSkillsOff, s.name] });
     const trusted = state.settings.trustedSkills ?? [];

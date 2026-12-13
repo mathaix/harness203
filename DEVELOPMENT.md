@@ -158,8 +158,19 @@ tools' output; which tool a model picks was not measured.
 
 Each reply from the model is a full call with the conversation sent again, so
 the number of replies matters as much as their size. Tool calls in one reply
-run one after another (`toolExecution: 'sequential'`, which clicks, typing and
-approval cards need), but they cost one round trip together. The system prompt
+share one round trip. Pi runs a group sequentially if any member requires
+it. All tools require it except eligible creator searches. Run
+`node test/creator-demo.mjs` after building to exercise six searches,
+a batched extract, progressive lead cards, filters and export in disposable
+Chromium. Set `HARNESS203_SHOTS` to a directory to save the 320, 360 and
+470 px panel screenshots.
+The scripted model and intercepted Tavily and social requests use no
+account. The extension icon stands in for a profile image and post
+thumbnails. The test checks automatic loading before the extract finishes,
+deduplication across batches, filtering, cancellation, mismatched accounts,
+redirects, unrelated image hosts and unavailable previews.
+The bakery replay checks six incomplete leads, Instagram author and mention
+handling, a partial extract and navigation back from a long final answer. The system prompt
 tells the model to ask for independent lookups in one reply, and `search_page`
 takes several patterns for the same reason.
 
@@ -336,7 +347,8 @@ skill loads without it, and is told which optional servers are connected. Other 
 skills written for other tools load unchanged. `parseSkill` in
 `src/panel/agentskills.js` reads it.
 
-The one built-in skill is `skill-builder`. It has the model ask what the task
+The built-in skills are `skill-builder` and `find-local-creators`. Only the
+creator skill needs Tavily. `skill-builder` has the model ask what the task
 is, write a skill, and call `save_skill`. That tool (`saveSkill` in
 `src/panel/agentskills-ui.js`) runs the text through `parseSkill`, refuses a
 name already in use, and shows the same review card as a file, in the chat.

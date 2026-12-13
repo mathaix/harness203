@@ -1204,3 +1204,118 @@ test("extra headers do not change a server's tool fingerprint, so a saved grant 
     globalThis.chrome = prevChrome;
   }
 });
+
+test('creator discovery stops queued work and caps the number of requests', async () => {
+  const { creatorSearch } = await import('../src/panel/creator-search.js');
+  const run = creatorSearch();
+  const controller = new AbortController();
+  const gate = Promise.withResolvers();
+  let calls = 0;
+  const search = (query) => run.dispatch({ name: 'tavily_search', params: { query }, signal: controller.signal,
+    check: async () => {}, call: async () => { calls++; await gate.promise; } });
+  const results = Promise.allSettled(['Acton', 'Concord', 'Maynard', 'Bikes'].map(search));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls, 3);
+  await assert.rejects(search(' ACTON '), /Already searched/);
+  controller.abort();
+  gate.resolve();
+  assert.ok((await results).every((r) => r.status === 'rejected'));
+  assert.equal(calls, 3);
+});
+
+test('creator output keeps video identities and separates inaccessible comments', async () => {
+  const { creatorResults, publicLink } = await import('../src/panel/creator-results.js');
+  const video = 'https://www.youtube.com/watch?v=abc';
+  assert.equal(publicLink(video + '&utm_source=x'), video);
+  assert.equal(publicLink('https://www.youtube.com/watch'), '');
+  const posts = [video, 'https://creator.example/posts/2'];
+  const links = new Set([...posts, 'https://creator.example/a', 'https://creator.example/b']);
+  const row = (name, counts) => [name, 'Acton', 'Rides', 'https://creator.example/' + name, posts.join(' '), '3/10', ...counts, '', '', '2222', ''];
+  const columns = 'Creator,Towns,Why,Profile,Posts,Sample,Responses,Signals,Threads,Contact,Contact source,Ratings,Reach'.split(',');
+  const match = row('a', ['20', '4', '2/2']);
+  const result = creatorResults({ columns, rows: [row('b', ['', '', '']), match, match, row('c', ['5', '2', '2/2'])] }, links);
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.picks.length, 1);
+  assert.equal(result.picks[0][0], 'a');
+  assert.match(result.rows[1][4], /unconfirmed/);
+});
+
+test('creator batches join only observed profiles and reclassification removes the export', async () => {
+  const { creatorResults } = await import('../src/panel/creator-results.js');
+  const url = 'https://example.org/guide';
+  const links = new Set([url, url + '/', url + '/1', url + '/1/', url + '/2']);
+  const records = new Map();
+  const batch = (rows) => creatorResults({
+    columns: ['Profile', 'Name', 'Town', 'Why', 'Type', 'Posts', 'Sample', 'Contact', 'Contact source'], rows,
+  }, links, records);
+  const lead = [url, 'Guide', 'Acton', 'Bike rides', 'Creator'];
+  const unknown = 'https://other.example/lead';
+  const first = batch([lead, [unknown, ...lead.slice(1)], ['javascript:alert(1)', ...lead.slice(1)]]);
+  assert.equal(first.cards.length, 1);
+  assert.equal(first.rows.length, 0);
+  const repeated = batch([[...lead, url + '/1 ' + url + '/1/', '2/10']]);
+  assert.equal(repeated.rows.length, 0);
+  const second = batch([[...lead, url + '/1 ' + url + '/2', '2/10', 'Unconfirmed', unknown]]);
+  assert.equal(second.rows.length, 1);
+  assert.equal(second.rows[0][8], '');
+  assert.equal(batch([lead]).rows.length, 1);
+  const correction = batch([[url + '/', 'Guide', 'Acton', 'Club', 'Partner']]);
+  assert.equal(correction.cards.length, 1);
+  assert.equal(correction.cards[0].type, 'partner');
+  assert.equal(correction.rows.length, 0);
+});
+
+test('photo sources distinguish profiles, posts and unrelated links', async () => {
+  const { photoSource } = await import('../src/panel/creator-photos.js');
+  assert.equal(photoSource('https://instagram.com/morning.bread/').page, 'https://www.instagram.com/morning.bread/');
+  assert.equal(photoSource('https://www.instagram.com/p/abcdef/'), null);
+  assert.equal(photoSource('https://www.instagram.com/p/abcdef/', true).platform, 'Instagram');
+  assert.equal(photoSource('https://www.instagram.com/explore/'), null);
+  assert.equal(photoSource('https://www.tiktok.com/@guide/video/1234', true).platform, 'TikTok');
+  assert.equal(photoSource('https://youtu.be/example0001', true).thumbnail, 'https://i.ytimg.com/vi/example0001/mqdefault.jpg');
+  assert.equal(photoSource('https://youtube.com/watch?v=example0001'), null);
+  assert.equal(photoSource('https://youtube.com/watch?v=abc', true), null);
+  for (const url of ['https://www.instagram.com.evil.example/guide', 'https://tiktok.com:9999/@guide',
+    'https://user@youtube.com/@guide', 'http://instagram.com/guide', 'https://instagram.com/guide?private=123']) {
+    assert.equal(photoSource(url), null);
+  }
+});
+
+test('local leads keep incomplete cards, separate mentions from authors and require direct evidence for export', async () => {
+  const { creatorResults, observeAuthors, observeLinks, publicLink } = await import('../src/panel/creator-results.js');
+  const links = new Set();
+  const records = new Map();
+  const run = { authors: new Map(), handles: new Set() };
+  const ig = 'https://www.instagram.com/';
+  const reel = ig + 'reel/CaseID';
+  const second = ig + 'p/Second';
+  const roundup = ig + 'popular/cafes';
+  const result = JSON.stringify({ results: [
+    { url: reel + '?hl=en', content: 'Bakery review\n- Author: @tea.guide (Tea guide)\n- Co-author: @cafe\n- Mentions: @tagged' },
+    { url: second, content: '- Author: @tea.guide' },
+    { url: roundup, content: '### @tea.guide' },
+    { url: 'https://www.tiktok.com/@trails/video/654', content: 'Food' },
+    ...Array.from({ length: 14 }, (_, i) => ({ url: ig + 'local' + i + '?hl=en' })),
+  ] });
+  observeLinks(links, result);
+  observeAuthors(run, result);
+  const batch = (rows) => creatorResults({ columns: ['Creator', 'Profile', 'Towns', 'Why', 'Posts', 'Sample'], rows }, links, records, run);
+  const lead = (handle, profile = ig + handle + '/') => ['@' + handle, profile, 'Laguna Hills', 'Cafés'];
+  const tea = lead('tea.guide');
+  const early = batch([[...tea, reel + ' ' + second, '2/10'], lead('tagged'), lead('cafe'),
+    lead('trails', 'https://www.tiktok.com/@trails'), lead('local0'), lead('local1')]);
+  assert.equal(early.cards.length, 6);
+  assert.equal(early.cards[1].url, '');
+  assert.equal(early.cards[2].url, '');
+  assert.deepEqual(early.cards[0].posts, [reel + '/', second + '/']);
+  assert.equal(early.cards[3].posts[0], 'https://www.tiktok.com/@trails/video/654');
+  assert.equal(early.rows.length, 0);
+  assert.ok(!links.has(tea[1]));
+  observeLinks(links, ig + 'tea.guide?hl=en');
+  assert.equal(publicLink(ig + 'TEA.guide'), tea[1]);
+  assert.equal(batch([[...tea, reel + ' ' + roundup, '2/10']]).rows.length, 0);
+  const final = batch([[...tea, reel + ' ' + second, '2/10'], ...Array.from({ length: 14 }, (_, i) => lead('local' + i))]);
+  assert.equal(final.cards.length, 15);
+  assert.equal(final.rows.length, 1);
+  assert.equal(final.cards.filter((c) => c.name === '@tea.guide').length, 1);
+});

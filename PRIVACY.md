@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 9, 2026
+**Last Updated:** December 12, 2026
 
 This Privacy Policy describes how the **Harness203** Google Chrome extension ("Harness203" or the "Extension") handles information when you use it. Harness203 is developed and provided by **Claramap LLC** ("Claramap", "we", "us"), [claramap.com](https://claramap.com).
 
@@ -29,6 +29,12 @@ Harness203 sends data off your device **only** to services that you explicitly c
 - **AI Model Providers** (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when `/look` is used and enabled.
 - **MCP Tool Servers:** Receive only the tool arguments needed for calls you approve.
 - **Webhook Destinations:** Receive extracted table rows and source page metadata only when you click **Send** on a table.
+
+### Skills
+
+The one exception to the list above is a built-in skill that needs another service to do its job. A skill is a set of instructions you choose to run. A skill sends data only to the tool servers it names, and you are asked before it is used unless you chose to always allow it. A built-in skill that contacts any other service is listed here. It does so only while that skill is running, and never if you do not run it or have switched it off under Skills.
+
+- **Find local creators.** While this skill runs, the panel requests public profile pictures and post thumbnails from Instagram, TikTok, YouTube and their image hosts as its cards appear. Those services can see your IP address and which previews you request. These requests omit cookies and referrers. The panel keeps the pictures in memory for this chat.
 
 Your use of any third-party provider, tool server, or destination is governed by that service's own privacy policy and terms of service.
 

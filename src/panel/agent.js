@@ -2,6 +2,7 @@
 import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
+import { observeLinks, creatorResults } from './creator-results.js';
 import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
@@ -9,7 +10,7 @@ import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
+import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page, parseTabRef } from './tab.js';
 import { tameTabAddress, tameTabTitle } from './tame.js';
 import { addColumns, keepTable, makeTable, readTable } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
@@ -55,7 +56,7 @@ function buildTools() {
       },
     }),
   );
-  tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
+  tools.push(...panelTools({ readTable, addColumns, makeTable: presentTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
@@ -108,6 +109,7 @@ export function onAgentEvent(ev) {
   }
   else if (ev.type === 'message_update' && ev.message.role === 'assistant') renderAssistant(ev.message);
   else if (ev.type === 'message_end' && ev.message.role === 'assistant') {
+    state.creatorRun?.queue.nextReply();
     renderAssistant(ev.message, true);
     state.bubble = null;
     const failed = ev.message.stopReason === 'error';
@@ -120,12 +122,39 @@ export function onAgentEvent(ev) {
       tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
     }
   } else if (ev.type === 'tool_execution_end') {
+    if (state.creatorRun && !ev.isError && ['read_page', 'read_text', 'search_page', 'query', 'find', 'extract', 'page_map'].includes(ev.toolName)) {
+      observeLinks(state.creatorRun.links, textOf(ev.result));
+      const step = state.trace?.steps.find((s) => s.id === ev.toolCallId);
+      const url = step?.args?.tab ? state.attachedTabs.get(parseTabRef(step.args.tab))?.url : state.tab?.url;
+      if (url) observeLinks(state.creatorRun.links, url);
+    }
     finishToolCard(ev);
     if (state.trace) {
       traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary || (ev.isError ? stepFor(ev.toolName)[3] : undefined) });
-      tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+      const pending = state.trace.steps.findLastIndex((s) => s.tool && s.ms == null);
+      tracePhase(state.trace, pending < 0 ? { kind: 'model', label: 'Model is thinking' }
+        : { kind: 'tool', label: stepFor(state.trace.steps[pending].tool)[1], step: pending });
     }
   }
+}
+
+// The skill shares one shortlist and one export across its batches.
+async function presentTable(args) {
+  const run = state.creatorRun;
+  if (!run) return makeTable(args);
+  await run.check();
+  const { columns, rows, cards } = creatorResults(args, run.links, run.records, run);
+  const summary = cards.length === 1 ? '1 local lead' : `${cards.length} local leads`;
+  const more = cards.length < 5 ? ' If other distinct local candidates already appear in the search results, add them with make_table to reach five. Include their original source links. Do not invent leads or repeat searches.' : '';
+  if (!rows.length) {
+    if (run.tableId) state.tables.delete(run.tableId);
+    run.tableId = null;
+    return { summary, creatorCards: cards,
+      result: `${summary} shown. These are unverified leads or non-creators. No creator qualified for export. Do not call anyone verified or ready to contact. Keep the final answer to one sentence about gaps. Do not repeat the cards.${more}` };
+  }
+  const table = makeTable({ columns, rows }, run.tableId);
+  run.tableId = table.tableId;
+  return { ...table, result: table.result + more, creatorCards: cards, summary };
 }
 
 // The model's open_page tool. Another website is only opened with the user's say-so,

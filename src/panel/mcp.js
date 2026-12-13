@@ -57,7 +57,7 @@ export class ToolServer {
     this.protocol = null;
   }
 
-  async rpc(method, params, { notify = false, timeoutMs = 0 } = {}) {
+  async rpc(method, params, { notify = false, timeoutMs = 0, signal } = {}) {
     const { token } = this.config;
     const extra = cleanHeaders(this.config.headers, { token }).headers;
     // The user's extra headers go first, so the ones the protocol needs always win.
@@ -72,6 +72,11 @@ export class ToolServer {
     const fail = (message, status, kind) => failure(redact(message, secrets), status, kind);
 
     const init = { method: 'POST', headers, body: JSON.stringify(body) };
+    if (signal) {
+      init.signal = signal;
+      init.redirect = 'error';
+      init.credentials = 'omit';
+    }
     if (timeoutMs > 0) init.signal = AbortSignal.timeout(timeoutMs);
     let res;
     try {
@@ -96,6 +101,7 @@ export class ToolServer {
       // An event stream that never answers our request is how an older (SSE) server behaves.
       throw fail(String(e?.message || e), res.status, type.includes('text/event-stream') ? 'stream' : 'notjson');
     }
+    if (signal && msg?.id !== id) throw fail('The server returned a different request ID.', res.status, 'shape');
     if (msg?.error) throw fail(msg.error.message || 'The server returned an error.', res.status, 'rpc');
     // Any address that answers with JSON gets this far. Only an answer to our request counts.
     if (!msg || typeof msg !== 'object' || !('result' in msg)) throw fail('The reply was not an answer to the request.', res.status, 'shape');
@@ -137,8 +143,8 @@ export class ToolServer {
   // Tool calls carry no short client timeout: cutting off a slow server-side job can cause retries and duplicate side effects.
   // What a tool sends back is masked like an error: a tool that fails may repeat the key it was sent, and its
   // words go to the model and into traces.
-  async call(name, args) {
+  async call(name, args, signal) {
     const { token } = this.config;
-    return redactAll(await this.rpc('tools/call', { name, arguments: args }), [token, ...Object.values(cleanHeaders(this.config.headers, { token }).headers)]);
+    return redactAll(await this.rpc('tools/call', { name, arguments: args }, { signal }), [token, ...Object.values(cleanHeaders(this.config.headers, { token }).headers)]);
   }
 }

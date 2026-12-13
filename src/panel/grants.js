@@ -3,6 +3,7 @@
 // the thing it was given for: a skill by a fingerprint of its words and its servers, a tool server by a
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
+import { CREATORS, tavilyServer } from './tavily.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { siteOf } from './urls.js';
@@ -165,4 +166,32 @@ export async function checkTools(cfg, tools) {
   if (!cfg.toolsPrint) return { ...cfg, toolsPrint: print };
   state.chatServers.delete(cfg.id);
   return { ...cfg, toolsPrint: print, ask: true, toolsChanged: true };
+}
+
+// Capture before approval. A later reconnect, skill edit or turn cannot inherit
+// the permission for queued searches, even under the same display name.
+export async function bindCreatorGrant(skill, client) {
+  const turn = state.runController;
+  const fingerprint = await skillPrint(skill);
+  const tools = await toolsPrint(client.tools);
+  const { id, url, ask } = client.config;
+  async function check() {
+    const current = skillNow(CREATORS);
+    const same = current && await skillPrint(current) === fingerprint && await toolsPrint(client.tools) === tools;
+    const live = tavilyServer(state.servers, state.toolServers);
+    turn.signal.throwIfAborted();
+    if (!same || state.runController !== turn || state.agentSkillsOff.includes(CREATORS) ||
+        !live.connected || live.client !== client || live.cfg.id !== id || live.cfg.url !== url ||
+        live.cfg.ask !== ask || (live.cfg.toolsPrint && live.cfg.toolsPrint !== tools)) {
+      throw new Error('The skill or its connection changed. Start the search again.');
+    }
+  }
+  return { client, signal: turn.signal, check };
+}
+
+// Pi may overlap only searches already covered by this turn's skill approval.
+export function parallelSearch(client, tool) {
+  return tool.name === 'tavily_search' && tool.annotations?.destructiveHint !== true &&
+    state.creatorRun?.client === client && state.loadedSkills.has(CREATORS) &&
+    state.skillServers.has(client.config.id);
 }

@@ -499,6 +499,22 @@ export function listOf(lists, el) {
 }
 
 // ───────────────────────── the brief ─────────────────────────
+// Opening suggestions become user messages. Return only fixed categories,
+// never a heading, class name or other words copied from the page.
+const LIST_TYPES = [
+  ['product', '.product, .product-card, [itemtype~="https://schema.org/Product"], [itemtype~="http://schema.org/Product"]'],
+  ['job', '.job-listing, .job-card, [itemtype~="https://schema.org/JobPosting"], [itemtype~="http://schema.org/JobPosting"]'],
+  ['story', '.story, tr.athing, [itemtype~="https://schema.org/NewsArticle"], [itemtype~="http://schema.org/NewsArticle"]'],
+];
+
+function listOffer(lists) {
+  const list = lists.find((l) => !deepClosest(l.rows[0], AROUND));
+  if (!list) return { rows: 0 };
+  const sample = list.rows.slice(0, 3);
+  const type = LIST_TYPES.find(([, selector]) => sample.every((r) => r.matches(selector)));
+  return { rows: list.count, kind: type?.[0] };
+}
+
 // A few lines about the page, sent with the user's message, so the model can often go
 // straight to the right tool without a first call to find its bearings.
 // Build both the brief and the opening-suggestion summary from one DOM pass.
@@ -522,7 +538,7 @@ export function briefAndOffer(limit = 1500) {
   }
   let out = '';
   for (const l of lines) if (out.length + l.length < limit) out += (out ? '\n' : '') + l;
-  return { brief: out, offer: { rows: lists[0]?.count ?? 0, chars } };
+  return { brief: out, offer: { ...listOffer(lists), chars } };
 }
 
 export const brief = (limit = 1500) => briefAndOffer(limit).brief;

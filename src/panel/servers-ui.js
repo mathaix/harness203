@@ -233,7 +233,7 @@ export function wireServers() {
     login.hidden = !app?.oauth || !!configure;
     login.disabled = submit.disabled = $('server-try').disabled = false;
     if (app) {
-      const guide = h('a', { href: app.docs, target: '_blank', rel: 'noopener noreferrer', text: notion ? 'Get a Notion token' : 'Setup guide' });
+      const guide = h('a', { href: app.docs, target: '_blank', rel: 'noopener noreferrer', text: app.docsLabel ?? 'Setup guide' });
       login.textContent = 'Sign in with ' + (google ? 'Google' : app.title);
       if (configure) {
         notes.replaceChildren('This build needs a Google client ID for sign-in. You can use a temporary token below.',

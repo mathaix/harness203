@@ -9,7 +9,8 @@ export const apps = [
   {
     name: 'tavily', title: 'Tavily', group: 'Web research', what: 'Search the web and find creators', url: TAVILY,
     oauth: { scope: 'openid offline_access', issuer: 'https://mcp.tavily.com/' },
-    key: 'Tavily key', help: 'Sign in or paste a Tavily key. Find creators sends searches and public links to Tavily and uses credits.', docs: 'https://app.tavily.com/',
+    key: 'Tavily key', help: 'Sign in or paste a Tavily key. Find creators sends searches and public links to Tavily and uses credits.',
+    docs: 'https://app.tavily.com/', docsLabel: 'Get a Tavily key',
   },
   {
     name: 'exa', title: 'Exa', group: 'Web research', what: 'Find similar sites and sources', url: 'https://mcp.exa.ai/mcp',
@@ -37,7 +38,7 @@ export const apps = [
   {
     name: 'notion', title: 'Notion', group: 'Knowledge & data', what: 'Search notes and save research', url: NOTION_API,
     key: 'Notion API token', help: 'Choose New token, select Notion API and paste the token below. Harness203 can search, read and add notes to pages the token can access.',
-    docs: 'https://www.notion.so/developers/tokens',
+    docs: 'https://www.notion.so/developers/tokens', docsLabel: 'Get a Notion token',
   },
   ...['sheets', 'docs'].map((service) => ({
     name: 'google-' + service, title: service === 'docs' ? 'Google Docs' : 'Google Sheets', group: 'Knowledge & data',

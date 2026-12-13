@@ -416,12 +416,13 @@ function renderEmpty(about) {
     return;
   }
   // The suggestions fit the page: a long read, a list of some size, a video.
-  const rows = about?.offer?.rows ?? 0;
+  const { rows, kind } = about?.offer ?? {};
+  const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind] ?? 'items';
   const chars = about?.offer?.chars ?? 0;
   const ideas = [
     ['chat', chars > 6000 ? 'Summarize this page in five points' : 'What is this page about?'],
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
-    ['table', rows >= 3 ? `Get the list of ${rows} on this page as a table` : 'Get the main list on this page as a table'],
+    rows >= 3 ? ['table', `Extract these ${rows} ${noun} into a table`] : ['read', 'Explain the key terms on this page'],
   ];
   if (!about) {
     const mine = ++emptyTurn;

@@ -4,6 +4,20 @@ import { Agent } from '@earendil-works/pi-agent-core';
 import { createModels, createProvider } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
+import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy';
+import { GEMINI, geminiError } from './providers.js';
+
+// Keep native Gemini requests on Google's API and error bodies out of traces.
+async function geminiFetch(input, init) {
+  const url = input instanceof Request ? input.url : String(input);
+  if (!url.startsWith(GEMINI.baseUrl + '/models/')) throw new Error('Unexpected Gemini endpoint.');
+  const response = await fetch(input, { ...init, credentials: 'omit', redirect: 'error' });
+  if (response.status === 400) throw new Error('Gemini rejected this request. Check your key and try a model that supports tools.');
+  if (!response.ok) throw new Error(geminiError(response.status));
+  return response;
+}
+
+const google = googleGenerativeAIApi();
 
 export const APIS = {
   'openai-completions': 'OpenAI-compatible (chat completions)',
@@ -13,7 +27,7 @@ export const APIS = {
 // Turn a provider and one of its models ({ name, api, baseUrl, apiKey, modelId })
 // into a Pi model collection with that model in it.
 export function connect(profile) {
-  const api = profile.api in APIS ? profile.api : 'openai-completions';
+  const api = profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
   const baseUrl = String(profile.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) throw new Error('This provider has no address.');
   if (!profile.modelId) throw new Error('No model is chosen.');
@@ -49,6 +63,10 @@ export function connect(profile) {
     api: {
       'openai-completions': openAICompletionsApi(),
       'anthropic-messages': anthropicMessagesApi(),
+      [GEMINI.api]: {
+        stream: (m, context, options) => google.stream(m, context, { ...options, fetch: geminiFetch }),
+        streamSimple: (m, context, options) => google.streamSimple(m, context, { ...options, fetch: geminiFetch }),
+      },
     },
   });
 

@@ -213,12 +213,14 @@ try {
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
   check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
   await panel.click('#empty .first-time');
-  check('"First time? Read this" opens Getting started, which lists where to get a key for each provider', !!(await until(async () => (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-start .doc-table tr').count()) === 5)));
+  check('"First time? Read this" opens Getting started with all six provider shortcuts and four key links', !!(await until(async () =>
+    (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === 6 &&
+    (await panel.locator('#doc-providers a[href^="https://"]').count()) === 4)));
   await panel.click('#doc-add-provider');
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
   await panel.click('#provider-cancel');
   await panel.click('#nav-chat');
-  check('the opening suggestions name the list the page holds', !!(await until(async () => (await ideas()).some((t) => /^Get the list of \d+ on this page as a table$/.test(t.trim())))), (await ideas()).join(' | '));
+  check('the opening suggestions include the detected item count', !!(await until(async () => (await ideas()).some((t) => /^Extract these \d+ items into a table$/.test(t.trim())))), (await ideas()).join(' | '));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──
   check('chat run finished with the model reply shown', await say('restyle please'));
@@ -1470,9 +1472,9 @@ try {
   // ── settings: add a provider, then switch models from the chat box ──
   await panel.click('#nav-settings');
   await panel.click('#add-provider');
-  check('the provider picker shows all five options with packaged icons', await panel.evaluate(async () => {
+  check('the provider picker shows all six options with packaged icons', await panel.evaluate(async () => {
     const options = [...document.querySelectorAll('#provider-options label')];
-    if (options.length !== 5) return false;
+    if (options.length !== 6) return false;
     const results = await Promise.all(options.map(async (option) => {
       const mark = option.querySelector('.provider-mark');
       if (!mark?.getBoundingClientRect().width) return false;
@@ -1484,7 +1486,7 @@ try {
       await image.decode();
       return url;
     }));
-    return results.every(Boolean) && new Set(results).size === 5;
+    return results.every(Boolean) && new Set(results).size === 6;
   }));
   await panel.press('#provider-options [value="anthropic"]', 'ArrowDown');
   check('keyboard navigation selects OpenAI and updates the key field', await panel.isChecked('#provider-options [value="openai"]') && (await panel.getAttribute('#key-row input', 'placeholder')).includes('OpenAI'));

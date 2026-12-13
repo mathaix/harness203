@@ -146,43 +146,48 @@
 
     <section id="docs-view" hidden>
       <div class="viewhead"><h2>Docs</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
-      <p class="lede">Harness203 is a browser assistant that sits beside any web page. Ask in plain words to read, change, or pull data from what you’re looking at.</p>
       <input id="docs-search" type="search" aria-label="Filter docs" placeholder="Filter topics (tables, skills, routines, safety…)" />
       <p id="docs-empty" class="hint" hidden>No help topics match that filter.</p>
 
       <article id="doc-start">
         <h3><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>Getting started</h3>
-        <p>Choose which model receives your questions and the page content it needs. You can explore Skills and Tools first with <b>Skip for now</b>.</p>
-        <ol>
-          <li>Choose <b>Connect a model</b> in Chat or <b>Add a provider</b> in Settings.</li>
-          <li>Choose <b>OpenRouter</b> and select <b>Connect with OpenRouter</b> to start with Auto. You can also paste a key or choose another provider.</li>
-          <li>For manual setup, pick a model and select <b>Save model</b> (<b>Save</b> in Settings). Choose <b>Start chatting</b>.</li>
-          <li>Open any web page and click a suggestion, or type a question and press <b>Enter</b>.</li>
-        </ol>
-        <table class="doc-table">
-          <tr><th>Provider</th><th>Cost</th><th>Where to get a key</th></tr>
-          <tr><td>Anthropic (Claude)</td><td>Pay for what you use</td><td><a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer noopener">Anthropic keys</a></td></tr>
-          <tr><td>OpenAI</td><td>Pay for what you use</td><td><a class="link" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer noopener">OpenAI keys</a></td></tr>
-          <tr><td>OpenRouter</td><td>Pay for what you use</td><td><a class="link" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer noopener">OpenRouter keys</a></td></tr>
-          <tr><td>Local model</td><td>Free locally</td><td>Run <a class="link" href="https://ollama.com/download" target="_blank" rel="noreferrer noopener">Ollama</a>, LM Studio or llama.cpp</td></tr>
-        </table>
-        <p>A key works like a password for your account with that provider. It is separate from a ChatGPT or Claude subscription, and use through it is billed on its own. Keep it to yourself: anyone with it can spend from your account.</p>
-        <p>For a <b>Local model</b>, start the server, load a model that supports tools and choose <b>Find models</b>. If Ollama refuses access, use the restart command shown in setup. If the server requires a key, choose <b>Custom endpoint</b>.</p>
-        <p class="keys">Harness203 asks before it clicks, types, opens another site or saves a file. <b>Undo changes</b> puts the page back.</p>
-        <button type="button" class="try" id="doc-add-provider">Add a provider</button>
+        <p class="lede">Harness203 is a browser assistant. Select a provider to receive your questions and relevant page content.</p>
+        <div id="doc-providers"></div>
+        <button type="button" class="primary" id="doc-add-provider"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Add a provider</button>
+        <p>Choose <b>Skip for now</b> during setup to explore Skills and Tools first.</p>
       </article>
 
+      <article id="doc-first-chat">
+        <h3><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg>Your first chat</h3>
+        <ol class="doc-steps">
+          <li><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg><span><b>Connect.</b> Sign in with OpenRouter to use Auto, or enter your provider’s key. For a local server, load a model that supports tools and select <b>Find models</b>.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg><span><b>Choose a model.</b> Select one from the list and click <b>Save model</b> (<b>Save</b> in Settings). <b>Test connection</b> is optional and may use credits.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-send" /></svg><span><b>Start chatting.</b> Open a page you trust and ask “What are the three main points?” To switch models, click the name under the message box.</span></li>
+        </ol>
+        <p class="doc-safety"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg><span>Keep API keys private. Chrome saves them locally. Check API pricing separately from your chat subscription.</span></p>
+      </article>
+
+      <details class="doc-item" id="doc-model-help">
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>Model setup help</summary>
+        <div class="doc-body">
+          <p><b>OpenRouter.</b> Auto chooses a model for each request. If sign-in closes early, choose <b>Use an API key instead</b>. You can still save Auto if the model list is unavailable.</p>
+          <p><b>Google Gemini.</b> Paste a Google AI Studio key. Docs and Sheets sign-in connects those apps separately. If you reach a limit, check the project’s quota or try again later.</p>
+          <p><b>Local servers.</b> If Ollama returns 403, restart it with the command shown in setup. If a saved server now requires a key, choose <b>Edit</b> in Settings.</p>
+          <p><b>Empty list.</b> Check the key and address, then refresh. A custom OpenAI-compatible address usually ends in <code>/v1</code>.</p>
+        </div>
+      </details>
+
       <article>
-        <h3><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg>What you can ask</h3>
-        <ul>
-          <li><b>Ask</b> — “What does the refund policy say?”</li>
-          <li><b>Change</b> — “Hide everything except the article.”</li>
-          <li><b>Collect</b> — “Get this list as a table.”</li>
-          <li><b>Look</b> — “What does this chart show?” (or type <b>/look</b>)</li>
-          <li><b>Go</b> — “Open my orders page and check what’s left.”</li>
-          <li><b>Compare tabs</b> — click <b>+ Tabs</b> below (or type <b>/tabs</b>) to read, search or act on other open tabs.</li>
+        <h3><svg class="icon" aria-hidden="true"><use href="#i-wand" /></svg>What you can ask</h3>
+        <ul class="doc-steps">
+          <li><svg class="icon" aria-hidden="true"><use href="#i-read" /></svg><span><b>Ask</b> “What does the refund policy say?”</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-wand" /></svg><span><b>Change</b> “Hide everything except the article.”</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-table" /></svg><span><b>Extract data into a table</b> “List each product’s name, price and rating.” Choose <b>Copy</b> to paste the rows into a spreadsheet.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-eye" /></svg><span><b>Look</b> “What does this chart show?” With a vision model, <b>/look</b> sends a screenshot of the visible page.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-cursor" /></svg><span><b>Go</b> “Open my orders page and check what’s left.” Review actions before approving them.</span></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-tab" /></svg><span><b>Compare tabs</b> Attach pages with <b>+ Tabs</b> or <b>/tabs</b> and ask “Which plan costs less?”</span></li>
         </ul>
-        <p class="keys">Edits can always be undone with <b>Undo changes</b> or checked with <b>Hold to see original</b>. Each tab keeps its own chat.</p>
+        <p class="doc-safety"><svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg><span>Use <b>Hold to see original</b> to compare page edits and <b>Undo changes</b> to restore the original.</span></p>
       </article>
 
       <article id="doc-select">

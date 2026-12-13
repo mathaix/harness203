@@ -35,6 +35,7 @@ try {
       return route.fulfill({ json: { key: 'test-only-' + exchanged } });
     }
     if (req.url() === 'https://openrouter.ai/api/v1/models' && req.method() === 'GET') {
+      if (req.headers().authorization === 'Bearer offline-rejected') return route.fulfill({ status: 401 });
       assert.ok(req.headers().authorization === 'Bearer test-only-' + exchanged);
       return route.fulfill(catalogDown ? { status: 503 } : { json: { data: [{ id: 'vendor/one' }, { id: 'openrouter/auto' }] } });
     }
@@ -146,6 +147,25 @@ try {
   await panel.waitForSelector('#provider-ready');
   assert.equal(exchanged, 3);
   await checkSaved(['openrouter/auto']);
+  // Re-enter first setup. A rejected key and an unavailable model list
+  // must have different outcomes even when both fail to return models.
+  await panel.click('[aria-label="Remove OpenRouter"]');
+  await panel.waitForSelector('#providers-list:empty', { state: 'attached' });
+  await panel.reload();
+  await panel.click('#settings-view.first-connect #router-manual');
+  await panel.fill('[name=apiKey]', 'offline-rejected');
+  await panel.press('[name=apiKey]', 'Tab');
+  await panel.waitForSelector('#models-status.bad');
+  assert.equal(await panel.locator('#provider-models input').count(), 0);
+  await panel.fill('[name=apiKey]', 'test-only-3');
+  await panel.press('[name=apiKey]', 'Tab');
+  await panel.waitForSelector('#models-status.bad');
+  assert.ok(await panel.isChecked('#provider-models input[value="openrouter/auto"]'));
+  await panel.click('#provider-form [type=submit]');
+  await panel.waitForSelector('#provider-ready');
+  await panel.click('#provider-go-chat');
+  assert.equal(await panel.innerText('#model-name'), 'Auto');
+  assert.equal(exchanged, 3);
   assert.equal(unexpected, 0);
   console.log('OpenRouter sign-in, cancellation, recovery, reconnect and Auto passed offline.');
 } finally {

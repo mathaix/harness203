@@ -11,7 +11,7 @@ import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
 import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
 import { tameTabAddress, tameTabTitle } from './tame.js';
-import { addColumns, keepTable, makeTable, readTable } from './tables.js';
+import { addColumns, appendRows, keepTable, makeTable, readTable, tableFor } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
 import { tracePhase, traceResult, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
@@ -35,7 +35,7 @@ function cdpSdk(target, signal) {
 }
 
 function buildTools() {
-  const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, multiTab: state.attachedTabs.size > 0 });
+  const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, tableFor, appendRows, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;

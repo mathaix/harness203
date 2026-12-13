@@ -466,11 +466,12 @@ const TOOLS = {
     return `Scrolled ${box === pageScroller() ? 'the page' : describe(box, '')}: now ${where} (${Math.round(landed)}px of ${Math.round(end)}px).`;
   },
 
-  async extract({ rows, fields, scroll, max_rows } = {}) {
+  async extract({ rows, fields, scroll, max_rows, append_to } = {}) {
     const rowSel = String(rows ?? '').trim();
     if (!rowSel) throw new Error('rows is required: a CSS selector that matches each row or item of the list.');
     checkSelector(rowSel);
     const spec = fields && typeof fields === 'object' && !Array.isArray(fields) && Object.keys(fields).length ? fields : { text: '' };
+    if (append_to && Object.keys(spec).length > 30) throw new Error('Choose at most 30 fields to append. Nothing was added.');
     const columns = Object.keys(spec).slice(0, 30);
     const readers = columns.map((c) => fieldReader(spec[c]));
     const cap = Math.min(Math.max(Number(max_rows) || 2000, 1), 10000);
@@ -535,6 +536,10 @@ const TOOLS = {
     if (data.length >= cap) note += ` Stopped at the limit of ${cap} rows.`;
     say(`Collected ${data.length} row${data.length === 1 ? '' : 's'}`);
     const empty = columns.filter((_, i) => data.every((r) => !r[i]));
+    const warning = empty.length ? `Warning: ${empty.join(', ')} was empty in every row. Check that field's selector and call extract again.\n` : '';
+    const table = { columns, rows: data };
+    // Only the panel knows which rows are new. Leave the sample to it on append.
+    if (append_to) return { result: (note + '\n' + warning).trim(), table };
     const sample = data
       .slice(0, 3)
       .map((r, i) => `${i + 1}. ` + columns.map((c, j) => `${c}: ${clip(r[j], 80)}`).join(' | '))
@@ -542,9 +547,9 @@ const TOOLS = {
     const result =
       `Extracted ${data.length} row${data.length === 1 ? '' : 's'}${scroll ? ' while scrolling the list' : ''}. Columns: ${columns.join(', ')}.${note}\n` +
       `First rows:\n${sample}\n` +
-      (empty.length ? `Warning: ${empty.join(', ')} was empty in every row. Check that field's selector and call extract again.\n` : '') +
+      warning +
       'The user now has the full table in the panel, with buttons to copy it, download it as CSV, or send it to a destination. Do not repeat the rows in your reply.';
-    return { result, table: { columns, rows: data } };
+    return { result, table };
   },
 
   click({ target } = {}) {

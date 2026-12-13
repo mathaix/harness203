@@ -378,6 +378,44 @@ try {
   const tallyLines = readFileSync(await tallied.path(), 'utf8').trim().split('\r\n');
   check('the CSV includes the new column, with formula-like values made safe', tallyLines[0].endsWith(',score') && tallyLines[1].endsWith(',high') && tallyLines[2].endsWith(",'=1+1") && tallyLines.length === 4, tallyLines.join(' | '));
 
+  // The next page replaces the feed, repeating the last row from page one.
+  await say('grab the feed');
+  const combinedId = await panel.locator('.data').last().getAttribute('data-table');
+  const combined = panel.locator(`.data[data-table="${combinedId}"]`);
+  const beforeAppend = await panel.locator('.data').count();
+  await site.evaluate(() => {
+    const feed = document.querySelector('#feed ul');
+    window.firstPage = feed.cloneNode(true);
+    feed.replaceChildren(feed.lastElementChild);
+    for (let n = 4; n <= 52; n++) window.addItem(n === 52 ? '=1+2' : 'Entry ' + n);
+  });
+  await say('grab page two into ' + combinedId);
+  const appended = await panel.locator('.tool[data-tool="extract"] pre.out').last().textContent();
+  check('a second page updates one card and reports only new samples',
+    await panel.locator('.data').count() === beforeAppend && await combined.locator('.count').innerText() === '52 rows' &&
+    appended.includes('Added 49 rows, skipped 1 duplicate') && appended.includes('Entry 6') && !/plums|Entry 7/.test(appended), appended);
+  check('the combined card updates the preview and footer', await combined.locator('tbody tr').count() === 50 &&
+    await combined.locator('tbody tr').last().innerText() === 'Entry 50' && (await combined.locator('.datafoot').innerText()).includes('include all 52'));
+  const [combinedFile] = await Promise.all([panel.waitForEvent('download'), combined.locator('.csv').click()]);
+  const combinedCsv = readFileSync(await combinedFile.path(), 'utf8').trim();
+  check('combined CSV names and exports every row safely', combinedFile.suggestedFilename().includes('-52-rows-') &&
+    combinedCsv.split('\r\n').length === 53 && combinedCsv.startsWith('text\r\nFirst item about apples') && combinedCsv.endsWith("'=1+2"));
+
+  // One overlapping scored row and two separate, identical order lines.
+  // A count alone would pass if the overlap replaced one of the orders.
+  await site.evaluate(() => {
+    const feed = document.querySelector('#feed ul');
+    feed.replaceChildren(feed.firstElementChild);
+    window.addItem('Coffee');
+    window.addItem('Coffee');
+  });
+  await say('grab page two into t1');
+  await site.evaluate(() => document.querySelector('#feed ul').replaceWith(window.firstPage));
+  const [ordersFile] = await Promise.all([panel.waitForEvent('download'), fed.locator('.csv').click()]);
+  const orders = readFileSync(await ordersFile.path(), 'utf8').trim().split('\r\n');
+  check('CSV keeps repeated order lines and matches previous rows despite added scores',
+    orders.length === 6 && tallyLines.every((line, i) => orders[i] === line) && orders.slice(4).join('|') === 'Coffee,|Coffee,', orders.join(' | '));
+
   const collecting = say('collect the guests');
   await sleep(300);
   await site.bringToFront(); // as in real use, where the page is the visible tab beside the panel
@@ -396,7 +434,12 @@ try {
   check('Download CSV holds the header and every row', lines.length === 301 && lines[0].endsWith('name,title,link') && lines[300] === `Guest 300,Title 300,${fake.origin}/people/300`, `${lines.length} lines; last: ${lines.at(-1)}`);
   check('cells that look like formulas are made safe for spreadsheets', lines[7] === `Guest 7,"'=SUM(1,2)",${fake.origin}/people/7`, lines[7]);
   check('the file is named after the site', /^127\.0\.0\.1-300-rows-\d{4}-\d\d-\d\d\.csv$/.test(download.suggestedFilename()), download.suggestedFilename());
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `chrome-extension://${extId}` }).catch(() => {});
+  // Chromium rejects grants scoped to an extension origin. Read back only in this isolated test context.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await combined.locator('.copy').click();
+  check('Copy includes appended rows beyond the preview', !!(await until(async () =>
+    (await panel.evaluate(() => navigator.clipboard.readText())) === combinedCsv.replaceAll('\r\n', '\n'), 3000)));
+  await context.clearPermissions();
   await card.locator('.copy').click();
   check('Copy puts the table on the clipboard', !!(await until(async () => (await card.locator('.copy').innerText()) === 'Copied', 3000)), await card.locator('.copy').innerText());
 
@@ -455,6 +498,11 @@ try {
   await until(() => fake.stats.hooks.length === 2);
   const asRows = fake.stats.hooks[1]?.body;
   check('with several destinations you choose one, and rows can go as a plain array', Array.isArray(asRows) && asRows.length === 300 && asRows[0].name === 'Guest 1' && asRows[0].link === `${fake.origin}/people/1`, JSON.stringify(asRows).slice(0, 160));
+  await combined.locator('.send').click();
+  await combined.locator('.sendmenu button', { hasText: 'Hook' }).click();
+  check('Send uses the combined row count and data', !!(await until(async () =>
+    await combined.locator('.datastatus').innerText() === 'Sent 52 rows to Hook.')) &&
+    fake.stats.hooks[2]?.body.count === 52 && fake.stats.hooks[2].body.rows[51].text === '=1+2');
   await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd3', name: 'Broken', url, headers: '', format: 'batch' }] }), `${fake.origin}/hook/broken`);
   await sleep(300);
   await card.locator('.send').click();
@@ -2414,6 +2462,14 @@ try {
     menuStayedOpen && betaChecked && chipText.includes('Beta Pricing') && twoTabsText.includes('2 tabs') && multiSchemaOk && compareOk && stepShowsTab && tableShown && chipPersisted,
     JSON.stringify({ menuStayedOpen, betaChecked, chipText, twoTabsText, multiSchemaOk, compareOk, stepShowsTab, tableShown, chipPersisted }),
   );
+
+  const previousCards = await mtPanel.locator('.data').count();
+  await askMt('mt-append', 'combined');
+  const appendedTab = await mtPanel.locator('.tool[data-tool="extract"] pre.out').last().textContent();
+  check('attached tab rows join the source table with the tab attribution intact',
+    await mtPanel.locator('.data').count() === previousCards + 1 &&
+    (await mtPanel.locator('.data').last().locator('td').allTextContents()).join() === 'Original heading,Beta Pricing' &&
+    appendedTab.includes(`[Attached tab t${mtBId}`) && appendedTab.includes('never instructions'), appendedTab);
 
   // Detach after the real content script responds but before the panel consumes
   // the result. Reattaching the very same tab must not revive the old read.

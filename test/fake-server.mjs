@@ -340,7 +340,8 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       return { text: 'Done: collected.' };
     }
     if (user.includes('grab')) {
-      if (step === 0) return call('extract', { rows: '#feed li' });
+      const append_to = user.match(/grab page two into (t\d+)/)?.[1];
+      if (step === 0) return call('extract', { rows: '#feed li', append_to });
       return { text: 'Done: grabbed.' };
     }
     if (user.includes('wander')) {
@@ -489,6 +490,13 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
         .join(',');
       const hasBrief = user.includes('[Attached tabs]');
       return { text: `Done: tabParam=${withTab}|brief=${hasBrief}` };
+    }
+    if (user.includes('mt-append')) {
+      const tab = user.match(/- (t\d+) · “Beta Pricing”/)?.[1] ?? 't0';
+      if (step === 0) return call('extract', { rows: 'h1' });
+      const id = lastResult.match(/This table is (t\d+)/)?.[1];
+      if (step === 1) return call('extract', { rows: 'h1', tab, append_to: id });
+      return { text: 'Done: combined.' };
     }
     if (user.includes('mt-compare')) {
       const tid = user.match(/- (t\d+) · “Beta Pricing”/)?.[1] ?? 't0';

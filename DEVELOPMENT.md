@@ -296,13 +296,29 @@ load as you scroll are scrolled from top to bottom and each row is kept once.
 Cells that begin like a formula get a leading apostrophe on Copy and CSV, so a
 spreadsheet shows them as text.
 
-Each table gets a name for the chat (`t1`, `t2`, …), given to the model in
-`extract`'s result. `read_table` returns rows as JSON objects with `#` holding
+Each table gets a name for the chat (`t1`, `t2`, …). To collect more rows
+from another page or attached tab, pass `append_to: "t1"` to `extract`.
+An omitted, null or blank name starts a new table. The panel checks other
+names before reading the page. It aligns columns by exact name, adds new
+columns at the end and fills missing cells with empty strings.
+
+The panel counts matching rows already in the table before each append.
+Each earlier row can match one incoming row. Rows in the same batch never
+cancel one another. Before `add_columns` edits a row, the panel keeps its
+original values for matching, so scores and corrections survive a repeat
+extraction. Existing row indexes stay stable.
+
+An append that would exceed 30 columns leaves the table unchanged. The panel
+keeps up to 10,000 rows and reports how many it left out. Only counts and
+up to three new sample rows go back to the model, along with any source
+labels and extraction warnings.
+
+`read_table` returns rows as JSON objects with `#` holding
 the row index (50 by default, at most 200 per call), and `add_columns` adds or
 overwrites columns keyed by row index, at most 500 characters a value. The
-table in the chat is drawn again in place, and Copy, CSV and Send use the new
-columns. Tables live in panel memory with the conversation for that website,
-and go when the chat is cleared.
+card updates in place. Copy, CSV and Send use the combined table. A webhook's
+source still describes the tab where the card was created. Starting a new
+chat clears the tables.
 
 ## Destinations
 

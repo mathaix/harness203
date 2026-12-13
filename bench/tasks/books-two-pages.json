@@ -1,0 +1,10 @@
+{
+  "id": "books-two-pages",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "Collect the title and price of every book on the first two catalogue pages in one table. Stop after page two.",
+  "expected_tools": ["extract"],
+  "checks": {
+    "table_min_rows": 40
+  }
+}

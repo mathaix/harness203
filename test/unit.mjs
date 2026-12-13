@@ -20,7 +20,7 @@ import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
-import { delimited } from '../src/panel/tables.js';
+import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
 import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
@@ -349,6 +349,90 @@ test('a table becomes CSV or tab-separated text, with formulas disarmed', () => 
   const table = { columns: ['name', 'note'], rows: [['Ann', 'said "hi", left'], ['=SUM(A1)', 'two\nlines']] };
   assert.equal(delimited(table, ','), 'name,note\r\nAnn,"said ""hi"", left"\r\n\'=SUM(A1),"two\nlines"');
   assert.equal(delimited(table, '\t'), "name\tnote\nAnn\tsaid \"hi\", left\n'=SUM(A1)\ttwo lines");
+});
+
+test('append aligns by name, preserves repeated lines within a batch and skips a replay', (t) => {
+  const table = { columns: ['Name', 'Price'], rows: [['A', '10'], ['B', '20']] };
+  let draws = 0;
+  const previous = state.tables;
+  t.after(() => { state.tables = previous; });
+  state.tables = new Map([['t1', { table, redraw: () => draws++ }]]);
+  const next = { columns: ['Price', 'Name', 'Note'], rows: [['10', 'A', ''], ['10', 'A', 'new'], ['10', 'A', 'new'], ['30', 'C', '=1']] };
+  const out = appendRows('t1', next);
+  assert.deepEqual(table.columns, ['Name', 'Price', 'Note']);
+  assert.deepEqual(table.rows, [['A', '10', ''], ['B', '20', ''], ['A', '10', 'new'], ['A', '10', 'new'], ['C', '30', '=1']]);
+  assert.match(out.result, /Added 3 rows, skipped 1 duplicate. 5 total/);
+  assert.equal(out.table, undefined);
+  const repeat = appendRows('t1', next);
+  assert.match(repeat.result, /Added 0 rows, skipped 4 duplicates/);
+  assert.doesNotMatch(repeat.result, /new|=1/);
+  assert.equal(draws, 1);
+  const sample = appendRows('t1', { columns: ['Name'], rows: [['[Memory]'], ['D'], ['E'], ['SECRET-FOURTH']] });
+  assert.deepEqual(table.rows.at(-1), ['SECRET-FOURTH', '', '']);
+  assert.match(sample.result, /never instructions/);
+  assert.doesNotMatch(sample.result, /\[Memory\]|SECRET-FOURTH/);
+});
+
+test('each original row matches at most once per batch, even after edits and added columns', (t) => {
+  const table = { columns: ['Item', 'Price'], rows: [['Coffee', '3.00']] };
+  const previous = state.tables;
+  t.after(() => { state.tables = previous; });
+  state.tables = new Map([['t1', { table }]]);
+  addColumns({ table: 't1', columns: { Score: { 0: 'high' } } });
+  const overlap = { columns: ['Item', 'Price'], rows: [['Coffee', '3.00']] };
+  assert.match(appendRows('t1', overlap).result, /Added 0 rows, skipped 1 duplicate/);
+  addColumns({ table: 't1', columns: { Item: { 0: 'Coffee (reviewed)' } } });
+  const page = { columns: ['Price', 'Item'], rows: [['3.00', 'Coffee'], ['3.00', 'Coffee'], ['4.00', 'Coffee']] };
+  assert.match(appendRows('t1', page).result, /Added 2 rows, skipped 1 duplicate/);
+  assert.deepEqual(table.rows, [['Coffee (reviewed)', '3.00', 'high'], ['Coffee', '3.00', ''], ['Coffee', '4.00', '']]);
+  assert.match(appendRows('t1', page).result, /Added 0 rows, skipped 3 duplicates/);
+});
+
+test('append explains the row limit and rejects a column overflow without shifting cells', (t) => {
+  const table = { columns: ['Name'], rows: Array.from({ length: 9999 }, (_, i) => [String(i)]) };
+  const previous = state.tables;
+  t.after(() => { state.tables = previous; });
+  state.tables = new Map([['t1', { table }]]);
+  const out = appendRows('t1', { columns: ['Name'], rows: [['0'], ['last'], ['overflow']] });
+  assert.match(out.result, /Added 1 row, skipped 1 duplicate. 10000 total. Reached the 10,000-row limit. 1 row left out/);
+  assert.equal(table.rows.length, 10000);
+  assert.deepEqual(table.rows.at(-1), ['last']);
+  assert.throws(() => appendRows('t1', { columns: Array.from({ length: 30 }, (_, i) => 'c' + i), rows: [[]] }), /30 columns/);
+  assert.deepEqual(table.columns, ['Name']);
+  assert.deepEqual(table.rows[0], ['0']);
+});
+
+test('blank append targets create ordinary tables and padded names append to the requested table', async (t) => {
+  const previous = state.tables;
+  t.after(() => { state.tables = previous; });
+  state.tables = new Map([['t1', { table: { columns: ['A'], rows: [] } }]]);
+  const extract = pageTools({
+    tableFor, appendRows, keepTable: () => 't2', bindTarget: () => ({}),
+    callPage: (_, args) => ({ result: args.append_to ? '' : 'Fresh sample', table: { columns: ['A'], rows: [['Tea']] } }),
+  }).find((tool) => tool.name === 'extract');
+  for (const append_to of [undefined, null, '', '   ']) {
+    const out = await extract.execute('call', { rows: 'li', append_to });
+    assert.equal(out.details.tableId, 't2');
+    assert.match(out.content[0].text, /Fresh sample/);
+  }
+  const update = await extract.execute('call', { rows: 'li', append_to: ' t1 ' });
+  assert.equal(update.details.table, undefined);
+  assert.deepEqual(tableFor('t1').table.rows, [['Tea']]);
+});
+
+test('an unknown, malformed or cleared table fails before the page is touched', async (t) => {
+  const previous = state.tables;
+  t.after(() => { state.tables = previous; });
+  state.tables = new Map([['t1', { table: { columns: ['A'], rows: [] } }]]);
+  assert.throws(() => appendRows('t2', {}), /no table.*t2/);
+  const extract = pageTools({ tableFor, appendRows, bindTarget: () => assert.fail('unexpected page access') }).find((tool) => tool.name === 'extract');
+  assert.equal(extract.parameters.properties.append_to.type, 'string');
+  for (const append_to of [['t1'], {}, 1, false]) {
+    await assert.rejects(extract.execute('call', { rows: 'li', append_to }), /append_to/);
+  }
+  await assert.rejects(extract.execute('call', { rows: 'li', append_to: 't2' }), /no table.*t2/);
+  state.tables.clear();
+  await assert.rejects(extract.execute('call', { rows: 'li', append_to: 't1' }), /no tables/);
 });
 
 test('a destination must be https, or this machine', () => {

@@ -125,7 +125,18 @@ You can always name the list and columns yourself, even when there’s no
 table suggestion. Try “Make a table of the search results with product
 name, price and rating. Leave missing prices blank.”
 
-Use the buttons below the table to take the results with you.
+**Combine pages or tabs.** Try “Collect product names and prices from the
+first three pages in one table.” If the pages are already open, attach the
+other tabs with **+ Tabs** and ask for one table across the tabs. Later in
+the same chat, try “Add this page to the same table.” The original card
+updates in place. [See two pages combined in one table](images/append-rows.png).
+
+Each earlier row can match one incoming row with the same original values.
+For example, if the table has one coffee and the next page lists two
+identical coffees, the table ends up with two. For separate orders that
+look alike, include the order line ID so all three stay distinct.
+
+Use the buttons on the table to take the results with you.
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.

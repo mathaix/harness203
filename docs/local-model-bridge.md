@@ -6,8 +6,8 @@
 
 | What the user has | Connection | Status |
 |---|---|---|
-| Ollama, LM Studio or llama.cpp | Local model → select a server → Find models | Available in the panel |
-| Another Chat Completions server, or a local server with an API key | Custom endpoint → base address and optional key | Available in the panel |
+| Ollama, LM Studio or llama.cpp | Local model → select a server → enter a key if required → Find models | Available in the panel |
+| Another Chat Completions server | Custom endpoint → base address and optional key | Available in the panel |
 | OpenAI API key | OpenAI → paste a key | Available, billed to the API account |
 | ChatGPT plan | OpenAI sign-in with a local callback and direct Responses requests | Proposed. Callback tested offline |
 | Codex app server | A second agent with its own tools and event stream | Isolated experiment |

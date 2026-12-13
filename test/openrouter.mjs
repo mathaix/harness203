@@ -93,6 +93,8 @@ try {
   await panel.click('#nav-chat');
   await panel.evaluate(() => window.finish());
   await panel.click('#nav-settings');
+  assert.ok(await panel.isHidden('#provider-form'));
+  await panel.click('#add-provider');
   await panel.waitForSelector('#router-login:enabled');
   assert.equal(exchanged, 0);
   await panel.emulateMedia({ colorScheme: 'dark' });

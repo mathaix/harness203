@@ -28,18 +28,25 @@ export const PROVIDER_PRESETS = [
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', keyUrl: 'https://platform.openai.com/api-keys', models: [] },
   GEMINI,
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', keyUrl: 'https://openrouter.ai/keys', models: ['openrouter/auto'] },
-  { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Not needed', models: [] },
+  { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Optional for local servers', models: [] },
   { key: 'custom', label: 'Custom endpoint', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
 ];
 
 // These are presets, not probes. Only contact the server the user selects.
 export const LOCAL_SERVERS = [
-  { name: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  PROVIDER_PRESETS.find((p) => p.key === 'ollama'),
   { name: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
   { name: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
 ];
 
 const trimUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
+
+// Display names are editable. Only a known endpoint gets server-specific help.
+export function localServerFor({ api, baseUrl }) {
+  if (api !== 'openai-completions') return;
+  const address = trimUrl(baseUrl);
+  return LOCAL_SERVERS.find((server) => server.baseUrl === address);
+}
 
 // OpenRouter's router: it chooses a model for each request.
 const AUTO = 'openrouter/auto';

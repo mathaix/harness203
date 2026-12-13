@@ -45,6 +45,14 @@ try {
   await panel.evaluate(() => document.fonts.ready);
   if (process.env.HARNESS203_SHOTS) await panel.waitForTimeout(150);
   await shot('first');
+  await panel.click('#nav-skills');
+  await panel.click('#nav-settings');
+  assert.equal(await panel.innerText('#settings-view h2'), 'Settings');
+  assert.ok(await panel.isVisible('#destinations-group'));
+  assert.ok(await panel.isVisible('#add-provider'));
+  await panel.click('#nav-chat');
+  await panel.click('#empty .setup');
+  await panel.waitForSelector('#settings-view.first-connect');
   await panel.setViewportSize({ width: 320, height: 680 });
   await panel.emulateMedia({ colorScheme: 'dark' });
   await shot('narrow');
@@ -71,13 +79,26 @@ try {
   await panel.check('#provider-options [value=ollama]');
   assert.equal(await panel.inputValue('#key-row input'), '');
   assert.deepEqual(requests, []);
+  await panel.click('#provider-advanced summary');
+  await panel.fill('#provider-form [name=name]', 'Office');
   await panel.click('#models-find');
   await panel.waitForSelector('#ollama-command');
   assert.ok((await panel.innerText('#ollama-command')).includes(new URL(sw.url()).host));
+  assert.equal(await panel.inputValue('#provider-form [name=name]'), 'Office');
   await shot('ollama-recovery');
   await panel.selectOption('#local-server', { label: 'llama.cpp' });
   await panel.waitForSelector('#provider-models input[value="llama-test"]:checked');
-  await panel.selectOption('#local-server', { label: 'LM Studio' });
+  const studio = 'http://localhost:1234/v1';
+  await panel.route(studio + '/models', (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await panel.fill('#provider-form [name=baseUrl]', studio + '/');
+  await panel.press('#provider-form [name=baseUrl]', 'Tab');
+  await panel.waitForSelector('#models-status.bad');
+  assert.ok(await panel.isHidden('#ollama-command'));
+  assert.doesNotMatch(await panel.innerText('#models-status'), /Ollama/);
+  assert.equal(await panel.inputValue('#local-server'), studio);
+  assert.equal(await panel.inputValue('#provider-form [name=name]'), 'LM Studio');
+  await panel.fill('#provider-form [name=baseUrl]', studio);
+  await panel.press('#provider-form [name=baseUrl]', 'Tab');
   await panel.waitForSelector('#provider-models input[value="studio-test"]:checked');
   assert.equal(await panel.inputValue('#provider-models input:checked'), 'studio-test');
   assert.deepEqual(requests, ['http://localhost:11434/v1/models', 'http://127.0.0.1:8080/v1/models', 'http://localhost:1234/v1/models']);
@@ -158,6 +179,14 @@ try {
   await panel.waitForSelector('#provider-try:enabled');
   assert.equal(await panel.textContent('#provider-test'), '');
 
+  // Test connection has its own error path after model discovery.
+  await panel.route(endpoint, (route) => route.fulfill({ status: 403 }), { times: 1 });
+  await panel.click('#provider-try');
+  await panel.waitForSelector('#provider-test.bad');
+  const refusal = await panel.innerText('#provider-test');
+  assert.match(refusal, /local server refused access/);
+  assert.doesNotMatch(refusal, /ollama/i);
+
   // Enable authentication on an existing server without replacing its ID.
   const providerId = await panel.getAttribute('#provider-form', 'data-id');
   await panel.fill('#key-row input', 'offline-local');
@@ -169,13 +198,26 @@ try {
   }, providerId));
   await panel.click('#add-provider');
   await panel.check('#provider-options [value=ollama]');
+  const llama = 'http://127.0.0.1:8080/v1/models';
+  await panel.route(llama, (route) => route.fulfill({ status: 401 }), { times: 1 });
+  await panel.selectOption('#local-server', { label: 'llama.cpp' });
+  await panel.waitForSelector('#models-status.bad');
+  assert.match(await panel.innerText('#models-status'), /API key.*above/);
+  assert.ok(await panel.isVisible('#key-row input'));
+  await panel.route(llama, (route) => route.fulfill(route.request().headers().authorization === 'Bearer offline-local'
+    ? { json: { data: [{ id: 'protected-test' }] } } : { status: 401 }), { times: 1 });
+  await panel.fill('#key-row input', 'offline-local');
+  await panel.press('#key-row input', 'Tab');
+  await panel.waitForSelector('#provider-models input[value="protected-test"]:checked');
+  await panel.fill('#provider-form [name=baseUrl]', 'http://localhost:1234/v1');
+  assert.equal(await panel.inputValue('#key-row input'), '');
   await panel.selectOption('#local-server', { label: 'llama.cpp' });
   await panel.waitForSelector('#provider-models input[value="llama-test"]:checked');
   await panel.click('#provider-form [type=submit]');
   await panel.click('[aria-label="Edit llama.cpp"]');
   assert.ok(await panel.isVisible('#key-row input'));
   assert.equal(await panel.inputValue('#key-row input'), '');
-  console.log('PASS onboarding focus, skip, local discovery, first chat, reload, approval controls, refresh and local key editing');
+  console.log('PASS onboarding navigation, focus, skip, local discovery, first chat, reload, approvals, refresh and local authentication');
 } finally {
   await ctx.close();
   await fake.close();

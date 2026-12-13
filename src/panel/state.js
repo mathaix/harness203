@@ -1,5 +1,5 @@
 // What the panel knows while it is open, and the saved settings behind it.
-import { migrateProfiles, readsPictures, resolveActive } from './providers.js';
+import { localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
 import { store } from './store.js';
 import { CREATORS } from './tavily.js';
 import { hostOf } from './urls.js';
@@ -90,8 +90,10 @@ export function current() {
 // Add a plain-language hint to errors whose cause is known.
 export function explain(message, profile = current()) {
   const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(profile?.baseUrl ?? '');
-  if (local && /\b403\b/.test(message))
+  if (local && /\b403\b/.test(message) && localServerFor(profile)?.key === 'ollama')
     return `${message}\n\nThis local server is refusing requests that come from a browser extension. For Ollama, quit it and start it again with the setting OLLAMA_ORIGINS="chrome-extension://*", then retry.`;
+  if (local && /\b403\b/.test(message))
+    return 'The local server refused access. Check its access settings and API key.';
   if (local && /failed to fetch|networkerror|connection error|could not reach/i.test(message))
     return `${message}\n\nNothing answered at ${profile.baseUrl}. Check that the local model server is running.`;
   // A provider's refusal arrives as a number and some code. Say what it means first.

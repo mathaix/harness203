@@ -141,7 +141,8 @@ without page content and may use credits.
 ### Ollama and compatible servers
 
 1. Start your local server and load a model that supports tool calls.
-2. Choose **Local model** and select your server. Check its address in the panel.
+2. Choose **Local model**. Select a server or enter its API address.
+   If the server requires a key, paste it into **API key**.
 3. If the list hasn’t loaded, choose **Find models**. Pick a model, then
    **Save model** and **Start chatting**.
 
@@ -156,10 +157,11 @@ without page content and may use credits.
 - If Ollama returns **403**, quit the app and use the restart command shown
   in the panel on macOS or Linux. It allows this extension’s origin. On Windows,
   set `OLLAMA_ORIGINS` to the same origin and restart Ollama.
-- If a saved server starts requiring a key, open **Settings**, select **Edit**
-  beside the server, paste the key and select **Save**.
-- To add a new server that requires a key, use **Custom endpoint**. Enter the base
-  address, including `/v1` if required. Leave off `/models` and `/chat/completions`.
+- For a **401**, check the key in the same form and select **Find models**.
+  For a saved server, open **Settings**, select **Edit** beside the server,
+  update the key and select **Save**.
+- When entering an address, include `/v1` if required. Leave off `/models`
+  and `/chat/completions`. Changing the local address clears the key field.
 - **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
   model list can appear before you enter a key. You can also run `ollama signin`

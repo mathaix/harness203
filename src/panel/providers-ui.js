@@ -1,7 +1,7 @@
 // Choosing a model, and the providers they come from.
 import { $, h, icon, plural, uid } from './dom.js';
 import { APIS, testProfile } from './engine.js';
-import { LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, modelHint, modelLabel, pickStart, readsPictures, resolveActive } from './providers.js';
+import { LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, readsPictures, resolveActive } from './providers.js';
 import { explain, state } from './state.js';
 import { store } from './store.js';
 import { hostOf } from './urls.js';
@@ -215,7 +215,7 @@ function stopLogin() {
 function showManualFields(show) {
   $('router-manual').setAttribute('aria-expanded', String(show));
   $('router-manual').textContent = show ? 'Hide manual setup' : 'Use an API key instead';
-  $('key-row').hidden = !show || draft.signedIn || (draft.local && !pf().dataset.id);
+  $('key-row').hidden = !show || draft.signedIn;
   $('provider-advanced').hidden = !show || draft.signedIn;
   pf().querySelector('.field').hidden = !show;
   pf().querySelector('[type=submit]').hidden = $('provider-try').hidden = !show;
@@ -276,8 +276,9 @@ function fillProviderForm(p, preset) {
   const source = presetFor(p);
   const fixed = source?.fixedEndpoint;
   draft.signedIn = p.auth === 'openrouter' && p.baseUrl === OPENROUTER.baseUrl;
-  const local = !p.apiKey && LOCAL_SERVERS.find((server) => server.baseUrl === p.baseUrl && p.api === 'openai-completions');
+  const local = localServerFor(p);
   draft.local = !!local;
+  draft.localName = local?.name;
   $('local-choice').hidden = !local || !preset;
   if (local) $('local-server').value = local.baseUrl;
   const help = $('provider-help');
@@ -415,8 +416,11 @@ async function fetchCatalog(turn) {
       draft.models = [];
       renderDraftModels();
     }
-    if (draft.local && /^403\b/.test(e.message)) {
-      if (p.name !== 'Ollama') return modelsStatus('Check the server’s access settings. If a key is required, use Custom endpoint.', 'bad');
+    const server = localServerFor(p);
+    if ((draft.local || server) && /^401\b/.test(e.message)) {
+      modelsStatus(p.apiKey ? 'The server rejected the API key. Check the key above and try again.' : 'Enter the server’s API key above and try again.', 'bad');
+    } else if ((draft.local || server) && /^403\b/.test(e.message)) {
+      if (server?.key !== 'ollama') return modelsStatus('Check the server’s access settings. If it requires an API key, enter it above.', 'bad');
       modelsStatus('Quit Ollama, restart it with this command and try again.', 'bad');
       const command = $('ollama-command');
       command.hidden = false;
@@ -444,6 +448,9 @@ export function openSettings(addProvider) {
 }
 
 export function wireProviders() {
+  $('settings-view').addEventListener('viewleave', () => {
+    if (pf().closest('.first-connect')) closeProviderForm();
+  });
   let modelSearch = null;
   $('model-menu').addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
@@ -497,7 +504,10 @@ export function wireProviders() {
   const choices = [OPENROUTER, ...PROVIDER_PRESETS.filter((p) => p !== OPENROUTER)];
   $('provider-options').replaceChildren(...choices.map(providerOption));
   $('doc-providers').replaceChildren(...choices.map(providerGuide));
-  $('local-server').replaceChildren(...LOCAL_SERVERS.map(({ name, baseUrl }) => h('option', { value: baseUrl, text: name })));
+  $('local-server').replaceChildren(
+    ...LOCAL_SERVERS.map(({ name, baseUrl }) => h('option', { value: baseUrl, text: name })),
+    h('option', { value: '', text: 'Other address', disabled: true }),
+  );
   $('local-server').addEventListener('change', () => {
     const choice = LOCAL_SERVERS.find((server) => server.baseUrl === $('local-server').value);
     fillProviderForm({ ...PROVIDER_PRESETS.find((p) => p.key === 'ollama'), ...choice }, true);
@@ -532,7 +542,18 @@ export function wireProviders() {
     modelsStatus(pfield('baseUrl').value.trim() ? 'Waiting for model list…' : 'Enter the server address to load models.');
   };
   for (const name of ['baseUrl', 'api']) {
-    pfield(name).addEventListener('input', clearCatalog);
+    pfield(name).addEventListener('input', () => {
+      if (draft.local) {
+        // Keep a user-supplied name, but never carry a key to another server.
+        const server = localServerFor({ api: pfield('api').value, baseUrl: pfield('baseUrl').value });
+        $('local-server').value = server?.baseUrl ?? '';
+        const label = pfield('name');
+        if (!label.value || label.value === draft.localName) label.value = server?.name ?? '';
+        draft.localName = server?.name;
+        pfield('apiKey').value = '';
+      }
+      clearCatalog();
+    });
     pfield(name).addEventListener('change', loadModelList);
   }
   pfield('apiKey').addEventListener('input', (event) => {

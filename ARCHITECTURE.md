@@ -106,6 +106,7 @@ A cross-site click or Back action detaches the tab and withholds the new page’
 <summary>Panel navigation and appearance</summary>
 
 - [Navigation](src/panel/views.js) remembers the previous section and scroll position. Back cancels an open editor first. Returning to Chat clears the path.
+- Leaving first-time model setup discards the draft and restores the full Settings view.
 - [Match the page](src/panel/theme.js) uses parsed colors and a local font. The panel adjusts contrast and never imports a page stylesheet.
 - [The border light](src/glow.js) pauses when hidden or when the user requests reduced motion.
 
@@ -129,7 +130,7 @@ Each saved connection has a model list. When you switch models, the next request
 <summary>Sign-in, model discovery and connection failures</summary>
 
 - **OpenRouter.** [PKCE](src/panel/pkce.js) ties each callback to the sign-in attempt. The panel exchanges the code directly with OpenRouter. Leaving Settings cancels the attempt. A failed reconnect preserves the saved key. A rejected new manual key removes the Auto fallback.
-- **Local servers.** The picker queries the selected address when you choose a server or press **Find models**. It never scans ports.
+- **Local servers.** The API address determines the default name and whether to show Ollama restart instructions. Changing the address clears the optional key. The picker never scans ports.
 - **Refresh.** The picker keeps the selected model if it remains available. Refreshing or changing the endpoint clears the previous test result and discards late responses.
 
 </details>

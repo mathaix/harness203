@@ -209,6 +209,11 @@ try {
   assert.equal(exchanges, 1, 'leaving Tools discards a late sign-in callback');
   for (const [name, host] of [['tavily', 'mcp.tavily.com'], ['apollo', 'mcp.apollo.io'], ['instantly', 'api.instantly.ai']]) {
     await setup(name);
+    if (name === 'tavily') {
+      const keyLink = panel.locator('#server-notes a');
+      assert.equal(await keyLink.innerText(), 'Get a Tavily key');
+      assert.equal(await keyLink.getAttribute('href'), 'https://app.tavily.com/');
+    }
     await panel.click('#app-signin');
     await panel.waitForSelector('#servers-list .ready');
     assert.equal(await panel.evaluate(() => window.authorize), host);

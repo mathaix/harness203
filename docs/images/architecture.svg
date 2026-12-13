@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 434" width="960" height="434" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
+<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
+<rect x="1" y="1" width="958" height="432" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
+<rect x="22" y="22" width="266" height="112" rx="10" fill="#fcf0e7" stroke="#d6d9d3"/>
+<g transform="translate(37 38)">
+<path d="M3 3h18v18H3zM3 9h18M8 13l3 2.5L8 18m6 0h3" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="71" y="57" font-size="20" fill="#8c381b" font-weight="700" text-anchor="start">Background worker</text>
+<text x="38" y="88" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Opens the panel per tab.</text>
+<text x="38" y="112" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Restricts access to storage.</text>
+<rect x="22" y="161" width="266" height="112" rx="10" fill="#edf3fa" stroke="#d6d9d3"/>
+<g transform="translate(37 177)">
+<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="71" y="196" font-size="20" fill="#284d7d" font-weight="700" text-anchor="start">Page script</text>
+<text x="38" y="227" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Reads and edits the DOM.</text>
+<text x="38" y="251" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Keeps the undo journal.</text>
+<rect x="22" y="300" width="266" height="112" rx="10" fill="#fff" stroke="#d6d9d3"/>
+<g transform="translate(37 316)">
+<path d="M3 6a9 3.5 0 1 0 18 0a9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0" fill="none" stroke="#282923" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="71" y="335" font-size="20" fill="#282923" font-weight="700" text-anchor="start">Extension storage</text>
+<text x="38" y="366" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Keys, settings and traces.</text>
+<text x="38" y="390" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Only trusted contexts.</text>
+<path d="M294 78h44m-7-6 7 6-7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M294 217h44m-7-6 7 6-7 6M301 211l-7 6 7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M294 356h44m-7-6 7 6-7 6M301 350l-7 6 7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<rect x="344" y="22" width="272" height="390" rx="12" fill="#e1efe7" stroke="#a3c3b2"/>
+<g transform="translate(364 43)">
+<path d="M2 4h20v16H2zM13 4v16m4-11h2m-2 4h2" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="401" y="63" font-size="24" fill="#175846" font-weight="700" text-anchor="start">Side panel</text>
+<text x="364" y="94" font-size="18" fill="#175846" font-weight="400" text-anchor="start">Runs locally in Chrome</text>
+<rect x="362" y="117" width="236" height="136" rx="9" fill="white" stroke="none"/>
+<g transform="translate(377 136)">
+<path d="M4 9a8.5 8.5 0 0 1 15-2l2 3m0-6v6h-6M20 15a8.5 8.5 0 0 1-15 2l-2-3m0 6v-6h6" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="411" y="155" font-size="20" fill="#175846" font-weight="700" text-anchor="start">Pi Agent Core</text>
+<text x="379" y="190" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Calls the model, runs</text>
+<text x="379" y="215" font-size="18" fill="#282923" font-weight="400" text-anchor="start">tools and returns results.</text>
+<text x="365" y="290" font-size="19" fill="#175846" font-weight="700" text-anchor="start">Harness203</text>
+<text x="365" y="321" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Binds actions to a tab</text>
+<text x="365" y="350" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Checks permissions</text>
+<text x="365" y="379" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Records each step</text>
+<rect x="672" y="22" width="266" height="112" rx="10" fill="#fff" stroke="#d6d9d3"/>
+<g transform="translate(687 38)">
+<path d="M3 4h18v13H11l-6 4v-4H3zM7 9h10M7 13h6" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="721" y="57" font-size="20" fill="#175846" font-weight="700" text-anchor="start">Model provider</text>
+<text x="688" y="88" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Streams replies and tool</text>
+<text x="688" y="112" font-size="17" fill="#282923" font-weight="400" text-anchor="start">calls. Hosted or local.</text>
+<rect x="672" y="161" width="266" height="112" rx="10" fill="#fff" stroke="#d6d9d3"/>
+<g transform="translate(687 177)">
+<path d="M8 3v5m8-5v5M5 8h14v2a7 7 0 0 1-14 0zM12 17v4" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="721" y="196" font-size="20" fill="#175846" font-weight="700" text-anchor="start">MCP servers</text>
+<text x="688" y="227" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Run tools you connect,</text>
+<text x="688" y="251" font-size="17" fill="#282923" font-weight="400" text-anchor="start">such as Tavily search.</text>
+<rect x="672" y="300" width="266" height="112" rx="10" fill="#fff" stroke="#d6d9d3"/>
+<g transform="translate(687 316)">
+<path d="M2 11l20-9-8 20-3-9zM11 13L22 2" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="721" y="335" font-size="20" fill="#175846" font-weight="700" text-anchor="start">Destinations</text>
+<text x="688" y="366" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Receive table rows when</text>
+<text x="688" y="390" font-size="17" fill="#282923" font-weight="400" text-anchor="start">you choose Send.</text>
+<path d="M622 78h44m-7-6 7 6-7 6M629 72l-7 6 7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M622 217h44m-7-6 7 6-7 6M629 211l-7 6 7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<path d="M622 356h44m-7-6 7 6-7 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+</svg>

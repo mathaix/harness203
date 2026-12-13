@@ -32,8 +32,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # The extension needs a display, so the browser checks run under a virtual one.
       - run: xvfb-run -a npm test
+      - name: Check first setup and local model discovery offline
+        run: node test/onboarding.mjs
+      - name: Check ChatGPT loopback callback offline
+        run: node test/chatgpt-callback.mjs
       - name: Check OpenRouter sign-in and model discovery offline
         run: node test/openrouter.mjs
+      - name: Check Gemini discovery, screenshots and tool calls offline
+        run: node test/gemini.mjs
       - name: Check integration setup and OAuth offline
         run: node test/integrations.mjs
       - name: Check creator research, export and reuse offline

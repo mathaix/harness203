@@ -81,7 +81,7 @@ body {
 
 ::selection { background: color-mix(in oklab, var(--accent) 28%, transparent); color: var(--text); }
 h1, h2, h3, th { text-wrap: balance; }
-.msg p, article p, .lede, .hint, .terms-sub, .fineprint { text-wrap: pretty; }
+.msg p, article p, .hint, .terms-sub, .fineprint { text-wrap: pretty; }
 .count, .historybar, .datahead, .data table, .entry .meta, #rec-count { font-variant-numeric: tabular-nums; }
 
 button, select, input, textarea { font: inherit; color: inherit; }
@@ -449,7 +449,6 @@ section > h3 { margin: 20px 0 6px; font-size: 11px; font-weight: 700; letter-spa
 .hint, .fineprint { color: var(--muted); margin: 0 0 8px; }
 .fineprint { font-size: 11.5px; margin-top: 18px; }
 
-.lede { margin: 0 0 8px; font-size: 14px; line-height: 1.5; }
 #docs-search { width: 100%; margin-bottom: 4px; padding: 7px 10px; border: 1px solid var(--border-control); border-radius: 10px; background: var(--panel); color: var(--text); }
 #docs-search:focus:not(:focus-visible) { outline: 0; border-color: var(--accent); }
 article { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-sm); scroll-margin-top: 8px; }
@@ -461,9 +460,18 @@ article b { color: var(--text); font-weight: 600; }
 article ul, article ol { margin: 0 0 8px; padding-left: 20px; color: var(--muted); }
 article li { margin-bottom: 4px; }
 article ol li::marker { color: var(--accent); font-weight: 700; }
-.doc-table { width: 100%; margin: 4px 0 10px; border-collapse: collapse; font-size: 12px; color: var(--muted); }
-.doc-table th, .doc-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.doc-table th { color: var(--text); font-weight: 600; }
+#doc-start, #doc-first-chat, .doc-steps { font-size: 14px; line-height: 1.45; }
+#doc-start h3, #doc-first-chat h3 { font-size: 16px; }
+.doc-provider { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); }
+.doc-provider button { display: flex; flex: 1; align-items: center; text-align: left; gap: 10px; padding: 9px 0; }
+.doc-provider button:hover b { color: var(--accent); text-decoration: underline; }
+.doc-provider small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); line-height: 1.4; }
+.doc-provider a { font-size: 13px; padding-block: 10px; }
+#doc-add-provider { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; margin: 6px 0 10px; }
+article .doc-steps { padding: 0; list-style: none; }
+.doc-steps li, .doc-safety { display: flex; gap: 9px; margin-top: 11px; }
+.doc-steps .icon, .doc-safety .icon { flex: none; margin-top: 2px; color: var(--accent); }
+article .doc-safety { border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
 article code { font: 11px/1.4 var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--raised); color: var(--text); overflow-wrap: anywhere; }
 .first-time { display: block; margin: 14px auto 0; font-size: 12.5px; }
 #empty:not(.branded) .first-time { margin-left: 0; }
@@ -637,6 +645,7 @@ form input:focus:not(:focus-visible), form select:focus:not(:focus-visible), for
 span.provider-mark { background: currentColor; mask: var(--mark) center / contain no-repeat; forced-color-adjust: none; }
 .provider-mark.anthropic { --mark: url('icons/providers/claude.svg'); color: #d97757; }
 .provider-mark.openai { --mark: url('icons/providers/openai.svg'); }
+span.provider-mark.gemini { --mark: url('icons/providers/gemini.svg'); background: linear-gradient(135deg, #d84d70 12%, #8954e8 43%, #2584fa 75%); }
 .provider-mark.ollama { --mark: url('icons/providers/ollama.svg'); }
 .provider-mark.openrouter { --mark: url('icons/providers/openrouter.svg'); color: #9266f4; }
 #model-menu .group-name { display: flex; align-items: center; gap: 7px; font-size: 13px; text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; color: var(--text); }
@@ -842,17 +851,17 @@ form.reviewcard textarea { font-family: var(--sans); line-height: 1.45; }
 body[data-view='terms'] .nav-rail,
 body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #terms-view { display: flex; flex-direction: column; padding: 14px 14px 28px; }
-.terms-card { margin: auto 0; padding: 16px 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-md); }
+.terms-card { margin: auto 0; font-size: 14px; padding: 4px 3px; }
 .terms-card h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font: 700 18.5px/1.2 var(--display); letter-spacing: -0.015em; }
 .terms-card h2:focus { outline: 0; }
 .terms-card h2 .icon { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .terms-sub { margin: 0 0 14px; color: var(--muted); }
-.terms-points { margin: 0 0 14px; padding-left: 18px; color: var(--muted); }
+.terms-points { margin: 0 0 14px; list-style: none; padding: 0; color: var(--muted); }
 .terms-points li { margin-bottom: 8px; line-height: 1.5; }
 .terms-points li:last-child { margin-bottom: 0; }
 .terms-points b { color: var(--text); font-weight: 600; }
-.terms-links { margin: 0 0 16px; font-size: 12px; color: var(--muted); }
-.terms-cta { width: 100%; min-block-size: 38px; padding: 10px 14px; border-radius: 10px; background: var(--cta); color: var(--cta-ink); font-weight: 600; font-size: 13.5px; transition: opacity 120ms ease; }
+.terms-links { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+.terms-cta { width: 100%; min-block-size: 44px; padding: 10px 14px; border-radius: 10px; background: var(--cta); color: var(--cta-ink); font-weight: 600; font-size: 13.5px; transition: opacity 120ms ease; }
 .terms-cta:hover:not(:disabled) { opacity: 0.9; }
 
 /* After the run strip and inline trace rules above, so these win over them. */
@@ -896,3 +905,20 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .sheet-export label, .sheet-preview table { font-size: 12px; }
 .sheet-preview td { white-space: pre-wrap; min-width: 120px; }
 .sheet-preview a { color: var(--accent); }
+
+/* First setup uses the same form as Settings, without unrelated controls. */
+#settings-view:not(.first-connect) #first-intro,
+#settings-view.first-connect > :not(.viewhead, #first-intro, #provider-form),
+.first-connect #provider-cancel, #provider-help:empty { display: none; }
+#first-intro, #provider-help { margin: 0; line-height: 1.45; color: var(--muted); font-size: 14px; }
+#first-intro { margin-bottom: 16px; }
+#provider-help a { color: var(--accent); }
+#local-choice select { width: 100%; }
+#ollama-command { padding: 8px; background: var(--bg); overflow-wrap: anywhere; user-select: all; font-size: 13px; }
+.first-connect #provider-form { margin: 0; background: transparent; border: 0; padding: 0; }
+.first-connect #preset-row { margin: 0; }
+.first-connect #provider-options { gap: 4px; }
+.first-connect #provider-options label { min-height: 46px; }
+.first-connect #provider-options label:has(:checked) { box-shadow: inset 0 0 0 1px var(--accent); }
+.first-connect #provider-form .actions .primary { flex: 1; }
+#provider-ready { font-size: 14px; overflow-wrap: anywhere; }

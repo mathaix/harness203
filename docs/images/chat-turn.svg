@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 886 406" width="886" height="406" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
+<title id="title">Opening the customer reviews</title><desc id="desc">Pi sends context to the model. The model requests a search and the page script returns e18. The model requests a click. Harness203 checks the target and permission before dispatch. The page reports the result to the panel and Pi returns it to the model.</desc>
+<rect x="1" y="1" width="884" height="404" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
+<path d="M114 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="14.0" y="15" width="200" height="44" rx="8" fill="#f7e5d9" stroke="none"/>
+<text x="114" y="43" font-size="19" fill="#8c381b" font-weight="700" text-anchor="middle">Model</text>
+<path d="M443.0 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="343.0" y="15" width="200" height="44" rx="8" fill="#e1efe7" stroke="none"/>
+<text x="443.0" y="43" font-size="19" fill="#175846" font-weight="700" text-anchor="middle">Pi in the side panel</text>
+<path d="M772 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="672.0" y="15" width="200" height="44" rx="8" fill="#edf3fa" stroke="none"/>
+<text x="772" y="43" font-size="19" fill="#284d7d" font-weight="700" text-anchor="middle">Page script</text>
+<text x="278.5" y="87" font-size="18" fill="#175846" font-weight="500" text-anchor="middle">Request + page context</text>
+<path d="M443.0 96H114m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="278.5" y="129" font-size="18" fill="#8c381b" font-weight="500" text-anchor="middle">Request find(“Reviews”)</text>
+<path d="M114 138H443.0m-7-5  7 5 -7 5" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="607.5" y="129" font-size="18" fill="#175846" font-weight="500" text-anchor="middle">Look up the button</text>
+<path d="M443.0 138H772m-7-5  7 5 -7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="607.5" y="177" font-size="18" fill="#284d7d" font-weight="500" text-anchor="middle">Reviews button · e18</text>
+<path d="M772 186H443.0m7-5  -7 5 7 5" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="278.5" y="177" font-size="18" fill="#175846" font-weight="500" text-anchor="middle">Return the matching control</text>
+<path d="M443.0 186H114m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="278.5" y="223" font-size="18" fill="#8c381b" font-weight="500" text-anchor="middle">Request click(e18)</text>
+<path d="M114 232H443.0m-7-5  7 5 -7 5" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<rect x="266.0" y="246" width="354" height="40" rx="7" fill="#e1efe7" stroke="none"/>
+<text x="443.0" y="272" font-size="18" fill="#175846" font-weight="700" text-anchor="middle">Check target and permission</text>
+<text x="607.5" y="316" font-size="18" fill="#175846" font-weight="500" text-anchor="middle">Dispatch the approved click</text>
+<path d="M443.0 325H772m-7-5  7 5 -7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="607.5" y="362" font-size="18" fill="#284d7d" font-weight="500" text-anchor="middle">Report the result</text>
+<path d="M772 371H443.0m7-5  -7 5 7 5" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="278.5" y="362" font-size="18" fill="#175846" font-weight="500" text-anchor="middle">Continue the conversation</text>
+<path d="M443.0 371H114m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</svg>

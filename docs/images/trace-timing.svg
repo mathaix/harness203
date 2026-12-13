@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 235" width="880" height="235" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
+<title id="title">A ten-second run</title><desc id="desc">The first click failed. The model found the button again and asked for a new click. Five seconds went to the model, two to tools and three to approval. The approval falls inside the second click.</desc>
+<rect x="1" y="1" width="878" height="233" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
+<defs><pattern id="fail" patternUnits="userSpaceOnUse" width="8" height="8"><rect width="8" height="8" fill="#fff0ea"/><path d="M-2 2L2-2M0 8L8 0M6 10L10 6" stroke="#b7291e" stroke-width="3"/></pattern></defs>
+<text x="195.8" y="33" font-size="18" fill="#9b2918" font-weight="700" text-anchor="middle">Click failed</text>
+<path d="M195.8 44V69" fill="none" stroke="#b7291e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<text x="582.45" y="33" font-size="18" fill="#282923" font-weight="700" text-anchor="middle">Second click took 3.5 s</text>
+<path d="M440.0 66V54H724.9V66" fill="none" stroke="#282923" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"/>
+<rect x="33.0" y="78" width="120.6" height="31" rx="2" fill="#244dc4" stroke="none"/>
+<rect x="155.1" y="78" width="79.9" height="31" rx="2" fill="url(#fail)" stroke="none"/>
+<rect x="236.5" y="78" width="79.89999999999998" height="31" rx="2" fill="#244dc4" stroke="none"/>
+<rect x="317.9" y="78" width="39.200000000000045" height="31" rx="2" fill="#176334" stroke="none"/>
+<rect x="358.6" y="78" width="79.89999999999998" height="31" rx="2" fill="#244dc4" stroke="none"/>
+<rect x="440.0" y="78" width="18.850000000000023" height="31" rx="2" fill="#176334" stroke="none"/>
+<rect x="460.35" y="78" width="242.69999999999993" height="31" rx="2" fill="#61584f" stroke="none"/>
+<rect x="704.55" y="78" width="18.850000000000023" height="31" rx="2" fill="#176334" stroke="none"/>
+<rect x="724.9" y="78" width="120.60000000000002" height="31" rx="2" fill="#244dc4" stroke="none"/>
+<text x="33.0" y="134" font-size="17" fill="#515650" font-weight="400" text-anchor="middle">0 s</text>
+<text x="440.0" y="134" font-size="17" fill="#515650" font-weight="400" text-anchor="middle">5 s</text>
+<text x="847.0" y="134" font-size="17" fill="#515650" font-weight="400" text-anchor="middle">10 s</text>
+<path d="M460.35 118v8H704.55v-8" fill="none" stroke="#61584f" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<text x="582.45" y="149" font-size="18" fill="#61584f" font-weight="600" text-anchor="middle">3 s waiting for approval</text>
+<path d="M33 170H847" fill="none" stroke="#dcd9d1" stroke-linecap="round" stroke-linejoin="round" stroke-width="1"/>
+<rect x="37" y="194" width="18" height="16" rx="3" fill="#244dc4" stroke="none"/>
+<text x="64" y="208" font-size="18" fill="#282923" font-weight="600" text-anchor="start">Model  5 s</text>
+<rect x="247" y="194" width="18" height="16" rx="3" fill="#176334" stroke="none"/>
+<text x="274" y="208" font-size="18" fill="#282923" font-weight="600" text-anchor="start">Tools  2 s</text>
+<rect x="457" y="194" width="18" height="16" rx="3" fill="#61584f" stroke="none"/>
+<text x="484" y="208" font-size="18" fill="#282923" font-weight="600" text-anchor="start">Waiting  3 s</text>
+<rect x="667" y="194" width="18" height="16" rx="3" fill="url(#fail)" stroke="none"/>
+<text x="694" y="208" font-size="18" fill="#282923" font-weight="600" text-anchor="start">Failed step</text>
+</svg>

@@ -1,6 +1,22 @@
-# Adding a tool
+# Adding a browser tool
 
-A tool is one folder here. The build finds it and wires it in; you edit nothing else.
+A **tool** is a function the model can call to get information or perform an
+action. Harness203 runs the function and returns the result to the model.
+
+For example, when you ask **“Jump to 17:03 in this video,”** the model can
+call `video` with `{"to":"17:03"}`. The [tool definition](video/tool.json)
+describes the time formats it accepts. The [implementation](video/page.js)
+moves the player, checks where it landed and returns the playback time.
+
+This guide covers tools that ship with the extension. To use tools from an
+external service, [connect its MCP server](../docs/guide.md#connect-an-app)
+in **Tools**. One server can provide several tools. For example, Tavily
+provides `tavily_search` and `tavily_extract`.
+
+## Create a built-in tool
+
+Create a folder under `tools/`. The build discovers the folder and registers
+the tool when you run `npm run build`.
 
 ```
 tools/my-tool/
@@ -9,26 +25,33 @@ tools/my-tool/
   panel.js    the part that runs in the side panel (optional)
 ```
 
-At least one of `page.js` and `panel.js` is needed. `save-images` has both and is the one to copy; `video` is the smallest, with only a page half.
+Include at least one implementation file. Start with [video](video/) for a
+page-only tool or [save-images](save-images/) for a tool that finds images
+on the page and asks for download approval in the panel.
 
 ## tool.json
+
+This example shows how to jump to a timestamp. The [full video tool](video/tool.json)
+also lets the model play or pause the video.
 
 ```json
 {
   "sdk": 1,
-  "name": "save_images",
-  "label": "Save pictures",
-  "description": "What the model reads to decide when to call it. Keep it short: it is sent with every request.",
-  "parameters": { "selector": { "type": "string", "description": "Optional. …" } },
+  "name": "video",
+  "label": "Video",
+  "description": "Report the playback time or jump to a timestamp in the current video.",
+  "parameters": {
+    "to": { "type": "string", "description": "A time such as 95, 1:35 or 1:02:30." }
+  },
   "required": [],
-  "applies": "video",
-  "permission": "downloads"
+  "applies": "video"
 }
 ```
 
 - `sdk`: the version of the tool interface the tool was written for (what `page.js` and `panel.js` are given). It is `1`. The build refuses a tool without it, so a later change to the interface cannot silently break a tool.
 - `name`: lower case with underscores. The model calls the tool by this name.
 - `label`: the few words shown in the chat when the tool runs.
+- `description` tells the model when to use the tool. Keep it short because the model receives it with every request where the tool is available.
 - `parameters`, `required`: JSON Schema properties for the arguments.
 - `applies` (optional): offer the tool only when the page holds this. Only `"video"` exists so far; the list is the `has` object in `src/content/index.js`.
 - `permission` (optional): a Chrome permission the tool needs. The build adds it to the manifest.

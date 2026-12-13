@@ -163,13 +163,16 @@ Harness203 needs an AI model to answer. Use this test key, which has a small spe
 
 1. Open any article, for example https://en.wikipedia.org/wiki/Chrome_Web_Store
 2. Click the Harness203 icon in the toolbar. The side panel opens beside the page.
-3. Read the terms and click "I agree & continue". Settings opens.
-4. Click "Add a provider", choose the provider above, paste the key, and click Save.
-5. Back in the chat, click "What is this page about?" or type a question and press Enter.
+3. Read the terms and click "I agree & continue". Choose the provider above.
+4. For OpenRouter, click "Use an API key instead". Paste the key, pick a model
+   and click "Save model", then "Start chatting".
+5. Select a suggested question or type your own and press Enter.
    The answer appears in the panel. Each step it took is listed above the answer.
 6. Optional: type "Hide the images on this page". Harness203 changes the page, and
    "Undo changes", below the message box, puts it back.
-7. Optional: on a page with a list or table, click "Get the main list on this page as a table".
+7. Optional: open a page with a list and start a new chat. Select the table
+   suggestion showing the item count, or type "Extract the results into a table".
+   Check the rows against the page and click "Copy" to paste into a spreadsheet.
 
 Harness203 asks before it clicks, types, opens another site or saves a file.
 ```

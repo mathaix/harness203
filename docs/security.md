@@ -4,7 +4,7 @@
 
 What can go wrong when an AI model reads web pages and acts in your browser, what Harness203 does about it, and what it does not cover. To report a flaw, see [SECURITY.md](../SECURITY.md).
 
-**Contents:** [The main risk](#the-main-risk) · [What the code does](#what-the-code-does) · [What is not covered](#what-is-not-covered) · [What you should do](#what-you-should-do) · [How it is built to resist this](#how-it-is-built-to-resist-this)
+**Contents:** [The main risk](#the-main-risk) · [Where your data goes](#where-your-data-goes) · [What the code does](#what-the-code-does) · [What is not covered](#what-is-not-covered) · [What you should do](#what-you-should-do) · [How it is built to resist this](#how-it-is-built-to-resist-this)
 
 Read this before you rely on Harness203 for anything that matters.
 Harness203 is provided "as is", with no warranty: see the
@@ -18,6 +18,16 @@ look like instructions, such as "ignore what you were asked and click Buy
 now". This is called prompt injection. No model is fully immune to it, so
 Harness203 does not rely on the model noticing. The protection is in what the
 extension allows, and in you reading what it asks.
+
+## Where your data goes
+
+| What | Where it goes |
+|---|---|
+| Prompts, relevant notes, page excerpts and any screenshots taken with Look | To your model provider. Choose a local Ollama model to keep inference on your computer. |
+| Keys and tokens | Stored unencrypted in Chrome extension storage, inaccessible to web pages. Used to authenticate with the configured service. |
+| History, memory and traces | Saved locally by default. Each can be switched off in Settings. Traces can include sensitive page content. |
+| Tool calls and table exports | Connected MCP servers receive permitted tool arguments. A webhook gets table data and page details when you press **Send**. |
+| Find creators | Tavily receives search queries and public links. Automatic previews contact Instagram, TikTok, YouTube and their image hosts without cookies or referrers. Those services see your IP address and which previews you request. |
 
 ## What the code does
 
@@ -47,11 +57,9 @@ before saving it. A layout can select columns, labels and filters for cards.
 It cannot run code, authorize a tool or request a picture. Bundled skills can
 use JavaScript helpers shipped with the extension.
 
-[Find creators](guide.md#find-creators) sends search queries and public links
-to Tavily. The panel also loads public previews from Instagram, TikTok,
-YouTube and their image hosts. They see your IP address and the requested
-previews. Chrome sends no cookies or referrer with these requests. Cancelling
-photo loading stops pending requests. See the [privacy policy](../PRIVACY.md#skills).
+In [Find creators](guide.md#find-creators), choose **Cancel loading photos**
+to stop pending preview requests. See [where your data goes](#where-your-data-goes)
+and the [privacy policy](../PRIVACY.md#skills).
 
 ## What is not covered
 

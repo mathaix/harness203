@@ -393,8 +393,8 @@ function renderEmpty(about) {
         { id: 'empty' },
         icon('logo', 'logo-hero'),
         h('h2', { text: 'Connect a model to start' }),
-        h('p', { text: 'Harness203 is a local browser assistant for the pages you open. Connect Claude, OpenAI, OpenRouter, or a local model via Ollama.' }),
-        h('button', { type: 'button', class: 'setup', text: 'Add a provider', onclick: () => openSettings(true) }),
+        h('p', { text: 'Choose a provider or connect a model on this computer. You can explore Skills and Tools before you connect.' }),
+        h('button', { type: 'button', class: 'setup', text: 'Connect a model', onclick: () => openSettings(true) }),
         firstTime(),
       ),
     );
@@ -416,12 +416,13 @@ function renderEmpty(about) {
     return;
   }
   // The suggestions fit the page: a long read, a list of some size, a video.
-  const rows = about?.offer?.rows ?? 0;
+  const { rows, kind } = about?.offer ?? {};
+  const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind] ?? 'items';
   const chars = about?.offer?.chars ?? 0;
   const ideas = [
     ['chat', chars > 6000 ? 'Summarize this page in five points' : 'What is this page about?'],
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
-    ['table', rows >= 3 ? `Get the list of ${rows} on this page as a table` : 'Get the main list on this page as a table'],
+    rows >= 3 ? ['table', `Extract these ${rows} ${noun} into a table`] : ['read', 'Explain the key terms on this page'],
   ];
   if (!about) {
     const mine = ++emptyTurn;

@@ -198,6 +198,20 @@ takes several patterns for the same reason.
 
 ## Providers
 
+After building, run `node test/gemini.mjs` to check the shared Docs and
+Settings form, paginated discovery, filtering, selection, streaming,
+tool results, screenshots, Stop, quota errors and key isolation. It uses
+the bundled Pi Google adapter against intercepted requests. Live AI Studio
+account access, model compatibility and billing need a separate authorized
+check. No live key is required for CI.
+
+Run `node test/onboarding.mjs` after building to exercise the welcome screen,
+skipping setup, local model discovery, the first chat and approval controls.
+It intercepts the server requests, so you can leave local model servers off.
+CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+The [Codex app server experiment](docs/local-model-bridge.md#reproduce-the-offline-checks)
+requires the CLI and runs separately.
+
 Run `node test/openrouter.mjs` after building to exercise first-run setup in
 an isolated Chrome profile. It simulates the sign-in callback and intercepts
 OpenRouter requests to check PKCE, cancellation, reconnecting and the Auto
@@ -208,14 +222,15 @@ published extension ID. Revoke the test key in OpenRouter afterwards.
 - **Custom endpoint** defaults to OpenAI-compatible chat completions. Enter
   the API base address under **Endpoint settings**. The picker uses the
   provider's model list, so a new custom endpoint needs model discovery.
-- **Ollama** refuses requests from browser extensions by default. Quit it and
-  start it with `OLLAMA_ORIGINS="chrome-extension://*"` set.
+- **Local model** uses the same adapter. Check [the preset addresses](docs/setup.md#ollama-and-compatible-servers).
+  For an Ollama 403, restart with the extension-specific origin shown in setup.
 - Small models struggle with tools. Start with a capable model so that a
   failure tells you about the harness, not the model.
-- **Pictures.** `readsPictures` in `src/panel/providers.js` decides whether a
-  model is sent pictures: what the provider's model list says where it says
-  (OpenRouter does, saved as `sees` on the provider), yes for Anthropic, by
-  model name for OpenAI, and no for anything else, including Ollama.
+- **Pictures.** `readsPictures` in `src/panel/providers.js` uses the saved
+  `sees` list for OpenRouter and Gemini when present. Discovery assumes
+  vision for general Gemini models without modality metadata. Otherwise
+  the panel uses the Anthropic adapter or the OpenAI model name to infer
+  support. Local endpoints default to text only.
 
 ## What the model can do to a page
 
@@ -439,16 +454,9 @@ of returning the instructions.
 
 ## Traces
 
-Every run is recorded: what was asked, the page, the model, each step with
-what was sent and what came back, approvals, errors, timing and token usage.
-The last 50 are kept. Under settings, in
-**Extras**, you can see the recent ones, download them all as one JSON file,
-clear them, or switch recording off.
+[Read a trace in the panel](docs/tracing.md) · [Trace fields and timing](ARCHITECTURE.md#traces)
 
-Traces exist so that failures can be studied: a step that failed, a selector
-that matched nothing, a model that gave up. They stay on the device unless
-downloaded. They contain text from the pages worked on, and never keys, so
-read one before sharing it.
+Open **Settings → Extras → Traces** and choose **Failed** to find a run. Check the first failed step and the next tool result together. A run can finish successfully after a failed call. Use **Copy as text** for a short report or **Download** for the JSON. Review prompts and page content before sharing.
 
 ## Tool servers
 
@@ -533,12 +541,12 @@ The security workflow also runs weekly. Dependabot opens update pull requests we
 
 ## Adding a tool
 
-A tool is a folder in `tools/`. Add the folder, run `npm run build`, and it is
-wired in: the model's tool list, the page script, the manifest's permissions.
-No other file changes. `tools/README.md` has the layout, every field of
-`tool.json`, what `page.js` and `panel.js` are handed, and the rules. Copy
-`tools/save-images` for a tool with both halves, or `tools/video` for the
-smallest one.
+A tool is a function the model can call. For example, the built-in
+[`video` tool](tools/video/page.js) can report the playback time or jump
+to a timestamp. To add a built-in tool, create a folder under `tools/`
+and run `npm run build`. The [tool guide](tools/README.md) explains how
+to describe the arguments and choose where the code runs. For tools
+provided by an external service, [connect an MCP server](docs/guide.md#connect-an-app).
 
 The build stops with a message naming the folder when a tool has no name or
 description, shares a name with another, or imports anything outside its own

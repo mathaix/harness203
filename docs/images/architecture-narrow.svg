@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 542" width="368" height="542" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
+<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
+<rect x="1" y="1" width="366" height="540" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
+<rect x="14" y="14" width="340" height="112" rx="10" fill="#fcf0e7" stroke="#d6d9d3"/>
+<g transform="translate(29 30)">
+<path d="M3 3h18v18H3zM3 9h18M8 13l3 2.5L8 18m6 0h3" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="63" y="49" font-size="20" fill="#8c381b" font-weight="700" text-anchor="start">Background worker</text>
+<text x="30" y="80" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Opens a side panel for each tab.</text>
+<text x="30" y="104" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Restricts access to storage.</text>
+<path d="M184 131v30m-5-6 5 6 5-6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<rect x="14" y="166" width="340" height="194" rx="10" fill="#e1efe7" stroke="#a3c3b2"/>
+<g transform="translate(29 183)">
+<path d="M2 4h20v16H2zM13 4v16m4-11h2m-2 4h2" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="65" y="203" font-size="21" fill="#175846" font-weight="700" text-anchor="start">Side panel</text>
+<text x="30" y="233" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Pi Agent Core runs the loop locally.</text>
+<text x="30" y="258" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Harness203 checks permissions.</text>
+<path d="M30 274H337" fill="none" stroke="#abcbb9" stroke-linecap="round" stroke-linejoin="round" stroke-width="1"/>
+<g transform="translate(30 288)">
+<path d="M3 4h18v13H11l-6 4v-4H3zM7 9h10M7 13h6" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="64" y="306" font-size="16" fill="#175846" font-weight="600" text-anchor="start">Your model and connected tools</text>
+<g transform="translate(30 320)">
+<path d="M3 6a9 3.5 0 1 0 18 0a9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="64" y="338" font-size="16" fill="#175846" font-weight="600" text-anchor="start">Local keys, settings and traces</text>
+<path d="M184 366v30m-5-6 5 6 5-6M179 372l5-6 5 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+<rect x="14" y="402" width="340" height="112" rx="10" fill="#edf3fa" stroke="#d6d9d3"/>
+<g transform="translate(29 418)">
+<path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</g>
+<text x="63" y="437" font-size="20" fill="#284d7d" font-weight="700" text-anchor="start">Page script</text>
+<text x="30" y="468" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Reads and edits the DOM, keeps</text>
+<text x="30" y="492" font-size="17" fill="#282923" font-weight="400" text-anchor="start">the undo journal and sees no keys.</text>
+</svg>

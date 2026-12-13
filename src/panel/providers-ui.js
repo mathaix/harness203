@@ -1,7 +1,7 @@
 // Choosing a model, and the providers they come from.
 import { $, h, icon, plural, uid } from './dom.js';
 import { APIS, testProfile } from './engine.js';
-import { OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, modelHint, modelLabel, pickStart, readsPictures, resolveActive } from './providers.js';
+import { LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, readsPictures, resolveActive } from './providers.js';
 import { explain, state } from './state.js';
 import { store } from './store.js';
 import { hostOf } from './urls.js';
@@ -17,13 +17,35 @@ function providerMark(provider) {
 }
 
 function providerOption(p) {
-  const method = { openrouter: 'Sign in or key', ollama: 'This computer', custom: 'API URL' }[p.key] ?? 'API key';
+  const method = { openrouter: 'Sign in or key', ollama: 'Ollama & more', custom: 'API URL' }[p.key] ?? 'API key';
   return h('label', { class: 'provider-option' },
     providerMark(p),
-    h('span', { text: p.key === 'ollama' ? p.name : p.label }),
+    h('span', { text: p.label }),
     h('span', { class: 'method', text: method }),
     h('input', { type: 'radio', name: 'preset', value: p.key, onchange: () => fillProviderForm(p, true) }),
   );
+}
+
+// Docs points into the same form. No second account editor or key input.
+function providerGuide(p) {
+  const hint = {
+    openrouter: 'Sign in or paste a key',
+    gemini: 'Google AI Studio key',
+    ollama: LOCAL_SERVERS.map((s) => s.name).join(', '),
+    custom: 'Server address and optional key',
+  }[p.key] ?? 'Provider API key';
+  const setup = () => {
+    openSettings(true);
+    if (pf().dataset.id || pendingLogin) return;
+    const option = $('provider-options').querySelector(`[value="${p.key}"]`);
+    option.click();
+    option.focus();
+  };
+  return h('div', { class: 'doc-provider' },
+    h('button', { type: 'button', 'aria-label': 'Set up ' + p.label, onclick: setup },
+      providerMark(p), h('span', {}, h('b', { text: p.label }), h('small', { text: hint }))),
+    p.keyUrl && h('a', { href: p.keyUrl, target: '_blank', rel: 'noopener noreferrer', class: 'link',
+      'aria-label': 'Get a key for ' + p.label, text: 'Get key' }));
 }
 
 export function renderModel() {
@@ -174,6 +196,7 @@ function renderDraftModels() {
 }
 
 function modelsStatus(text, kind) {
+  $('ollama-command').hidden = true;
   const el = $('models-status');
   el.className = 'test' + (kind ? ' ' + kind : '');
   el.textContent = text;
@@ -192,7 +215,7 @@ function stopLogin() {
 function showManualFields(show) {
   $('router-manual').setAttribute('aria-expanded', String(show));
   $('router-manual').textContent = show ? 'Hide manual setup' : 'Use an API key instead';
-  $('key-row').hidden = !show || draft.signedIn || draft.local;
+  $('key-row').hidden = !show || draft.signedIn;
   $('provider-advanced').hidden = !show || draft.signedIn;
   pf().querySelector('.field').hidden = !show;
   pf().querySelector('[type=submit]').hidden = $('provider-try').hidden = !show;
@@ -207,6 +230,7 @@ async function saveProvider(p, start, activate) {
   closeProviderForm();
   $('provider-ready-text').textContent = `Ready with ${modelLabel(start)}.`;
   $('provider-ready').hidden = false;
+  if (!editing && inView('settings')) $('provider-go-chat').focus();
 }
 
 async function loginRouter() {
@@ -241,9 +265,32 @@ async function loginRouter() {
   }
 }
 
+// OpenRouter Auto works even when the optional catalog is down. Other
+// first-time key providers must return a model list before they can be saved.
+function initialModels(p) {
+  if (pf().closest('.first-connect') && p?.needsKey && p !== OPENROUTER) return [];
+  return [...(p?.models ?? [])];
+}
+
 function fillProviderForm(p, preset) {
+  const source = presetFor(p);
+  const fixed = source?.fixedEndpoint;
   draft.signedIn = p.auth === 'openrouter' && p.baseUrl === OPENROUTER.baseUrl;
-  draft.local = presetFor(p)?.key === 'ollama';
+  const local = localServerFor(p);
+  draft.local = !!local;
+  draft.localName = local?.name;
+  $('local-choice').hidden = !local || !preset;
+  if (local) $('local-server').value = local.baseUrl;
+  const help = $('provider-help');
+  help.replaceChildren();
+  if (local) {
+    help.textContent = 'Start the server and load a model that supports tools. Cloud models can still send data off this device.';
+  } else if (preset && p.key === 'custom') {
+    help.textContent = 'Enter the API address from your provider. Questions and page content go to that address.';
+  } else if (source?.keyUrl && source !== OPENROUTER && (preset || fixed)) {
+    help.append(h('a', { href: source.keyUrl, target: '_blank', rel: 'noopener noreferrer', text: source.keyLabel ?? 'Get an ' + source.name + ' API key' }),
+      '. Chrome stores it locally. ', source.keyNote ?? 'API usage is billed separately from a chat subscription.');
+  }
   stopLogin();
   const router = p.baseUrl === OPENROUTER.baseUrl && p.api === OPENROUTER.api;
   $('router-connect').hidden = !router;
@@ -251,6 +298,8 @@ function fillProviderForm(p, preset) {
   $('router-intro').textContent = preset ? 'Start with Auto and let OpenRouter pick a model for each request.' : 'Choose a model below or sign in to replace your key.';
   showManualFields(!router || !preset);
   pfield('name').value = p.name ?? '';
+  pfield('api').replaceChildren(...Object.entries(fixed ? { [source.api]: source.label } : APIS)
+    .map(([id, label]) => h('option', { value: id, text: label })));
   pfield('api').value = p.api ?? 'openai-completions';
   pfield('baseUrl').value = p.baseUrl ?? '';
   pfield('apiKey').value = draft.signedIn ? '' : p.apiKey ?? '';
@@ -263,8 +312,9 @@ function fillProviderForm(p, preset) {
   }
   pfield('apiKey').placeholder = preset ? p.keyHint : 'Leave empty if none is needed';
   $('model-filter').value = '';
-  const custom = !presetFor(p);
+  const custom = !local && !source;
   const advanced = $('provider-advanced');
+  if (fixed) advanced.hidden = true;
   advanced.open = custom;
   advanced.querySelector('summary').textContent = custom ? 'Endpoint settings' : 'Advanced';
   const address = pfield('baseUrl').closest('label');
@@ -272,9 +322,9 @@ function fillProviderForm(p, preset) {
   else advanced.insertBefore(address, pfield('api').closest('label'));
   // Show the server address before asking for credentials on a custom connection.
   pf().insertBefore(advanced, custom ? $('key-row') : pf().querySelector('.actions'));
-  draft.models = [...(p.models ?? [])];
+  draft.models = initialModels(p);
   draft.sees = p.sees ?? null;
-  draft.needsKey = !!preset && !!p.needsKey;
+  draft.needsKey = !!source?.needsKey && (preset || !!fixed);
   draft.asking++; // an answer still on its way belongs to the form as it was
   // An existing provider keeps the model in use; a new one starts on the provider's usual choice.
   const inUse = !preset && state.active?.providerId === p.id && draft.models.includes(state.active.modelId) ? state.active.modelId : '';
@@ -285,11 +335,14 @@ function fillProviderForm(p, preset) {
   $('provider-test').textContent = '';
   const ready = p.baseUrl && (p.apiKey || (preset ? !p.needsKey : true));
   modelsStatus(ready ? '' : draft.needsKey ? 'Paste your key to load models.' : 'Enter the server address to load models.');
-  if (ready) loadModelList();
+  if (ready && (!local || !preset)) loadModelList();
+  if (local && preset) modelsStatus('Choose a server, then select Find models.');
+  $('models-find').textContent = local && preset ? 'Find models' : 'Refresh';
 }
 
-function openProviderForm(existing) {
-  pfield('api').replaceChildren(...Object.entries(APIS).map(([id, label]) => h('option', { value: id, text: label })));
+function openProviderForm(existing, first = false) {
+  $('settings-view').classList.toggle('first-connect', first);
+  pf().querySelector('[type=submit]').textContent = first ? 'Save model' : 'Save';
   $('preset-row').hidden = !!existing;
   $('provider-edit-title').hidden = !existing;
   if (existing) $('provider-edit-title').replaceChildren(providerMark(existing), existing.name);
@@ -300,6 +353,11 @@ function openProviderForm(existing) {
   const initial = state.providers.length ? PROVIDER_PRESETS[0] : OPENROUTER;
   pfield('preset').value = initial.key;
   fillProviderForm(existing ?? initial, !existing);
+  if (first) {
+    $('settings-view').scrollTop = 0;
+    $('provider-options').querySelector(':checked')?.focus({ preventScroll: true });
+    return;
+  }
   (existing ? $('models-find') : initial === OPENROUTER ? $('router-login') : pfield('apiKey')).focus();
 }
 
@@ -308,6 +366,7 @@ function closeProviderForm() {
   draft.asking++;
   pfield('apiKey').value = '';
   pf().dataset.id = '';
+  $('settings-view').classList.remove('first-connect');
   pf().hidden = true;
   $('add-provider').hidden = false;
 }
@@ -330,6 +389,7 @@ const draftStart = () => (draft.models.includes(draft.start) ? draft.start : dra
 function loadModelList() {
   if (draft.loading?.turn === draft.asking) return draft.loading.promise;
   const turn = ++draft.asking;
+  $('provider-test').textContent = '';
   const promise = fetchCatalog(turn).finally(() => {
     if (draft.loading?.turn === turn) draft.loading = null;
   });
@@ -341,17 +401,35 @@ async function fetchCatalog(turn) {
   const p = readProviderForm();
   if (!p.baseUrl) return modelsStatus('Enter the server address first.', 'bad');
   if (draft.needsKey && !p.apiKey) return modelsStatus('Paste your key to load models.');
+  if (pf().closest('.first-connect') && draft.needsKey) {
+    draft.models = initialModels(presetFor(p));
+    renderDraftModels();
+  }
   modelsStatus('Getting the list of models…');
   let found;
   let sees;
   try {
     ({ ids: found, sees } = await listModels(p));
   } catch (e) {
-    if (turn === draft.asking) modelsStatus(explain(String(e?.message || e), p), 'bad');
+    if (turn !== draft.asking) return;
+    if (draft.needsKey && presetFor(p) === OPENROUTER && /^40[13]\b/.test(e.message)) {
+      draft.models = [];
+      renderDraftModels();
+    }
+    const server = localServerFor(p);
+    if ((draft.local || server) && /^401\b/.test(e.message)) {
+      modelsStatus(p.apiKey ? 'The server rejected the API key. Check the key above and try again.' : 'Enter the server’s API key above and try again.', 'bad');
+    } else if ((draft.local || server) && /^403\b/.test(e.message)) {
+      if (server?.key !== 'ollama') return modelsStatus('Check the server’s access settings. If it requires an API key, enter it above.', 'bad');
+      modelsStatus('Quit Ollama, restart it with this command and try again.', 'bad');
+      const command = $('ollama-command');
+      command.hidden = false;
+      command.textContent = 'OLLAMA_ORIGINS="chrome-extension://' + chrome.runtime.id + '" ollama serve';
+    } else modelsStatus(explain(String(e?.message || e), p), 'bad');
     return;
   }
   if (turn !== draft.asking) return; // the form has moved on since this was asked
-  if (!found.length) return modelsStatus(draft.local ? 'Install a model in Ollama, then refresh.' : 'No models returned. Check access and refresh.', 'bad');
+  if (!found.length) return modelsStatus(draft.local ? 'Load a model in ' + p.name + ', then try again.' : 'No models returned. Check access and refresh.', 'bad');
   draft.models = found;
   draft.sees = sees ?? null;
   if (!draft.picked || !draft.models.includes(draft.start)) {
@@ -366,10 +444,13 @@ async function fetchCatalog(turn) {
 
 export function openSettings(addProvider) {
   showView('settings');
-  if (addProvider && pf().hidden) openProviderForm(null);
+  if (addProvider && pf().hidden) openProviderForm(null, !state.providers.length);
 }
 
 export function wireProviders() {
+  $('settings-view').addEventListener('viewleave', () => {
+    if (pf().closest('.first-connect')) closeProviderForm();
+  });
   let modelSearch = null;
   $('model-menu').addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
@@ -420,7 +501,18 @@ export function wireProviders() {
     if (show) pfield('apiKey').focus();
   });
   $('add-provider').addEventListener('click', () => openProviderForm(null));
-  $('provider-options').replaceChildren(providerOption(OPENROUTER), ...PROVIDER_PRESETS.filter((p) => p !== OPENROUTER).map(providerOption));
+  const choices = [OPENROUTER, ...PROVIDER_PRESETS.filter((p) => p !== OPENROUTER)];
+  $('provider-options').replaceChildren(...choices.map(providerOption));
+  $('doc-providers').replaceChildren(...choices.map(providerGuide));
+  $('local-server').replaceChildren(
+    ...LOCAL_SERVERS.map(({ name, baseUrl }) => h('option', { value: baseUrl, text: name })),
+    h('option', { value: '', text: 'Other address', disabled: true }),
+  );
+  $('local-server').addEventListener('change', () => {
+    const choice = LOCAL_SERVERS.find((server) => server.baseUrl === $('local-server').value);
+    fillProviderForm({ ...PROVIDER_PRESETS.find((p) => p.key === 'ollama'), ...choice }, true);
+    loadModelList();
+  });
   $('provider-models').addEventListener('change', (e) => {
     draft.start = e.target.value;
     draft.picked = true;
@@ -440,8 +532,9 @@ export function wireProviders() {
   // Invalidate the old catalog immediately, but never send a key to a partially typed address.
   const clearCatalog = () => {
     draft.asking++;
+    $('provider-test').textContent = '';
     const preset = presetFor({ api: pfield('api').value, baseUrl: pfield('baseUrl').value.trim() });
-    draft.models = [...(preset?.models ?? [])];
+    draft.models = initialModels(preset);
     draft.sees = null;
     draft.start = pickStart(preset ?? {}, draft.models);
     draft.picked = false;
@@ -449,7 +542,18 @@ export function wireProviders() {
     modelsStatus(pfield('baseUrl').value.trim() ? 'Waiting for model list…' : 'Enter the server address to load models.');
   };
   for (const name of ['baseUrl', 'api']) {
-    pfield(name).addEventListener('input', clearCatalog);
+    pfield(name).addEventListener('input', () => {
+      if (draft.local) {
+        // Keep a user-supplied name, but never carry a key to another server.
+        const server = localServerFor({ api: pfield('api').value, baseUrl: pfield('baseUrl').value });
+        $('local-server').value = server?.baseUrl ?? '';
+        const label = pfield('name');
+        if (!label.value || label.value === draft.localName) label.value = server?.name ?? '';
+        draft.localName = server?.name;
+        pfield('apiKey').value = '';
+      }
+      clearCatalog();
+    });
     pfield(name).addEventListener('change', loadModelList);
   }
   pfield('apiKey').addEventListener('input', (event) => {
@@ -496,6 +600,7 @@ export function wireProviders() {
   });
   $('provider-try').addEventListener('click', async () => {
     const p = readProviderForm();
+    const turn = draft.asking;
     const out = $('provider-test');
     out.className = 'test';
     if (!p.models.length) {
@@ -508,9 +613,12 @@ export function wireProviders() {
     const profile = { name: p.name, api: p.api, baseUrl: p.baseUrl, apiKey: p.apiKey, modelId: draftStart() };
     out.textContent = `Calling ${modelLabel(profile.modelId)}…`;
     try {
-      out.textContent = `It answered: ${await testProfile(profile)}`;
+      const reply = await testProfile(profile);
+      if (turn !== draft.asking) return;
+      out.textContent = `It answered: ${reply}`;
       out.classList.add('ok');
     } catch (err) {
+      if (turn !== draft.asking) return;
       out.textContent = explain(String(err?.message || err), profile);
       out.classList.add('bad');
     } finally {

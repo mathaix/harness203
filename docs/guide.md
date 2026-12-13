@@ -125,7 +125,14 @@ You can always name the list and columns yourself, even when there’s no
 table suggestion. Try “Make a table of the search results with product
 name, price and rating. Leave missing prices blank.”
 
-Use the buttons below the table to take the results with you.
+**Combine pages or tabs.** Try “Collect product names and prices from the
+first three pages in one table.” If the pages are already open, attach the
+other tabs with **+ Tabs** and ask for one table across the tabs. Later in
+the same chat, try “Add this page to the same table.” The original card
+updates in place. A row is skipped only when every column matches, so two
+prices for the same product stay visible. [See two pages combined in one table](images/append-rows.png).
+
+Use the buttons on the table to take the results with you.
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.

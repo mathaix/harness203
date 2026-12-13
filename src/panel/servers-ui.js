@@ -101,8 +101,7 @@ function renderServers() {
   const matches = (app, name = '') => [name, app?.title, app?.group, app?.what, app?.oauth && 'OAuth'].join(' ').toLowerCase().includes(search);
   const saved = state.servers.filter((s) => matches(appFor(s.url), s.name));
   const count = state.servers.filter((s) => state.toolServers.get(s.id)?.status === 'ready').length;
-  $('servers-count').textContent = count ? count + ' connected' : '';
-  $('servers-list').replaceChildren(...(saved.length ? [group('Your connections'), ...saved.map(connection)] : []));
+  $('servers-list').replaceChildren(...(saved.length ? [group(count ? 'Your connections · ' + count + ' connected' : 'Your connections'), ...saved.map(connection)] : []));
   renderSuggested(matches);
 }
 
@@ -156,7 +155,7 @@ export function wireServers() {
   });
   const sf = $('server-form');
   const login = $('app-signin');
-  let app, pending;
+  let app, pending, opener, listScroll;
   const submit = sf.querySelector('button[type="submit"]');
   const notes = $('server-notes');
   const picks = $('server-picks');
@@ -202,6 +201,8 @@ export function wireServers() {
   let formTurn = 0;
   openServerForm = (existing = null, preset = null) => {
     formTurn++;
+    opener = document.activeElement;
+    listScroll = $('tools-view').scrollTop;
     app = preset;
     sf.reset();
     clearMessages();
@@ -266,7 +267,7 @@ export function wireServers() {
     else (project ? fields.project : app ? fields.token : existing ? fields.name : fields.setup).focus();
   };
   $('add-server').addEventListener('click', () => openServerForm());
-  const closeServerForm = () => {
+  const closeServerForm = (saved = false) => {
     formTurn++;
     pending?.abort();
     sf.reset();
@@ -275,9 +276,22 @@ export function wireServers() {
     sf.hidden = true;
     $('integration-library').hidden = false;
     clearMessages();
-    $('find-app').focus();
+    const focus = !saved && opener?.isConnected ? opener : $('find-app');
+    $('tools-view').scrollTop = saved ? 0 : listScroll;
+    focus.focus({ preventScroll: true });
+    opener = null;
   };
-  $('server-cancel').addEventListener('click', closeServerForm);
+  $('server-cancel').addEventListener('click', () => closeServerForm());
+  sf.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) closeServerForm();
+  });
+  $('tools-view').addEventListener('viewleave', () => {
+    if (!pending || pending.signal.aborted) return;
+    pending.abort();
+    pending = null;
+    result.replaceChildren();
+    login.disabled = submit.disabled = $('server-try').disabled = false;
+  });
 
   // A changed endpoint or account gets a fresh ID. Neither a chat grant nor a
   // saved approval for the old connection applies to the replacement.
@@ -291,7 +305,7 @@ export function wireServers() {
     const servers = prev ? state.servers.map((s) => s.id === id ? entry : s) : [...state.servers, entry];
     await store.set({ servers, ...(credentials && authEntry(entry.id, credentials)) });
     if (prev?.oauth) await forgetAuth(id, { keepGoogleToken: credentials?.google && prev.url === cfg.url });
-    closeServerForm();
+    closeServerForm(true);
   }
 
   login.addEventListener('click', async () => {
@@ -309,10 +323,15 @@ export function wireServers() {
     } catch {
       if (!request.signal.aborted) {
         result.replaceChildren();
-        error.textContent = app.oauth.google ? 'Google sign-in did not finish. Check your Chrome account and the OAuth client for this extension.' : 'Sign-in did not finish. Try again or check the setup guide.';
+        error.textContent = app.oauth.google
+          ? 'Google sign-in did not finish. Check your Chrome account and the OAuth client for this extension.'
+          : app.title + ' sign-in did not finish. ' + (app.key ? 'Try again or use your ' + app.key + '.' : 'Try again or check the setup guide.');
       }
     } finally {
-      if (request === pending) login.disabled = submit.disabled = $('server-try').disabled = false;
+      if (request === pending) {
+        pending = null;
+        login.disabled = submit.disabled = $('server-try').disabled = false;
+      }
     }
   });
 

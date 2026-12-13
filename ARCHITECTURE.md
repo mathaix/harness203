@@ -131,6 +131,15 @@ built from what the element is and what it says. Element references, selectors
 and tool names are for the model only; they appear in the chat only when
 "Show technical details" is switched on.
 
+## Panel navigation
+
+`src/panel/views.js` keeps a short, in-memory list of sections and scroll positions.
+Back closes a single open editor through its Cancel action, then returns to the
+previous section. Reopening a section already in the list trims the path. Chat
+clears it. The Tools form restores its search, list position and focus when
+cancelled. Leaving Tools or Settings cancels pending sign-in so a late callback
+cannot connect an account after navigation.
+
 ## Conversations
 
 Each tab has a side panel of its own, and each panel holds one conversation.

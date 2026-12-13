@@ -1,5 +1,5 @@
 // The panel's views (chat, history, skills, tools, docs, settings) and its pop-up menus.
-import { $ } from './dom.js';
+import { $, icon } from './dom.js';
 
 const VIEWS = ['terms', 'chat', 'history', 'skills', 'tools', 'docs', 'settings'];
 const drawn = {}; // view -> what to draw when it is shown
@@ -9,7 +9,75 @@ export const onView = (name, draw) => (drawn[name] ??= []).push(draw);
 
 export const inView = (name) => document.body.dataset.view === name;
 
-export function showView(name) {
+// Keep one entry per section. Returning to Chat starts a fresh path, and
+// visiting an earlier section cuts off the loop (Tools → Docs → Tools).
+const trail = [];
+const section = (name) => $(name + '-view');
+
+// Back uses the editor's own Cancel action. If several drafts are open in
+// Settings, leave the explicit Cancel buttons to decide which one to close.
+const editors = [
+  ['server-form', 'Connection', '#server-cancel'],
+  ['provider-form', 'Model provider', '#provider-cancel'],
+  ['destination-form', 'Destination', '#destination-cancel'],
+  ['agentskill-review', 'Skill review', '.discard'],
+  ['routines-list', 'Edit routine', '.discard'],
+  ['routine-import-review', 'Import routine', '.discard'],
+];
+
+function editor(name) {
+  const view = section(name);
+  let current;
+  for (const [id, title, selector] of editors) {
+    const container = $(id);
+    if (!view.contains(container)) continue;
+    for (const cancel of container.querySelectorAll(selector)) {
+      if (!cancel.checkVisibility()) continue;
+      if (current) return;
+      current = { title, cancel };
+    }
+  }
+  return current;
+}
+
+function updateBack() {
+  const name = document.body.dataset.view;
+  const back = section(name)?.querySelector(':scope > .viewhead [data-back]');
+  if (!back) return;
+  const active = editor(name);
+  const heading = section(name).querySelector('.viewhead h2');
+  const title = active?.title ?? (name === 'tools' ? 'Integrations' : $('nav-' + name).getAttribute('aria-label'));
+  if (heading.textContent !== title) heading.textContent = title;
+  const parent = active ? name : trail.at(-1)?.name;
+  const label = parent ? $('nav-' + parent).getAttribute('aria-label') : 'chat';
+  if (back.textContent !== 'Back to ' + label) back.replaceChildren(icon('back', 'small'), 'Back to ' + label);
+}
+
+function back() {
+  const name = document.body.dataset.view;
+  const cancel = editor(name)?.cancel;
+  if (cancel) {
+    cancel.click();
+    if (name !== 'tools') section(name).querySelector('[data-back]').focus({ preventScroll: true });
+    return;
+  }
+  const previous = trail.pop();
+  showView(previous?.name ?? 'chat', true);
+  if (previous) {
+    section(previous.name).scrollTop = previous.scroll;
+    section(previous.name).querySelector('[data-back]').focus({ preventScroll: true });
+  }
+}
+
+export function showView(name, returning = false) {
+  const from = document.body.dataset.view;
+  if (name === 'chat' || name === 'terms') trail.length = 0;
+  else if (!returning && from && from !== name && from !== 'terms' && from !== 'chat') {
+    const index = trail.findIndex((entry) => entry.name === name);
+    if (index >= 0) trail.length = index;
+    else trail.push({ name: from, scroll: section(from).scrollTop });
+  }
+  if (from && from !== name) section(from).dispatchEvent(new Event('viewleave'));
   for (const v of VIEWS) {
     $(`${v}-view`).hidden = v !== name;
     const nav = $(`nav-${v}`);
@@ -21,12 +89,25 @@ export function showView(name) {
   document.body.dataset.view = name;
   closeMenus();
   for (const draw of drawn[name] ?? []) draw();
+  updateBack();
   if (name === 'chat') $('input').focus();
   else if (name === 'terms') $('terms-view')?.querySelector('h2')?.focus();
 }
 
-// A header button shows its view, or goes back to the chat if it is already showing.
-export const toggleView = (name) => showView(inView(name) ? 'chat' : name);
+export function wireNavigation() {
+  for (const name of VIEWS) {
+    $('nav-' + name)?.addEventListener('click', () => {
+      if (!inView(name) || name === 'chat') showView(name);
+      else if (editor(name)) back();
+      else showView('chat');
+    });
+  }
+  for (const button of document.querySelectorAll('[data-back]')) button.addEventListener('click', back);
+  // Inline editors either toggle a form or insert a review card.
+  const observer = new MutationObserver(updateBack);
+  for (const [id] of editors) observer.observe($(id), { childList: true, attributeFilter: ['hidden'] });
+  observer.observe($('destinations-group'), { attributeFilter: ['open'] });
+}
 
 export function openDocs(sectionId) {
   showView('docs');

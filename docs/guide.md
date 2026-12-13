@@ -13,6 +13,11 @@ tabs for **Chat**, **History**, **Skills**, and **Tools**, plus **Docs** and
 **Settings** icons on the right. **Docs** explains each feature inside the
 panel and has a button to try selecting an area on the page you are on.
 
+**Back** names where you’ll go. From an integration setup, **Back to Tools**
+cancels setup and returns to the same place in the list. You can also press
+Escape in that form. From a provider, skill or routine editor, Back cancels
+the open edit. Choose **Chat** to go straight to the conversation.
+
 | To do this | Do this |
 |---|---|
 | Ask about the page or change it | Type in the box at the bottom and press Enter |

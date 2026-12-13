@@ -25,7 +25,7 @@ import { applyTheme } from './theme.js';
 import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
-import { closeMenus, inView, openDocs, showView, toggleView } from './views.js';
+import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
 import { toggleWatch } from './watch.js';
 
 function syncSendState() {
@@ -605,9 +605,7 @@ function wire() {
     else openSettings(true);
   });
 
-  $('nav-chat').addEventListener('click', () => showView('chat'));
-  for (const view of ['settings', 'history', 'skills', 'tools', 'docs']) $(`nav-${view}`).addEventListener('click', () => toggleView(view));
-  for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => showView('chat'));
+  wireNavigation();
 
   $('docs-search')?.addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();

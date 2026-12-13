@@ -215,14 +215,10 @@ async function loginRouter() {
   const request = new AbortController();
   pendingLogin = request;
   // Chrome owns its window. Leaving Settings must discard a late callback.
-  const observer = new MutationObserver(() => {
-    if (!inView('settings') && pendingLogin === request) {
-      stopLogin();
-      showManualFields(restoreFields);
-    }
-  });
-  observer.observe($('settings-view'), { attributes: true, attributeFilter: ['hidden'] });
-  request.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  $('settings-view').addEventListener('viewleave', () => {
+    stopLogin();
+    showManualFields(restoreFields);
+  }, { once: true, signal: request.signal });
   const login = $('router-login');
   login.disabled = $('router-manual').disabled = true;
   login.textContent = 'Connecting to OpenRouter…';

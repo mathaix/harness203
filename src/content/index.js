@@ -1,6 +1,7 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
 import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
-import { journal, peeking, quietly, resetEdits, setPeek } from './edits.js';
+import { watchStyles, refreshStyles, undoVisit, draftCss, keptStyle, styleStatus } from './style-hooks.js';
+import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
 import { runTool, settle } from './tools.js';
@@ -240,10 +241,14 @@ const HANDLERS = {
   'areaSelect:start': ({ skills }) => (isTop && startAreaSelect(skills), {}),
   'areaSelect:clear': () => (clearAreaSelect(), {}),
   peek: ({ on }) => (setPeek(on), { peeking }),
-  reset: () => ({ undone: resetEdits() }),
+  reset: () => ({ undone: undoVisit() }),
+  'styles:draft': () => ({ css: draftCss(), expected: { documentId, url: location.href } }),
+  'styles:kept': ({ css }) => keptStyle(css),
+  'styles:refresh': async () => { await refreshStyles(); return {}; },
   status: () => ({
     recording: isRecording(),
     edits: journal.length,
+    ...styleStatus(),
     peeking,
   }),
 };
@@ -254,6 +259,7 @@ const MOVED = 'This tab is no longer on the site it was attached on.';
 // page that was open before harness203 was installed or reloaded. Only the first one answers.
 if (!window.__harness203Loaded) {
   window.__harness203Loaded = true;
+  if (isTop) watchStyles();
   chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
     const fn = msg && HANDLERS[msg.type];
     if (!fn) return;

@@ -1,4 +1,5 @@
 // Changes harness203 makes to a page: cleaning model-written HTML, and the journal that undoes them.
+import { h } from '../lib.js';
 import DOMPurify from 'dompurify';
 import { attributeAddresses, cssAddresses, leadsTo } from './loads.js';
 
@@ -118,4 +119,26 @@ export function resetEdits() {
   journal.length = 0;
   peeking = false;
   return n;
+}
+
+// Keep the original text in the isolated world. A page can change a style
+// node, so neither saving nor redoing an edit should read back its contents.
+export function recordStyle(css, revision) {
+  return quietly(() => {
+    const style = h('style', { 'data-harness203': 'css' });
+    const redo = () => {
+      style.textContent = css;
+      (document.head || document.documentElement).append(style);
+    };
+    redo();
+    let rules = 0;
+    try { rules = style.sheet?.cssRules.length ?? 0; } catch {}
+    if (!rules) {
+      style.remove();
+      throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
+    }
+    if (peeking) style.remove();
+    record({ css, revision, undo: () => style.remove(), redo });
+    return rules;
+  });
 }

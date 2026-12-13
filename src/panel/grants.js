@@ -5,9 +5,10 @@
 // name, and the grant no longer applies, whichever screen made the change.
 import { CREATORS, tavilyServer } from './tavily.js';
 import { saveSettings, state } from './state.js';
-import { store } from './store.js';
+import { read, store } from './store.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
+import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -33,6 +34,58 @@ export async function skillResourceHash(skill, path) {
 
 export async function verifySkillResource(skill, path, text) {
   if (await sha(text) !== await skillResourceHash(skill, path)) throw new Error('The skill file changed. Reload the extension.');
+}
+
+// The worker imports only the checks that take their inputs as arguments.
+export const stylePrint = ({ id, name, version, type, events, origin, path, css, enabled }) =>
+  sha(JSON.stringify([id, name, version, type, events, origin, path, css, enabled]));
+
+export async function validStyle(hook) {
+  if (hook?.type !== 'style' || hook.version !== 1 || typeof hook.enabled !== 'boolean' ||
+      typeof hook.id !== 'string' || !hook.id || typeof hook.name !== 'string' || !hook.name.trim() ||
+      !hook.sha256 || !Array.isArray(hook.events) ||
+      hook.events.length !== 2 || hook.events[0] !== 'page:load' || hook.events[1] !== 'page:navigate') return false;
+  try {
+    if (stylePath(hook.origin, hook.path) !== hook.path) return false;
+    checkStyleCss(hook.css);
+    return hook.sha256 === await stylePrint(hook);
+  } catch {
+    return false;
+  }
+}
+
+export async function styleAllowed(hook, url) {
+  return hook?.enabled === true && matchesStyle(hook, url) && validStyle(hook);
+}
+
+// Only a panel action can create or replace a grant. Check the version the
+// person saw under the same lock as the write, across all open panels.
+export function changeStyle(previous, fields) {
+  return navigator.locks.request('harness203:styleHooks', async () => {
+    const list = await read('styleHooks', []);
+    const index = previous ? list.findIndex((r) => r?.id === previous.id && r?.sha256 === previous.sha256) : -1;
+    if (previous && index < 0) throw new Error('This style changed in another tab. Open it again.');
+    if (fields === null && previous) {
+      list.splice(index, 1);
+    } else {
+      if (previous && !(await validStyle(list[index]))) throw new Error('This style has changed. Remove it and save it again.');
+      const origin = previous?.origin ?? fields.origin;
+      const { name, path, css, enabled } = { enabled: true, ...previous, ...fields };
+      const rule = {
+        id: previous?.id ?? crypto.randomUUID(), version: 1, type: 'style', events: ['page:load', 'page:navigate'],
+        origin, path: stylePath(origin, path), name: name.trim(), css, enabled,
+      };
+      if (!rule.name) throw new Error('Give this style a name.');
+      checkStyleCss(css);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      if (!sheet.cssRules.length) throw new Error('Enter a valid CSS rule, such as body { color: navy }');
+      rule.sha256 = await stylePrint(rule);
+      if (previous) list[index] = rule;
+      else list.push(rule);
+    }
+    await store.set({ styleHooks: list });
+  });
 }
 
 // Everything a server tells the model about its tools, in a fixed order.

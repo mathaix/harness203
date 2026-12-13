@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import * as esbuild from 'esbuild';
 import { parseSkill } from '../src/panel/skill-file.js';
+import { stylePrint } from '../src/panel/grants.js';
 import { startFakeServer } from './fake-server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -3530,6 +3531,120 @@ try {
   check('on a page with a strict policy edit set_html rewrites the paragraph', !!(await strictGet(() => !!document.querySelector('#sp #rz-edit'))), strictEdit);
   await strict.pane.close();
   await strict.page.close();
+
+  // The worker and top document must handle the whole visit without a panel.
+  {
+    const hook = { id: 'fixture', name: 'Read clearly', type: 'style', version: 1, events: ['page:load', 'page:navigate'],
+      origin: fake.origin, path: '/fixture.html', enabled: true, css: 'body { background: rgb(1, 2, 3) !important }' };
+    hook.sha256 = await stylePrint(hook);
+    const put = (rules) => sw.evaluate((styleHooks) => chrome.storage.local.set({ styleHooks }), rules);
+    const visit = await context.newPage();
+    const url = fake.origin + '/fixture.html?hooks';
+    const calls = fake.stats.chat;
+    const styled = () => visit.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(1, 2, 3)');
+    const normal = () => visit.evaluate(() => !document.querySelector('style[data-harness203="css"]'));
+    await put([hook]);
+    await visit.goto(url);
+    const id = await sw.evaluate(async (url) => (await chrome.tabs.query({})).find((tab) => tab.url === url).id, url);
+    const message = (msg) => sw.evaluate(([id, msg]) => chrome.tabs.sendMessage(id, msg, { frameId: 0 }), [id, msg]);
+    check('a saved style runs on load without a panel', !!(await until(styled)));
+    await visit.reload();
+    check('a reload reapplies the saved style', !!(await until(styled)));
+    await message({ type: 'styles:refresh' });
+    check('refreshing the same rule leaves exactly one undo entry', (await message({ type: 'status' })).edits === 1);
+    await message({ type: 'peek', on: true });
+    check('peek temporarily removes the saved style', await normal());
+    await message({ type: 'peek', on: false });
+    check('releasing peek restores the saved style', await styled());
+    await message({ type: 'reset' });
+    await message({ type: 'styles:refresh' });
+    check('Undo lasts for the rest of the visit', await normal() && (await message({ type: 'status' })).edits === 0);
+    await visit.evaluate(() => history.pushState({}, '', '/fixture.html/next'));
+    check('pushState into scope restores the saved style', !!(await until(styled)));
+    await message({ type: 'tool', name: 'edit', args: { op: 'set_text', target: 'h1', value: 'Edited separately' } });
+    await visit.evaluate(() => history.replaceState({}, '', '/fixture.html-other'));
+    check('leaving the path removes just the saved CSS', !!(await until(normal)) && (await visit.locator('h1').textContent()) === 'Edited separately');
+    await visit.goBack();
+    check('history back re-enters the style scope', !!(await until(styled)));
+    await put([{ ...hook, css: 'body { color: red }' }]);
+    check('changing saved CSS without a new grant removes the style', !!(await until(normal)));
+    await put([hook]);
+    check('restoring the approved rule updates the open tab', !!(await until(styled)));
+    await visit.evaluate(() => {
+      for (const path of ['/other', '/fixture.html/a', '/other', '/fixture.html/b']) history.pushState({}, '', path);
+    });
+    await message({ type: 'styles:refresh' });
+    check('rapid navigation keeps one style for the final route', await styled() && (await message({ type: 'status' })).edits === 2);
+    await put([null]);
+    check('a malformed replacement removes a previously applied style', !!(await until(normal)));
+    await put([null, hook, hook]);
+    check('a duplicated record applies once alongside an invalid entry', !!(await until(styled)) && (await message({ type: 'status' })).edits === 2);
+    await put([{ ...hook, enabled: false }]);
+    check('turning a style off removes it live', !!(await until(normal)));
+    await put([]);
+    // Exercise the actual panel against a page that changed the injected node.
+    await visit.goto(url);
+    await message({ type: 'tool', name: 'insert_css', args: { css: hook.css } });
+    await message({ type: 'tool', name: 'edit', args: { op: 'set_text', target: 'h1', value: 'Temporary' } });
+    await visit.locator('style[data-harness203="css"]').evaluate((el) => { el.textContent = 'body { color: lime }'; });
+    const editor = await context.newPage();
+    watch(editor, 'style editor');
+    await editor.setViewportSize({ width: 320, height: 680 });
+    await editor.goto(`chrome-extension://${extId}/panel.html?tab=${id}`);
+    const stored = () => sw.evaluate(async () => (await chrome.storage.local.get('styleHooks')).styleHooks);
+    await editor.click('#keep-style');
+    check('Keep uses the isolated journal and leaves out text edits', await editor.inputValue('#style-css') === hook.css);
+    await editor.click('#style-cancel');
+    check('opening the editor grants nothing', (await stored()).length === 0);
+    await editor.click('#keep-style');
+    await visit.evaluate(() => history.pushState({}, '', '/other'));
+    await editor.click('#style-save');
+    check('a stale editor cannot grant styles after navigation', !!(await until(() => editor.isVisible('#style-error'))) && (await stored()).length === 0);
+    await editor.click('#style-cancel');
+    await visit.goBack();
+    await editor.click('#keep-style');
+    await editor.fill('#style-path', '/fixture.html/');
+    await editor.fill('#style-name', 'Quiet page');
+    await editor.fill('#style-css', '@import "/tracker";');
+    await editor.click('#style-save');
+    check('the editor refuses resource loads before saving', !!(await until(async () =>
+      (await editor.innerText('#style-error')).includes('Remove resource links'))) && (await stored()).length === 0);
+    await editor.fill('#style-css', hook.css);
+    await editor.click('#style-save');
+    await editor.waitForSelector('#manage-styles');
+    await editor.waitForSelector('#keep-style', { state: 'hidden' });
+    const [saved] = await stored();
+    check('Save grants only the chosen path and replaces temporary CSS once', saved?.path === '/fixture.html' &&
+      saved.sha256 === await stylePrint(saved) && await styled() && (await message({ type: 'status' })).edits === 2 &&
+      await visit.locator('style[data-harness203="css"]').count() === 1 && await visit.locator('h1').textContent() === 'Temporary');
+    await editor.click('#reset');
+    check('Undo in Chat clears this visit without deleting the style', !!(await until(normal)) && (await stored()).length === 1);
+    await visit.reload();
+    check('only the saved style comes back on reload', !!(await until(styled)) && await visit.locator('h1').textContent() === 'Original heading');
+    await editor.click('#manage-styles');
+    const action = (name) => editor.locator('#style-list').getByRole('button', { name, exact: true }).click();
+    await action('Turn off');
+    check('Turn off immediately restores the open page', !!(await until(normal)) && !(await stored())[0].enabled);
+    await action('Turn on');
+    check('Turn on immediately restores the CSS', !!(await until(styled)));
+    await action('Edit');
+    await editor.fill('#style-css', 'body { background: rgb(7, 8, 9) !important }');
+    await editor.click('#style-save');
+    check('editing changes the fingerprint and replaces the style in place', !!(await until(() =>
+      visit.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(7, 8, 9)'))) &&
+      (await stored())[0].sha256 !== saved.sha256 && (await message({ type: 'status' })).edits === 1);
+    await action('Edit');
+    await put([saved]);
+    await editor.click('#style-save');
+    check('an editor cannot overwrite a newer style revision', !!(await until(async () =>
+      (await editor.innerText('#style-error')).includes('changed in another tab'))) && (await stored())[0].sha256 === saved.sha256);
+    await editor.click('#style-cancel');
+    await action('Delete');
+    check('Delete removes the style from the page and storage', !!(await until(normal)) && (await stored()).length === 0);
+    await editor.close();
+    check('no automatic style needed the model', fake.stats.chat === calls);
+    await visit.close();
+  }
 
   // ── adding a tool server: paste its setup, test it, read why it failed ──
   {

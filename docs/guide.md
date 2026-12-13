@@ -45,8 +45,9 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
-| See the page as it was | Hold **Hold to see original** |
-| Put everything back | Press **Undo changes** |
+| See the page as it was | Use **Hold to see original** |
+| [Keep a style on one site](#keep-a-style-on-one-site) | After a CSS change, select **Keep on this site** |
+| Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
 | Build a skill | Ask for it, such as "build a skill", or press **Build a skill in the chat** under **Skills** |
@@ -109,6 +110,18 @@ deleting or going to another website.
 | **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
 | **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
 | **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
+
+## Keep a style on one site
+
+On a news site, try “Use CSS to hide the sidebar and make the article text larger.” Use **Hold to see original** to compare the two layouts.
+
+1. Choose **Keep on this site** below the message box. The editor shows the site and the CSS from your temporary styles. Text and HTML edits stay temporary.
+2. Give the style a name. Leave **Path** at `/` for the whole site, or enter `/news` to include `/news` and `/news/story` while leaving `/newsletter` alone.
+3. Review the CSS and choose **Save and apply**. Remove any imports or resource links first.
+
+<img src="images/keep-style.png" width="390" alt="Keep on this site editor. Quiet reading hides the sidebar and enlarges article text on the /news section of news.example.com.">
+
+Harness203 reapplies the style locally on reload and when the address changes, even with the panel closed. This uses no model tokens. **Undo changes** restores the page until the next navigation or reload. To change future visits, select the saved style count in Chat or open **Settings → Saved styles** to edit, turn off or delete a style. [Check which style ran →](tracing.md#check-a-saved-style)
 
 ## Getting lists out of a page
 

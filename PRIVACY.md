@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 12, 2026
+**Last Updated:** December 13, 2026
 
 This Privacy Policy describes how the **Harness203** Google Chrome extension ("Harness203" or the "Extension") handles information when you use it. Harness203 is developed and provided by **Claramap LLC** ("Claramap", "we", "us"), [claramap.com](https://claramap.com).
 
@@ -18,9 +18,10 @@ All extension data is stored locally on your device using Chrome's extension sto
 - **Tool servers & destinations:** Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.
 - **Settings & preferences:** Approval rules, trusted sites/skills, appearance, and feature toggles.
 - **Memory, routines & skills:** Notes you or the model save, recorded routines, and added `SKILL.md` files.
+- **Saved styles** include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.
 - **History & traces:** Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.
 
-Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
+Keys and tokens are stored locally without additional encryption by Harness203. Conversations and extracted tables stay in panel memory until you start a new chat or close the panel. The undo journal lives in the page until you undo changes or leave the document.
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
 
@@ -46,9 +47,9 @@ Your use of any third-party provider, tool server, or destination is governed by
 Harness203 requests only the browser permissions required to function:
 
 - `sidePanel` — displays the assistant beside your active tab.
-- `storage` — saves your local settings, keys, routines, skills, memory, history, and traces on your device.
+- `storage` — saves your local settings, keys, saved styles, routines, skills, memory, history, and traces on your device.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
-- `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, and records routines when started by you.
+- `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, records routines when started by you, and reapplies saved styles to matching pages.
 - `downloads` — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.
 
 ## 5. Your Controls and Data Deletion
@@ -56,7 +57,7 @@ Harness203 requests only the browser permissions required to function:
 You stay in full control of local data:
 
 - Switch off **History**, **Memory**, **Traces**, or **Seeing the page (`/look`)** at any time in **Settings**.
-- Delete individual notes, routines, skills, or history entries, or clear all History and Traces in the extension.
+- Delete individual notes, saved styles, routines, skills, or history entries, or clear all History and Traces in the extension.
 - Uninstall Harness203 from Chrome to remove all data stored in `chrome.storage.local`.
 
 ## 6. Changes and Contact

@@ -41,6 +41,14 @@ Select the **striped segment** in the expanded timeline to open the failed step.
 - **Calls** · The summary counts tool calls as actions. This example has three actions, four model replies and one approval.
 - **Tokens** · The sample shows 10,000 input tokens across the four calls, including 7,200 read from cache, and 150 output tokens. The 72% reuse figure describes input tokens. Your provider determines the cost.
 
+## Check a saved style
+
+The original chat trace shows the `insert_css` step that restyled the page. Open **Arguments** to inspect what the model proposed. If you edited the CSS before saving, **Settings → Saved styles → Edit** shows the version you kept.
+
+On later visits, the extension applies matching styles locally without starting a chat, calling a model or creating a trace. Select the saved style count below the message box to see which rules say **Applied to this page**. If a style is missing, check its site, path and whether it’s on. **Undo changes** suppresses it until you navigate or reload.
+
+[Keep a style on one site →](guide.md#keep-a-style-on-one-site)
+
 ## Find a previous run
 
 <img src="images/trace-settings.png" width="370" alt="Settings shows Record each run, four filters, a saved request, Download all and Clear.">

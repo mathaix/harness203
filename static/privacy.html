@@ -29,7 +29,7 @@
         <img src="icons/128.png" alt="" width="32" height="32" />
         <div>
           <h1>Privacy Policy</h1>
-          <small>Harness203 · Last Updated: December 12, 2026</small>
+          <small>Harness203 · Last Updated: December 13, 2026</small>
         </div>
       </div>
 
@@ -47,9 +47,10 @@
         <li><strong>Tool servers &amp; destinations:</strong> Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.</li>
         <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
         <li><strong>Memory, routines &amp; skills:</strong> Notes you or the model save, recorded routines, and added <code>SKILL.md</code> files.</li>
+        <li><strong>Saved styles</strong> include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.</li>
         <li><strong>History &amp; traces:</strong> Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.</li>
       </ul>
-      <p>Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.</p>
+      <p>Keys and tokens are stored locally without additional encryption by Harness203. Conversations and extracted tables stay in panel memory until you start a new chat or close the panel. The undo journal lives in the page until you undo changes or leave the document.</p>
 
       <h2>3. Data Sent Directly to Third-Party Services You Choose</h2>
       <p>Harness203 sends data off your device <strong>only</strong> to services that you explicitly configure:</p>
@@ -71,16 +72,16 @@
       <h2>4. Chrome Permissions</h2>
       <ul>
         <li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
-        <li><code>storage</code> — saves your local settings, keys, routines, skills, memory, history, and traces on your device.</li>
+        <li><code>storage</code> — saves your local settings, keys, saved styles, routines, skills, memory, history, and traces on your device.</li>
         <li><code>identity</code> — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.</li>
-        <li><code>scripting</code> &amp; <code>&lt;all_urls&gt;</code> — reads and edits the active page when you ask, enables area selection, and records routines when started by you.</li>
+        <li><code>scripting</code> &amp; <code>&lt;all_urls&gt;</code> — reads and edits the active page when you ask, enables area selection, records routines when started by you, and reapplies saved styles to matching pages.</li>
         <li><code>downloads</code> — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.</li>
       </ul>
 
       <h2>5. Your Controls and Data Deletion</h2>
       <ul>
         <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in Settings.</li>
-        <li>Delete individual notes, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
+        <li>Delete individual notes, saved styles, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
         <li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>
       </ul>
 

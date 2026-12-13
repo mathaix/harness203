@@ -116,7 +116,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Page editing &amp; restyling</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">3.5</td>
-      <td>Edit HTML and CSS in Harness203. Hold to see the original or undo local edits.</td>
+      <td>Edit HTML and CSS, preview the original and undo changes. <a href="docs/guide.md#keep-a-style-on-one-site">Keep a style</a> across visits without another model call.</td>
     </tr>
   </tbody>
   <tbody>
@@ -124,7 +124,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Security, privacy &amp; guardrails</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">7.0</td>
-      <td>Harness203 keeps traces local, collects no telemetry and <a href="src/panel/grants.js">checks for changes</a> to skills and MCP tools. Claude offers site approvals and automatic action checks.</td>
+      <td>Harness203 collects no telemetry and <a href="src/panel/grants.js">checks for changes</a> to skills and MCP tools. Claude offers site approvals and automatic action checks.</td>
     </tr>
   </tbody>
   <tbody>
@@ -156,7 +156,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Scheduling, hooks &amp; desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 replays supported steps on demand without a model call. Claude adds scheduled tasks and desktop integration.</td>
+      <td>Harness203 reapplies saved CSS on page load and navigation. Recorded routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
     </tr>
   </tbody>
   <tbody>
@@ -169,13 +169,15 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
   </tbody>
 </table>
 
-**Bundle size.** The compressed Harness203 extension was **89.8% smaller** in this comparison.
+**Run tracing.** Open a [local trace](docs/tracing.md) in Harness203 to inspect tool arguments, results, approval waits and reported token usage. Claude’s [Cowork side panel](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome) saves sessions to your account so you can resume them on another device.
+
+**Bundle size.** The compressed Harness203 extension was **89.7% smaller** in this comparison.
 
 | Size | Harness203 0.2.1 | Claude 1.0.112 |
 |---|---:|---:|
-| ZIP | **0.79 MiB** | **7.76 MiB** |
-| Unpacked | 3.93 MiB | 22.43 MiB |
-| Page scripts | 213.7 KiB | 66.6 KiB |
+| ZIP | **0.80 MiB** | **7.76 MiB** |
+| Unpacked | 3.96 MiB | 22.43 MiB |
+| Scripts on all URLs | 217.4 KiB | 66.6 KiB |
 
 ## More demos
 

@@ -1,7 +1,7 @@
 // The model's tools, carried out inside the page.
 import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
-import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, sanitize, setPeek } from './edits.js';
-import { clip, h } from '../lib.js';
+import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, recordStyle, sanitize, setPeek } from './edits.js';
+import { clip } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
 import { asActions, asMap, asText, buildIndex, fieldHint, findLists, mainOf, pictures, search, sectionAt } from './pageindex.js';
 
@@ -420,23 +420,9 @@ const TOOLS = {
     const held = heldBack(cssLoads(text), allow);
     if (held) return held;
     setPeek(false);
-    return quietly(() => {
-      const style = h('style', { 'data-harness203': 'css', text });
-      const home = () => (document.head || document.documentElement).append(style);
-      home();
-      // Tell the model when its CSS was malformed, instead of reporting success.
-      let rules = 0;
-      try {
-        rules = style.sheet?.cssRules.length ?? 0;
-      } catch {}
-      if (!rules) {
-        style.remove();
-        throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
-      }
-      record({ undo: () => style.remove(), redo: home });
-      say('Restyled the page');
-      return `Added a stylesheet with ${rules} rule${rules === 1 ? '' : 's'}.`;
-    });
+    const rules = recordStyle(text);
+    say('Restyled the page');
+    return `Added a stylesheet with ${rules} rule${rules === 1 ? '' : 's'}.`;
   },
 
   scroll({ target, to } = {}) {

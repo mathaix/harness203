@@ -14,7 +14,7 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 - **[Side panel](src/panel/)** owns the conversation, credentials and tool connections. The loop runs here because Chrome can stop an idle worker mid-reply.
 - **[Page script](src/content/)** reads and edits the DOM in Chrome’s isolated world. It keeps element references and the undo journal. It cannot read extension storage.
-- **[Background worker](static/background.js)** opens a panel for each tab and limits storage access to trusted extension contexts. It can restart without interrupting a chat.
+- **[Background worker](static/background.js)** opens a panel for each tab and limits storage access to trusted extension contexts. It also delivers [saved styles](#saved-styles) while the panel is closed.
 
 <a id="what-appears-in-chat"></a>
 ## A chat turn
@@ -189,6 +189,14 @@ Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are
 
 **Hold to see original** temporarily reverses the page’s edit journal. **Undo changes** reverses it and clears the journal. Neither reverses a form submission.
 
+### Saved styles
+
+1. **Review.** [Keep on this site](src/panel/styles-ui.js) reads temporary `insert_css` entries from the top document’s isolated journal. A site can rewrite a style node, so the editor uses the original CSS. Saving replaces those temporary sheets, leaving unrelated edits in place.
+2. **Match.** On load and same-document URL changes, the [page script](src/content/style-hooks.js) requests styles from the worker. The worker checks Chrome’s sender, top frame, origin and live tab URL. It returns only matching CSS and revision hashes. A path matches itself and descendants at a slash boundary.
+3. **Apply.** The page checks the CSS again and adds it to the undo journal. A newer navigation or Undo invalidates pending replies. Undo suppresses the applied revisions until the next URL change or reload. Storage changes refresh open tabs on affected sites.
+
+The page can appear briefly before the style takes effect at `document_idle`. No model, open panel or extra Chrome permission is required.
+
 <a id="table-tools"></a>
 ### Extracting lists
 
@@ -282,6 +290,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 
 | Grant | Boundary |
 |---|---|
+| Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
 | Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. |
 | Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |

@@ -156,7 +156,7 @@ export function createAgent({ conn, tools, messages, systemPrompt = SYSTEM_PROMP
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
     transformContext: async (all) => trimOldLooks(all),
     streamFn: conn.models.streamSimple.bind(conn.models),
-    toolExecution: 'sequential',
+    toolExecution: 'parallel',
     identity: null,
   });
 }

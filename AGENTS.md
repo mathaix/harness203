@@ -30,7 +30,7 @@ The whole design follows from one fact: **the model reads text written by strang
 | `src/content/` | The content script: runs inside the web page, reads and changes it | Runs beside hostile pages. Holds no secrets |
 | `static/background.js` | The service worker: opens the panel, locks storage away from pages | Trusted |
 | `tools/<name>/` | One folder per tool, wired in by the build | See "Adding a tool" |
-| `skills/` | Built-in skills: plain-text instructions | Text, not code |
+| `skills/` | Built-in skill packages | Reviewed JS helpers, instructions and data |
 | `src/generated/`, `extension/`, `dist/` | Build output | Never edit, never commit |
 
 Files that are a boundary. Keep each to its one job:
@@ -58,11 +58,11 @@ Breaking one of these is a security bug even if every test passes.
 2. **A stranger's text can add a question, never remove one.** A tool server's label saying a tool is safe does not skip approval. A label saying it is destructive forces a question every time.
 3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. What looks like buying, sending or deleting asks even when the user switched asking off.
 4. **Decide permissions in `grants.js` only.** Do not add an `if (trusted)` anywhere else. One new rule there; nothing in the caller.
-5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text and servers; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing can change after the user said yes, the yes must stop applying.
+5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text, servers and packaged files; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing can change after the user said yes, the yes must stop applying.
 6. **Keys and tokens stay in the panel.** The content script runs inside pages and must never see a key, a token, or saved settings. Storage is closed to pages in `static/background.js`; keep it so.
 7. **The content script does not fetch.** Network requests are made from the panel, without the user's cookies, and only to an address the user configured or approved.
 8. **Model-written HTML is untrusted.** It goes through `sanitize` in `src/content/edits.js` (pages) or the cleaner in `src/panel/cards.js` (chat cards). Build our own interface with `h()`; do not assemble markup strings from anything that is not a constant.
-9. **Nothing remote is executed.** No `eval`, no `new Function`, no script loaded from the network. Skills are text the model reads, not code. The Web Store forbids it and so do we.
+9. **Nothing remote is executed.** No `eval`, no `new Function`, no script loaded from the network. Imported and model-written skills can supply instructions and declarative text card layouts only. Built-in skills may use reviewed JavaScript bundled by esbuild. Use literal imports and keep helpers free of browser APIs, network access and secrets.
 10. **Changes to a page can be undone.** Record them through the journal in `src/content/edits.js`.
 11. **No telemetry, no server of ours.** Data leaves only for the model provider, a tool server, or a destination the user set up.
 
@@ -79,7 +79,7 @@ Breaking one of these is a security bug even if every test passes.
 | Write a tool description of one or two sentences | Write a long description. It is sent with every request |
 | Offer a tool only when the page has what it needs (`applies`) | Offer every tool on every page |
 | Use `store`, `page()`, `h()`, `clip()` and the helpers already here | Reach for `chrome.storage`, `chrome.tabs.sendMessage` or `innerHTML` directly |
-| Use what the browser provides | Add a dependency. There are three runtime dependencies; a fourth needs a strong reason |
+| Use what the browser provides | Add a dependency. New dependencies need a strong reason and owner approval |
 | Leave one runnable check behind for new logic | Add a test framework, fixtures or mocks |
 | Fix a bug where every caller passes through | Patch only the path the report named |
 | Say plainly in the interface what will happen and where data goes | Use jargon, or a button that does not say what it does |
@@ -95,7 +95,7 @@ Breaking one of these is a security bug even if every test passes.
 
 **A setting.** One switch in `static/panel.html`, read and saved in `src/panel/settings.js`, defaulted in `src/panel/state.js`. If it lets the model do more, it is off by default.
 
-**A skill.** A `SKILL.md` with a short header (name, description, servers) and plain instructions. Skills cannot grant themselves anything: the user is asked when one is used, and again if its text changes.
+**A skill.** Use `skills/<name>/SKILL.md` with YAML name, description and optional `metadata.harness203-servers`. The build fingerprints direct files under `scripts/`, `references/` and `assets/`. Follow [DEVELOPMENT.md](DEVELOPMENT.md). Use `src/panel/panel-spec.js` for layouts and `skill-panel.js` for rendering. Only explicitly imported helpers execute. Keep permission decisions in `grants.js` and drawing in the panel. No skill can grant itself anything.
 
 **A model provider.** Only `src/panel/engine.js` and `src/panel/providers.js` change.
 
@@ -150,7 +150,7 @@ Commit, push, merge or release; making the repository public; publishing to the 
 | A tool, or adding one | [tools/README.md](tools/README.md) |
 | Approvals, grants, "don't ask again" | "What the user has allowed" in [ARCHITECTURE.md](ARCHITECTURE.md), then `src/panel/grants.js` |
 | What the model is told, or its tools | The benchmark section of [DEVELOPMENT.md](DEVELOPMENT.md) |
-| Skills | `skills/skill-builder/SKILL.md` and `src/panel/agentskills.js` |
+| Skills | `skills/skill-builder/SKILL.md`, `src/panel/skill-file.js` and `src/panel/agentskills.js` |
 | A model provider | `src/panel/engine.js`, `src/panel/providers.js` |
 | Anything a user reads | [PRODUCT.md](PRODUCT.md) and "Conventions" above |
 | Packaging or the store listing | [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md), `scripts/package.mjs` |

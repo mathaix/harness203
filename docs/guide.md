@@ -4,7 +4,7 @@
 
 Everything the panel does, feature by feature.
 
-**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
+**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
 ## The basics
 
@@ -18,6 +18,7 @@ panel and has a button to try selecting an area on the page you are on.
 | Ask about the page or change it | Type in the box at the bottom and press Enter |
 | Open commands, skills & routines | Click **`/`** (or type `/`) in the message box |
 | Ask about just one part | Press **Select area**, drag a box on the page, type your question, press Enter |
+| Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
 | Get a list as a table | Ask for it, such as "get the attendee list" |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Hold **Hold to see original** |
@@ -32,11 +33,14 @@ panel and has a button to try selecting an area on the page you are on.
 Each thing it does shows as one plain line in the chat, such as "Read the
 page" or "Clicked the button 'Buy now'".
 
-Each tab has its own panel and its own conversation. Press the Harness203
-button on a tab to open a panel for it. That panel works only on that tab, and
-carries on there while you look at another one. The conversation stays with the
-tab from page to page. It lasts while that tab's panel stays open; History
-keeps your questions and answers after that.
+Each tab has its own panel and conversation. By default, a chat works on
+the tab where you opened it. Use **+ Tabs** to attach up to eight other
+tabs. For example, open three pricing pages, attach the other two and ask
+“Compare the monthly price and cancellation policy for each plan.” Check
+the tab named on an approval before you allow a change.
+
+The conversation follows the original tab as you browse. Closing its panel
+stops the run. With History on, you can revisit past questions and answers.
 
 It finds buttons and boxes by the words on them, and waits for the page to
 finish changing after each click before it carries on.
@@ -112,17 +116,41 @@ names the tool servers it will send page content to. Once you allow it, those
 servers are not asked about call by call for the rest of that request. Clicks,
 typing, buying, sending and deleting still ask as usual.
 
+**Inspect a skill.** Open **Skills** and select the folder below the
+description, such as **find-creators/**. Select a file to read it. Start
+with `SKILL.md` for the header and instructions. In Find creators, open
+`scripts/` for the JavaScript helpers, `references/` for the market guide
+and `assets/panel.json` for the card layout. You can open several files at
+once. Reading them runs no code and uses no model or Tavily credits.
+
+Skills you create in chat or import have one `SKILL.md`. Its preview matches
+the download, including any layout in the header. **View instructions**
+opens just the steps the model follows.
+
 **Skill builder** comes built in. Ask in the chat to "build a skill", or press
 **Build a skill in the chat** under **Skills** at the top of the panel. It asks
 what the task is and what a good result looks like, writes the skill, and
-shows you all of it. Nothing is kept until you press **Keep this skill**;
-**Discard** lets you say what to change.
+shows you the proposed instructions, servers and any card layout. Press
+**Keep this skill** to save it or **Discard** to ask for changes.
 
-**It reads only what it needs.** The assistant keeps an index of the page in
-your browser and has the model search it, the way a programmer searches code,
-so the model is sent the matching lines and not the whole page. Lists go
-straight into a table without passing through the model. This costs several
-times fewer tokens; [ARCHITECTURE.md](../ARCHITECTURE.md) explains how it works.
+Try asking the builder to “Turn recipes into ingredient cards. Show the amount
+under each ingredient, filter by pantry or produce, and put substitutions
+under Details.” It can show cards and a table together. Filters change which
+cards you see. Copy, CSV and Send use all rows in the table.
+
+Choose **Download SKILL.md** on a skill you added to save the current version.
+The file includes instructions and layout metadata. Approvals and older
+versions stay on your device. Harness203 imports one Markdown file at a time.
+Only built-in packages can run bundled helpers.
+
+The file uses the [Agent Skills format](https://agentskills.io/specification).
+Harness203 stores card layout and tool server names in optional metadata.
+Other apps may ignore those fields. To change a layout, update the file
+and use **Add or update a skill from a file**. Review what changed before
+saving the new version. The importer also accepts older files with
+capitalized names such as `Name:`, a colon in a one-line description,
+or a list under `allowed-tools`. Download the skill to get a copy in the
+current format. Listing a tool never grants permission to run it.
 
 **Start a skill or a routine by name:** click **`/`** (or type `/`) in the
 message box. A grouped menu appears with **Commands** (**Feedback**, **New
@@ -142,9 +170,42 @@ for that request.
 A skill can name a tool server as optional. It still works without it.
 
 **Skills**, at the top of the panel, lists every skill, with the tool servers it needs and whether they
-are connected. You can switch any skill off. **Add a skill from a file** takes
+are connected. You can switch any skill off. **Add or update a skill from a file** takes
 a `SKILL.md` file and shows it to you in full before you keep it; only keep
 skills from people you trust.
+
+## Find creators
+
+Open a page for the product, service or place you want to promote.
+
+1. Go to **Tools → Web search with Tavily → Set up**. If Tavily is already listed, open that connection instead.
+2. Paste your [Tavily key](https://app.tavily.com/) into **Access token** and press **Connect**. Keep keys out of chat. The server must offer both search and extract.
+3. Return to **Chat** and type `/find-creators` with your goal. For example, “Find creators who help couples in Los Angeles plan a weekend at this Joshua Tree rental. Focus on overnight stays.”
+4. Read the search brief. It explains who might book and where those customers live. You can specify a different market, language, platform or number of creators.
+
+Tavily receives the searches and public links and may charge credits.
+A run can issue up to ten basic search attempts and two extraction requests.
+If a search times out, the model can try it once more within that budget.
+Other searches can still finish. An account, quota or rate-limit error
+stops new requests.
+Each search returns at most five results. The skill combines them and
+aims for up to **20 distinct creators**. The number of good matches varies.
+
+**Read the cards.** Use **Creators**, **Partners** or **Excluded** to
+filter the list. Expand **Evidence and next steps** to see what still
+needs checking. A link built from a handle can help you find a profile.
+It does not establish who wrote a post. Check the bio, posts and contact
+source before reaching out. The skill does not contact people for you.
+
+**Check the export.** The table includes creators with a market, a usable
+post sample and at least two supporting post links. A card may still say
+audience interest is unconfirmed if comments were unavailable. Keep that
+distinction in mind when choosing whom to contact.
+
+Public previews load automatically from supported social sites and their
+image hosts. **Cancel loading photos** stops pending previews. Initials
+stand in for missing pictures. See the [privacy policy](../PRIVACY.md#skills)
+and the [matching criteria](features/find-creators.md#4-verify-audience-fit).
 
 ## History
 

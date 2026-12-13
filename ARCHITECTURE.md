@@ -491,24 +491,119 @@ editor before it is saved.
 
 ## Agent skills
 
-An agent skill is instructions for one kind of task, loaded by the model when
-a request matches. It is not code: a `SKILL.md` with a header (`name`,
-`description`, and our `servers` list of tool-server names) and a Markdown
-body, read by `parseSkill` in `src/panel/agentskills.js` with limits of 64,
-300 and 20,000 characters. Unknown header keys are ignored.
+Each [Agent Skills](https://agentskills.io/specification) package starts with
+`SKILL.md`. The build, Skill Builder and file picker use `src/panel/skill-file.js` to parse
+YAML. The panel loads this module on demand for import, creation or download. `agentskills.js`
+validates the fields and manages versions. The description can be 1,024
+characters. Harness203 caps instructions at 20,000 characters. The server
+list lives in `metadata.harness203-servers`. Older `servers` headers still
+work. The experimental `allowed-tools` field grants no permissions.
+Only the file picker enables legacy import handling. It recognizes older
+capitalized field names, unquoted colons in one-line descriptions and
+flat tool lists. The builder and build use strict YAML. Downloads use
+standard fields even when a saved record predates optional server lists.
 
+- **Package files.** The build includes SHA-256 hashes for the skill's scripts,
+  references and assets in the skill fingerprint. After activation, the model
+  may call `use_skill` with the same name and an exact `resource` path.
+  `grants.js` checks the active fingerprint and `agentskills-ui.js` reads
+  the packaged text by hash. A second check covers the content and the
+  turn's approval before the model sees it. Script paths are never readable
+  through this interface. The build reserves `assets/panel.json` for the renderer.
+- **File previews.** The Skills view lists `SKILL.md` and the paths in
+  the built-in file index. On the first file selection, `skill-files.js`
+  reads an extension-local `skill-source/<name>.json` snapshot produced by
+  the build. It renders the original files as plain text. This directory
+  is separate from the `skill-data/` resources available to `use_skill`.
+  User skills preview the same single Markdown file as the download.
+  Opening files neither activates a skill nor changes its approvals.
+- **Execution and drawing.** The panel loads a fixed, bundled module after
+  approval of the built-in creator skill. Its pure functions in
+  `skills/find-creators/scripts/` associate evidence with handles, consolidate
+  profiles and score candidates. `creator-cards.js` provides public links
+  and approved photo previews to `skill-panel.js`. The shared renderer
+  preserves unchanged nodes, filters and expanded details across batches.
+- **Card layouts.** Built-ins can include `assets/panel.json`. It is validated,
+  fingerprinted and embedded in the package index. Single-file skills use a
+  JSON string in `metadata.harness203-panel`. These are Harness203 extensions
+  to the Agent Skills format. `panel-spec.js` accepts a fixed set of labels
+  and field bindings. Imported layouts cannot supply links, photos, HTML,
+  code or actions. `make_table` uses the active layout if the heading column
+  matches. A later `add_columns` refreshes the ordinary table and its text
+  cards. Filtering hides cards locally. Copy, CSV and Send still apply to
+  the entire underlying table. The active layout clears at turn end.
 - **Built in.** `skills/<name>/SKILL.md` at the repo root, parsed by
   `build.mjs` into `extension/skills.json`, which the panel fetches at start.
-  The only one is `skill-builder`, which has the model write a skill with the
-  user and offer it through `save_skill`.
+  `skill-builder` has the model write a skill with the user and offer it
+  through `save_skill`. `find-creators` finds people who could promote a
+  business. The Tools view suggests the Tavily connection it needs
+  (`SUGGESTED` in `src/panel/servers-ui.js`). The user supplies the key.
+- **Find creators.** The built-in skill uses the configured Tavily
+  endpoint plus its search and extract capabilities. Custom skills still
+  resolve servers by name. A creator turn captures the approved server and
+  skill fingerprints in `grants.js`. Only its independent Tavily searches
+  opt into Pi parallel execution. The queue in `creator-search.js` caps
+  concurrency at three, with ten search attempts and two sequential extracts
+  per turn. Duplicate pending and successful queries are rejected. After a
+  transient failure the model may request one retry within the same budget.
+  There is no automatic retry. Individual errors leave unrelated searches
+  running. Authentication, quota or rate-limit errors stop further dispatch.
+  Stop cancels pending requests. The turn clears its queue and links.
+  The model rewrites the request as a customer brief before searching.
+  It separates the business location from the audience market, tests
+  likely markets and revises its questions when results miss the goal.
+  This is skill guidance. The runtime enforces the search budget.
+  `make_table` batches update one shortlist by profile. A post-only lead
+  keeps its card key and position when the author is identified. An observed
+  post and matching name can also connect a later profile to that lead.
+  Distinct confirmed profiles stay separate. The shortlist holds up to
+  20 creator leads and 15 additional partners or exclusions combined.
+  `creator-cards.js` preserves the filter and expanded details across
+  updates. A link below the last reply returns to the cards.
+  Instagram handles with and without a trailing slash match. A reel's explicit
+  author or a TikTok video path can associate an unverified account with a
+  post. Author matching uses MCP structured results when supplied, JSON
+  text or individually delimited text results. An ambiguous block can
+  supply handles without establishing authorship. When a profile
+  link is missing, the panel builds one from the observed handle and
+  platform. A row can supply the platform for an article or disambiguate
+  a handle seen on multiple networks. The panel uses fixed Instagram,
+  TikTok and YouTube profile paths. These links support navigation and
+  previews. A tag alone supplies no authorship evidence and constructed
+  URLs stay off the extract and export allowlist until observed. A successful
+  page read records links from the result and the document URL checked by
+  `callPageTool`. This works identically with tracing on and off. For a mixed extract,
+  `tools.js` sends only observed URLs and reports skipped requests. An empty
+  batch uses no Tavily credits.
+  `creator-results.js` checks counts and links. A market, a valid sample and
+  two distinct observed posts qualify a creator for the shared table (up to
+  20 rows). An explicit zero for content, market or bio fit keeps the lead out of the export. Reclassifying a creator removes that row. Recommendations
+  require interest across at least two posts and complete ratings, with
+  up to three highlighted. Inaccessible comments leave audience interest
+  unconfirmed. Observed links
+  establish provenance only. The panel cannot independently verify a model's
+  reading of a source.
+- **Creator photos.** The approved built-in skill automatically loads
+  public images for matching cards in the current filter. Excluded leads
+  are skipped. The view starts up to three downloads at once and shares
+  pending and completed requests across batches. Initials and text links
+  remain when previews are unavailable. Cancel loading photos, Stop and
+  New chat cancel remaining work for that list. `creator-photos.js` recognizes Instagram, TikTok and YouTube
+  paths, checks the public page identity and restricts images to that
+  platform’s image hosts. A YouTube video ID selects its thumbnail directly.
+  Requests omit credentials and referrers and reject redirects. A failed
+  preview keeps the original link. The view retains small raster images in
+  memory, outside model messages, history, traces, exports and ranking.
 - **Optional servers.** A server name ending in `?` (`servers: Recipes,
   Shops?`) is kept in `optional`. It never blocks `use_skill`; when it is
   connected it is named on the approval card and gets the same per-turn skip,
   and the tool result ends with "Connected optional servers: …" (or "none").
-- **Written by the model.** `save_skill` takes a name, a description and
-  instructions, runs them through `parseSkill`, and shows the review card in
-  the chat. The skill is kept only when the user presses Keep this skill, so a
-  model steered by a page cannot install instructions unseen.
+- **Written by the model.** Skill Builder submits a name and complete
+  Markdown file to `save_skill`. The parser checks YAML and the layout, and
+  the header name must match. Separate description and instructions fields
+  remain supported for existing callers. The user reviews the result in chat
+  and chooses whether to save it. Download SKILL.md serializes the current
+  skill without its ID, version history or approvals.
 - **Added from a file.** The Skills view parses the file, refuses a name
   already in use, and shows it in full before it is kept in `agentSkills`.
   Any skill can be switched off (`agentSkillsOff`); added ones can be removed.
@@ -614,7 +709,7 @@ references.
 
 `src/panel/grants.js` decides whether anything goes ahead without a question. Its `free` table has one rule per kind of request, and every lasting yes (a trusted site, an always-allowed skill, a server that no longer asks) is written there. `src/panel/approve.js` only shows the card. A grant covers exactly the thing it was given for:
 
-- **A skill** is allowed "for this chat" or "always" by a fingerprint (SHA-256) of its name, description, instructions and servers. If any of those change, or another skill takes the name, the fingerprint no longer matches and the user is asked again. This holds whichever screen made the change, so no screen has to remember to withdraw trust.
+- **A skill** is allowed "for this chat" or "always" by a fingerprint (SHA-256) of its name, description, instructions, servers, retained metadata and packaged file hashes. If any of those change, or another skill takes the name, the fingerprint no longer matches and the user is asked again. This holds whichever screen made the change, so no screen has to remember to withdraw trust.
 - **A tool server** has a fingerprint of everything it tells the model about its tools: names, descriptions, argument shapes and hints. It is recorded the first time the server connects. If it differs on a later connect, the server goes back to "ask first", its go-ahead for the chat is dropped, and the Tools view says its tools changed. A server can therefore not change what a tool says after the user stopped being asked about it.
 - **A tool the server itself marks as destructive** (`destructiveHint: true`) asks every time, with no "for this chat" or "always" choice. What a server says about its own tools is only a hint, so it can add a question and never remove one.
 - **An attached tab** (`mayUseAttachedTab` in `src/panel/grants.js`) is allowed only for that exact tab ID, only for the 8 read tools and 8 supported actions, and only while the tab's live site matches the site it was attached on (checked on every use, not only on navigation events). Attaching the tab is the user's yes for reading it. Actions use the attached site's approval settings, with risk and element details read from that tab. Unsupported tools, unattached tabs, and tabs that moved to another site are refused without falling back to the panel tab.
@@ -653,7 +748,7 @@ reads is sent to that same provider.
 - `src/content/index.js` becomes `extension/content.js`, with DOMPurify bundled in
 - everything in `static/` (the manifest, `background.js`, `panel.html`,
   `panel.css`, the icons) is copied to `extension/` as it is
-- `skills/*/SKILL.md` are parsed and written to `extension/skills.json`
+- `skills/*/SKILL.md` are parsed into `extension/skills.json`. On-demand reference and asset text goes into `extension/skill-data/`. Reviewed JS helpers are bundled in `extension/chunks/`
 
 Nothing in `extension/` is written by hand, and none of it is in git.
 

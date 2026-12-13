@@ -77,7 +77,7 @@ export function addColumns({ table: id, columns }) {
 }
 
 // A table the model made from its own results. Same as an extracted one from here on.
-export function makeTable({ columns, rows }) {
+export function makeTable({ columns, rows }, updateId) {
   if (!Array.isArray(columns) || !columns.length) throw new Error('columns must be a list of column names.');
   if (!Array.isArray(rows) || !rows.length) throw new Error('rows must be a list of rows, each a list of cell values.');
   const cell = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
@@ -88,7 +88,8 @@ export function makeTable({ columns, rows }) {
     names.push(name);
   }
   const table = { columns: names, rows: rows.slice(0, 200).map((r) => names.map((_, j) => cell(Array.isArray(r) ? r[j] : j ? '' : r))) };
-  const tableId = keepTable(table);
+  const tableId = state.tables.has(updateId) ? updateId : keepTable(table);
+  if (tableId === updateId) state.tables.set(tableId, { table });
   const cut = rows.length > 200 || columns.length > 30 ? ' Only the first 200 rows and 30 columns were kept.' : '';
   return {
     result: `Made a table of ${plural(table.rows.length, 'row')}, columns ${names.join(', ')}.${cut} This table is ${tableId}. The user has it in the panel, with buttons to copy it, download it as CSV, or send it. Do not repeat the rows in your reply.`,

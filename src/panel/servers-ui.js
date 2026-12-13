@@ -1,6 +1,7 @@
 // The Tools view: the saved tool servers, and the form that adds one, by hand or from the
 // setup block a tool's instructions give you. Nothing here decides a permission: every
 // server starts as "ask first", and grants.js keeps its rules.
+import { TAVILY, tavilyServer } from './tavily.js';
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
 import { checkServerUrl } from './destinations.js';
@@ -14,6 +15,38 @@ import { inView, onView } from './views.js';
 
 const saveServers = (servers) => store.set({ servers });
 let openServerForm = null;
+let openSuggested = null;
+
+// Tool servers offered by name in the Tools view, each with what it is for and where its key comes from.
+// The name is the one a built-in skill asks for, so setting one up makes that skill usable.
+// Choosing one only fills in the form: the user still pastes their own key and presses Connect.
+const SUGGESTED = [
+  {
+    name: 'tavily',
+    title: 'Web search with Tavily',
+    url: TAVILY,
+    what: 'Use “Find creators” to find people who reach your customers. Tavily receives searches and public links and may charge credits.',
+    keyHelp: 'Paste your Tavily key into Access token. Get one free at app.tavily.com.',
+  },
+];
+// The setup card and creator skill use the same connection, even after a rename.
+const stillSuggested = () => tavilyServer(state.servers, state.toolServers).cfg ? [] : SUGGESTED;
+
+function renderSuggested() {
+  const open = stillSuggested();
+  $('servers-suggested').replaceChildren(
+    ...(open.length ? [h('h3', { class: 'suggested-head', text: 'Suggested' })] : []),
+    ...open.map((s) =>
+      h(
+        'div',
+        { class: 'row server suggested' },
+        icon(markFor(s), 'server-mark'),
+        h('div', { class: 'main' }, h('div', { class: 'title', text: s.title }), h('div', { class: 'sub', text: s.what })),
+        h('button', { type: 'button', class: 'primary', text: 'Set up', 'aria-label': `Set up ${s.title}`, onclick: () => openSuggested?.(s) }),
+      ),
+    ),
+  );
+}
 
 export async function connectServers() {
   const wanted = new Map(state.servers.map((s) => [s.id, s]));
@@ -55,6 +88,7 @@ function whyNot(server, cfg) {
 }
 
 function renderServers() {
+  renderSuggested();
   $('servers-count').textContent = state.servers.length ? String(state.servers.length) : 'none';
   $('servers-list').replaceChildren(
     ...(state.servers.length
@@ -157,14 +191,24 @@ export function wireServers() {
       sf.elements.headers.value = headerLines(existing.headers);
     }
     sf.querySelector('button[type="submit"]').textContent = existing ? 'Save' : 'Connect';
+    $('servers-suggested').hidden = true;
     sf.hidden = false;
     $('add-server').hidden = true;
     (existing ? sf.elements.name : sf.elements.setup).focus();
   };
   $('add-server').addEventListener('click', () => openServerForm(null));
+  // A suggested server: the name and address are filled in, and the key is the one thing left to give.
+  openSuggested = (s) => {
+    openServerForm(null);
+    sf.elements.name.value = s.name;
+    sf.elements.url.value = s.url;
+    notes.textContent = s.keyHelp;
+    sf.elements.token.focus();
+  };
   const closeServerForm = () => {
     formTurn++;
     sf.dataset.id = '';
+    $('servers-suggested').hidden = false;
     sf.hidden = true;
     $('add-server').hidden = false;
     clearMessages();

@@ -1,13 +1,14 @@
 // End-to-end check: loads the built extension into Chromium and drives it
 // against a scripted fake model. Run with: npm test
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer as createNetServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import * as esbuild from 'esbuild';
-import { parseSkill } from '../src/panel/agentskills.js';
+import { parseSkill } from '../src/panel/skill-file.js';
 import { startFakeServer } from './fake-server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -139,7 +140,25 @@ try {
   // ── built-in agent skills are bundled by the build ──
   const bundled = JSON.parse(readFileSync(path.join(ext, 'skills.json'), 'utf8'));
   const builder = parseSkill(readFileSync(path.join(root, 'skills/skill-builder/SKILL.md'), 'utf8'));
-  check('the build bundles the skill-builder skill, as it parses, and no others', bundled.length === 1 && bundled[0].name === 'skill-builder' && bundled[0].body === builder.body && bundled[0].body.includes('save_skill') && !bundled[0].servers.length, bundled.map((s) => s.name).join());
+  const creators = parseSkill(readFileSync(path.join(root, 'skills/find-creators/SKILL.md'), 'utf8'));
+  const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
+  const bundledCreators = bundled.find((s) => s.name === 'find-creators');
+  check('the build bundles only skill-builder and find-creators with its Tavily dependency', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder' && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
+
+  const layout = readFileSync(path.join(root, 'skills/find-creators/assets/panel.json'));
+  const layoutHash = createHash('sha256').update(layout).digest('hex');
+  check('the built-in card layout is pinned and kept outside model resources',
+    bundledCreators.files['assets/panel.json'] === layoutHash &&
+    JSON.stringify(bundledCreators.panel) === JSON.stringify(JSON.parse(layout)) &&
+    !existsSync(path.join(ext, 'skill-data', layoutHash + '.txt')));
+  const creatorFiles = ['scripts/profiles.js', 'scripts/creator-results.js', 'scripts/score-creators.js',
+    'references/market-analysis.md', 'assets/creator-schema.json'];
+  check('the creator package pins scripts and exposes only reference and asset files as model resources', creatorFiles.every((file) => {
+    const bytes = readFileSync(path.join(root, 'skills/find-creators', file));
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    const data = path.join(ext, 'skill-data', hash + '.txt');
+    return bundledCreators?.files?.[file] === hash && (file.startsWith('scripts/') ? !existsSync(data) : readFileSync(data).equals(bytes));
+  }));
 
   // ── first-time terms of service gate shows once before setup ──
   const firstRun = await context.newPage();
@@ -874,6 +893,20 @@ try {
   check('Skills at the top shows the skills, and nothing else', (await panel.locator('#skills-view #agentskills-list').isVisible()) && !(await panel.locator('#settings-view').isVisible()) && (await panel.locator('#settings-view #agentskills-list, #settings-view #servers-list').count()) === 0);
   await panel.click('#nav-tools');
   check('Tools at the top shows the tool servers', (await panel.locator('#tools-view #add-server').isVisible()) && !(await panel.locator('#skills-view').isVisible()));
+  // ── a suggested tool server fills in the form and leaves the key to the user ──
+  const suggested = panel.locator('#servers-suggested .row.suggested');
+  const suggestedShown = (await suggested.count()) === 1 && (await suggested.innerText()).includes('Web search with Tavily');
+  await suggested.locator('button').click();
+  const suggestedForm = await panel.evaluate(() => {
+    const f = document.querySelector('#server-form');
+    return { hidden: f.hidden, name: f.elements.name.value, url: f.elements.url.value, token: f.elements.token.value, focus: document.activeElement?.name, note: document.querySelector('#server-notes').textContent };
+  });
+  check(
+    'a suggested tool server fills in its name and address, saves nothing, and leaves the key to the user',
+    suggestedShown && !suggestedForm.hidden && suggestedForm.name === 'tavily' && suggestedForm.url === 'https://mcp.tavily.com/mcp' && suggestedForm.token === '' && suggestedForm.focus === 'token' && suggestedForm.note.includes('Tavily key') && !((await sw.evaluate(() => chrome.storage.local.get('servers'))).servers ?? []).length,
+    JSON.stringify(suggestedForm),
+  );
+  await panel.click('#server-cancel');
   await panel.click('#nav-tools');
   check('pressing it again goes back to the chat', await panel.locator('#chat-view').isVisible());
 
@@ -896,8 +929,34 @@ try {
   const skillMd = (name, about, servers, body) => ({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from(`---\nname: ${name}\ndescription: ${about}\nservers: ${servers}\n---\n${body}\n`) });
   await panel.click('#nav-skills');
   check('the built-in skill-builder skill is listed', !!(await until(async () => (await skillRow('skill-builder').locator('.sub').innerText()).endsWith('· built in'))), await panel.locator('#agentskills-list').innerText());
+  const packageView = skillRow('find-creators').locator('.skill-files');
+  const filePaths = (view) => view.locator('[data-file]').evaluateAll((els) => els.map((el) => el.dataset.file).sort());
+  const expectedPaths = ['SKILL.md', ...creatorFiles, 'assets/panel.json'].sort();
+  const beforePreview = [fake.stats.chat, fake.stats.mcpCalls];
+  await packageView.locator(':scope > summary').click();
+  check('the Skills view lists the manifest, scripts, references and layout of Find creators',
+    (await filePaths(packageView)).join() === expectedPaths.join() && await packageView.locator('.skill-folder[open]').count() === 3);
+  for (const file of expectedPaths) {
+    const label = packageView.locator(`[data-file="${file}"]`);
+    await label.click();
+    const pre = packageView.locator(`pre[aria-label="${file}"]`);
+    const original = readFileSync(path.join(root, 'skills/find-creators', file), 'utf8');
+    check(`the preview of ${file} matches the packaged source as plain text`,
+      !!(await until(async () => await pre.isVisible() && await pre.textContent() === original)) && !await pre.locator('*').count());
+    await label.click();
+  }
+  await packageView.locator(':scope > summary').click();
+  check('reading package files makes no model or tool server calls',
+    beforePreview.join() === [fake.stats.chat, fake.stats.mcpCalls].join());
   await panel.setInputFiles('#agentskill-file', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('just some notes') });
   check('a file that is not a skill is refused plainly', !!(await until(async () => (await panel.locator('#agentskill-status').innerText()).startsWith('That file is not a skill'))));
+  await panel.setInputFiles('#agentskill-file', { name: 'SKILL.md', mimeType: 'text/markdown',
+    buffer: Buffer.from('---\nName: old-guide\ndescription: Recipes: collect ingredients\nallowed-tools: [read_text, find]\n---\nRead the recipe.') });
+  await panel.waitForSelector('#agentskill-review form.reviewcard');
+  check('legacy imports normalize the description and tool list before review',
+    (await panel.locator('#agentskill-review').innerText()).includes('Recipes: collect ingredients') &&
+    (await panel.locator('#agentskill-review .skill-review-meta pre').textContent()).includes('read_text find'));
+  await panel.click('#agentskill-review .discard');
   await panel.setInputFiles('#agentskill-file', skillMd('echo-helper', 'Echoes things through the mock server.', 'mock', 'ECHO-HELPER-BODY: call the echo tool.'));
   await panel.waitForSelector('#agentskill-review form.reviewcard');
   check('a skill file is shown in full before it is kept', (await panel.locator('#agentskill-review textarea').inputValue()).includes('ECHO-HELPER-BODY') && !(await agentSkills()).agentSkills);
@@ -1036,6 +1095,29 @@ try {
   await panel.click(`${waitingCard} .save`);
   check('keeping it saves the skill', !!(await until(async () => (await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe' && s.body.includes('TIDY-RECIPE-BODY')) && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: built.'))));
   await idle();
+  await panel.click('#nav-skills');
+  const [skillDownload] = await Promise.all([panel.waitForEvent('download'), skillRow('tidy-recipe').locator('.export-skill').click()]);
+  const exportedSkill = parseSkill(readFileSync(await skillDownload.path(), 'utf8'));
+  const recipeFiles = skillRow('tidy-recipe').locator('.skill-files');
+  await recipeFiles.locator(':scope > summary').click();
+  await recipeFiles.locator('[data-file="SKILL.md"]').click();
+  const downloadedMarkdown = readFileSync(await skillDownload.path(), 'utf8');
+  check('a saved skill shows just its downloadable SKILL.md including layout metadata',
+    (await filePaths(recipeFiles)).join() === 'SKILL.md' &&
+    !!(await until(async () => await recipeFiles.locator('pre').textContent() === downloadedMarkdown)));
+  check('Skill Builder exports a portable SKILL.md with its declared card layout',
+    skillDownload.suggestedFilename() === 'SKILL.md' && exportedSkill.name === 'tidy-recipe' &&
+    JSON.parse(exportedSkill.header.metadata['harness203-panel']).heading === 'Ingredient' && exportedSkill.body.includes('TIDY-RECIPE-BODY'));
+  await panel.click('#nav-skills');
+  await say('/tidy-recipe check recipes');
+  const recipe = panel.getByRole('region', { name: 'Ingredients', exact: true });
+  check('a builder skill renders cards and column edits refresh both views',
+    await recipe.locator('article').count() === 2 && (await recipe.locator('article').first().innerText()).includes('½ cup') &&
+    (await recipe.locator('table').innerText()).includes('½ cup') && !await recipe.locator('article img, article a').count());
+  await recipe.getByRole('button', { name: 'Pantry' }).click();
+  await recipe.locator('article:visible summary').click();
+  check('custom card filters and expandable details work',
+    await recipe.locator('article:visible').count() === 1 && (await recipe.locator('article:visible').innerText()).includes('Hazelnuts'));
   await say('build a bad skill');
   check('outside a turn with the skill builder, the model cannot offer a skill at all', (await panel.locator(waitingCard).count()) === 0 && (await panel.locator('.tool.failed').count()) > 0);
   await panel.evaluate(() => document.querySelectorAll('.tool.failed').forEach((n) => n.remove()));

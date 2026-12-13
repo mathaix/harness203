@@ -2,9 +2,11 @@
 // Nothing in ./extension is written by hand: it is ./static plus what is bundled from ./src.
 //   node build.mjs          one build
 //   node build.mjs --watch  rebuild on change
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
 import * as esbuild from 'esbuild';
-import { parseSkill } from './src/panel/agentskills.js';
+import { parsePanel } from './src/panel/panel-spec.js';
+import { parseSkill } from './src/panel/skill-file.js';
 
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
@@ -71,16 +73,53 @@ const copyStatic = () => {
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
 };
 
-// Built-in agent skills: skills/<name>/SKILL.md, checked and bundled into one file
-// the panel fetches. A skill that does not parse stops the build.
+// Bind every packaged helper and resource to this version of the skill.
+// esbuild bundles only scripts imported by the panel. Never serve their
+// source as instructions or load an executable path supplied by a model.
+function packageSkill(dir) {
+  const root = 'skills/' + dir;
+  if (!lstatSync(root + '/SKILL.md').isFile()) throw new Error('Expected a regular SKILL.md file.');
+  const source = { 'SKILL.md': readFileSync(root + '/SKILL.md', 'utf8') };
+  const skill = parseSkill(source['SKILL.md']);
+  if (dir !== skill.name) throw new Error('Skill name must match its folder.');
+  for (const folder of ['references', 'assets', 'scripts']) {
+    const base = root + '/' + folder;
+    if (!existsSync(base)) continue;
+    if (!lstatSync(base).isDirectory()) throw new Error('Expected a regular directory at ' + base);
+    for (const file of readdirSync(base).sort()) {
+      if (file.startsWith('.')) continue;
+      const path = folder + '/' + file;
+      const script = folder === 'scripts';
+      const format = script ? /^[\w-]+\.js$/ : /^[\w-]+\.(md|json|txt|csv)$/;
+      if (!format.test(file) || !lstatSync(root + '/' + path).isFile()) throw new Error('Unsupported skill file ' + path);
+      const text = readFileSync(root + '/' + path, 'utf8');
+      source[path] = text;
+      if (!script && text.length > 20000) throw new Error(path + ' exceeds 20,000 characters.');
+      if (path === 'assets/panel.json') skill.panel = parsePanel(text, true);
+      else if (file.endsWith('.json')) JSON.parse(text);
+      const hash = createHash('sha256').update(text).digest('hex');
+      (skill.files ??= {})[path] = hash;
+      if (!script && path !== 'assets/panel.json') writeFileSync('extension/skill-data/' + hash + '.txt', text);
+    }
+  }
+  // Local, read-only source for the Skills viewer. Keep it separate from
+  // the hashed resources the model is allowed to request via use_skill.
+  writeFileSync('extension/skill-source/' + dir + '.json', JSON.stringify(source));
+  return skill;
+}
+
 const buildSkills = () => {
+  for (const dir of ['extension/skill-data', 'extension/skill-source']) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir);
+  }
   const skills = readdirSync('skills', { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(`skills/${d.name}/SKILL.md`))
     .map((d) => {
       try {
-        return parseSkill(readFileSync(`skills/${d.name}/SKILL.md`, 'utf8'));
+        return packageSkill(d.name);
       } catch (e) {
-        throw new Error(`skills/${d.name}/SKILL.md: ${e.message}`);
+        throw new Error(`skills/${d.name}: ${e.message}`);
       }
     });
   writeFileSync('extension/skills.json', JSON.stringify(skills, null, 2));

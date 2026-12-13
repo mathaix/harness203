@@ -8,7 +8,7 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 
 ## What you need
 
-- **Google Chrome**, any recent version.
+- **Google Chrome 116** or newer.
 - **A model to connect.** Either an account with a company that runs models
   (Anthropic, OpenAI or OpenRouter), which charges for what you use, or
   Ollama, a free app that runs models on your own computer.
@@ -20,11 +20,11 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 
 Node.js is a free program that Harness203 needs once, to get itself ready.
 Download it from [nodejs.org](https://nodejs.org) and install it like any other
-program. The version offered on the home page is fine.
+program. Choose version **22.19 or newer**.
 
 ## 2. Download Harness203
 
-1. At the top of this page, press the green **Code** button, then
+1. On the [Harness203 repository page](https://github.com/mathaix/harness203), press the green **Code** button, then
    **Download ZIP**.
 2. Open the downloaded file to unpack it. You get a folder called
    `harness203-main`.
@@ -43,7 +43,7 @@ Open a terminal in the `harness203-main` folder:
 Then type these two lines, pressing Enter after each one:
 
 ```
-npm install
+npm ci
 npm run build
 ```
 
@@ -101,6 +101,10 @@ or Harness203 is at fault.
 allow them. Quit Ollama and start it again with the setting
 `OLLAMA_ORIGINS="chrome-extension://*"`. Harness203 shows this hint when it
 sees the refusal.
+
+**Optional tool servers.** You can build a skill and run it on the current
+page with just a model. [Find creators](guide.md#find-creators) also needs
+Tavily. Its key goes in **Tools → Web search with Tavily → Set up → Access token**.
 
 ## Updating
 

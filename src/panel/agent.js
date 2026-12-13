@@ -55,7 +55,7 @@ function buildTools() {
       },
     }),
   );
-  tools.push(...panelTools({ readTable, addColumns, makeTable, showHtml }));
+  tools.push(...panelTools({ readTable, addColumns, makeTable: presentTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
@@ -108,6 +108,7 @@ export function onAgentEvent(ev) {
   }
   else if (ev.type === 'message_update' && ev.message.role === 'assistant') renderAssistant(ev.message);
   else if (ev.type === 'message_end' && ev.message.role === 'assistant') {
+    state.creatorRun?.queue.nextReply();
     renderAssistant(ev.message, true);
     state.bubble = null;
     const failed = ev.message.stopReason === 'error';
@@ -123,9 +124,34 @@ export function onAgentEvent(ev) {
     finishToolCard(ev);
     if (state.trace) {
       traceResult(state.trace, ev.toolCallId, { ok: !ev.isError, output: textOf(ev.result), summary: ev.result?.details?.summary || (ev.isError ? stepFor(ev.toolName)[3] : undefined) });
-      tracePhase(state.trace, { kind: 'model', label: 'Model is thinking' });
+      const pending = state.trace.steps.findLastIndex((s) => s.tool && s.ms == null);
+      tracePhase(state.trace, pending < 0 ? { kind: 'model', label: 'Model is thinking' }
+        : { kind: 'tool', label: stepFor(state.trace.steps[pending].tool)[1], step: pending });
     }
   }
+}
+
+// The skill shares one shortlist and one export across its batches.
+async function presentTable(args) {
+  const run = state.creatorRun;
+  if (!run) return makeTable(args);
+  await run.check();
+  const { CREATOR_LIMIT, creatorResults } = run.scripts;
+  const { columns, rows, cards } = creatorResults(args, run.links, run.records, run);
+  const count = cards.filter((card) => card.type === 'creator').length;
+  const summary = count === 1 ? '1 creator' : `${count} creators`;
+  const more = count < CREATOR_LIMIT
+    ? ` ${summary} so far. Aim for ${CREATOR_LIMIT} unless the user requested fewer. Fill gaps within the search budget using the customer brief. Never pad the list or repeat searches.`
+    : '';
+  if (!rows.length) {
+    if (run.tableId) state.tables.delete(run.tableId);
+    run.tableId = null;
+    return { summary, creatorCards: cards,
+      result: `${summary} shown. No creator qualifies for export yet. Keep unverified leads separate. Continue checking the strongest matches within budget.${more}` };
+  }
+  const table = makeTable({ columns, rows }, run.tableId);
+  run.tableId = table.tableId;
+  return { ...table, result: table.result + more, creatorCards: cards, summary };
 }
 
 // The model's open_page tool. Another website is only opened with the user's say-so,

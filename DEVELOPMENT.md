@@ -13,7 +13,7 @@ You need Node.js 22.19 or newer and Chrome 116 or newer.
 ```
 git clone https://github.com/mathaix/harness203.git
 cd harness203
-npm install
+npm ci
 npm run build
 ```
 
@@ -43,9 +43,10 @@ src/panel/                 the side panel:
   agent.js                   the agent and its tools put together
   grants.js                  what runs without asking, and lasting approvals
   approve.js                 asking before the model acts, by kind of request
+  executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts
   tools.js                   tool definitions the model sees
-  tab.js                     talking to the page in the current tab
+  tab.js                     talking to the source tab and attached tabs
   chat.js, tables.js, cards.js   what appears in the chat
   state.js, store.js         what the panel knows, and the one way into storage
   views.js, dom.js, urls.js  views and menus, DOM helpers, addresses
@@ -53,14 +54,17 @@ src/panel/                 the side panel:
   slash.js                   /name in the message box: pick a skill or routine
   providers.js, providers-ui.js      providers and models; choosing one
   routines.js, routines-ui.js        routines: recorded steps saved to repeat
-  agentskills.js, agentskills-ui.js  agent skills: reading SKILL.md, using one
+  skill-file.js, agentskills.js, agentskills-ui.js  parsing, versioning and using skills
+  skill-files.js             read-only file tree and source previews in Skills
+  panel-spec.js, skill-panel.js  validating layouts and rendering skill cards
+  creator-search.js, creator-cards.js  Tavily request limits and creator previews
   memory.js, traces.js, history.js, history-ui.js, settings.js
   mcp.js                     client for remote tool servers
   destinations.js            sending extracted tables
 tools/<name>/              one folder per tool: tool.json, page.js, panel.js (see tools/README.md)
 src/generated/             the tool wiring build.mjs writes from ./tools; not in git
 bench/                     the benchmark: tasks, runner, report
-skills/<name>/SKILL.md     built-in agent skills, bundled into extension/skills.json
+skills/<name>/             SKILL.md, optional scripts, references and assets
 static/                    copied as it is: manifest, background.js, panel.html/css, icons
 extension/                 what Chrome loads; all of it is built, none is in git
 build.mjs                  builds static/ and src/ into extension/
@@ -158,8 +162,22 @@ tools' output; which tool a model picks was not measured.
 
 Each reply from the model is a full call with the conversation sent again, so
 the number of replies matters as much as their size. Tool calls in one reply
-run one after another (`toolExecution: 'sequential'`, which clicks, typing and
-approval cards need), but they cost one round trip together. The system prompt
+share one round trip. Pi runs a group sequentially if any member requires
+it. All tools require it except eligible creator searches. Run
+`node test/creator-demo.mjs` after building to check the disabled setting
+across the rename, six parallelizable searches, a batched extract, progressive
+lead cards, filters and a 20-creator market without a town in disposable
+Chromium. Set `HARNESS203_SHOTS` to a directory to save the 320, 360 and
+470 px panel screenshots.
+The scripted model and intercepted Tavily and social requests use no
+account. The extension icon stands in for a profile image and post
+thumbnails. The test checks automatic loading before the extract finishes,
+deduplication across batches, filtering, cancellation, mismatched accounts,
+redirects, unrelated image hosts and unavailable previews. It cannot tell
+whether a live model chose a sensible market. Use the [customer market examples](docs/features/find-creators.md#2-identify-the-customer-market-and-write-the-search-prompt)
+to evaluate whether the brief changes with the offer.
+The bakery replay checks six incomplete leads, Instagram author and mention
+handling, a partial extract and navigation back from a long final answer. The system prompt
 tells the model to ask for independent lookups in one reply, and `search_page`
 takes several patterns for the same reason.
 
@@ -207,24 +225,25 @@ takes several patterns for the same reason.
 | `click`, `type` | Click an element; fill a field. Each needs the user's approval, unless the user chose not to be asked on that site |
 | `remember` | Save a short note for future chats |
 | `read_table`, `add_columns` | Read the rows of a table `extract` or `make_table` made in this chat; add columns to it. Panel only, no approval |
-| `make_table` | Show a table of the model's own results, with Copy, CSV and Send. Panel only, no approval |
+| `make_table` | Show structured results in the panel. A skill layout can also turn the rows into cards. Copy, CSV and Send use the table |
 | `show_html` | Show a card of sanitized HTML in the chat, with Copy HTML. Panel only, no approval |
-| `use_skill` | Load an agent skill's instructions. Asks the user once |
+| `use_skill` | Load a skill after checking approval, or read one of its packaged references or assets |
+| `save_skill` | Show the proposed SKILL.md for review. The user decides whether to save it |
 
 After a click or typing the panel waits for the tab to finish loading and for
 the page to stop changing (no additions or removals for 350 ms, capped at 3
 seconds), and tells the model when it has landed on a different page.
 
-Approval is decided in `src/panel/approve.js`. Every request names its kind
-(`act`, `open`, `server`, `skill`, `routine`, `note`, `load`, `tool`), and the `FREE` table there
-holds one rule per kind for when the question is skipped. The page script
+The `FREE` table in `src/panel/grants.js` decides when a question can be
+skipped for each request kind (`act`, `open`, `server`, `skill`, `routine`,
+`note`, `load`, `tool`). `src/panel/approve.js` shows the question. The page script
 classifies each click or typing by the words on the control (`riskOf` in
 `src/content/dom.js`): spending money, deleting, sending, or a private field.
 Those always ask. Other clicks and typing skip the question when asking is
 switched off, during an approved routine run, or on a site listed in
-`settings.trusted`. Tool-server calls skip their question only when the server
-has "ask first" off, or for the rest of a turn in which the user allowed a
-skill that names that server.
+`settings.trusted`. A tool server can have approval for this chat, a saved
+approval, or permission for the current turn through a skill that names it.
+Risky server calls still ask every time.
 
 In a long chat, `trimOldLooks` in `src/panel/engine.js` replaces page reads
 (`read_page`, `read_text`, `search_page`, `page_map`, `find_lists`, `query`, `find`, `look`) from earlier requests with a one-line note, all
@@ -234,9 +253,10 @@ to the exact messages before it, and Anthropic answers 400 ("Invalid
 `signature` in `thinking` block") if those are rewritten. For the same reason,
 when it trims it also leaves out the reasoning blocks from earlier requests.
 
-It works on the top-level page of the current tab. Switch on **Show technical
-details in the chat** in settings to open a step and see exactly what was sent
-and returned.
+The source tab owns the chat. The user can attach up to eight other tabs.
+`ATTACHED_TAB_TOOLS` in `src/panel/grants.js` lists which reads and actions
+may target them. Page edits stay on the source tab. To inspect tool calls,
+open the timing strip under a reply or go to **Settings → Extras → Traces**.
 
 Model-written HTML is sanitized before it reaches a page: no scripts, no event
 handlers, no script links, no forms that post elsewhere.
@@ -316,31 +336,77 @@ web addresses, and the result is shown for review before it is saved.
 
 ## Agent skills
 
-An agent skill is a folder with a `SKILL.md`: a header between `---` lines,
-then Markdown instructions for the model.
+Follow the [Agent Skills specification](https://agentskills.io/specification).
+Each built-in skill lives in `skills/<name>/`. Its `SKILL.md` starts with YAML.
 
-```
+```markdown
 ---
 name: tidy-recipe
-description: One sentence: what it does and when to use it.
-servers: Recipes
+description: >-
+  Clean up a recipe for printing. Use when a reader wants a shopping
+  list and numbered cooking steps.
+metadata:
+  harness203-servers: Recipes, Shops?
 ---
-Instructions…
+Read the selected recipe and separate the ingredients from the steps.
 ```
 
-`name` is lowercase letters, digits and hyphens (at most 64), `description` at
-most 300 characters, and the body at most 20,000. `servers` is an optional
-comma-separated list of tool-server names, matched without regard to case
-against the servers saved under Tools. A name ending in `?` is optional: the
-skill loads without it, and is told which optional servers are connected. Other header keys are ignored, so
-skills written for other tools load unchanged. `parseSkill` in
-`src/panel/agentskills.js` reads it.
+Use lowercase letters, digits and single hyphens for the name, up to 64
+characters. Match the folder name. Descriptions can be up to 1,024 characters
+and compatibility notes up to 500. Harness203 keeps up to 20,000 characters
+of instructions. The parser treats scalars as text and disables aliases.
+It retains license, compatibility, metadata and allowed-tools through updates
+and reverts. Allowed-tools never authorizes a call. The optional server list
+matches saved names without regard to case. A trailing `?` makes that server
+optional. Older top-level `servers` lists still work.
 
-The one built-in skill is `skill-builder`. It has the model ask what the task
-is, write a skill, and call `save_skill`. That tool (`saveSkill` in
-`src/panel/agentskills-ui.js`) runs the text through `parseSkill`, refuses a
-name already in use, and shows the same review card as a file, in the chat.
+**Inspect a package.** After building, open **Skills** and expand the folder
+under a skill. Select a file to see the source shipped in this build.
+The viewer reads local text snapshots. Adding a file to the tree does
+not expose it to the model.
+
+**Packaged helpers.** Keep deterministic calculations in reviewed JavaScript
+modules under `scripts/`. Import the entry point with a literal path in the
+panel after activation. See [Find creators](skills/find-creators/scripts/creator-results.js).
+The helper takes data and returns results. The panel manages I/O, approvals
+and rendering. The build fingerprints every direct JS file. Adding a file
+alone never makes it callable. User file imports accept a single Markdown file.
+
+**On-demand text.** Put short examples in `references/` and templates in
+`assets/`. Use direct files with simple names ending in .md, .json, .txt or
+.csv, up to 20,000 characters each. Link them from SKILL.md using relative
+paths. For example, after activating the skill the model can request
+`use_skill({"name":"find-creators","resource":"references/market-analysis.md"})`.
+The panel reads the packaged file locally. Only request it when needed, since
+another call can take another model turn. Changing any packaged file
+invalidates the skill's saved approval.
+
+The built-in skills are `skill-builder` and `find-creators`. Only the
+creator skill needs Tavily. `skill-builder` has the model ask what the task
+is, write a complete SKILL.md, and call `save_skill` with `name` and
+`markdown`. The file parser and review card are shared with imports.
 Nothing is saved unless the user presses Keep this skill.
+
+**Card layouts.** A built-in can place a version 1 layout in
+[assets/panel.json](skills/find-creators/assets/panel.json). The build validates
+it with `src/panel/panel-spec.js`. For a single-file skill, encode the same
+layout as a JSON string in YAML metadata. This is a Harness203 convention.
+The [builder instructions](skills/skill-builder/SKILL.md) include a runnable example.
+
+```yaml
+metadata:
+  harness203-panel: >-
+    {"version":1,"title":"Ingredients","heading":"Ingredient","subtitle":"Amount","groupBy":"Section","details":{"Swap":"Substitution"}}
+```
+
+Use `make_table` with those exact column names. The heading is required.
+Missing optional columns fall away. A table without the heading column
+stays a table. Use `summary` for a short paragraph, `status` for evidence and
+`badge` for a label. Up to eight distinct group values become filters.
+`details` maps columns to labels and `expand` names the disclosure. Layouts
+cannot run scripts or change export and approval behavior. Only a reviewed
+built-in adapter can add photo previews and links. Test the creator adapter
+with `node test/creator-demo.mjs` after building.
 
 Skills can also be started from a selected area: **Skills ▾** in the prompt box
 lists the switched-on skills, and picking one sends a message starting
@@ -351,7 +417,7 @@ lists the switched-on skills, and picking one sends a message starting
 is invalid, and writes them all to `extension/skills.json`, which the panel
 loads at start. Write the body as instructions to the model. Name a server's
 tools by their own names and say that the panel puts the server's name in
-front (`recipes__search`). No code change is needed.
+front (`recipes__search`). Instruction-only skills need no panel changes.
 
 The model sees one line per switched-on skill in the system prompt and calls
 `use_skill` to load one. That asks the user once, whatever the servers' "ask

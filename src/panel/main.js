@@ -6,7 +6,7 @@ import { approve, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
 import { routineSites } from './grants.js';
 import { quoted } from '../lib.js';
-import { addNote, addUser, append, clearThinking, messages, showThinking } from './chat.js';
+import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, showThinking } from './chat.js';
 import { $, h, icon, plural } from './dom.js';
 import { historyEntry, renderHistory, wireHistory } from './history-ui.js';
 import { addEntry } from './history.js';
@@ -222,6 +222,9 @@ export async function submit(text, selections = state.selections, routine = null
     addNote(crash, 'error');
   } finally {
     state.trace = null;
+    finishCreatorCards(state.creatorRun?.view);
+    state.creatorRun = null;
+    state.tablePanel = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.loadedSkills.clear();
@@ -252,7 +255,7 @@ async function startAreaSelect() {
   showView('chat');
   try {
     // The page script cannot read storage, so it is handed the skills for its menu.
-    await page({ type: 'areaSelect:start', skills: skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), servers: [...s.servers, ...(s.optional ?? [])].map((n) => serverFor(n).name) })) });
+    await page({ type: 'areaSelect:start', skills: skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), servers: [...s.servers, ...(s.optional ?? [])].map((n) => serverFor(n, s).name) })) });
   } catch (e) {
     addNote(String(e.message || e), 'error');
   }

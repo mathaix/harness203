@@ -1,27 +1,15 @@
-// Agent skills: instructions for one kind of task, which the model loads when a
-// request matches. A skill is a SKILL.md file: a front-matter header with name,
-// description and our own `servers` list, then Markdown instructions.
-//   ---
-//   name: tidy-recipe
-//   description: One sentence: what it does and when to use it.
-//   servers: Recipes, Shops?
-//   ---
-//   Markdown instructions…
-// A server name ending in ? is optional: the skill works without it.
-// Kept free of browser APIs so build.mjs can use it to bundle the built-in skills.
-
-const LIMITS = { name: 64, description: 300, body: 20000 };
-
-const unquote = (v) => v.replace(/^(["'])(.*)\1$/, '$2');
+// Shared by imported files, the skill editor and the model's save_skill tool.
+const LIMITS = { name: 64, description: 1024, body: 20000 };
 
 // Validate and build a skill directly from fields (without YAML quote-stripping, so
 // descriptions or titles that start and end with quotes stay untouched).
-export function buildSkill({ name: rawName, description: rawDesc, servers: rawServers = '', body: rawBody }) {
+export function buildSkill({ name: rawName, description: rawDesc, servers: rawServers = '', body: rawBody, header = {} }) {
   const name = String(rawName ?? '').trim();
   if (!name) throw new Error('That skill has no name in its header.');
   if (name.length > LIMITS.name || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name))
     throw new Error(`The skill's name “${name.slice(0, 80)}” must be lowercase letters, digits and hyphens, at most ${LIMITS.name} characters.`);
-  const description = String(rawDesc ?? '').replace(/\s+/g, ' ').trim().slice(0, LIMITS.description);
+  const description = String(rawDesc ?? '').replace(/\s+/g, ' ').trim();
+  if (description.length > LIMITS.description) throw new Error('Keep the skill description to 1024 characters or fewer.');
   if (!description) throw new Error('That skill has no description in its header, so the model would not know when to use it.');
   const rawList = Array.isArray(rawServers) ? rawServers : String(rawServers ?? '').split(',');
   const listed = [...new Set(rawList.map((s) => String(s).trim().slice(0, 61)).filter((s) => s && s !== '?'))].slice(0, 8);
@@ -29,22 +17,10 @@ export function buildSkill({ name: rawName, description: rawDesc, servers: rawSe
   const optional = listed.filter((s) => s.endsWith('?')).map((s) => s.slice(0, -1).trim().slice(0, 60));
   const body = String(rawBody ?? '').replace(/\r\n?/g, '\n').trim().slice(0, LIMITS.body);
   if (!body) throw new Error('That skill has no instructions after its header.');
-  return { name, description, servers, optional, body };
-}
-
-// Read a SKILL.md. Only `key: value` lines are read from the header; unknown keys
-// are ignored, so skills written for other tools load unchanged. Throws a plain
-// message when the file is not a skill.
-export function parseSkill(text) {
-  const src = String(text ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-  const m = src.match(/^\s*---\n([\s\S]*?)\n---[ \t]*(?:\n|$)([\s\S]*)$/);
-  if (!m) throw new Error('That file is not a skill: it must start with a header between two lines of ---, naming the skill and saying what it does.');
-  const head = {};
-  for (const line of m[1].split('\n')) {
-    const kv = line.match(/^([A-Za-z_-]+)\s*:\s*(.*)$/);
-    if (kv) head[kv[1].toLowerCase()] = unquote(kv[2].trim());
+  if (header.metadata && Object.hasOwn(header.metadata, 'harness203-servers')) {
+    header = { ...header, metadata: { ...header.metadata, 'harness203-servers': listed.join(', ') } };
   }
-  return buildSkill({ name: head.name, description: head.description, servers: head.servers, body: m[2] });
+  return { name, description, servers, optional, body, ...(Object.keys(header).length ? { header } : {}) };
 }
 
 // "tidy-recipe" as a person would read it: "Tidy recipe".
@@ -61,6 +37,7 @@ export function sameSkillContent(a, b) {
   if (!a || !b) return false;
   const eqList = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
   return (
+    JSON.stringify(a.header) === JSON.stringify(b.header) &&
     String(a.description ?? '') === String(b.description ?? '') &&
     String(a.body ?? '') === String(b.body ?? '') &&
     eqList(normList(a.servers), normList(b.servers)) &&
@@ -76,6 +53,7 @@ export function skillServersExpanded(existing, next) {
 
 function snapshotOf(skill, now) {
   return {
+    ...(skill.header ? { header: skill.header } : {}),
     version: skill.version ?? 1,
     description: skill.description,
     servers: [...(skill.servers ?? [])],
@@ -90,7 +68,7 @@ function snapshotOf(skill, now) {
 export function updateSkillRecord(existing, next, now = Date.now()) {
   const prevVersion = existing.version ?? 1;
   const history = [snapshotOf(existing, now), ...(existing.history ?? [])].slice(0, MAX_SKILL_VERSIONS);
-  const { restoredFrom: _ignored, ...rest } = existing;
+  const { restoredFrom: _ignored, header: _oldHeader, ...rest } = existing;
   return {
     ...rest,
     ...next,
@@ -108,8 +86,10 @@ export function revertSkillRecord(existing, targetVersion, now = Date.now()) {
   if (!snap) throw new Error(`Version v${targetVersion ?? '?'} was not found for “${existing.name}”.`);
   const prevVersion = existing.version ?? 1;
   const history = [snapshotOf(existing, now), ...list].slice(0, MAX_SKILL_VERSIONS);
+  const { header: _oldHeader, ...rest } = existing;
   return {
-    ...existing,
+    ...rest,
+    ...(snap.header ? { header: snap.header } : {}),
     description: snap.description,
     servers: [...(snap.servers ?? [])],
     optional: [...(snap.optional ?? [])],
@@ -159,6 +139,7 @@ export function summarizeSkillChanges(prev, next) {
   const serversChanged = prevServers.map((s) => s.toLowerCase()).join('|') !== nextServers.map((s) => s.toLowerCase()).join('|');
   const bodyChanged = String(prev?.body ?? '') !== String(next?.body ?? '');
   const fields = [];
+  if (JSON.stringify(prev?.header) !== JSON.stringify(next?.header)) fields.push('header');
   if (descriptionChanged) fields.push('description');
   if (serversChanged) fields.push('tool servers');
   if (bodyChanged) fields.push('instructions');

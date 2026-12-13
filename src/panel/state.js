@@ -1,6 +1,7 @@
 // What the panel knows while it is open, and the saved settings behind it.
 import { migrateProfiles, readsPictures, resolveActive } from './providers.js';
 import { store } from './store.js';
+import { CREATORS } from './tavily.js';
 import { hostOf } from './urls.js';
 
 const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true, realInputSites: [] };
@@ -16,12 +17,14 @@ export const state = {
   agentSkills: [], // agent skills added from a file
   agentSkillsOff: [], // names of agent skills switched off
   builtinSkills: [], // agent skills that ship with the extension
+  tablePanel: null, // active skill layout for make_table in this turn
+  creatorRun: null, // one turn, discarded even on Stop
   skillServers: new Set(), // ids of tool servers an approved skill may call unasked, for this turn only
   chatSkills: new Set(), // agent skills allowed for this chat, while the tab stays on this website
   chatServers: new Set(), // ids of tool servers allowed for this chat, while the tab stays on this website
   lastTrace: '', // id of the latest run's trace, which feedback is tied to
   pageHas: {}, // what the page holds right now (a video, …), for tools offered only then
-  loadedSkills: new Set(), // skills the user allowed and the model loaded in this turn
+  loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
   pickedSkills: new Set(), // skills the user picked from the area's Skills menu: allowed once, for this turn
   tables: new Map(), // tables extracted in this chat: id -> { table, redraw }
   tableSeq: 0,
@@ -66,8 +69,10 @@ export async function loadStore() {
   state.servers = s.servers ?? [];
   state.destinations = s.destinations ?? [];
   state.routines = s.routines ?? [];
-  state.agentSkills = s.agentSkills ?? [];
-  state.agentSkillsOff = s.agentSkillsOff ?? [];
+  state.agentSkills = (s.agentSkills ?? []).map((skill) => ({
+    ...skill, servers: skill.servers ?? [], optional: skill.optional ?? [],
+  }));
+  state.agentSkillsOff = [...new Set((s.agentSkillsOff ?? []).map((name) => ['local-creators', 'find-local-creators'].includes(name) ? CREATORS : name))];
   state.settings = { ...DEFAULTS, ...(s.settings ?? {}) };
 }
 

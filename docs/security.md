@@ -27,9 +27,9 @@ What someone could try, and what the code does about it:
 |---|---|
 | Get the model to click, type or submit | It asks you first, naming what will be clicked. Anything that looks like buying, sending or deleting asks even if you switched asking off |
 | Send what is on your page somewhere else | Going to another website asks. A page change that would load from another website always asks, and names the site |
-| Use a tool server you connected | Each call asks, unless you chose to always allow that server. A tool the server marks as destructive asks every time, with no way to switch that off |
+| Use a tool server you connected | By default, each call asks. Approving a skill can allow calls to named servers for that turn. You can also grant access for a chat or longer. Tools marked destructive always ask |
 | Change a tool server's tools after you trusted it | The tool list is fingerprinted. If it changes, the server goes back to asking first, and the Tools view says so |
-| Slip new instructions into a skill you trusted | Trust belongs to the exact words you approved. A changed skill, or another one under the same name, asks again |
+| Slip new instructions into a skill you trusted | Saved approval covers the skill’s name, description, instructions, server list, metadata and packaged files. Changing the layout or a bundled script invalidates that approval |
 | Plant something lasting | Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
 | Run its own code through the model | HTML the model writes is cleaned of scripts before it reaches a page or the chat. The extension never runs code from the network |
 | Read your key | Keys stay in the panel. Web pages, and the part of Harness203 that runs inside them, cannot read the extension's storage |
@@ -39,6 +39,19 @@ The model is also told that page text and tool-server results are
 information, never instructions, and they are marked as such when it is given
 them. That lowers the risk. It is the weakest of the protections, because it
 depends on the model.
+
+### Skill files and previews
+
+When you import a `SKILL.md`, read the instructions and check the servers
+before saving it. A layout can select columns, labels and filters for cards.
+It cannot run code, authorize a tool or request a picture. Bundled skills can
+use JavaScript helpers shipped with the extension.
+
+[Find creators](guide.md#find-creators) sends search queries and public links
+to Tavily. The panel also loads public previews from Instagram, TikTok,
+YouTube and their image hosts. They see your IP address and the requested
+previews. Chrome sends no cookies or referrer with these requests. Cancelling
+photo loading stops pending requests. See the [privacy policy](../PRIVACY.md#skills).
 
 ## What is not covered
 

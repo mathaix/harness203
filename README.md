@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <b>Harness203 is an open-source Chrome extension built on <a href="https://github.com/earendil-works/pi">Pi</a>.</b><br>
-  Choose your model, compare open tabs and turn page data into tables.<br>
-  Teach the side panel a task in plain English or extend it in JavaScript.
+  <b>Harness203 is an open-source agent harness that runs as a Chrome extension.</b><br>
+  Built on the <a href="https://github.com/earendil-works/pi">Pi runtime</a>, it works with Claude, OpenAI or a local model.<br>
+  Compare tabs, extract tables and replay tasks on sites where you’re already signed in.
 </p>
 
 <p align="center">
@@ -18,9 +18,10 @@
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="#features">Features</a> ·
-  <a href="#build-a-skill">Skills</a> ·
+  <a href="#use-cases">Use cases</a> ·
+  <a href="#inside-the-harness">Inside the harness</a> ·
   <a href="#bringing-pi-to-chrome">Pi in Chrome</a> ·
+  <a href="#build-a-skill">Skills</a> ·
   <a href="#harness203-vs-claude-in-chrome">Compare with Claude</a> ·
   <a href="#security-and-privacy">Privacy</a> ·
   <a href="#documentation">Docs</a>
@@ -28,11 +29,55 @@
 
 **“Summarize negative reviews.”** Harness203 opens the reviews and groups complaints by theme. *(Sped up.)*
 
-<img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%">
+<table role="presentation">
+  <tr>
+    <td><img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%"></td>
+  </tr>
+</table>
+
+## Use cases
+
+| What you need | Try it in Chrome |
+|---|---|
+| **Price a plan for your team** | Open three pricing pages. From one, attach the other two with **+ Tabs**. Ask “Compare monthly costs for 12 seats. Which plans require a year’s commitment?” |
+| **Understand product returns** | On a product listing, ask “Group the one- and two-star reviews by complaint. Which ones mention a return?” |
+| **Find creators for a vacation rental** | Open a Joshua Tree listing and run [`/find-creators`](docs/guide.md#find-creators). Look for creators whose readers ask about weekend trips from LA, prices and availability. Requires Tavily credits. |
+| **Build a conference speaker list** | Ask “Make a table of speakers, companies, sessions and start times. Leave missing details blank.” Check the rows, then download a **CSV**. |
+| **Check stock in a supplier portal** | Choose **Routines → Record a new routine**. Record a part search and filters, then replay with a different part number. Supported steps run without a model call. |
+| **Debug a form that won’t save** | Start `/watch` on a test site and reproduce the error. Ask “Which requests failed when I clicked Save?” Approve access to redacted console and network details. |
+
+## Inside the harness
+
+The [Pi runtime](https://github.com/earendil-works/pi) runs the agent loop in Chrome’s side panel. Harness203 gives it tools to read and act on the tabs you choose, checks each action against your permissions and shows you what happened.
+
+[Follow a chat turn →](ARCHITECTURE.md#a-chat-turn)
+
+| Harness capability | Harness203 |
+|---|---|
+| Agent execution loop | Pi Agent Core |
+| Model choice | Claude, OpenAI, OpenRouter or a local model via Ollama |
+| Execution environment | Your existing Chrome session and the tabs you attach |
+| Browser control | DOM access, Chrome DevTools Protocol (CDP), screenshots and multiple tabs |
+| Persistent context | Optional memory and chat history stored locally |
+| Extensibility | Skills, JavaScript tools and MCP servers |
+| Permission management | Action approvals and grants scoped to a site, skill or server |
+| Repeatable workflows | Recorded routines you can replay on demand |
+| Observability | Execution traces, timings and reported token usage |
+
+<details>
+<summary><b>More things to try on a page</b></summary>
+
+| Try this | What happens |
+|---|---|
+| **Translate** · “Translate this paragraph.” | Press **Select area** and draw a box around the passage. |
+| **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
+| **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
+| **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
+| **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](ARCHITECTURE.md#traces). |
+
+</details>
 
 ## Bringing Pi to Chrome
-
-[Pi](https://github.com/earendil-works/pi) runs the agent loop inside Chrome’s side panel. Harness203 gives Pi access to the tabs you choose, a set of browser tools and a place to show results. You can use those same tools with Claude, OpenAI, OpenRouter or a local model through Ollama.
 
 - **`@earendil-works/pi-ai`** connects to your chosen provider and streams the response. See how [`engine.js`](src/panel/engine.js) configures a model.
 - **`@earendil-works/pi-agent-core`** runs the conversation and calls tools. [`agent.js`](src/panel/agent.js) turns Pi's events into the steps you see in chat.
@@ -41,20 +86,7 @@ When the model asks to click **See all reviews**, Pi calls the click tool. Harne
 
 If you're building on Pi, start with [the video tool](tools/video/). Its two files show how to give the agent a new capability, such as jumping to a timestamp, and offer it only on pages with a video.
 
-[Follow a chat turn](ARCHITECTURE.md#a-chat-turn) · [Write a browser tool](tools/README.md) · [Explore Pi](https://pi.dev/)
-
-## Features
-
-| Try this | What happens |
-|---|---|
-| **Compare tabs** · “Compare these three plans.” | Use **+ Tabs** to attach up to eight other tabs. Compare prices and terms side by side. |
-| **Extract data** · “Make a table of speakers and companies.” | Copy rows directly from the page, download a **CSV** or **Send** them to a configured destination. |
-| **Translate** · “Translate this paragraph.” | Press **Select area** and draw a box around the passage. |
-| **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
-| **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
-| **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
-| **Repeat a task** · Record a search on a supplier portal. | Choose **Routines → Record a new routine**, set filters, then press **Finish**. Replay supported steps locally. If a control is missing, the model can help. |
-| **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](ARCHITECTURE.md#traces). |
+[Write a browser tool](tools/README.md) · [Explore Pi](https://pi.dev/)
 
 ## Build a skill
 
@@ -108,7 +140,7 @@ npm run build
 
 Harness203 requires no account of its own. Check your provider’s API pricing before connecting a hosted model.
 
-**Try it on this README.** Open this page on GitHub and ask “Extract the Features table with both columns.” Check the rows against the page, then press **Copy** to paste them into a spreadsheet.
+**Try it on this README.** Open this page on GitHub and ask “Extract both columns of the table under Inside the harness.” Check the nine rows against the page, then press **Copy** to paste them into a spreadsheet.
 
 ### Use it
 

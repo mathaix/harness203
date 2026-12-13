@@ -34,8 +34,8 @@ export function tableFor(id) {
   throw new Error(state.tables.size ? `There is no table “${clip(String(id ?? ''), 20)}” in this chat. Its tables are ${[...state.tables.keys()].join(', ')}.` : 'This chat has no tables any more. Call extract again to collect the rows.');
 }
 
-// Match the whole row after aligning columns. A missing field and a blank
-// field look the same in the card and in every export.
+// Each earlier row can account for one overlap. Two identical order lines
+// arriving together must never cancel each other out.
 export function appendRows(id, incoming) {
   const entry = tableFor(id);
   const { table } = entry;
@@ -48,18 +48,24 @@ export function appendRows(id, incoming) {
     for (const row of table.rows) while (row.length < columns.length) row.push('');
   }
 
-  const seen = new Set(table.rows.map((row) => JSON.stringify(row)));
+  const remaining = new Map();
+  for (const row of table.rows) {
+    const original = entry.originals?.get(row);
+    const key = JSON.stringify(original ? columns.map((_, i) => original[i] ?? '') : row);
+    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+  }
   const start = table.rows.length;
   let duplicates = 0;
   let overflow = 0;
   for (const cells of incoming.rows) {
     const row = indexes.map((i) => cells[i] ?? '');
     const key = JSON.stringify(row);
-    if (seen.has(key)) {
+    const matches = remaining.get(key);
+    if (matches) {
+      remaining.set(key, matches - 1);
       duplicates++;
       continue;
     }
-    seen.add(key);
     if (table.rows.length >= 10000) overflow++;
     else table.rows.push(row);
   }
@@ -106,6 +112,9 @@ export function addColumns({ table: id, columns }) {
         skipped++;
         continue;
       }
+      // Preserve the source values for later page comparisons, only for edited rows.
+      entry.originals ??= new WeakMap();
+      if (!entry.originals.has(row)) entry.originals.set(row, row.slice());
       row[at] = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
     }
     names.push(name);

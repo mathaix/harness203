@@ -33,8 +33,14 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
   const make = (name, label, description, properties, required, gated) => {
     const props = multiTab && isAttachedTabTool(name) ? { ...properties, tab: TAB } : properties;
     return tool(name, label, description, props, required, async (params, signal) => {
-      const append = name === 'extract' && params.append_to !== undefined;
-      if (append) tableFor(params.append_to);
+      let appendTo;
+      if (name === 'extract') {
+        const id = params.append_to;
+        if (id != null && typeof id !== 'string') throw new Error('append_to must be a table name such as t1.');
+        appendTo = id?.trim() || undefined;
+        if (appendTo) tableFor(appendTo);
+        if (id !== appendTo) params = { ...params, append_to: appendTo };
+      }
       const target = await bindTarget(name, params, signal);
       let res = gated
         ? await executeAction({ tool: name, args: params, target, signal, approve, callPage, settle })
@@ -46,9 +52,9 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         res = await callPage(name, params, { target, signal, allow: res.outside });
         if (res.outside?.length) throw new Error('That change would load from more websites than were allowed, so it was not made.');
       }
-      if (append && res.table) {
+      if (appendTo && res.table) {
         // Keep the source banner and any collection limits. The original card owns the rows.
-        const update = appendRows(params.append_to.trim(), res.table);
+        const update = appendRows(appendTo, res.table);
         res = {
           result: [res.result.trim(), update.result].filter(Boolean).join('\n'),
           summary: target.entry || target.frameId ? `${res.summary}. ${update.summary}` : update.summary,
@@ -188,7 +194,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
     make(
       'extract',
       'Extract rows',
-      'Collect a list or table for the user to view, copy or export. Use append_to for subsequent pages or tabs of the same table. The panel shows the rows directly, so never repeat them in your reply.',
+      'Collect a table for the user to view, copy or export. For a question or summary about a short list, use read_text or search_page instead. The panel shows the rows, so never repeat them in your reply.',
       {
         rows: { type: 'string', description: 'A CSS selector that matches each row or item, for example "li.guest" or "table tbody tr".' },
         fields: {
@@ -199,7 +205,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         },
         scroll: { type: 'boolean', description: 'Set true when the list loads more as it scrolls. The list is scrolled from top to bottom and every row is collected once.' },
         max_rows: { type: 'number', description: 'Optional. Most rows to collect. Default 2000.' },
-        append_to: { type: 'string', description: 'Existing table name such as t1. Match column names and skip identical rows.' },
+        append_to: { type: 'string', description: 'Existing table name such as t1 for subsequent pages or tabs. Each earlier row can match one incoming row by its original values.' },
         frame: FRAME,
       },
       ['rows'],

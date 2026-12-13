@@ -129,8 +129,12 @@ name, price and rating. Leave missing prices blank.”
 first three pages in one table.” If the pages are already open, attach the
 other tabs with **+ Tabs** and ask for one table across the tabs. Later in
 the same chat, try “Add this page to the same table.” The original card
-updates in place. A row is skipped only when every column matches, so two
-prices for the same product stay visible. [See two pages combined in one table](images/append-rows.png).
+updates in place. [See two pages combined in one table](images/append-rows.png).
+
+Each earlier row can match one incoming row with the same original values.
+For example, if the table has one coffee and the next page lists two
+identical coffees, the table ends up with two. For separate orders that
+look alike, include the order line ID so all three stay distinct.
 
 Use the buttons on the table to take the results with you.
 

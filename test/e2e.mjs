@@ -390,7 +390,6 @@ try {
     for (let n = 4; n <= 52; n++) window.addItem(n === 52 ? '=1+2' : 'Entry ' + n);
   });
   await say('grab page two into ' + combinedId);
-  await site.evaluate(() => document.querySelector('#feed ul').replaceWith(window.firstPage));
   const appended = await panel.locator('.tool[data-tool="extract"] pre.out').last().textContent();
   check('a second page updates one card and reports only new samples',
     await panel.locator('.data').count() === beforeAppend && await combined.locator('.count').innerText() === '52 rows' &&
@@ -401,6 +400,21 @@ try {
   const combinedCsv = readFileSync(await combinedFile.path(), 'utf8').trim();
   check('combined CSV names and exports every row safely', combinedFile.suggestedFilename().includes('-52-rows-') &&
     combinedCsv.split('\r\n').length === 53 && combinedCsv.startsWith('text\r\nFirst item about apples') && combinedCsv.endsWith("'=1+2"));
+
+  // One overlapping scored row and two separate, identical order lines.
+  // A count alone would pass if the overlap replaced one of the orders.
+  await site.evaluate(() => {
+    const feed = document.querySelector('#feed ul');
+    feed.replaceChildren(feed.firstElementChild);
+    window.addItem('Coffee');
+    window.addItem('Coffee');
+  });
+  await say('grab page two into t1');
+  await site.evaluate(() => document.querySelector('#feed ul').replaceWith(window.firstPage));
+  const [ordersFile] = await Promise.all([panel.waitForEvent('download'), fed.locator('.csv').click()]);
+  const orders = readFileSync(await ordersFile.path(), 'utf8').trim().split('\r\n');
+  check('CSV keeps repeated order lines and matches previous rows despite added scores',
+    orders.length === 6 && tallyLines.every((line, i) => orders[i] === line) && orders.slice(4).join('|') === 'Coffee,|Coffee,', orders.join(' | '));
 
   const collecting = say('collect the guests');
   await sleep(300);

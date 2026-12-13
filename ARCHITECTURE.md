@@ -200,7 +200,7 @@ The model specifies row and column selectors. The page script copies the matchin
 With scrolling enabled, the script collects distinct rows and restores the scroll position. It stops at the requested limit (2,000 rows by default, 10,000 maximum) or after 45 seconds.
 
 - `read_table` returns 50 rows by default, up to 200 per call.
-- `extract` with `append_to` updates a table in the current chat. The panel matches columns by name, skips identical rows and redraws the original card. The model gets the counts and up to three newly added rows.
+- `extract` with `append_to` aligns columns by name and updates the original card. Each earlier row can match one incoming row by its original values, even after `add_columns` edits it. The model gets the counts and up to three new rows.
 - `add_columns` updates the panel’s copy. Each new cell is capped at 500 characters.
 - `make_table` builds a table from model results, up to 200 rows and 30 columns.
 

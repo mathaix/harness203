@@ -298,10 +298,15 @@ spreadsheet shows them as text.
 
 Each table gets a name for the chat (`t1`, `t2`, …). To collect more rows
 from another page or attached tab, pass `append_to: "t1"` to `extract`.
-The panel checks the name before reading the page. It aligns columns by exact
-name, adds new columns at the end and fills missing cells with empty strings.
-It skips incoming rows that match an existing row or an earlier row in the
-batch across all columns. Existing row indexes stay stable.
+An omitted, null or blank name starts a new table. The panel checks other
+names before reading the page. It aligns columns by exact name, adds new
+columns at the end and fills missing cells with empty strings.
+
+The panel counts matching rows already in the table before each append.
+Each earlier row can match one incoming row. Rows in the same batch never
+cancel one another. Before `add_columns` edits a row, the panel keeps its
+original values for matching, so scores and corrections survive a repeat
+extraction. Existing row indexes stay stable.
 
 An append that would exceed 30 columns leaves the table unchanged. The panel
 keeps up to 10,000 rows and reports how many it left out. Only counts and

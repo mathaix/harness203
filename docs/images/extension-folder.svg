@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 356 182" role="img" aria-label="Select the extension folder inside the project. Its contents include manifest.json and panel.html.">
+  <rect width="356" height="182" rx="8" fill="#faf7f2"/>
+  <g fill="#f8b840" stroke="#5c311d" stroke-width="1.6" stroke-linejoin="round">
+    <path d="M18 21h10l4 4h15v17H18z"/>
+    <path d="M18 29h30l-2 13H18z" fill="#ffdb80"/>
+    <path d="M32 49v27h17m18 17v60h19m-19-34h19" fill="none" stroke="#baa89c"/>
+    <rect x="49" y="55" width="287" height="41" rx="6" fill="#ffe8b4" stroke="#b65413"/>
+    <path d="M60 64h10l4 4h15v17H60z"/>
+    <path d="M60 72h30l-2 13H60z" fill="#ffdb80"/>
+    <path d="M95 108h11l6 6v15H95zM95 142h11l6 6v15H95z" fill="#fff"/>
+  </g>
+  <g font-family="ui-monospace,monospace" fill="#39160e" font-size="16">
+    <text x="59" y="37">harness203/</text>
+    <text x="100" y="81" font-weight="bold">extension/</text>
+    <text x="121" y="124">manifest.json</text>
+    <text x="121" y="158">panel.html</text>
+    <text x="212" y="80" font-family="sans-serif" font-size="14" font-weight="bold" fill="#8d3606">Select this folder</text>
+  </g>
+</svg>

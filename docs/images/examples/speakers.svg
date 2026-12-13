@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 136" role="img" aria-label="Conference schedule converted to a spreadsheet" font-family="Arial, sans-serif">
+  <rect x="0" y="0" width="384" height="136" rx="8" fill="#efeeeb" stroke="none"/>
+  <rect x="17" y="22" width="91" height="92" rx="8" fill="#faf9f7" stroke="#625952"/>
+  <path d="M17 48H108M37 15V32M87 15V32" fill="none" stroke="#625952" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="31" y="60" width="17" height="17" rx="4" fill="#e1dcd4" stroke="none"/>
+  <rect x="53" y="60" width="17" height="17" rx="4" fill="#b58b78" stroke="none"/>
+  <rect x="75" y="60" width="17" height="17" rx="4" fill="#e1dcd4" stroke="none"/>
+  <rect x="31" y="82" width="17" height="17" rx="4" fill="#e1dcd4" stroke="none"/>
+  <rect x="53" y="82" width="17" height="17" rx="4" fill="#e1dcd4" stroke="none"/>
+  <rect x="75" y="82" width="17" height="17" rx="4" fill="#e1dcd4" stroke="none"/>
+  <path d="M120 68H146M138 60L146 68L138 76" fill="none" stroke="#966956" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="158" y="16" width="210" height="105" rx="6" fill="#faf9f7" stroke="#d3cec7"/>
+  <rect x="158" y="16" width="210" height="32" rx="5" fill="#d0dcd2" stroke="none"/>
+  <text x="171" y="38" font-size="15" fill="#344c41" font-weight="600">Time</text>
+  <text x="253" y="38" font-size="15" fill="#344c41" font-weight="600">Speaker</text>
+  <path d="M158 83H368M240 48V121" fill="none" stroke="#d3cec7" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="171" y="72" font-size="15" fill="#605a55" font-weight="600">09:00</text>
+  <text x="253" y="72" font-size="16" fill="#453d38" font-weight="600">A. Patel</text>
+  <text x="171" y="107" font-size="15" fill="#605a55" font-weight="600">10:30</text>
+  <text x="253" y="107" font-size="16" fill="#453d38" font-weight="600">J. Rivera</text>
+</svg>

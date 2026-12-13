@@ -10,7 +10,7 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 
 - **Google Chrome 116** or newer.
 - **A model to connect.** Either an account with a company that runs models
-  (Anthropic, OpenAI or OpenRouter), which charges for what you use, or
+  (Anthropic, OpenAI, Google Gemini or OpenRouter), or
   a server on your own computer such as Ollama, LM Studio or llama.cpp.
 - **About ten minutes for a one-time setup.** Because it is not in the Chrome
   Web Store, setup has a few more steps than a normal extension. If you have
@@ -52,66 +52,91 @@ close the terminal.
 
 ## 4. Add it to Chrome
 
-1. In Chrome's address bar, type `chrome://extensions` and press Enter.
-2. Switch on **Developer mode**, at the top right.
-3. Press **Load unpacked** and choose the `extension` folder inside
-   `harness203-main`.
-4. Click the puzzle-piece icon in Chrome's toolbar and press the pin beside
-   Harness203, so its icon stays visible.
+Type `chrome://extensions` in Chrome’s address bar and press Enter. Turn on **Developer mode** at the top right. Select **Load unpacked** at the top left.
+
+<img src="images/chrome-extensions.png" width="100%" alt="Chrome Extensions toolbar with the Developer mode switch enabled and Load unpacked available.">
+
+<table>
+  <tr>
+    <td valign="top">
+      <p><b>Select the folder.</b> Inside <code>harness203-main</code> (or <code>harness203</code> if you used Git), choose <code>extension/</code>. This is the folder containing <code>manifest.json</code>. Keep it in place after installation.</p>
+      <img src="images/extension-folder.svg" width="100%" alt="Project folder with the extension subfolder highlighted and manifest.json inside it.">
+      <p><b>Open Harness203.</b> Visit a website you trust. Click the puzzle-piece icon in Chrome’s toolbar and choose Harness203. Use the pin beside its name for easier access next time.</p>
+      <p>Read the terms and, if you agree, select <b>I agree &amp; continue</b>.</p>
+    </td>
+    <td width="285" valign="top"><a href="images/welcome.png"><img src="images/welcome.png" width="100%" alt="Welcome screen with links to Terms of Service and Privacy Policy and an I agree and continue button."></a></td>
+  </tr>
+</table>
 
 ## 5. Connect a model
 
-Click the Harness203 icon. A panel opens at the side of the window. The first
-time, read the welcome screen and select **I agree & continue**. On
-**Connect a model**, choose where to send your questions and the page content
-needed to answer them. Select a row to see its setup instructions.
-[Preview the provider picker](images/provider-setup.png).
+Choose where your questions and relevant page content will go.
 
-To explore Skills and Tools first, select **Skip for now**. When you’re ready,
-choose **Connect a model** in Chat.
+<table>
+  <tr>
+    <td width="305" valign="top"><img src="images/provider-setup.png" width="100%" alt="Connect a model with OpenRouter sign-in selected, plus four other providers and a custom endpoint"></td>
+    <td width="305" valign="top"><img src="images/gemini-setup.png" width="100%" alt="Google Gemini selected with a Google AI Studio key link and an empty API key field"></td>
+  </tr>
+</table>
 
-**To sign in with OpenRouter**, select **Connect with OpenRouter**. If Chrome
-opens **Sign Up** and you already have an account, click **Sign in** at the
-bottom. Approve access, then select **Start chatting** in Harness203. The extension
-saves the key in Chrome and starts with **Auto**, which picks a model for each
-request. Connecting sends no test prompt. Model requests use your OpenRouter credits.
+**Want to look around first?** Choose **Skip for now**. You can explore
+Skills and Tools without sending a model request. Return to **Chat → Connect
+a model** when you’re ready. To add another provider later, open **Settings →
+Add a provider** or select a provider name in [Docs → Getting started](guide.md#your-first-chat).
 
-If you already use another provider, go to **Settings → Add a provider → OpenRouter**.
-If you previously pasted an OpenRouter key, choose **Edit** beside OpenRouter
-to replace it by signing in. **Remove** deletes the key from this extension.
-Use **Manage keys** to revoke it on OpenRouter, including any keys you replaced.
+| Provider | Next step |
+|---|---|
+| <img src="../static/icons/providers/openrouter.svg" width="18" alt="OpenRouter logo"> [OpenRouter](#openrouter) | Sign in or paste an [OpenRouter key](https://openrouter.ai/keys) |
+| <img src="../static/icons/providers/claude.svg" width="18" alt="Anthropic logo"> Anthropic (Claude) | Get an [Anthropic key](https://platform.claude.com/keys/api-keys) |
+| <img src="../static/icons/providers/openai.svg" width="18" alt="OpenAI logo"> OpenAI | Get an [OpenAI key](https://platform.openai.com/api-keys) |
+| <img src="../static/icons/providers/gemini.svg" width="18" alt="Google Gemini logo"> [Google Gemini](#google-gemini) | Get a [Gemini key](https://aistudio.google.com/apikey) |
+| <img src="../static/icons/providers/ollama.svg" width="18" alt="Ollama logo"> [Local model](#ollama-and-compatible-servers) | Start the server and load a model that supports tools |
+| 🔌 Custom endpoint | Enter its API address and optional key |
 
-**For manual setup**, choose a provider below. For OpenRouter, select
-**Use an API key instead**.
+### OpenRouter
 
-| Provider | Cost | What you need |
-|---|---|---|
-| **Anthropic (Claude)** | Pay for what you use | A key from Anthropic |
-| **OpenAI** | Pay for what you use | A key from OpenAI |
-| **OpenRouter** | Pay for what you use | A key from OpenRouter, which offers models from many companies |
-| **Local model** | No provider fees for local inference | Ollama, LM Studio or llama.cpp running on your computer |
-| **Custom endpoint** | Varies | A server address and a key if required |
+Select **Connect with OpenRouter**. If Chrome opens **Sign Up** and you
+already have an account, choose **Sign in** at the bottom. Approve access,
+then select **Start chatting**. **Auto** chooses a model for each request.
+Chat uses OpenRouter credits.
 
-A **key** is a long code that works like a password. It lets Harness203 use
-your account with that provider. You create one on the provider's website, in
-the part for developers, and paste it into Harness203.
+For manual setup, choose **Use an API key instead**. You can save Auto
+during a catalog outage. If the key is rejected, check it before trying again.
 
-Two things to know about keys:
+To replace a key through sign-in, select **Edit** beside OpenRouter.
+**Remove** deletes the local connection. Use **Manage keys** to revoke
+old keys on OpenRouter.
 
-- A key is separate from a ChatGPT or Claude subscription. Having a
-  subscription does not give you a key, and use through a key is billed on its
-  own.
-- Anyone who has your key can spend from your account, so do not share it.
+### Google Gemini
 
-Choose a model from **Starting model**. Paste your key to load the list, then
-scroll or filter it. **Test connection** sends a short prompt asking for the
-word “ready” without any page content. It’s optional and may use credits.
-Select **Save model** (**Save** in Settings), then **Start chatting**. To switch models,
-click the model name under the message box.
+1. Choose **Google Gemini**. Follow **Get a Google AI Studio key** and
+   select the Google project you want to use.
+2. Paste the key into **API key**. Harness203 requests the available models.
+   Choose a model under **Starting model**. Use the filter for long lists.
+3. Select **Save model**, then **Start chatting**. Try asking “What does
+   this page say about pricing?”
 
-Start with one of the provider's more capable models. Smaller ones often
-struggle to change pages, and you will not be able to tell whether the model
-or Harness203 is at fault.
+Google Docs and Sheets sign-in connects those apps separately. For Gemini,
+check the quota and billing of the project that owns your key. Eligible
+Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https://aistudio.google.com/docs/google-ai-plans).
+
+### Using an API key
+
+Paste a key only into the provider form. Chrome saves it locally. Keep it
+private because anyone with it may spend from your account. ChatGPT and
+Claude subscriptions have separate API billing.
+
+The model list loads when you paste the key. Pick a model and choose
+**Save model** (**Save** in Settings), then **Start chatting**. Connecting
+sends no chat prompt. **Test connection** asks for the single word “ready”
+without page content and may use credits.
+
+| If you see | Try this |
+|---|---|
+| Key rejected | Check the provider and project. Paste a current key and refresh. |
+| No chat models | Check model access for your key or load a model on the local server. |
+| Usage limit | Check your project quota or wait for the limit to reset. |
+| No eye icon in the model menu | Choose a model with the eye icon before asking it to inspect a screenshot. |
 
 ### Ollama and compatible servers
 
@@ -120,16 +145,20 @@ or Harness203 is at fault.
 3. If the list hasn’t loaded, choose **Find models**. Pick a model, then
    **Save model** and **Start chatting**.
 
-| Server | Default address |
-|---|---|
-| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `http://localhost:11434/v1` |
-| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://localhost:1234/v1` |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) | `http://127.0.0.1:8080/v1` |
+**Default server addresses**
+
+- [Ollama](https://docs.ollama.com/api/openai-compatibility) uses `http://localhost:11434/v1`.
+- [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) uses `http://localhost:1234/v1`.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) uses `http://127.0.0.1:8080/v1`.
+
+**Connection help**
 
 - If Ollama returns **403**, quit the app and use the restart command shown
   in the panel on macOS or Linux. It allows this extension’s origin. On Windows,
   set `OLLAMA_ORIGINS` to the same origin and restart Ollama.
-- For a server that requires a key, use **Custom endpoint**. Enter the base
+- If a saved server starts requiring a key, open **Settings**, select **Edit**
+  beside the server, paste the key and select **Save**.
+- To add a new server that requires a key, use **Custom endpoint**. Enter the base
   address, including `/v1` if required. Leave off `/models` and `/chat/completions`.
 - **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
@@ -140,9 +169,9 @@ or Harness203 is at fault.
 
 ### Optional tool servers
 
-You can build a skill and run it on the current
-page with just a model. [Find creators](guide.md#find-creators) also needs
-Tavily. Its key goes in **Tools → Web search with Tavily → Set up → Access token**.
+Some skills use third-party services. For [Find creators](guide.md#find-creators),
+open **Tools → Tavily → Set up** and [sign in or use an API key](guide.md#connect-tavily).
+Tavily searches and page extracts can use credits.
 
 ## Updating
 

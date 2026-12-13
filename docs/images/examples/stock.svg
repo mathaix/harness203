@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 136" role="img" aria-label="Replay a supplier search with a new part number" font-family="Arial, sans-serif">
+  <rect x="0" y="0" width="384" height="136" rx="8" fill="#efeeeb" stroke="none"/>
+  <path d="M23 44L66 22L109 44L66 67Z" fill="#e5d9c8" stroke="#625952" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M23 44L66 67V115L23 91Z" fill="#d1bda4" stroke="#625952" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M109 44L66 67V115L109 91Z" fill="#b2917e" stroke="#625952" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47 32L88 55V75L97 70V50L56 27Z" fill="#faf9f7" stroke="#625952" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M33 76l18 9m-18-2 10 5" fill="none" stroke="#625952" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="137" y="21" width="147" height="37" rx="5" fill="#faf9f7" stroke="#d3cec7"/>
+  <text x="149" y="46" font-size="17" fill="#453d38" font-weight="600">Part 203-A</text>
+  <rect x="137" y="76" width="147" height="37" rx="5" fill="#faf9f7" stroke="#d3cec7"/>
+  <text x="149" y="101" font-size="17" fill="#453d38" font-weight="600">Part 203-B</text>
+  <circle cx="263" cy="95" r="11" fill="#628170"/>
+  <path d="M258 95l4 4 6-8" fill="none" stroke="#faf9f7" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M299 40h20q24 0 24 24v7q0 24-24 24h-20m11-11-11 11 11 11" fill="none" stroke="#966956" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

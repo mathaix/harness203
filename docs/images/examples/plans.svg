@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 136" role="img" aria-label="Monthly price comparison for 12 seats" font-family="Arial, sans-serif">
+  <rect x="0" y="0" width="384" height="136" rx="8" fill="#efeeeb" stroke="none"/>
+  <rect x="15" y="22" width="104" height="91" rx="7" fill="#faf9f7" stroke="#625952"/>
+  <path d="M16 45H118M35 87V74M51 87V62M67 87V69M83 87V54M32 94H101" fill="none" stroke="#625952" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="27" cy="34" r="3" fill="#b58b78"/>
+  <circle cx="37" cy="34" r="3" fill="#e4d3b4"/>
+  <circle cx="47" cy="34" r="3" fill="#708a7c"/>
+  <circle cx="101" cy="93" r="21" fill="#e4d3b4"/>
+  <text x="95" y="100" font-size="22" fill="#453d38" font-weight="600">$</text>
+  <text x="145" y="30" font-size="16" fill="#453d38" font-weight="600">12 seats · monthly cost</text>
+  <text x="145" y="57" font-size="14" fill="#605a55" font-weight="600">A</text>
+  <rect x="167" y="45" width="81" height="11" rx="3" fill="#708a7c" stroke="none"/>
+  <text x="259" y="57" font-size="15" fill="#453d38" font-weight="600">$120</text>
+  <text x="145" y="84" font-size="14" fill="#605a55" font-weight="600">B</text>
+  <rect x="167" y="72" width="115" height="11" rx="3" fill="#b58b78" stroke="none"/>
+  <text x="293" y="84" font-size="15" fill="#453d38" font-weight="600">$168</text>
+  <text x="145" y="111" font-size="14" fill="#605a55" font-weight="600">C</text>
+  <rect x="167" y="99" width="143" height="11" rx="3" fill="#a4b19a" stroke="none"/>
+  <text x="321" y="111" font-size="15" fill="#453d38" font-weight="600">$216</text>
+</svg>

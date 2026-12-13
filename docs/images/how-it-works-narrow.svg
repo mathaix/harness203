@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 354 816" width="354" height="816" role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="title">How Harness203 works</title>
+  <desc id="desc">Pi Agent Core runs the agent loop locally in the Chrome extension. The side panel connects to your chosen model and optional MCP servers, checks permissions and displays results. Page tools can read and act on the tab without access to your keys.</desc>
+  <style>@media (prefers-reduced-motion: reduce) { .flow { display: none } }</style>
+  <rect x="0" y="0" width="354" height="816" rx="10" fill="#f9f7f4" stroke="none" stroke-width="1"/>
+  <rect x="7" y="7" width="340" height="552" rx="13" fill="#fff" stroke="none" stroke-width="1"/>
+  <rect x="7" y="7" width="340" height="40" rx="13" fill="#eee9e3" stroke="none" stroke-width="1"/>
+  <rect x="7" y="29" width="340" height="18" rx="0" fill="#eee9e3" stroke="none" stroke-width="1"/>
+  <path d="M7 47h340" fill="none" stroke="#d7cfc5" stroke-width="1"/>
+  <rect x="19" y="22" width="10" height="10" rx="5" fill="#c9bfb1" stroke="none" stroke-width="1"/>
+  <rect x="35" y="22" width="10" height="10" rx="5" fill="#c9bfb1" stroke="none" stroke-width="1"/>
+  <rect x="51" y="22" width="10" height="10" rx="5" fill="#c9bfb1" stroke="none" stroke-width="1"/>
+  <rect x="71" y="15" width="260" height="24" rx="12" fill="#fff" stroke="#d6cbbb" stroke-width="1"/>
+  <text x="85" y="32" font-size="15" font-weight="400" fill="#625449" text-anchor="start">Your current tab</text>
+  <rect x="7" y="246" width="340" height="313" rx="12" fill="#fcf7f0" stroke="none" stroke-width="1"/>
+  <rect x="7" y="246" width="340" height="24" rx="0" fill="#fcf7f0" stroke="none" stroke-width="1"/>
+  <path d="M7 246H347" fill="none" stroke="#362e29" stroke-width="2"/>
+  <rect x="7" y="7" width="340" height="552" rx="13" fill="none" stroke="#362e29" stroke-width="1.6"/>
+  <text x="21" y="76" font-size="20" font-weight="700" fill="#30251f" text-anchor="start">The page you’re browsing</text>
+  <rect x="21" y="90" width="306" height="7" rx="4" fill="#eeeae4" stroke="none" stroke-width="1"/>
+  <rect x="21" y="104" width="221" height="7" rx="4" fill="#eeeae4" stroke="none" stroke-width="1"/>
+  <rect x="21" y="125" width="312" height="91" rx="9" fill="#f3f7fd" stroke="#668ab9" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="35" y="151" font-size="19" font-weight="700" fill="#194477" text-anchor="start">Browser tools</text>
+  <text x="35" y="175" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">find · click · read_text · extract</text>
+  <text x="35" y="196" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">No access to your API keys.</text>
+  <rect x="221" y="230" width="89" height="33" rx="0" fill="#fcf7f0" stroke="none" stroke-width="1"/>
+  <path d="M242 222V286" fill="none" stroke="#362e29" stroke-width="2"/>
+  <path d="M0 0L-11 -6V6Z" transform="translate(242 222) rotate(-90)" fill="#362e29"/>
+  <path d="M0 0L-11 -6V6Z" transform="translate(242 286) rotate(90)" fill="#362e29"/>
+  <text x="254" y="251" font-size="16" font-weight="700" fill="#30251f" text-anchor="start">tools</text>
+  <text x="21" y="275" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Harness203 side panel</text>
+  <rect x="21" y="291" width="312" height="86" rx="9" fill="#ffedb7" stroke="#cc7218" stroke-width="1.2"/>
+  <text x="35" y="317" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Pi Agent Core</text>
+  <text x="35" y="341" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">Runs the agent loop locally</text>
+  <text x="35" y="362" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">in your Chrome extension.</text>
+  <rect x="21" y="389" width="312" height="72" rx="9" fill="#fff" stroke="#cc7218" stroke-width="1.2"/>
+  <text x="35" y="415" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Approvals</text>
+  <text x="35" y="439" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">Checks access before acting.</text>
+  <rect x="21" y="473" width="312" height="72" rx="9" fill="#fff" stroke="#cc7218" stroke-width="1.2"/>
+  <text x="35" y="499" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Chat and results</text>
+  <text x="35" y="523" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">Answers, tables and tool calls.</text>
+  <path d="M36 565V604" fill="none" stroke="#362e29" stroke-width="2"/>
+  <path d="M0 0L-11 -6V6Z" transform="translate(36 565) rotate(-90)" fill="#362e29"/>
+  <path d="M0 0L-11 -6V6Z" transform="translate(36 604) rotate(90)" fill="#362e29"/>
+  <text x="53" y="590" font-size="16" font-weight="600" fill="#30251f" text-anchor="start">Prompts, tool calls and results</text>
+  <rect x="12" y="609" width="330" height="90" rx="9" fill="#fff" stroke="#362e29" stroke-width="1.2"/>
+  <text x="26" y="635" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Your model</text>
+  <text x="26" y="659" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">Claude, OpenAI, Gemini,</text>
+  <text x="26" y="680" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">OpenRouter or a local model.</text>
+  <rect x="12" y="710" width="330" height="69" rx="9" fill="#fff" stroke="#807369" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <text x="26" y="736" font-size="19" font-weight="700" fill="#30251f" text-anchor="start">Optional MCP server</text>
+  <text x="26" y="760" font-size="17" font-weight="400" fill="#30251f" text-anchor="start">Adds tools like Tavily search.</text>
+  <text x="177" y="802" font-size="16" font-weight="700" fill="#30251f" text-anchor="middle">No Harness203 backend or telemetry.</text>
+  <g class="flow">
+  <circle cx="36" cy="565" r="5" fill="#ef9300" stroke="white" stroke-width="1.5" opacity="0">
+    <animateMotion dur="6s" begin="0s" repeatCount="indefinite" path="M0 0l0 39" keyTimes="0;0.14;1" keyPoints="0;1;1" calcMode="linear"/>
+    <animate attributeName="opacity" dur="6s" begin="0s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.015;0.125;0.14;1"/>
+  </circle>
+  <circle cx="36" cy="604" r="5" fill="#ef9300" stroke="white" stroke-width="1.5" opacity="0">
+    <animateMotion dur="6s" begin="1.15s" repeatCount="indefinite" path="M0 0l0 -39" keyTimes="0;0.14;1" keyPoints="0;1;1" calcMode="linear"/>
+    <animate attributeName="opacity" dur="6s" begin="1.15s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.015;0.125;0.14;1"/>
+  </circle>
+  <circle cx="242" cy="286" r="5" fill="#ef9300" stroke="white" stroke-width="1.5" opacity="0">
+    <animateMotion dur="6s" begin="2.45s" repeatCount="indefinite" path="M0 0l0 -64" keyTimes="0;0.14;1" keyPoints="0;1;1" calcMode="linear"/>
+    <animate attributeName="opacity" dur="6s" begin="2.45s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.015;0.125;0.14;1"/>
+  </circle>
+  <circle cx="242" cy="222" r="5" fill="#ef9300" stroke="white" stroke-width="1.5" opacity="0">
+    <animateMotion dur="6s" begin="3.45s" repeatCount="indefinite" path="M0 0l0 64" keyTimes="0;0.14;1" keyPoints="0;1;1" calcMode="linear"/>
+    <animate attributeName="opacity" dur="6s" begin="3.45s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.015;0.125;0.14;1"/>
+  </circle>
+  <circle cx="36" cy="565" r="5" fill="#ef9300" stroke="white" stroke-width="1.5" opacity="0">
+    <animateMotion dur="6s" begin="4.7s" repeatCount="indefinite" path="M0 0l0 39" keyTimes="0;0.14;1" keyPoints="0;1;1" calcMode="linear"/>
+    <animate attributeName="opacity" dur="6s" begin="4.7s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.015;0.125;0.14;1"/>
+  </circle>
+  </g>
+</svg>

@@ -4,19 +4,33 @@
 
 Everything the panel does, feature by feature.
 
-**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
+**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
 ## The basics
 
-Open any web page and click the Harness203 icon. The header gives you quick
-tabs for **Chat**, **History**, **Skills**, and **Tools**, plus **Docs** and
-**Settings** icons on the right. **Docs** explains each feature inside the
-panel and has a button to try selecting an area on the page you are on.
+Open a page you trust and click the Harness203 icon in Chrome. On first use,
+[connect a model](setup.md#5-connect-a-model) or choose **Skip for now**.
+You can explore Skills and Tools, then return to **Chat → Connect a model**.
 
-On first use, [connect a model](setup.md#5-connect-a-model) or choose
-**Skip for now**. You can explore Skills and Tools, then return to **Chat**
-and select **Connect a model**. Once connected, try a suggested question on
-a page you trust.
+<img align="right" width="235" src="images/getting-started.png" alt="Getting started in the Docs tab with six provider shortcuts and Get key links">
+
+### Your first chat
+
+1. **Find your provider.** Open the book icon for **Docs**. Select a provider
+   name to open its setup form, or **Get key** to visit its key page.
+   To find a provider quickly, type its name in **Filter topics**.
+2. **Start with a question.** On an article, ask “What are the three main
+   points? Show me the paragraph that supports each one.”
+3. **Try a visual task.** Open a chart and type `/look` with a question.
+   The eye icon in the model menu marks models that can receive screenshots.
+4. **Try a reversible change.** Ask “Make this article easier to read with
+   larger text.” Use **Hold to see original** to compare, then select
+   **Undo changes**.
+
+To change providers, choose the model name below the message box.
+**Settings → Add a provider** opens the same setup form as Docs.
+
+<br clear="right">
 
 **Back** names where you’ll go. From an integration setup, **Back to Tools**
 cancels setup and returns to the same place in the list. You can also press
@@ -29,7 +43,7 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | Open commands, skills & routines | Click **`/`** (or type `/`) in the message box |
 | Ask about just one part | Press **Select area**, drag a box on the page, type your question, press Enter |
 | Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
-| Get a list as a table | Ask for it, such as "get the attendee list" |
+| [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Hold **Hold to see original** |
 | Put everything back | Press **Undo changes** |
@@ -71,14 +85,47 @@ conversation until you press **New chat**) or **Always allow**. To undo
 server's **ask first** back on under **Tools**. These choices never cover buying, sending,
 deleting or going to another website.
 
+### More things to try on a page
+
+<table>
+  <tr>
+    <td width="50%" align="left" valign="top">
+      <img src="images/examples/reviews.svg" width="100%" alt="Headphones beside a one-star review that mentions a tight fit and a return.">
+      <p><b>See why buyers return a product</b></p>
+      On a product page, ask “Group one- and two-star reviews by complaint. Which buyers explicitly said they returned the product?”
+    </td>
+    <td width="50%" align="left" valign="top">
+      <img src="images/examples/debug.svg" width="100%" alt="A Save button beside an example request that returned HTTP 422.">
+      <p><b>Debug a form that won’t save</b></p>
+      Start <code>/watch</code> on your test site and click Save. Ask “Which requests failed when I clicked Save?” Approve access to redacted console and network details to investigate.
+    </td>
+  </tr>
+</table>
+
+| Try this | What happens |
+|---|---|
+| **Translate** · “Translate this paragraph.” | Press **Select area** and draw a box around the passage. |
+| **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
+| **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
+| **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
+| **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
+
 ## Getting lists out of a page
 
-Ask in plain words: "get the attendee list", "all the search results with
-prices". Rows are copied from the page exactly as they appear, not retyped by
-the model, so names and numbers are not altered. Long lists that load as you
-scroll are scrolled through for you.
+On a store page, select **Extract these 6 products into a table** to get
+one row per product. The Chat suggestion changes with the page. It can name products, job listings or stories. Other lists
+use **items**.
 
-The table appears in the chat with three buttons:
+The count reflects the rows Harness203 detected when Chat opened. The
+extraction tool copies fields directly from the page and can collect more
+rows as the page scrolls. Check the result against the page before
+exporting, especially when the page has several lists.
+
+You can always name the list and columns yourself, even when there’s no
+table suggestion. Try “Make a table of the search results with product
+name, price and rating. Leave missing prices blank.”
+
+Use the buttons below the table to take the results with you.
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.
@@ -136,30 +183,7 @@ Skills you create in chat or import have one `SKILL.md`. Its preview matches
 the download, including any layout in the header. **View instructions**
 opens just the steps the model follows.
 
-**Skill builder** comes built in. Ask in the chat to "build a skill", or press
-**Build a skill in the chat** under **Skills** at the top of the panel. It asks
-what the task is and what a good result looks like, writes the skill, and
-shows you the proposed instructions, servers and any card layout. Press
-**Keep this skill** to save it or **Discard** to ask for changes.
-
-Try asking the builder to “Turn recipes into ingredient cards. Show the amount
-under each ingredient, filter by pantry or produce, and put substitutions
-under Details.” It can show cards and a table together. Filters change which
-cards you see. Copy, CSV and Send use all rows in the table.
-
-Choose **Download SKILL.md** on a skill you added to save the current version.
-The file includes instructions and layout metadata. Approvals and older
-versions stay on your device. Harness203 imports one Markdown file at a time.
-Only built-in packages can run bundled helpers.
-
-The file uses the [Agent Skills format](https://agentskills.io/specification).
-Harness203 stores card layout and tool server names in optional metadata.
-Other apps may ignore those fields. To change a layout, update the file
-and use **Add or update a skill from a file**. Review what changed before
-saving the new version. The importer also accepts older files with
-capitalized names such as `Name:`, a colon in a one-line description,
-or a list under `allowed-tools`. Download the skill to get a copy in the
-current format. Listing a tool never grants permission to run it.
+**[Build a skill](skills.md)** with the built-in Skill Builder. Follow the recipe example to create ingredient cards, test the skill on another page and share it as a `SKILL.md` file.
 
 **Start a skill or a routine by name:** click **`/`** (or type `/`) in the
 message box. A grouped menu appears with **Commands** (**Feedback**, **New
@@ -189,18 +213,36 @@ Open **Tools** and search by app or task. Select **Set up** to see what the app 
 
 | Task | App | How to connect |
 |---|---|---|
-| Search the web | [Tavily](https://docs.tavily.com/documentation/mcp) | Sign in or paste an API key |
+| Search the web | [Tavily](#connect-tavily) | Sign in or paste an API key |
 | Find sources and extract pages | [Exa](https://exa.ai/mcp), [Firecrawl](https://docs.firecrawl.dev/mcp-server) | Try limited access or use an API key |
-| Find companies and contacts | [Apollo](https://docs.apollo.io/docs/apollo-mcp) | Sign in or use an API key. Apollo requires model training to be off in your AI account |
+| Find sales leads | [Apollo](https://docs.apollo.io/docs/apollo-mcp) | Sign in or use an API key. Apollo requires model training to be off in your AI account |
 | Enrich leads | [Clay](https://university.clay.com/docs/connect-to-clay-mcp) | Sign in to a workspace |
-| Work with campaigns | [Instantly](https://help.instantly.ai/en/articles/12980002-instantly-mcp-model-context-protocol) | Sign in or use an API key on an eligible plan |
+| Run campaigns | [Instantly](https://help.instantly.ai/en/articles/12980002-instantly-mcp-model-context-protocol) | Sign in or use an API key on an eligible plan |
 | Search, read and append notes | [Notion](#connect-notion) | Use a Notion API token |
-| Use documents and spreadsheets | [Google Docs](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server), [Google Sheets](https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server) | Choose **Sign in with Google** for each service. [Source builds need a Google client ID](../DEVELOPMENT.md#google-sign-in). You can also use a temporary OAuth access token issued to an AI-agent client |
+| Edit docs and sheets | [Google Docs](https://developers.google.com/workspace/docs/api/guides/configure-mcp-server), [Google Sheets](https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server) | [Connect each app separately](#connect-google-docs-or-sheets). [Source builds need a Google client ID](../DEVELOPMENT.md#google-sign-in). |
 | Query a database | [Supabase](https://supabase.com/docs/guides/ai-tools/mcp) | Supply a project reference and a personal access token. The preset requests read-only access |
 
 The table lists the setup options in the extension. [Live account checks are still in progress](https://github.com/mathaix/harness203/issues/39). For example, an inactive Apollo workspace needs API access restored by Apollo support before you can reconnect. Expand **Technical details** when available to see the server’s message.
 
 Open **Connected** to inspect the tools an app offers. Keep **Ask first** on to review requests. Check the servers a skill will use before approving it. Searches and enrichment may cost credits, and campaign tools can send real messages. **Disconnect** clears the local sign-in. To revoke the authorization itself, use the app's security settings.
+
+## Connect Tavily
+
+Open **Tools → Tavily → Set up**. If Tavily already appears under connected apps, open that connection to check its tools.
+
+<table>
+  <tr>
+    <td width="300" valign="top"><a href="images/tavily-setup.png"><img src="images/tavily-setup.png" width="100%" alt="Tavily connection screen with a sign-in button, a link to get a key and a Connect with key button."></a></td>
+    <td valign="top">
+      <p><b>Sign in.</b> Select <b>Sign in with Tavily</b> and complete authorization in the window Chrome opens.</p>
+      <p><b>Or use a key.</b> Open the <a href="https://app.tavily.com/">Tavily dashboard</a>. Copy your API key into the <b>Tavily key</b> field and select <b>Connect with key</b>. Keep keys out of Chat.</p>
+    </td>
+  </tr>
+</table>
+
+Check that the connection offers `tavily_search` and `tavily_extract`. You can now [run Find creators](#find-creators).
+
+Tavily receives public search queries and links. Searches and page extracts can use credits. [Tavily’s MCP documentation](https://docs.tavily.com/documentation/mcp) describes the available tools.
 
 ## Connect Notion
 
@@ -235,14 +277,29 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ## Find creators
 
-Open a page for the product, service or place you want to promote.
+[Connect Tavily](#connect-tavily) once, then open a page for the product, service or place you want to promote.
 
-1. Go to **Tools → Tavily → Set up**. If Tavily is already listed, open that connection instead.
-2. Choose **Sign in with Tavily** or paste your [Tavily key](https://app.tavily.com/) and press **Connect with key**. Keep keys out of chat. The server must offer both search and extract.
-3. Return to **Chat** and type `/find-creators` with your goal. For example, “Find creators who help couples in Los Angeles plan a weekend at this Joshua Tree rental. Focus on overnight stays.”
-4. Read the search brief. It explains who might book and where those customers live. You can specify a different market, language, platform or number of creators.
+<table>
+  <tr>
+    <td width="225" valign="top"><a href="images/run-skill.png"><img src="images/run-skill.png" width="100%" alt="Typing /find in Chat highlights Find creators in the Skills menu."></a></td>
+    <td valign="top">
+      <p><b>Start in Chat.</b> Type <code>/find</code> and select <b>Find creators</b> to use the current page. To give a specific goal, type the full command with your request and press Enter.</p>
+      <p><b>Example</b></p>
+      <p><code>/find-creators</code> Find travel creators who help couples in Los Angeles plan weekend trips to this Joshua Tree rental. Look for questions about prices or availability.</p>
+      <p><a href="workflows/find-creators.md">See the bakery example and read a sample card</a></p>
+    </td>
+  </tr>
+</table>
 
-Tavily receives the searches and public links and may charge credits.
+### How the search works
+
+The skill explains which customers it will search for and why. You can specify a market, language, platform or number of creators.
+
+The skill sends several searches to Tavily, merges duplicate leads and uses
+Tavily Extract to check selected public profiles and posts. It looks for
+specific signs of customer interest, such as questions about reservations.
+Likes alone cannot tell you whether someone intends to visit.
+
 A run can issue up to ten basic search attempts and two extraction requests.
 If a search times out, the model can try it once more within that budget.
 Other searches can still finish. An account, quota or rate-limit error
@@ -304,4 +361,5 @@ answers short").
 | **Side panel** | The strip at the side of the Chrome window where Harness203 lives. |
 | **Routine** | A task you showed once, saved so it can be repeated. |
 | **Skill** | Instructions that teach the model one kind of task, such as comparing products. |
-| **Tool server** | An outside service that gives the model extra abilities, such as searching your notes. |
+| **Tool** | A function the model can call, such as `read_text` to read the page or `click` to press a button. |
+| **MCP server** | A service that provides tools through the Model Context Protocol. For example, Tavily provides tools for web search and page extraction. Connect it in **Tools**. |

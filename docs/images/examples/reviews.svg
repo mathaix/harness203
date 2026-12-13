@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 136" role="img" aria-label="Headphones with a one-star review about fit" font-family="Arial, sans-serif">
+  <rect x="0" y="0" width="384" height="136" rx="8" fill="#FCF5ED" stroke="none"/>
+  <path d="M23 74V62a45 45 0 0 1 90 0v12M31 74V62a37 37 0 0 1 74 0v12" fill="#ffc957" stroke="#432015" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="19" y="65" width="24" height="41" rx="10" fill="#ed7532" stroke="#432015"/>
+  <rect x="94" y="65" width="24" height="41" rx="10" fill="#ed7532" stroke="#432015"/>
+  <rect x="35" y="60" width="14" height="52" rx="7" fill="#432015" stroke="#432015"/>
+  <rect x="88" y="60" width="14" height="52" rx="7" fill="#432015" stroke="#432015"/>
+  <path d="M29 76v17M108 76v17" fill="none" stroke="#fffdf9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M145 20H361Q369 20 369 28V99Q369 107 361 107H174L154 119V107H145Q137 107 137 99V28Q137 20 145 20Z" fill="#fffdf9" stroke="#decfc1" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(162,43)"><path d="M0-10L3-3L10-3L5 2L6 9L0 5L-6 9L-5 2L-10-3L-3-3Z" fill="#ed7532" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g transform="translate(187,43)"><path d="M0-10L3-3L10-3L5 2L6 9L0 5L-6 9L-5 2L-10-3L-3-3Z" fill="#e3d7ca" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g transform="translate(212,43)"><path d="M0-10L3-3L10-3L5 2L6 9L0 5L-6 9L-5 2L-10-3L-3-3Z" fill="#e3d7ca" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g transform="translate(237,43)"><path d="M0-10L3-3L10-3L5 2L6 9L0 5L-6 9L-5 2L-10-3L-3-3Z" fill="#e3d7ca" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g transform="translate(262,43)"><path d="M0-10L3-3L10-3L5 2L6 9L0 5L-6 9L-5 2L-10-3L-3-3Z" fill="#e3d7ca" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="154" y="76" font-size="17" fill="#432015" font-weight="600">“Too tight to wear.”</text>
+  <text x="154" y="96" font-size="14" fill="#af400c" font-weight="600">Returned · fit</text>
+</svg>

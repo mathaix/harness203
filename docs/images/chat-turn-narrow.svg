@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 414" width="368" height="414" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
+<title id="title">Opening the customer reviews</title><desc id="desc">Pi sends context to the model. The model requests a search and the page script returns e18. The model requests a click. Harness203 checks the target and permission before dispatch. The page reports the result to the panel and Pi returns it to the model.</desc>
+<rect x="1" y="1" width="366" height="412" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
+<path d="M54 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="10.0" y="15" width="88" height="44" rx="8" fill="#f7e5d9" stroke="none"/>
+<text x="54" y="43" font-size="17" fill="#8c381b" font-weight="700" text-anchor="middle">Model</text>
+<path d="M184.0 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="120.0" y="15" width="128" height="44" rx="8" fill="#e1efe7" stroke="none"/>
+<text x="184.0" y="43" font-size="17" fill="#175846" font-weight="700" text-anchor="middle">Pi in panel</text>
+<path d="M314 58V380" fill="none" stroke="#c6ccc7" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+<rect x="270.0" y="15" width="88" height="44" rx="8" fill="#edf3fa" stroke="none"/>
+<text x="314" y="43" font-size="17" fill="#284d7d" font-weight="700" text-anchor="middle">Page</text>
+<text x="119.0" y="87" font-size="16" fill="#175846" font-weight="500" text-anchor="middle">Context</text>
+<path d="M184.0 96H54m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="119.0" y="129" font-size="16" fill="#8c381b" font-weight="500" text-anchor="middle">Find Reviews</text>
+<path d="M54 138H184.0m-7-5  7 5 -7 5" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="249.0" y="129" font-size="16" fill="#175846" font-weight="500" text-anchor="middle">Find button</text>
+<path d="M184.0 138H314m-7-5  7 5 -7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="249.0" y="177" font-size="16" fill="#284d7d" font-weight="500" text-anchor="middle">Button e18</text>
+<path d="M314 186H184.0m7-5  -7 5 7 5" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="119.0" y="177" font-size="16" fill="#175846" font-weight="500" text-anchor="middle">Result · e18</text>
+<path d="M184.0 186H54m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="119.0" y="223" font-size="16" fill="#8c381b" font-weight="500" text-anchor="middle">Click e18</text>
+<path d="M54 232H184.0m-7-5  7 5 -7 5" fill="none" stroke="#8c381b" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<rect x="55.0" y="246" width="258" height="40" rx="7" fill="#e1efe7" stroke="none"/>
+<text x="184.0" y="272" font-size="16" fill="#175846" font-weight="700" text-anchor="middle">Check target and permission</text>
+<text x="249.0" y="316" font-size="16" fill="#175846" font-weight="500" text-anchor="middle">Click e18</text>
+<path d="M184.0 325H314m-7-5  7 5 -7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="249.0" y="362" font-size="16" fill="#284d7d" font-weight="500" text-anchor="middle">Clicked</text>
+<path d="M314 371H184.0m7-5  -7 5 7 5" fill="none" stroke="#284d7d" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+<text x="119.0" y="362" font-size="16" fill="#175846" font-weight="500" text-anchor="middle">Result</text>
+<path d="M184.0 371H54m7-5  -7 5 7 5" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+</svg>

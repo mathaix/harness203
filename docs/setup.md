@@ -11,7 +11,7 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 - **Google Chrome 116** or newer.
 - **A model to connect.** Either an account with a company that runs models
   (Anthropic, OpenAI or OpenRouter), which charges for what you use, or
-  Ollama, a free app that runs models on your own computer.
+  a server on your own computer such as Ollama, LM Studio or llama.cpp.
 - **About ten minutes for a one-time setup.** Because it is not in the Chrome
   Web Store, setup has a few more steps than a normal extension. If you have
   never used a terminal, the steps below tell you exactly what to type.
@@ -62,11 +62,13 @@ close the terminal.
 ## 5. Connect a model
 
 Click the Harness203 icon. A panel opens at the side of the window. The first
-time, you will see a short **Terms & Privacy** summary. Click **I agree & continue**,
-and Harness203 opens **Settings** so you can add a provider (the company or app
-that runs your model). Each row shows how to connect. Click anywhere on a
-row or use the arrow keys to switch providers. The setup fields appear below
-the list. [Preview the provider picker](images/provider-setup.png).
+time, read the welcome screen and select **I agree & continue**. On
+**Connect a model**, choose where to send your questions and the page content
+needed to answer them. Select a row to see its setup instructions.
+[Preview the provider picker](images/provider-setup.png).
+
+To explore Skills and Tools first, select **Skip for now**. When you’re ready,
+choose **Connect a model** in Chat.
 
 **To sign in with OpenRouter**, select **Connect with OpenRouter**. If Chrome
 opens **Sign Up** and you already have an account, click **Sign in** at the
@@ -87,7 +89,7 @@ Use **Manage keys** to revoke it on OpenRouter, including any keys you replaced.
 | **Anthropic (Claude)** | Pay for what you use | A key from Anthropic |
 | **OpenAI** | Pay for what you use | A key from OpenAI |
 | **OpenRouter** | Pay for what you use | A key from OpenRouter, which offers models from many companies |
-| **Ollama** | Free for local models | The Ollama app running on this computer |
+| **Local model** | No provider fees for local inference | Ollama, LM Studio or llama.cpp running on your computer |
 | **Custom endpoint** | Varies | A server address and a key if required |
 
 A **key** is a long code that works like a password. It lets Harness203 use
@@ -101,10 +103,10 @@ Two things to know about keys:
   own.
 - Anyone who has your key can spend from your account, so do not share it.
 
-Choose a model from **Starting model**. Harness203 loads the list automatically.
-You can scroll through the whole list or filter it. **Refresh** checks for new
-models. **Test** sends a short prompt that your provider may charge for.
-You can skip it. Select **Save**, then **Start chatting**. To switch models,
+Choose a model from **Starting model**. Paste your key to load the list, then
+scroll or filter it. **Test connection** sends a short prompt asking for the
+word “ready” without any page content. It’s optional and may use credits.
+Select **Save model** (**Save** in Settings), then **Start chatting**. To switch models,
 click the model name under the message box.
 
 Start with one of the provider's more capable models. Smaller ones often
@@ -113,13 +115,22 @@ or Harness203 is at fault.
 
 ### Ollama and compatible servers
 
-- **Ollama** fills in `http://localhost:11434/v1` and lists installed models.
-  If Ollama refuses extension requests, restart it with
-  `OLLAMA_ORIGINS="chrome-extension://*"`. Local models need no subscription.
-- **Custom endpoint** starts with the same OpenAI-compatible connection.
-  Enter your server's base address, such as `http://localhost:1234/v1` for
-  [LM Studio](https://lmstudio.ai/docs/developer/openai-compat). The server must
-  list its models. Include `/v1` if required, leaving off `/models`.
+1. Start your local server and load a model that supports tool calls.
+2. Choose **Local model** and select your server. Check its address in the panel.
+3. If the list hasn’t loaded, choose **Find models**. Pick a model, then
+   **Save model** and **Start chatting**.
+
+| Server | Default address |
+|---|---|
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `http://localhost:11434/v1` |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://localhost:1234/v1` |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) | `http://127.0.0.1:8080/v1` |
+
+- If Ollama returns **403**, quit the app and use the restart command shown
+  in the panel on macOS or Linux. It allows this extension’s origin. On Windows,
+  set `OLLAMA_ORIGINS` to the same origin and restart Ollama.
+- For a server that requires a key, use **Custom endpoint**. Enter the base
+  address, including `/v1` if required. Leave off `/models` and `/chat/completions`.
 - **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
   model list can appear before you enter a key. You can also run `ollama signin`

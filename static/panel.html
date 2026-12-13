@@ -79,15 +79,14 @@
 
     <section id="terms-view" hidden>
       <div class="terms-card">
-        <h2 tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-logo" /></svg>Before you start with Harness203</h2>
-        <p class="terms-sub">Harness203 is a local, open-source browser assistant. Review and accept the key terms below to continue.</p>
+        <h2 tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-logo" /></svg>Welcome to Harness203</h2>
+        <p class="terms-sub">Ask about the page you’re on, turn a list into a table or automate a task. You choose the model.</p>
         <ul class="terms-points">
-          <li><b>Lawful use only.</b> Do not use Harness203 for illegal activity, unauthorized data extraction, bypassing security controls, or violating applicable laws or website terms.</li>
-          <li><b>Your keys &amp; providers.</b> Runs locally under the Apache License 2.0. You supply your own AI providers and tool servers and remain responsible for their terms and usage costs.</li>
-          <li><b>Provided “as is”.</b> You use Harness203 at your own risk. There is no warranty, and the authors are not liable for what the model does in your browser, for wrong answers, or for charges from your provider.</li>
-          <li><b>Stick to sites you trust.</b> A web page can contain text written to steer the model into doing something you did not ask for. Use Harness203 on websites you trust, and be wary of pages that show other people’s text, such as mail, forums, reviews and social media.</li>
-          <li><b>Review before approving.</b> Approval prompts help, but you stay responsible for the actions you allow.</li>
-          <li><b>Zero telemetry.</b> Everything stays in local browser storage except requests sent directly to providers, tool servers, or destinations you configure.</li>
+          <li><b>Use it lawfully.</b> No illegal activity, unauthorized extraction, bypassing security controls or violating site terms.</li>
+          <li><b>Use trusted sites.</b> Pages can mislead a model. Review each action you approve. You’re responsible for the results.</li>
+          <li><b>Bring your own model.</b> You’re responsible for provider and tool terms and usage charges.</li>
+          <li><b>No telemetry.</b> Data stays in Chrome except for requests to the services you configure or approve.</li>
+          <li><b>Provided as is.</b> Harness203 runs locally under Apache 2.0, without warranty. Use it at your own risk.</li>
         </ul>
         <p class="terms-links">
           Read the full
@@ -153,11 +152,11 @@
 
       <article id="doc-start">
         <h3><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>Getting started</h3>
-        <p>Harness203 needs a model to think with. You connect one once, from a <b>provider</b>: the company or app that runs it.</p>
+        <p>Choose which model receives your questions and the page content it needs. You can explore Skills and Tools first with <b>Skip for now</b>.</p>
         <ol>
-          <li>Open <b>Settings</b> and click <b>Add a provider</b>.</li>
+          <li>Choose <b>Connect a model</b> in Chat or <b>Add a provider</b> in Settings.</li>
           <li>Choose <b>OpenRouter</b> and select <b>Connect with OpenRouter</b> to start with Auto. You can also paste a key or choose another provider.</li>
-          <li>For manual setup, click <b>Save</b>. Choose <b>Start chatting</b>.</li>
+          <li>For manual setup, pick a model and select <b>Save model</b> (<b>Save</b> in Settings). Choose <b>Start chatting</b>.</li>
           <li>Open any web page and click a suggestion, or type a question and press <b>Enter</b>.</li>
         </ol>
         <table class="doc-table">
@@ -165,10 +164,10 @@
           <tr><td>Anthropic (Claude)</td><td>Pay for what you use</td><td><a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer noopener">Anthropic keys</a></td></tr>
           <tr><td>OpenAI</td><td>Pay for what you use</td><td><a class="link" href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer noopener">OpenAI keys</a></td></tr>
           <tr><td>OpenRouter</td><td>Pay for what you use</td><td><a class="link" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer noopener">OpenRouter keys</a></td></tr>
-          <tr><td>Ollama (on this computer)</td><td>Free</td><td>No key. Install <a class="link" href="https://ollama.com/download" target="_blank" rel="noreferrer noopener">Ollama</a> and download a model</td></tr>
+          <tr><td>Local model</td><td>Free locally</td><td>Run <a class="link" href="https://ollama.com/download" target="_blank" rel="noreferrer noopener">Ollama</a>, LM Studio or llama.cpp</td></tr>
         </table>
         <p>A key works like a password for your account with that provider. It is separate from a ChatGPT or Claude subscription, and use through it is billed on its own. Keep it to yourself: anyone with it can spend from your account.</p>
-        <p><b>Ollama:</b> it refuses requests from browser extensions until you allow them. Quit Ollama and start it again with <code>OLLAMA_ORIGINS="chrome-extension://*"</code>.</p>
+        <p>For a <b>Local model</b>, start the server, load a model that supports tools and choose <b>Find models</b>. If Ollama refuses access, use the restart command shown in setup. If the server requires a key, choose <b>Custom endpoint</b>.</p>
         <p class="keys">Harness203 asks before it clicks, types, opens another site or saves a file. <b>Undo changes</b> puts the page back.</p>
         <button type="button" class="try" id="doc-add-provider">Add a provider</button>
       </article>
@@ -270,7 +269,7 @@
         <summary><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>Models, memory &amp; history</summary>
         <div class="doc-body">
           <ul>
-            <li><b>Models.</b> Add a provider (Anthropic, OpenAI, OpenRouter, or Ollama) under <b>Settings</b>; switch anytime from the message box.</li>
+            <li><b>Models.</b> Add a provider or local model in <b>Settings</b>. Switch anytime from the message box.</li>
             <li><b>Memory.</b> Saves short site notes automatically and asks before saving global notes. Edit or turn off in <b>Settings</b>.</li>
             <li><b>History &amp; Traces.</b> Past Q&amp;A lives in <b>History</b> (searchable, CSV export); run logs live under <b>Settings → Extras → Traces</b>. Both stay on this device.</li>
           </ul>
@@ -353,6 +352,7 @@
     <section id="settings-view" hidden>
       <div class="viewhead"><h2>Settings</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
 
+      <p id="first-intro">Choose where to send your questions and the page content your model needs.</p>
       <h3>Providers</h3>
       <p class="hint">Choose who runs your model. Switch models anytime from the chat box.</p>
       <div id="providers-list"></div>
@@ -367,6 +367,8 @@
           <div id="provider-options"></div>
         </fieldset>
         <div id="provider-edit-title" hidden></div>
+        <div id="provider-help"></div>
+        <label id="local-choice" hidden>Server on this computer<select id="local-server"></select></label>
         <div id="router-connect" hidden>
           <p id="router-intro">Start with Auto and let OpenRouter pick a model for each request.</p>
           <button id="router-login" type="button" class="primary">Connect with OpenRouter</button>
@@ -381,6 +383,7 @@
             <button type="button" id="models-find" class="ghost" title="Ask the provider again which models it offers">Refresh</button>
           </div>
           <div id="models-status" class="test" role="status"></div>
+          <code id="ollama-command" hidden></code>
           <input id="model-filter" type="search" placeholder="Filter models" aria-label="Filter models" spellcheck="false" hidden />
           <div id="provider-models" role="radiogroup" aria-labelledby="models-label"></div>
           <div id="model-empty" hidden>No matching models. Clear the filter to see all.</div>
@@ -393,7 +396,7 @@
         </details>
         <div class="actions">
           <button type="submit" class="primary">Save</button>
-          <button type="button" id="provider-try" class="ghost">Test</button>
+          <button type="button" id="provider-try" class="ghost">Test connection</button>
           <button type="button" id="provider-cancel" class="ghost">Cancel</button>
         </div>
         <div id="provider-test" class="test" aria-live="polite"></div>

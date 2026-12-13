@@ -393,8 +393,8 @@ function renderEmpty(about) {
         { id: 'empty' },
         icon('logo', 'logo-hero'),
         h('h2', { text: 'Connect a model to start' }),
-        h('p', { text: 'Harness203 is a local browser assistant for the pages you open. Connect Claude, OpenAI, OpenRouter, or a local model via Ollama.' }),
-        h('button', { type: 'button', class: 'setup', text: 'Add a provider', onclick: () => openSettings(true) }),
+        h('p', { text: 'Choose a provider or connect a model on this computer. You can explore Skills and Tools before you connect.' }),
+        h('button', { type: 'button', class: 'setup', text: 'Connect a model', onclick: () => openSettings(true) }),
         firstTime(),
       ),
     );

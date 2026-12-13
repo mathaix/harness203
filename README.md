@@ -29,11 +29,7 @@
 
 **“Summarize negative reviews.”** Harness203 opens the reviews and groups complaints by theme. *(Sped up.)*
 
-<table role="presentation">
-  <tr>
-    <td><img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%"></td>
-  </tr>
-</table>
+<img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%">
 
 ## Inside the harness
 
@@ -46,7 +42,7 @@ In the demo above, the model asks to click **See all reviews**. Harness203 [chec
 | Harness capability | Harness203 |
 |:---|:---|
 | **Agent execution loop** | [Pi Agent Core](#bringing-pi-to-chrome) runs the conversation and calls tools |
-| **Model choice** | Claude, OpenAI, OpenRouter or a local model via Ollama |
+| **Model choice** | Claude, OpenAI, OpenRouter or a local model via Ollama, LM Studio or llama.cpp |
 | **Execution environment** | Your existing Chrome session and the tabs you attach |
 | **Browser control** | DOM, Chrome DevTools Protocol (CDP), screenshots and multiple tabs |
 | **Persistent context** | Optional [memory](docs/guide.md#memory) and [chat history](docs/guide.md#history) stored locally |
@@ -115,7 +111,7 @@ Both can read pages, fill forms and work across tabs. The choice comes down to h
 
 | Harness203 | [Claude in Chrome](https://claude.com/claude-in-chrome) |
 |---|---|
-| Build from source. Bring an API key or use Ollama locally. | Install from the Chrome Web Store and sign in with a [paid Claude plan](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome). |
+| Build from source. Sign in with OpenRouter, bring an API key or run a local model. | Install from the Chrome Web Store and sign in with a [paid Claude plan](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome). |
 | Replay recorded routines on demand. Supported steps run without a model call. | Record workflows in the classic panel and [schedule shortcuts](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome). |
 | Change the agent's source, add JavaScript tools or connect an MCP server. | Use [Claude Code with Chrome](https://code.claude.com/docs/en/chrome) to test and debug web apps from your terminal. |
 
@@ -140,7 +136,9 @@ npm run build
 3. Choose **Connect with OpenRouter** and approve access. **Auto** picks a model for each request.
 4. Select **Start chatting**. To switch models, click the model name below the message box.
 
-**Prefer manual setup?** Enter an Anthropic, OpenAI or OpenRouter key, choose [Ollama on your computer](docs/setup.md#5-connect-a-model) or select **Custom endpoint** for an OpenAI-compatible server such as LM Studio or Ollama Cloud. Press **Save**.
+**Running a model on your computer?** Choose [Local model](docs/setup.md#ollama-and-compatible-servers), select Ollama, LM Studio or llama.cpp, then **Find models**. Pick a model that supports tools and select **Save model**.
+
+You can also use an Anthropic, OpenAI or OpenRouter API key, or **Custom endpoint** for another compatible server. Choose **Skip for now** to explore Skills and Tools before connecting.
 
 Harness203 requires no account of its own. Check your provider’s API pricing before connecting a hosted model.
 

@@ -44,6 +44,11 @@ function updateBack() {
   const name = document.body.dataset.view;
   const back = section(name)?.querySelector(':scope > .viewhead [data-back]');
   if (!back) return;
+  if (name === 'settings' && section(name).classList.contains('first-connect')) {
+    section(name).querySelector('.viewhead h2').textContent = 'Connect a model';
+    back.textContent = 'Skip for now';
+    return;
+  }
   const active = editor(name);
   const heading = section(name).querySelector('.viewhead h2');
   const title = active?.title ?? (name === 'tools' ? 'Integrations' : $('nav-' + name).getAttribute('aria-label'));
@@ -55,6 +60,10 @@ function updateBack() {
 
 function back() {
   const name = document.body.dataset.view;
+  if (name === 'settings' && section(name).classList.contains('first-connect')) {
+    $('provider-cancel').click();
+    return showView('chat');
+  }
   const cancel = editor(name)?.cancel;
   if (cancel) {
     cancel.click();
@@ -98,7 +107,7 @@ export function wireNavigation() {
   for (const name of VIEWS) {
     $('nav-' + name)?.addEventListener('click', () => {
       if (!inView(name) || name === 'chat') showView(name);
-      else if (editor(name)) back();
+      else if (editor(name) || section(name).classList.contains('first-connect')) back();
       else showView('chat');
     });
   }

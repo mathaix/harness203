@@ -198,6 +198,13 @@ takes several patterns for the same reason.
 
 ## Providers
 
+Run `node test/onboarding.mjs` after building to exercise the welcome screen,
+skipping setup, local model discovery, the first chat and approval controls.
+It intercepts the server requests, so you can leave local model servers off.
+CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+The [Codex app server experiment](docs/local-model-bridge.md#reproduce-the-offline-checks)
+requires the CLI and runs separately.
+
 Run `node test/openrouter.mjs` after building to exercise first-run setup in
 an isolated Chrome profile. It simulates the sign-in callback and intercepts
 OpenRouter requests to check PKCE, cancellation, reconnecting and the Auto
@@ -208,8 +215,8 @@ published extension ID. Revoke the test key in OpenRouter afterwards.
 - **Custom endpoint** defaults to OpenAI-compatible chat completions. Enter
   the API base address under **Endpoint settings**. The picker uses the
   provider's model list, so a new custom endpoint needs model discovery.
-- **Ollama** refuses requests from browser extensions by default. Quit it and
-  start it with `OLLAMA_ORIGINS="chrome-extension://*"` set.
+- **Local model** uses the same adapter. Check [the preset addresses](docs/setup.md#ollama-and-compatible-servers).
+  For an Ollama 403, restart with the extension-specific origin shown in setup.
 - Small models struggle with tools. Start with a capable model so that a
   failure tells you about the harness, not the model.
 - **Pictures.** `readsPictures` in `src/panel/providers.js` decides whether a

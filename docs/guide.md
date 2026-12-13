@@ -13,6 +13,11 @@ tabs for **Chat**, **History**, **Skills**, and **Tools**, plus **Docs** and
 **Settings** icons on the right. **Docs** explains each feature inside the
 panel and has a button to try selecting an area on the page you are on.
 
+On first use, [connect a model](setup.md#5-connect-a-model) or choose
+**Skip for now**. You can explore Skills and Tools, then return to **Chat**
+and select **Connect a model**. Once connected, try a suggested question on
+a page you trust.
+
 **Back** names where you’ll go. From an integration setup, **Back to Tools**
 cancels setup and returns to the same place in the list. You can also press
 Escape in that form. From a provider, skill or routine editor, Back cancels

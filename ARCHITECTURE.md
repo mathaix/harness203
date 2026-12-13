@@ -197,7 +197,13 @@ bundled under `static/icons/providers/`. The panel matches a provider's API
 and address to a preset. A custom endpoint keeps the plug icon even if the
 user gives it a familiar provider name.
 
-On first use, the panel offers [OpenRouter sign-in](https://openrouter.ai/docs/guides/overview/auth/oauth)
+After accepting the terms without a configured model, the user sees a focused
+version of the provider form in Settings. **Skip for now** cancels the draft
+and returns to Chat. The empty chat can reopen the same form. There is no
+separate completion flag. A saved provider with an active model gets the
+user straight to Chat on the next open.
+
+The panel offers [OpenRouter sign-in](https://openrouter.ai/docs/guides/overview/auth/oauth)
 alongside manual setup. Only a click starts sign-in. OpenRouter and hosted MCP
 connections share `src/panel/pkce.js`, which generates a fresh verifier and state,
 opens Chrome's sign-in window and checks the callback against that attempt.
@@ -215,8 +221,13 @@ old keys separately on OpenRouter.
 list: `GET <address>/models` for OpenAI-compatible endpoints, `GET /v1/models`
 for Anthropic, following `has_more` and `last_id` when the list comes in
 pages. The provider form loads the list when a key or address is entered.
-Ollama uses the same OpenAI-compatible adapter as a custom endpoint, with
-`http://localhost:11434/v1` filled in. Both setup and the chat menu show the
+**Local model** lists Ollama, LM Studio and llama.cpp. The picker never scans
+ports. Selecting a server in the dropdown or pressing **Find models** loads
+its catalog. A local endpoint with a key can use **Custom endpoint**. These
+servers share the OpenAI Chat Completions adapter and the usual Pi tool loop.
+**Test connection** sends a fixed prompt without page context. The
+[ChatGPT callback and Codex experiments](docs/local-model-bridge.md) are
+outside the extension bundle. Both setup and the chat menu show the
 whole catalog in a scrollable list. Filtering only changes the visible choices.
 Changing the endpoint invalidates previous results, and a refresh keeps the
 selected model if the provider still offers it.

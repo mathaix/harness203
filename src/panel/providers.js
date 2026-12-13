@@ -23,6 +23,13 @@ export const PROVIDER_PRESETS = [
   { key: 'custom', label: 'Custom endpoint', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
 ];
 
+// These are presets, not probes. Only contact the server the user selects.
+export const LOCAL_SERVERS = [
+  { name: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  { name: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
+  { name: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
+];
+
 const trimUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
 
 // OpenRouter's router: it chooses a model for each request.

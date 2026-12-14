@@ -17,6 +17,18 @@ A skill gives the model instructions it can reuse on different pages. For exampl
 
 If the skill shows a table alongside the cards, filters only change which cards you see. **Copy**, **CSV** and **Send** use all rows in the table.
 
+## Reuse data from the same chat
+
+Any skill can reuse page reads, connected tool results and tables. When the chat already contains data, Harness203 tells the model how to find it as the skill loads. Existing skills get this reminder automatically.
+
+Skill Builder can add steps for checking saved results. Tell it which information is safe to reuse and when to refresh it. For example, a shopping skill could use this instruction.
+
+> Call `list_datasets` to find the price table. Use `query_data` to count items below £20 and group them by category. If a second table is available, use `compare_data` to check which product IDs appear in both. Mention any partial data.
+
+Use `search_evidence` to find text in saved results or a particular table. Use `find_similar` with an example passage or row to find related material. Check the source with `read_evidence` before relying on a match. A saved page may have changed since the skill read it.
+
+These lookups run in the panel. Your model receives the selected results. Starting a new chat or closing the panel clears the data. [Local tools and limits →](../ARCHITECTURE.md#local-research-in-a-chat)
+
 ## Share or update a skill
 
 Choose **Download SKILL.md** on a skill you added to save the current version.

@@ -1,0 +1,20 @@
+{
+  "sdk": 1,
+  "name": "read_evidence",
+  "label": "Read saved data",
+  "description": "Read a short excerpt of a saved E result by character offset or a page of table rows by row offset.",
+  "applies": "evidence",
+  "permission": null,
+  "parameters": {
+    "id": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "number",
+      "description": "Optional next offset from the previous result."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}

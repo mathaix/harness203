@@ -288,7 +288,7 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ## Find creators
 
-[Connect Tavily](#connect-tavily) once, then open a page for the product, service or place you want to promote.
+Connect Firecrawl, [Tavily](#connect-tavily) or both in **Tools**, then open a page for the product, service or place you want to promote.
 
 <table>
   <tr>
@@ -304,19 +304,19 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ### How the search works
 
-The skill explains which customers it will search for and why. You can specify a market, language, platform or number of creators.
+The skill explains which customers it will search for and why. You can specify a market, language, platform, post format, follower range or number of creators. If you have a creator in mind, share their public profile and say what you like about their work.
 
-The skill sends several searches to Tavily, merges duplicate leads and uses
-Tavily Extract to check selected public profiles and posts. It looks for
+With an example post open, try `/find-creators Find Instagram accounts under 10,000 followers that make Spanish-language carousels like this one. Look for weekend trips from LA to Joshua Tree with a cost breakdown.`
+
+With both services connected, the skill asks Tavily for social posts and Firecrawl for independent guides, bylines and creator websites. With one service, it uses that service for both tasks. It merges duplicate leads and checks public profiles and posts. It looks for
 specific signs of customer interest, such as questions about reservations.
-Likes alone cannot tell you whether someone intends to visit.
+Likes alone cannot tell you whether someone intends to visit. A location tag identifies a place in a post. To confirm where followers live, check the creator’s aggregate audience data.
 
-A run can issue up to ten basic search attempts and two extraction requests.
+A run shares ten search attempts across services, with up to three in flight. Tavily can extract two batches of up to eight public links each. Firecrawl can scrape up to four individual pages. Searches and page reads can use credits or count toward daily limits.
 If a search times out, the model can try it once more within that budget.
 Other searches can still finish. An account, quota or rate-limit error
-stops new requests.
-Each search returns at most five results. The skill combines them and
-aims for up to **20 distinct creators**. The number of good matches varies.
+stops requests to that service. The other connected service can continue within the remaining budget.
+Each search can return up to 20 results. The skill aims for **20 distinct creators** across the searches. It shows the first leads while it checks more profiles and posts. The number of good matches varies.
 
 **Read the cards.** Use **Creators**, **Partners** or **Excluded** to
 filter the list. Expand **Evidence and next steps** to see what still

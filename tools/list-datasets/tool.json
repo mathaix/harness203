@@ -1,0 +1,15 @@
+{
+  "sdk": 1,
+  "name": "list_datasets",
+  "label": "List datasets",
+  "description": "List saved page and server results (E IDs) and live tables (t IDs) with available columns in this chat.",
+  "applies": "evidence",
+  "permission": null,
+  "parameters": {
+    "offset": {
+      "type": "number",
+      "description": "Optional next offset from the previous result."
+    }
+  },
+  "required": []
+}

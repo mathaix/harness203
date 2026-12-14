@@ -1,0 +1,19 @@
+{
+  "sdk": 1,
+  "name": "find_similar",
+  "label": "Find similar passages",
+  "description": "Find passages like a saved example across E results. Supply an E ID and character offset, or a t ID and zero-based row offset for similar rows within one table.",
+  "applies": "evidence",
+  "permission": null,
+  "parameters": {
+    "id": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "id"
+  ]
+}

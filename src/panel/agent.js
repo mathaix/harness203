@@ -7,6 +7,7 @@ import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from 
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
+import { replyError } from './model-stream.js';
 import { saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
 import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
@@ -34,6 +35,15 @@ function cdpSdk(target, signal) {
   };
 }
 
+// Offer only local reads as new data arrives. Do not refresh live page
+// capabilities, permissions or connected servers in the middle of a turn.
+function researchTools() {
+  const records = state.tables.size + state.evidence.catalog().filter(e => e.columns).length;
+  const evidence = records > 0 || state.evidence.size > 0 || [...state.toolServers.values()].some(s => s.status === 'ready');
+  const has = { evidence, records: records > 0, comparison: records > 1 };
+  return folderTools(FOLDER_TOOLS.filter(t => Object.hasOwn(has, t.manifest.applies)), { has });
+}
+
 function buildTools() {
   const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, tableFor, appendRows, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
@@ -55,6 +65,7 @@ function buildTools() {
       },
     }),
   );
+  tools.push(...researchTools());
   tools.push(...panelTools({ readTable, addColumns, makeTable: presentTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
@@ -74,7 +85,7 @@ export function ensureAgent() {
   if (!conn) return null;
   if (!state.agent || state.agentConn !== conn) {
     const messages = state.agent?.state.messages;
-    state.agent = createAgent({ conn, tools: buildTools(), messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    state.agent = createAgent({ conn, tools: buildTools(), additionalTools: researchTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
     state.agentConn = conn;
     state.agent.subscribe(onAgentEvent);
   } else {
@@ -111,9 +122,9 @@ export function onAgentEvent(ev) {
     state.creatorRun?.queue.nextReply();
     renderAssistant(ev.message, true);
     state.bubble = null;
-    const failed = ev.message.stopReason === 'error';
-    if (failed) addNote(explain(ev.message.errorMessage || 'The model call failed.'), 'error');
-    if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: failed ? ev.message.errorMessage || 'The model call failed.' : undefined });
+    const error = replyError(ev.message);
+    if (error) addNote(explain(error), 'error');
+    if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: error || undefined });
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
     if (state.trace) {
@@ -137,12 +148,18 @@ async function presentTable(args) {
   if (!run) return makeTable(args);
   await run.check();
   const { CREATOR_LIMIT, creatorResults } = run.scripts;
+  const firstBatch = !run.records.size;
   const { columns, rows, cards } = creatorResults(args, run.links, run.records, run);
   const count = cards.filter((card) => card.type === 'creator').length;
   const summary = count === 1 ? '1 creator' : `${count} creators`;
-  const more = count < CREATOR_LIMIT
-    ? ` ${summary} so far. Aim for ${CREATOR_LIMIT} unless the user requested fewer. Fill gaps within the search budget using the customer brief. Never pad the list or repeat searches.`
-    : '';
+  let more = ' ' + run.queue.remaining();
+  if (firstBatch && state.evidence.size) {
+    more += ' Before another paid lookup, check missing facts with search_evidence. Use read_evidence at the returned offset to verify them.';
+  }
+  if (count < CREATOR_LIMIT) {
+    more += ` Aim for ${CREATOR_LIMIT} unless the user requested fewer. Add missing people from the results. Never pad or resend unchanged rows.`;
+    more += run.scripts.discoveryHints(run, cards);
+  }
   if (!rows.length) {
     if (run.tableId) state.tables.delete(run.tableId);
     run.tableId = null;

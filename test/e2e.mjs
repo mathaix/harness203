@@ -143,7 +143,7 @@ try {
   const creators = parseSkill(readFileSync(path.join(root, 'skills/find-creators/SKILL.md'), 'utf8'));
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
-  check('the build bundles only skill-builder and find-creators with its Tavily dependency', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder' && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
+  check('the build bundles only skill-builder and find-creators with its two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder' && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
   const layout = readFileSync(path.join(root, 'skills/find-creators/assets/panel.json'));
   const layoutHash = createHash('sha256').update(layout).digest('hex');
@@ -151,7 +151,7 @@ try {
     bundledCreators.files['assets/panel.json'] === layoutHash &&
     JSON.stringify(bundledCreators.panel) === JSON.stringify(JSON.parse(layout)) &&
     !existsSync(path.join(ext, 'skill-data', layoutHash + '.txt')));
-  const creatorFiles = ['scripts/profiles.js', 'scripts/creator-results.js', 'scripts/score-creators.js',
+  const creatorFiles = ['scripts/discovery.js', 'scripts/profiles.js', 'scripts/creator-results.js', 'scripts/score-creators.js',
     'references/market-analysis.md', 'assets/creator-schema.json'];
   check('the creator package pins scripts and exposes only reference and asset files as model resources', creatorFiles.every((file) => {
     const bytes = readFileSync(path.join(root, 'skills/find-creators', file));
@@ -1068,6 +1068,9 @@ try {
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   check("after Allow, the skill's server is called without asking again in that turn", !!(await consulting) && fake.stats.mcpCalls === mcpBeforeSkill + 1, `${fake.stats.mcpCalls - mcpBeforeSkill} calls`);
   check("the model is given the skill's instructions, and the step says so", JSON.stringify(fake.stats.lastChat.messages).includes('ECHO-HELPER-BODY') && (await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText()) === 'Using the skill “Echo helper”', await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText());
+  const echoSkillResult = fake.stats.lastChat.messages.findLast(m => m.role === 'tool' && JSON.stringify(m.content).includes('ECHO-HELPER-BODY'));
+  check('imported skills learn about existing chat data outside their own instructions',
+    /ECHO-HELPER-BODY.*\[End of skill\].*list_datasets/.test(JSON.stringify(echoSkillResult?.content)));
   const echoingNext = say('echo something else');
   await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
   check('in the next turn the server asks first again', fake.stats.mcpCalls === mcpBeforeSkill + 1 && (await panel.locator('.approval .ask').last().innerText()) === 'Send this to Mock: echo?', await panel.locator('.approval .ask').last().innerText());
@@ -1823,6 +1826,29 @@ try {
   await say('look at it');
   await sleep(400);
   check('with history off, nothing is kept', (await history()).length === 0);
+
+  // A full context used to leave this chat silently asking for one token forever.
+  for (const [prompt, problem, stop] of [['fixture length stop', 'token limit', 'length'], ['fixture empty stop', 'returned no answer', 'stop']]) {
+    await panel.fill('#input', prompt);
+    await panel.press('#input', 'Enter');
+    check(prompt + ' shows a cause and releases the composer', !!await until(async () =>
+      (await panel.innerText('#messages')).includes(problem) && !(await panel.evaluate(() => document.body.classList.contains('busy')))));
+    check(prompt + ' fails the trace', !!await until(async () => {
+      const last = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1);
+      return last?.prompt === prompt && last.outcome === 'error' && last.failedSteps === 1 && last.steps.at(-1).stop === stop;
+    }));
+    check(prompt + ' allows another reply', await say('hello again', 'Hello from the fake model.') && fake.stats.lastChat.max_tokens === 8192);
+  }
+
+  await panel.click('#clear');
+  await say('fixture local analysis', 'Done checking local data.');
+  const localData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
+  check('a single turn can reuse page evidence and query its new table without a skill',
+    localData[2]?.includes('E1 read_text') && localData[2].includes('t1') && localData[3]?.includes('apples') &&
+    localData[4]?.includes('"count":3') && localData[5]?.includes('pears'), JSON.stringify(localData).slice(-600));
+  await panel.click('#clear');
+  await say('hello again', 'Hello from the fake model.');
+  check('new chat drops the local table query tool', !fake.stats.lastChat.tools.some(t => t.function?.name === 'query_data'));
 
   // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
   await panel.close();

@@ -1,0 +1,68 @@
+{
+  "sdk": 1,
+  "name": "query_data",
+  "label": "Query saved rows",
+  "description": "Filter and aggregate a local table or structured E result. Use column for numeric aggregates, filter for the column to test against value, and select or natural text sort for rows.",
+  "applies": "records",
+  "permission": null,
+  "parameters": {
+    "id": {
+      "type": "string"
+    },
+    "op": {
+      "type": "string",
+      "enum": [
+        "rows",
+        "count",
+        "sum",
+        "avg",
+        "min",
+        "max"
+      ]
+    },
+    "column": {
+      "type": "string"
+    },
+    "group_by": {
+      "type": "string"
+    },
+    "filter": {
+      "type": "string"
+    },
+    "test": {
+      "type": "string",
+      "enum": [
+        "eq",
+        "contains",
+        "lt",
+        "lte",
+        "gt",
+        "gte"
+      ]
+    },
+    "value": {
+      "type": "string",
+      "description": "Use plain numbers for numeric thresholds."
+    },
+    "sort": {
+      "type": "string"
+    },
+    "descending": {
+      "type": "boolean"
+    },
+    "select": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "offset": {
+      "type": "number",
+      "description": "Optional next offset from the previous result."
+    }
+  },
+  "required": [
+    "id",
+    "op"
+  ]
+}

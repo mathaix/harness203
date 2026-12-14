@@ -3,7 +3,7 @@
 // the thing it was given for: a skill by a fingerprint of its words, files and servers, a tool server by a
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
-import { CREATORS, tavilyServer } from './tavily.js';
+import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { siteOf } from './urls.js';
@@ -43,20 +43,20 @@ const chatPrints = new Map(); // skill name -> the fingerprint it was allowed wi
 
 // Picked from the area's Skills menu, allowed for this chat, or allowed for good: the last
 // two only for the very text the user said yes to.
-async function skillAllowed(name) {
+async function skillAllowed(name, grantPrint) {
   if (state.pickedSkills.has(name)) return true;
   const skill = skillNow(name);
   if (!skill) return false;
-  const print = await skillPrint(skill);
+  const print = grantPrint ?? await skillPrint(skill);
   if (state.chatSkills.has(name) && chatPrints.get(name) === print) return true;
   return (state.settings.trustedSkills ?? []).includes(name) && state.settings.skillPrints?.[name] === print;
 }
 
 // scope: 'chat' until the tab leaves the site or a new chat starts; 'always' until undone in Skills.
-export async function allowSkill(name, scope) {
+export async function allowSkill(name, scope, grantPrint) {
   const skill = skillNow(name);
   if (!skill) return;
-  const print = await skillPrint(skill);
+  const print = grantPrint ?? await skillPrint(skill);
   state.chatSkills.add(name);
   chatPrints.set(name, print);
   if (scope === 'always') await saveSettings({ trustedSkills: [...new Set([...(state.settings.trustedSkills ?? []), name])], skillPrints: { ...(state.settings.skillPrints ?? {}), [name]: print } });
@@ -171,7 +171,7 @@ const FREE = {
   // Going to another website asks, except origins already recorded inside an approved routine.
   open: (r) => state.runApproved && state.runOrigins.has(siteOf(r.url)),
   server: serverAllowed,
-  skill: (r) => skillAllowed(r.name),
+  skill: (r) => skillAllowed(r.name, r.grantPrint),
   // A routine that needs a value, or starts on another page, always shows its card.
   routine: (r) => state.settings.autoApprove && !r.blanks?.length && !r.startUrl,
   note: () => false,
@@ -201,28 +201,45 @@ export async function checkTools(cfg, tools) {
 
 // Capture before approval. A later reconnect, skill edit or turn cannot inherit
 // the permission for queued searches, even under the same display name.
-export async function bindCreatorGrant(skill, client) {
+export async function bindCreatorGrant(skill, servers) {
   const turn = state.runController;
   const fingerprint = await skillPrint(skill);
-  const tools = await toolsPrint(client.tools);
-  const { id, url, ask } = client.config;
+  const clients = new Map(servers.map(s => [s.client, s.provider]));
+  const recipients = servers.map(s => s.name);
+  const saved = await Promise.all(servers.map(async ({ provider, cfg: { id, url, ask }, client }) =>
+    ({ provider, id, url, ask, tools: await toolsPrint(client.tools) })));
+  // A later connection must not inherit a chat or permanent grant for a different set of recipients.
+  const grantPrint = await sha(JSON.stringify([fingerprint, saved]));
   async function check() {
     const current = skillNow(CREATORS);
-    const same = current && await skillPrint(current) === fingerprint && await toolsPrint(client.tools) === tools;
-    const live = tavilyServer(state.servers, state.toolServers);
+    const same = current && await skillPrint(current) === fingerprint;
+    const unchanged = await Promise.all(saved.map(async ({ provider, id, url, ask, tools }) => {
+      const live = creatorServer(provider, state.servers, state.toolServers);
+      return live.connected && clients.get(live.client) === provider && live.cfg.id === id &&
+        live.cfg.url === url && live.cfg.ask === ask && (!live.cfg.toolsPrint || live.cfg.toolsPrint === tools) &&
+        await toolsPrint(live.client.tools) === tools;
+    }));
     turn.signal.throwIfAborted();
-    if (!same || state.runController !== turn || state.agentSkillsOff.includes(CREATORS) ||
-        !live.connected || live.client !== client || live.cfg.id !== id || live.cfg.url !== url ||
-        live.cfg.ask !== ask || (live.cfg.toolsPrint && live.cfg.toolsPrint !== tools)) {
+    if (!same || state.runController !== turn || state.agentSkillsOff.includes(CREATORS) || !unchanged.every(Boolean)) {
       throw new Error('The skill or its connection changed. Start the search again.');
     }
   }
-  return { client, signal: turn.signal, check };
+  return { clients, recipients, grantPrint, signal: turn.signal, check };
+}
+
+// The approved client and tool name must match as a pair.
+export function creatorProvider(run, client, tool) {
+  const provider = run.clients.get(client);
+  const spec = creatorProviders[provider];
+  if (!spec || (tool.name !== spec.search && tool.name !== spec.read)) {
+    throw new Error('Use only the connected creator search and page reading tools for this skill.');
+  }
+  return provider;
 }
 
 // Pi may overlap only searches already covered by this turn's skill approval.
 export function parallelSearch(client, tool) {
-  return tool.name === 'tavily_search' && tool.annotations?.destructiveHint !== true &&
-    state.creatorRun?.client === client && state.loadedSkills.has(CREATORS) &&
-    state.skillServers.has(client.config.id);
+  const provider = state.creatorRun?.clients.get(client);
+  return !!provider && tool.name === creatorProviders[provider].search && tool.annotations?.destructiveHint !== true &&
+    state.loadedSkills.has(CREATORS) && state.skillServers.has(client.config.id);
 }

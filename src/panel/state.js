@@ -1,7 +1,8 @@
 // What the panel knows while it is open, and the saved settings behind it.
 import { CHATGPT, localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
+import { evidenceStore } from './evidence.js';
 import { store } from './store.js';
-import { CREATORS } from './tavily.js';
+import { CREATORS } from './creator-servers.js';
 import { hostOf } from './urls.js';
 
 const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true, realInputSites: [] };
@@ -26,6 +27,7 @@ export const state = {
   pageHas: {}, // what the page holds right now (a video, …), for tools offered only then
   loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
   pickedSkills: new Set(), // skills the user picked from the area's Skills menu: allowed once, for this turn
+  evidence: evidenceStore(),
   tables: new Map(), // tables extracted in this chat: id -> { table, redraw }
   tableSeq: 0,
   rec: null, // a routine being recorded: { steps, tabId, url, startUrl, startTitle }

@@ -13,6 +13,11 @@ export const GEMINI = {
   keyLabel: 'Get a Google AI Studio key', keyNote: 'API usage draws on your Google project’s quota or billing.',
 };
 
+export const CHATGPT = {
+  key: 'chatgpt', label: 'ChatGPT subscription', name: 'ChatGPT subscription', api: 'openai-responses',
+  baseUrl: 'https://api.openai.com/v1', models: [], fixedEndpoint: true,
+};
+
 export const PROVIDER_PRESETS = [
   {
     key: 'anthropic',
@@ -26,6 +31,7 @@ export const PROVIDER_PRESETS = [
     models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', keyUrl: 'https://platform.openai.com/api-keys', models: [] },
+  ...(import.meta.chatGPT ? [CHATGPT] : []),
   GEMINI,
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', keyUrl: 'https://openrouter.ai/keys', models: ['openrouter/auto'] },
   { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Optional for local servers', models: [] },
@@ -200,6 +206,8 @@ export function migrateProfiles(profiles, activeProfileId) {
 export function resolveActive(providers, active) {
   const chosen = providers.find((p) => p.id === active?.providerId);
   if (chosen?.models.includes(active.modelId)) return { provider: chosen, modelId: active.modelId };
+  // Removing or losing an active plan must not switch to separately billed usage.
+  if (active?.plan || chosen?.auth === 'chatgpt') return null;
   const first = providers.find((p) => p.models.length);
   return first ? { provider: first, modelId: first.models[0] } : null;
 }

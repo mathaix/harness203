@@ -1,0 +1,43 @@
+// Install for this macOS user and the unpacked extension at this exact path.
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+if (process.platform !== 'darwin') throw new Error('This companion requires macOS.');
+const browser = 'Google/Chrome';
+const support = join(homedir(), 'Library/Application Support');
+const hosts = join(support, browser, 'NativeMessagingHosts');
+const name = 'com.claramap.harness203';
+const registration = join(hosts, name + '.json');
+const extension = realpathSync(fileURLToPath(new URL('../../extension', import.meta.url)));
+const id = createHash('sha256').update(extension).digest('hex').slice(0, 32)
+  .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
+const origin = 'chrome-extension://' + id + '/';
+const dir = join(support, 'Harness203', id);
+const path = join(dir, 'companion');
+if (existsSync(registration)) {
+  const saved = JSON.parse(readFileSync(registration, 'utf8'));
+  if (saved.path !== path || saved.allowed_origins?.[0] !== origin)
+    throw new Error('Another Harness203 installation already owns this browser registration.');
+}
+mkdirSync(dir, { recursive: true, mode: 0o700 });
+mkdirSync(hosts, { recursive: true, mode: 0o700 });
+const source = file => fileURLToPath(new URL(file, import.meta.url));
+const keychain = join(dir, 'keychain');
+// Keep the same executable across installs so Keychain recognizes it.
+if (!existsSync(keychain) || !existsSync(join(dir, 'keychain.swift')) ||
+    !readFileSync(source('keychain.swift')).equals(readFileSync(join(dir, 'keychain.swift')))) {
+  execFileSync('/usr/bin/swiftc', [source('keychain.swift'), '-o', keychain]);
+  copyFileSync(source('keychain.swift'), join(dir, 'keychain.swift'));
+}
+for (const file of ['chatgpt.mjs', 'chatgpt-callback.mjs']) copyFileSync(source(file), join(dir, file));
+writeFileSync(join(dir, 'origin'), origin, { mode: 0o600 });
+const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
+writeFileSync(path, '#!/bin/sh\nunset NODE_OPTIONS NODE_PATH\nexec ' + quote(process.execPath) +
+  ' ' + quote(join(dir, 'chatgpt.mjs')) + ' "$@"\n', { mode: 0o700 });
+const manifest = { name, description: 'Harness203 ChatGPT sign-in', path, type: 'stdio', allowed_origins: [origin] };
+writeFileSync(registration, JSON.stringify(manifest, null, 2), { mode: 0o600 });
+console.log('Installed the Harness203 companion for ' + browser + ' (' + id + ').');

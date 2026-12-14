@@ -12,7 +12,7 @@ Harness203 runs locally inside your browser. We do not operate backend servers, 
 
 ## 2. Information Stored Locally on Your Device
 
-All extension data is stored locally on your device using Chrome's extension storage (`chrome.storage.local`), configured to trusted extension contexts so web pages cannot read it:
+Harness203 keeps the following data in Chrome's extension storage (`chrome.storage.local`), configured to trusted extension contexts so web pages cannot read it:
 
 - **Providers & API keys:** Provider addresses, model lists and API keys you paste or authorize through OpenRouter. Removing a provider deletes the local copy. To revoke a key, delete it with the provider too.
 - **Tool servers & destinations:** Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.
@@ -20,7 +20,9 @@ All extension data is stored locally on your device using Chrome's extension sto
 - **Memory, routines & skills:** Notes you or the model save, recorded routines, and added `SKILL.md` files.
 - **History & traces:** Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.
 
-Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
+The optional ChatGPT build stores plan credentials in macOS Keychain. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation.
+
+Other keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
 
@@ -47,6 +49,7 @@ Harness203 requests only the browser permissions required to function:
 
 - `sidePanel` — displays the assistant beside your active tab.
 - `storage` — saves your local settings, keys, routines, skills, memory, history, and traces on your device.
+- `nativeMessaging` — the optional ChatGPT build uses the Mac companion for sign-in and Keychain access. Messages and page content go directly to OpenAI.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
 - `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, and records routines when started by you.
 - `downloads` — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.

@@ -1,5 +1,5 @@
 // What the panel knows while it is open, and the saved settings behind it.
-import { localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
+import { CHATGPT, localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
 import { store } from './store.js';
 import { CREATORS } from './tavily.js';
 import { hostOf } from './urls.js';
@@ -65,6 +65,10 @@ export async function loadStore() {
     await store.remove('skills');
   }
   state.providers = s.providers ?? [];
+  // Update old default labels in memory without rewriting stored credentials.
+  for (const p of state.providers) {
+    if (p.auth === 'chatgpt') p.name = (p.name || CHATGPT.name).replace(/^ChatGPT plan(?= \d+$|$)/, CHATGPT.name);
+  }
   state.active = s.activeModel ?? null;
   state.servers = s.servers ?? [];
   state.destinations = s.destinations ?? [];
@@ -84,11 +88,18 @@ export function current() {
   const cur = resolveActive(state.providers, state.active);
   if (!cur) return null;
   const { provider, modelId } = cur;
+  if (provider.auth === 'chatgpt') {
+    return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, planId: provider.slot, modelId, pictures: false };
+  }
   return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, apiKey: provider.apiKey, modelId, pictures: readsPictures({ ...provider, modelId }) };
 }
 
 // Add a plain-language hint to errors whose cause is known.
 export function explain(message, profile = current()) {
+  if (profile?.planId) {
+    // Pi and the OpenAI client both prefix HTTP errors with the status.
+    return message.replace(/^OpenAI API error \((\d{3})\): (?:\1 )?(.+)$/, '$2 (HTTP $1)');
+  }
   const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(profile?.baseUrl ?? '');
   if (local && /\b403\b/.test(message) && localServerFor(profile)?.key === 'ollama')
     return `${message}\n\nThis local server is refusing requests that come from a browser extension. For Ollama, quit it and start it again with the setting OLLAMA_ORIGINS="chrome-extension://*", then retry.`;

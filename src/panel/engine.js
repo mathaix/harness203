@@ -5,7 +5,9 @@ import { createModels, createProvider } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy';
-import { GEMINI, geminiError } from './providers.js';
+import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
+import { request as planRequest } from './chatgpt-auth.js';
+import { CHATGPT, GEMINI, geminiError } from './providers.js';
 
 // Keep native Gemini requests on Google's API and error bodies out of traces.
 async function geminiFetch(input, init) {
@@ -27,7 +29,11 @@ export const APIS = {
 // Turn a provider and one of its models ({ name, api, baseUrl, apiKey, modelId })
 // into a Pi model collection with that model in it.
 export function connect(profile) {
-  const api = profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
+  const plan = profile.api === CHATGPT.api;
+  if (plan && (!import.meta.chatGPT || profile.baseUrl !== CHATGPT.baseUrl))
+    throw new Error('Open the build with ChatGPT support to reconnect.');
+  if (plan && !profile.planId) throw new Error('Reconnect your ChatGPT subscription in Settings.');
+  const api = plan || profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
   const baseUrl = String(profile.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) throw new Error('This provider has no address.');
   if (!profile.modelId) throw new Error('No model is chosen.');
@@ -36,9 +42,9 @@ export function connect(profile) {
     id: profile.modelId,
     name: profile.modelId,
     api,
-    provider: 'harness203',
+    provider: plan ? 'openai' : 'harness203',
     baseUrl,
-    reasoning: false,
+    reasoning: plan,
     input: profile.pictures ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 128000,
@@ -48,19 +54,35 @@ export function connect(profile) {
   if (api === 'openai-completions' && !/^https:\/\/api\.openai\.com(\/|$)/.test(baseUrl))
     model.compat = { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens' };
 
+  // Pi uses the OpenAI Responses adapter for plan usage. The actual token
+  // is supplied at fetch time, never in a provider profile or model context.
+  const responses = import.meta.chatGPT && plan ? openAIResponsesApi() : null;
+  if (plan) {
+    model.compat = { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true };
+    // Keep developer messages, but let the model choose its default effort.
+    // Pi otherwise sends "none" for ordinary chat, which GPT-6 rejects.
+    model.thinkingLevelMap = { off: null };
+  }
+  const optionsForPlan = import.meta.chatGPT && ((options) => ({
+    ...options, maxRetries: 0, fetch: (input, init) => planRequest(profile.planId, input, init),
+  }));
   const provider = createProvider({
-    id: 'harness203',
+    id: model.provider,
     name: profile.name || 'harness203 provider',
     baseUrl,
     auth: {
       apiKey: {
         name: profile.name || 'API key',
         // Local servers need no key, but the client refuses to send a request without one.
-        resolve: async () => ({ auth: { apiKey: profile.apiKey || 'no-key-needed' } }),
+        resolve: async () => ({ auth: { apiKey: plan ? 'plan-session' : profile.apiKey || 'no-key-needed' } }),
       },
     },
     models: [model],
     api: {
+      ...(import.meta.chatGPT && plan && { [CHATGPT.api]: {
+        stream: (m, context, options) => responses.stream(m, context, optionsForPlan(options)),
+        streamSimple: (m, context, options) => responses.streamSimple(m, context, optionsForPlan(options)),
+      } }),
       'openai-completions': openAICompletionsApi(),
       'anthropic-messages': anthropicMessagesApi(),
       [GEMINI.api]: {
@@ -72,7 +94,7 @@ export function connect(profile) {
 
   const models = createModels();
   models.setProvider(provider);
-  return { models, model: models.getModel('harness203', profile.modelId) ?? model, profile };
+  return { models, model: models.getModel(model.provider, profile.modelId) ?? model, profile };
 }
 
 const BASE_PROMPT = `You are harness203, a browser assistant that lives in a browser side panel. You work on the web page in the user's current tab through tools: you can read it, restyle it, rewrite it, add to it, open another page in the tab, and, with the user's approval, click and type.

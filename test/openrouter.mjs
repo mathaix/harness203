@@ -117,6 +117,9 @@ try {
   await checkSaved(['openrouter/auto', 'vendor/one']);
   await panel.click('[aria-label="Edit OpenRouter"]');
   await panel.waitForSelector('#provider-models input[value="vendor/one"]');
+  assert.equal(await panel.locator('#providers-list a').count(), 0);
+  assert.equal(await panel.getByText('Manage keys', { exact: true }).getAttribute('href'), 'https://openrouter.ai/settings/keys');
+  await shot('router-edit');
   assert.ok(await panel.locator('#provider-advanced').isHidden());
   assert.ok(!(await panel.inputValue('[name=apiKey]')));
   await login('cancel');
@@ -168,6 +171,35 @@ try {
   await panel.click('#provider-go-chat');
   assert.equal(await panel.innerText('#model-name'), 'Auto');
   assert.equal(exchanged, 3);
+  // Put hundreds of results in front of a smaller subscription catalog.
+  await sw.evaluate(async () => {
+    const { providers } = await chrome.storage.local.get('providers');
+    providers[0].models.push(...Array.from({ length: 432 }, (_, i) => 'vendor/model-' + i), 'openai/gpt-test');
+    providers.push({ id: 'plan', auth: 'chatgpt', slot: 'test', name: 'ChatGPT plan', api: 'openai-responses',
+      baseUrl: 'https://api.openai.com/v1', models: ['test-id'], labels: { 'test-id': 'GPT Test' } });
+    await chrome.storage.local.set({ providers });
+  });
+  await panel.waitForSelector('[aria-label="Edit ChatGPT subscription"]', { state: 'attached' });
+  await panel.click('#model');
+  assert.equal(await panel.locator('#model-menu [data-model]').count(), 2);
+  assert.ok(await panel.isVisible('#model-menu [data-model="test-id"]'));
+  await panel.fill('#model-search', 'chatgpt gpt-test');
+  assert.deepEqual(await panel.locator('#model-menu [data-model]').allTextContents(), ['GPT Test']);
+  await panel.fill('#model-search', '');
+  await panel.click('#model-menu .browse');
+  await panel.selectOption('#model-menu .publisher', 'openai');
+  assert.deepEqual(await panel.locator('#model-menu [data-model]').allTextContents(), ['openai/gpt-test']);
+  await panel.click('#model-menu .all-providers');
+  await panel.press('#model-search', 'Escape');
+  await panel.click('#nav-settings');
+  await panel.click('[aria-label="Choose model for OpenRouter"]');
+  await panel.selectOption('#providers-list .publisher', 'vendor');
+  await panel.fill('#providers-list input[type=search]', 'model 431');
+  await panel.press('#providers-list input[type=search]', 'Enter');
+  await panel.waitForSelector('#providers-list .sub:text("vendor/model-431")');
+  assert.equal(await panel.locator('.choose-model:focus').count(), 1);
+  assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('providers')).providers[0].models.length), 434);
+  assert.equal(chats, 1);
   assert.equal(unexpected, 0);
   console.log('OpenRouter sign-in, cancellation, recovery, reconnect and Auto passed offline.');
 } finally {

@@ -213,8 +213,11 @@ try {
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
   check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
   await panel.click('#empty .first-time');
-  check('"First time? Read this" opens Getting started with all six provider shortcuts and four key links', !!(await until(async () =>
-    (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === 6 &&
+  const planEnabled = await panel.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging'));
+  const providerCount = planEnabled ? 7 : 6;
+  check(`"First time? Read this" opens Getting started with all ${providerCount} provider shortcuts and four key links`, !!(await until(async () =>
+    (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === providerCount &&
+    (await panel.locator('#doc-providers [aria-label="Set up ChatGPT subscription"]').count()) === Number(planEnabled) &&
     (await panel.locator('#doc-providers a[href^="https://"]').count()) === 4)));
   await panel.click('#doc-add-provider');
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
@@ -1520,9 +1523,10 @@ try {
   // ── settings: add a provider, then switch models from the chat box ──
   await panel.click('#nav-settings');
   await panel.click('#add-provider');
-  check('the provider picker shows all six options with packaged icons', await panel.evaluate(async () => {
+  check(`the provider picker shows all ${providerCount} options with packaged icons`, await panel.evaluate(async count => {
     const options = [...document.querySelectorAll('#provider-options label')];
-    if (options.length !== 6) return false;
+    const keys = options.map(option => option.querySelector('input').value);
+    if (options.length !== count || new Set(keys).size !== count || keys.includes('chatgpt') !== (count === 7)) return false;
     const results = await Promise.all(options.map(async (option) => {
       const mark = option.querySelector('.provider-mark');
       if (!mark?.getBoundingClientRect().width) return false;
@@ -1534,8 +1538,10 @@ try {
       await image.decode();
       return url;
     }));
-    return results.every(Boolean) && new Set(results).size === 6;
-  }));
+    // The OpenAI API key and the ChatGPT subscription share the OpenAI mark.
+    const sharedMark = count === 6 || results[keys.indexOf('chatgpt')] === results[keys.indexOf('openai')];
+    return results.every(Boolean) && new Set(results).size === 6 && sharedMark;
+  }, providerCount));
   await panel.press('#provider-options [value="anthropic"]', 'ArrowDown');
   check('keyboard navigation selects OpenAI and updates the key field', await panel.isChecked('#provider-options [value="openai"]') && (await panel.getAttribute('#key-row input', 'placeholder')).includes('OpenAI'));
   await panel.check('#provider-options [value="openrouter"]');
@@ -1614,12 +1620,15 @@ try {
     return p && s.activeModel.providerId === p.id ? { n: p.models.length, start: s.activeModel.modelId } : null;
   });
   check('every model is saved and the chosen one is put to use', big?.n === 60 && big.start === 'big-model-42', JSON.stringify(big));
-  check('settings sums the provider up in one line', (await panel.locator('#providers-list .row.provider .sub').last().innerText()) === 'Using big-model-42 · 60 models to choose from', await panel.locator('#providers-list .row.provider .sub').last().innerText());
+  check('settings shows the active provider and selected model', (await panel.locator('#providers-list .row.provider .active-provider').count()) === 1 && (await panel.locator('#providers-list .row.provider:has(.active-provider) .sub').innerText()) === 'big-model-42', await panel.locator('#providers-list .row.provider .sub').last().innerText());
   await panel.click('#nav-chat');
   await panel.click('#model');
+  check('long catalogs start collapsed with the selected model visible', (await panel.locator('#model-menu button[data-model^="big-model-"]').count()) === 1 && (await panel.locator('#model-menu .browse').innerText()).includes('60 models'));
+  await panel.click('#model-menu .browse');
   check('with many models the menu has a search box and keeps the one in use in view', (await panel.locator('#model-search').isVisible()) && (await panel.locator('#model-menu button.current').innerText()).trim() === 'big-model-42' && (await panel.locator('#model-menu button[data-model^="big-model-"]').count()) === 60 && (await panel.locator('#model-menu button[data-model^="big-model-"]').first().getAttribute('data-model')) === 'big-model-42', await panel.locator('#model-menu').innerText().then((t) => t.slice(0, 200)));
   await panel.fill('#model-search', 'model-57');
   check('searching the menu narrows it to what was typed', (await panel.locator('#model-menu button[data-model]').allTextContents()).map((t) => t.trim()).join() === 'big-model-57');
+  await panel.click('#model-menu .all-providers');
   await panel.fill('#model-search', 'third');
   await panel.click('#model-menu button[data-model="third-model"]');
   await until(async () => (await panel.locator('#model-name').innerText()) === 'third-model');

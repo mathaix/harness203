@@ -1,4 +1,4 @@
-// The one way into extension storage. Everything harness203 keeps is in chrome.storage.local.
+// The one way into extension storage. ChatGPT credentials live separately in macOS Keychain.
 
 export const store = {
   get: (keys) => chrome.storage.local.get(keys),

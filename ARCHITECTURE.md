@@ -117,11 +117,14 @@ A cross-site click or Back action detaches the tab and withholds the new page’
 
 Each saved connection has a model list. When you switch models, the next request sends the conversation to the selected provider. Setup and Settings share [one provider form](src/panel/providers-ui.js).
 
+Chat and Settings share a [model picker](src/panel/model-picker.js). When several providers are connected, Chat folds lists of nine or more models under the provider name and keeps the current model visible. Search matches words across the provider name, model ID and display name. OpenRouter’s publisher filter uses the part of the ID before the slash. Filtering runs locally and leaves the saved catalog and active model unchanged.
+
 | Connection | How it works |
 |---|---|
 | OpenRouter | Sign in with PKCE or paste a key. Auto stays available during catalog outages. |
 | Anthropic | A Claude API key connects to the Messages API. |
 | OpenAI and compatible servers | The same Chat Completions adapter handles hosted endpoints, Ollama, LM Studio and llama.cpp. |
+| [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos) | Chrome launches a local companion for sign-in and Keychain access. Pi streams Responses directly from OpenAI using the selected plan. |
 | Google Gemini | An AI Studio key connects to the native Gemini API. Google Docs and Sheets use separate authorization. |
 
 [`providers.js`](src/panel/providers.js) loads the model list. [`engine.js`](src/panel/engine.js) loads the selected Pi adapter on demand. **Test connection** sends a fixed prompt without page content. [Provider setup →](docs/setup.md#5-connect-a-model)
@@ -130,6 +133,7 @@ Each saved connection has a model list. When you switch models, the next request
 <summary>Sign-in, model discovery and connection failures</summary>
 
 - **OpenRouter.** [PKCE](src/panel/pkce.js) ties each callback to the sign-in attempt. The panel exchanges the code directly with OpenRouter. Leaving Settings cancels the attempt. A failed reconnect preserves the saved key. A rejected new manual key removes the Auto fallback.
+- **ChatGPT subscription.** In the opt-in build, [the panel](src/panel/chatgpt-auth.js) exchanges the code, verifies the signed account identity and loads visible models. Storage keeps a host ID, account and client identifiers, and the model catalog. The panel and the [companion](scripts/bridge/chatgpt.mjs) allow ten minutes for sign-in, including passkey verification. Closing the sign-in window cancels the attempt. The companion stores tokens in macOS Keychain. Panels share a lookup ID and refresh under a Web Lock. Sign-out removes the credentials across tabs. Pi keeps developer messages and omits the reasoning effort so each plan model uses its own default. HTTP errors use known error codes and parameter names to select local messages. Raw provider error bodies stay out of chat and traces. Losing the selected plan never switches billing to a saved API key.
 - **Local servers.** The API address determines the default name and whether to show Ollama restart instructions. Changing the address clears the optional key. The picker never scans ports.
 - **Refresh.** The picker keeps the selected model if it remains available. Refreshing or changing the endpoint clears the previous test result and discards late responses.
 

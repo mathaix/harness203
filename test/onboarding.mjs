@@ -11,6 +11,8 @@ const ctx = await chromium.launchPersistentContext('', { headless: true, channel
 const fake = await startFakeServer();
 try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+  // This suite exercises the standard release build with no desktop companion.
+  assert.equal(await sw.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging')), false);
   const site = await ctx.newPage();
   await site.goto(fake.origin + '/fixture.html');
   const tab = await sw.evaluate(async (url) => (await chrome.tabs.query({})).find((t) => t.url === url).id, site.url());

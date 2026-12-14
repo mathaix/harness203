@@ -41,7 +41,7 @@
       <p>Harness203 runs locally inside your browser. We do not operate backend servers, and we do not collect, track, sell, or transmit your personal data, browsing history, usage analytics, or API keys to us.</p>
 
       <h2>2. Information Stored Locally on Your Device</h2>
-      <p>All extension data is stored locally on your device using Chrome’s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
+      <p>Harness203 keeps the following data in Chrome’s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
       <ul>
         <li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists and API keys you paste or authorize through OpenRouter. Removing a provider deletes the local copy. To revoke a key, delete it with the provider too.</li>
         <li><strong>Tool servers &amp; destinations:</strong> Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.</li>
@@ -49,7 +49,8 @@
         <li><strong>Memory, routines &amp; skills:</strong> Notes you or the model save, recorded routines, and added <code>SKILL.md</code> files.</li>
         <li><strong>History &amp; traces:</strong> Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.</li>
       </ul>
-      <p>Keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.</p>
+      <p>The optional ChatGPT build stores plan credentials in macOS Keychain. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation.</p>
+      <p>Other keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.</p>
 
       <h2>3. Data Sent Directly to Third-Party Services You Choose</h2>
       <p>Harness203 sends data off your device <strong>only</strong> to services that you explicitly configure:</p>
@@ -72,6 +73,7 @@
       <ul>
         <li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
         <li><code>storage</code> — saves your local settings, keys, routines, skills, memory, history, and traces on your device.</li>
+        <li><code>nativeMessaging</code> — the optional ChatGPT build uses the Mac companion for sign-in and Keychain access. Messages and page content go directly to OpenAI.</li>
         <li><code>identity</code> — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.</li>
         <li><code>scripting</code> &amp; <code>&lt;all_urls&gt;</code> — reads and edits the active page when you ask, enables area selection, and records routines when started by you.</li>
         <li><code>downloads</code> — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.</li>

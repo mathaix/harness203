@@ -209,6 +209,10 @@ Run `node test/onboarding.mjs` after building to exercise the welcome screen,
 skipping setup, local model discovery, the first chat and approval controls.
 It intercepts the server requests, so you can leave local model servers off.
 CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+For the [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos),
+run `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs`. The test
+installs a temporary companion for a disposable browser profile. It uses macOS Keychain with simulated credentials and intercepts OpenAI requests. Run `npm run build` to
+restore the standard extension before testing the regular provider picker.
 The [Codex app server experiment](docs/local-model-bridge.md#reproduce-the-offline-checks)
 requires the CLI and runs separately.
 

@@ -93,6 +93,10 @@ Add a provider** or select a provider name in [Docs → Getting started](guide.m
 | <img src="../static/icons/providers/ollama.svg" width="18" alt="Ollama logo"> [Local model](#ollama-and-compatible-servers) | Start the server and load a model that supports tools |
 | 🔌 Custom endpoint | Enter its API address and optional key |
 
+### Switch models
+
+In **Settings**, select **Choose model** beside a provider. In Chat, select the model name below the message box to search across providers. Try `openrouter sonnet` or open **OpenRouter** and narrow the list with **All publishers**. Selecting a model changes where your next message goes.
+
 ### OpenRouter
 
 Select **Connect with OpenRouter**. If Chrome opens **Sign Up** and you
@@ -103,9 +107,7 @@ Chat uses OpenRouter credits.
 For manual setup, choose **Use an API key instead**. You can save Auto
 during a catalog outage. If the key is rejected, check it before trying again.
 
-To replace a key through sign-in, select **Edit** beside OpenRouter.
-**Remove** deletes the local connection. Use **Manage keys** to revoke
-old keys on OpenRouter.
+Select **Edit → Reconnect with OpenRouter** to sign in again, or **Edit → Manage keys** to revoke an old key on OpenRouter. **Remove** deletes the local connection.
 
 ### Google Gemini
 
@@ -119,6 +121,12 @@ old keys on OpenRouter.
 Google Docs and Sheets sign-in connects those apps separately. For Gemini,
 check the quota and billing of the project that owns your key. Eligible
 Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https://aistudio.google.com/docs/google-ai-plans).
+
+### Use a ChatGPT subscription on Mac
+
+With the [ChatGPT build and companion](local-model-bridge.md#connect-chatgpt-on-macos), choose **ChatGPT subscription → Continue with ChatGPT**. Eligible Plus and Pro users can sign in once across tabs. The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
+
+<img src="images/chatgpt-subscription.png" width="285" alt="Connect a model with ChatGPT subscription selected and the Continue with ChatGPT button.">
 
 ### Using an API key
 

@@ -38,6 +38,7 @@ Files that are a boundary. Keep each to its one job:
 | File | Its one job |
 |---|---|
 | `src/panel/engine.js` | The only file that imports the Pi model libraries |
+| `src/panel/chatgpt-auth.js` | Controls plan credentials. Only the opt-in Mac companion can persist them in Keychain. It never receives page content or prompts |
 | `src/panel/grants.js` | The only place that decides what runs without a question, and the only place a lasting "yes" is saved |
 | `src/panel/executor.js` | Sequences interactive actions for chat and routine replay. Permission decisions stay in `grants.js` and callers report results |
 | `src/panel/approve.js` | Shows the approval card. It decides nothing |
@@ -60,7 +61,7 @@ Breaking one of these is a security bug even if every test passes.
 3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. What looks like buying, sending or deleting asks even when the user switched asking off.
 4. **Decide permissions in `grants.js` only.** Do not add an `if (trusted)` anywhere else. One new rule there; nothing in the caller.
 5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text, servers and packaged files; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing can change after the user said yes, the yes must stop applying.
-6. **Keys and tokens stay in the panel.** The content script runs inside pages and must never see a key, a token, or saved settings. Storage is closed to pages in `static/background.js`; keep it so.
+6. **Keys and tokens stay in the panel or its approved credential store.** The content script runs inside pages and must never see a key, a token, or saved settings. Storage is closed to pages in `static/background.js`; keep it so.
 7. **The content script does not fetch.** Network requests are made from the panel, without the user's cookies, and only to an address the user configured or approved.
 8. **Model-written HTML is untrusted.** It goes through `sanitize` in `src/content/edits.js` (pages) or the cleaner in `src/panel/cards.js` (chat cards). Build our own interface with `h()`; do not assemble markup strings from anything that is not a constant.
 9. **Nothing remote is executed.** No `eval`, no `new Function`, no script loaded from the network. Imported and model-written skills can supply instructions and declarative text card layouts only. Built-in skills may use reviewed JavaScript bundled by esbuild. Use literal imports and keep helpers free of browser APIs, network access and secrets.

@@ -8,7 +8,8 @@ export async function listenForChatGPT({ state, clientId, signal }) {
       (clientId != null && (typeof clientId !== 'string' || !clientId || clientId === 'dynamic_agent_client'))) {
     throw new Error('Invalid sign-in attempt.');
   }
-  const timeout = AbortSignal.timeout(120000);
+  // A passkey on a second device can take several minutes to complete.
+  const timeout = AbortSignal.timeout(10 * 60_000);
   const lifetime = signal ? AbortSignal.any([signal, timeout]) : timeout;
   lifetime.throwIfAborted();
   const server = createServer();

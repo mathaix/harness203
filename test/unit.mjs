@@ -1087,7 +1087,14 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.deepEqual([...staticManifest.permissions].sort(), ['identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...builtManifest.permissions].sort(), ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage']);
+  // The Mac variant alone bundles the native ChatGPT host. Check the
+  // permission list against the actual panel, independently of the manifest.
+  const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
+  const companion = panel.includes('com.claramap.harness203');
+  assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
+  const permissions = ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
+  if (companion) permissions.push('nativeMessaging');
+  assert.deepEqual([...builtManifest.permissions].sort(), permissions.sort());
   assert.deepEqual(builtManifest.optional_permissions ?? [], []);
 });
 

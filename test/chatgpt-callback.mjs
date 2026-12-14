@@ -43,4 +43,21 @@ cancelled.controller.abort();
 await assert.rejects(cancelled.result, { name: 'AbortError' });
 await assert.rejects(fetch(cancelled.url));
 await assert.rejects(listenForChatGPT({ state: randomUUID(), signal: cancelled.controller.signal }), { name: 'AbortError' });
-console.log('PASS loopback callback, stale state, account isolation, denial, replay and cancellation');
+// The companion must keep listening as long as the panel waits for a
+// passkey. Trigger the timer directly so the check does not sleep.
+const timeout = AbortSignal.timeout;
+const clock = new AbortController();
+try {
+  AbortSignal.timeout = ms => {
+    assert.equal(ms, 10 * 60_000);
+    return clock.signal;
+  };
+  const pending = await attempt();
+  const failure = assert.rejects(pending.result, { name: 'TimeoutError' });
+  clock.abort(new DOMException('Expired', 'TimeoutError'));
+  await failure;
+  await assert.rejects(fetch(pending.url));
+} finally {
+  AbortSignal.timeout = timeout;
+}
+console.log('PASS loopback callback, stale state, account isolation, denial, replay, timeout and cancellation');

@@ -101,7 +101,7 @@
     <main id="chat-view">
       <div id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
       <div id="composer">
-        <div id="model-menu" popover="auto" class="menu" role="menu" aria-label="Choose a model"></div>
+        <div id="model-menu" popover="auto" class="menu" role="dialog" aria-label="Choose a model"></div>
         <div id="routines-menu" popover="auto" class="menu" role="menu" aria-label="Routines"></div>
         <div id="slash-menu" class="menu" role="listbox" aria-label="Commands, skills and routines" hidden></div>
         <div id="recbar" role="status" aria-live="polite" hidden><i aria-hidden="true"></i><span id="rec-count"></span><button id="rec-finish" type="button" class="primary">Finish</button><button id="rec-cancel" type="button" class="ghost">Cancel</button></div>
@@ -115,7 +115,7 @@
             </button>
             <button id="routines" type="button" popovertarget="routines-menu" class="pill quiet" title="Run a saved routine, or record a new one" aria-label="Routines" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span>Routines</span></button>
             <span class="grow"></span>
-            <button id="model" type="button" popovertarget="model-menu" class="pill quiet" title="Choose a model" aria-haspopup="menu" aria-expanded="false"><span id="model-name">Add a model</span><svg class="icon small" aria-hidden="true"><use href="#i-chevron" /></svg></button>
+            <button id="model" type="button" popovertarget="model-menu" class="pill quiet" title="Choose a model" aria-haspopup="dialog" aria-expanded="false"><span id="model-name">Add a model</span><svg class="icon small" aria-hidden="true"><use href="#i-chevron" /></svg></button>
             <button id="send" type="button" title="Send" aria-label="Send">
               <svg class="icon go" aria-hidden="true"><use href="#i-send" /></svg><svg class="icon halt" aria-hidden="true"><use href="#i-stop" /></svg>
             </button>
@@ -359,7 +359,7 @@
 
       <p id="first-intro">Choose where to send your questions and the page content your model needs.</p>
       <h3>Providers</h3>
-      <p class="hint">Choose who runs your model. Switch models anytime from the chat box.</p>
+      <p class="hint">Choose a model here or switch from the chat box.</p>
       <div id="providers-list"></div>
       <div id="provider-ready" class="notice ok" role="status" hidden>
         <span id="provider-ready-text">Model ready.</span>

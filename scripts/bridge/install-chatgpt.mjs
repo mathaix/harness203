@@ -1,7 +1,7 @@
 // Install for this macOS user and the unpacked extension at this exact path.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,11 +18,6 @@ const id = createHash('sha256').update(extension).digest('hex').slice(0, 32)
 const origin = 'chrome-extension://' + id + '/';
 const dir = join(support, 'Harness203', id);
 const path = join(dir, 'companion');
-if (existsSync(registration)) {
-  const saved = JSON.parse(readFileSync(registration, 'utf8'));
-  if (saved.path !== path || saved.allowed_origins?.[0] !== origin)
-    throw new Error('Another Harness203 installation already owns this browser registration.');
-}
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 mkdirSync(hosts, { recursive: true, mode: 0o700 });
 const source = file => fileURLToPath(new URL(file, import.meta.url));
@@ -39,5 +34,22 @@ const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
 writeFileSync(path, '#!/bin/sh\nunset NODE_OPTIONS NODE_PATH\nexec ' + quote(process.execPath) +
   ' ' + quote(join(dir, 'chatgpt.mjs')) + ' "$@"\n', { mode: 0o700 });
 const manifest = { name, description: 'Harness203 ChatGPT sign-in', path, type: 'stdio', allowed_origins: [origin] };
-writeFileSync(registration, JSON.stringify(manifest, null, 2), { mode: 0o600 });
+// Publish the complete file in one step. A concurrent install cannot replace
+// another extension's registration, and Chrome never sees partial JSON.
+const staging = mkdtempSync(join(hosts, '.harness203-'));
+try {
+  const file = join(staging, 'manifest');
+  writeFileSync(file, JSON.stringify(manifest, null, 2), { mode: 0o600, flag: 'wx' });
+  try {
+    linkSync(file, registration);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const saved = JSON.parse(readFileSync(registration, 'utf8'));
+    if (saved.name !== name || saved.type !== manifest.type || saved.path !== path ||
+        saved.allowed_origins?.length !== 1 || saved.allowed_origins[0] !== origin)
+      throw new Error('Another Harness203 installation already owns this browser registration.');
+  }
+} finally {
+  rmSync(staging, { recursive: true, force: true });
+}
 console.log('Installed the Harness203 companion for ' + browser + ' (' + id + ').');

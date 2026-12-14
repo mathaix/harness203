@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -11,8 +11,21 @@ import { startFakeServer } from './fake-server.mjs';
 
 const ext = resolve('extension');
 const home = mkdtempSync(resolve(tmpdir(), 'h203-companion-'));
-execFileSync(process.execPath, ['scripts/bridge/install-chatgpt.mjs'], { env: { ...process.env, HOME: home } });
 const profile = resolve(home, 'Library/Application Support/Google/Chrome');
+const install = () => execFileSync(process.execPath, ['scripts/bridge/install-chatgpt.mjs'], {
+  env: { ...process.env, HOME: home }, stdio: 'pipe',
+});
+install();
+const registration = resolve(profile, 'NativeMessagingHosts/com.claramap.harness203.json');
+const original = readFileSync(registration, 'utf8') + '\n';
+writeFileSync(registration, original);
+install();
+assert.equal(readFileSync(registration, 'utf8'), original, 'Reinstall leaves an existing registration intact');
+const other = JSON.stringify({ ...JSON.parse(original), path: '/another/installation' });
+writeFileSync(registration, other);
+assert.throws(install, /already owns this browser registration/);
+assert.equal(readFileSync(registration, 'utf8'), other);
+writeFileSync(registration, original);
 const launch = () => chromium.launchPersistentContext(profile, { headless: true, channel: 'chromium', viewport: { width: 360, height: 760 },
   args: ['--host-resolver-rules=MAP *.openai.com ~NOTFOUND', '--disable-extensions-except=' + ext, '--load-extension=' + ext] });
 let ctx = await launch();

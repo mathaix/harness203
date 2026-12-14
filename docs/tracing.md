@@ -41,6 +41,22 @@ Select the **striped segment** in the expanded timeline to open the failed step.
 - **Calls** · The summary counts tool calls as actions. This example has three actions, four model replies and one approval.
 - **Tokens** · The sample shows 10,000 input tokens across the four calls, including 7,200 read from cache, and 150 output tokens. The 72% reuse figure describes input tokens. Your provider determines the cost.
 
+## Check a skill hook
+
+In **Hooks**, select **View in Chat**. The message above the reply names the skill and the event. Select the timing bar below the reply to inspect page reads, CSS changes, errors and reported token usage. Saved traces identify automatic runs with `kind: "hook"`, the skill name and `page:load` or `page:navigate`.
+
+If nothing ran, check the hook’s site, path, event and model. Keep this tab’s panel open. A chat or recording already in progress takes priority. Rapid path changes settle for 750 milliseconds before a run starts. A panel starts at most five automatic runs per minute, with up to eight model replies per run.
+
+[Set up a skill hook →](guide.md#run-a-skill-automatically)
+
+## Check a saved style
+
+Open **Hooks** in the top bar or select the active hook count below the message box. Look for **Applied to this page**. If a style is missing, check its site, path and whether it’s on. **Undo changes** keeps it off until you reload or move to a different path.
+
+If you started from Chat, open **Arguments** on the original `insert_css` step to inspect what the model proposed. **Hooks → Edit** shows the CSS you saved. Creating a style hook and applying a saved style both run locally without a model call or a chat trace.
+
+[Keep a style on one site →](guide.md#keep-a-style-on-one-site)
+
 ## Find a previous run
 
 <img src="images/trace-settings.png" width="370" alt="Settings shows Record each run, four filters, a saved request, Download all and Clear.">

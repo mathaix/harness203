@@ -1,7 +1,7 @@
-// The panel's views (chat, history, skills, tools, docs, settings) and its pop-up menus.
+// The panel's views (chat, history, skills, tools, hooks, docs, settings) and its pop-up menus.
 import { $, icon } from './dom.js';
 
-const VIEWS = ['terms', 'chat', 'history', 'skills', 'tools', 'docs', 'settings'];
+const VIEWS = ['terms', 'chat', 'history', 'skills', 'tools', 'hooks', 'docs', 'settings'];
 const drawn = {}; // view -> what to draw when it is shown
 
 // Have `draw` run each time the view is shown.

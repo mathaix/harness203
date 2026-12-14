@@ -26,6 +26,9 @@ import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
+import { wireSkillEvents } from './skill-hooks.js';
+import { renderSkillHooks, wireSkillHooks } from './skill-hooks-ui.js';
+import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 
 function syncSendState() {
@@ -282,6 +285,10 @@ function handleAreaSelect(msg) {
 function onMessage(msg, sender, respond) {
   // Every tab's panel hears every page. Each answers only for its own tab.
   if (fixedTab && sender.tab?.id !== fixedTab) return;
+  if (msg?.type === 'styles:changed' && sender.tab?.id === state.tab?.id) {
+    refreshTab();
+    return;
+  }
   if (msg?.type === 'areaSelect:done') {
     if (!sender.tab || (state.tab && sender.tab.id !== state.tab.id)) return;
     handleAreaSelect(msg);
@@ -367,13 +374,15 @@ async function refreshTab() {
   if ($('empty') && url && url !== prevUrl) renderEmpty();
   renderTabInfo();
   let edits = 0;
+  let status;
   try {
-    const status = await totalEdits(state.tab.id);
+    status = await totalEdits(state.tab.id);
     edits = status.edits;
     // A recorder left running by a panel that was closed is switched off.
     if (status.recording && !state.rec) chrome.tabs.sendMessage(state.tab.id, { type: 'rec:stop' }, { frameId: 0 }).catch(() => {});
   } catch {}
-  // These two only appear once there is something to undo or compare.
+  if (turn !== refreshTurn) return;
+  showStyleActions(status);
   $('reset').hidden = !edits;
   $('peek').hidden = !edits;
   $('reset-label').textContent = `Undo ${plural(edits, 'change')}`;
@@ -446,6 +455,8 @@ function renderEmpty(about) {
 
 function newChat() {
   if (state.busy) return;
+  $('skill-hook-result').hidden = true;
+  $('skill-hook-result').replaceChildren();
   state.agent = null;
   state.memoryShown = null;
   state.carry = '';
@@ -470,6 +481,9 @@ async function onStored(changes, area) {
     if (inView('skills')) renderAgentSkills();
     refreshAgent();
   }
+  if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
+      changes.providers || changes.activeModel)) renderSkillHooks();
+  if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
@@ -625,6 +639,9 @@ function wire() {
 
   wireProviders();
   wireSettings();
+  wireStyles(refreshTab, addNote);
+  wireSkillHooks();
+  wireSkillEvents({ setBusy, refreshTab });
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });

@@ -1,5 +1,6 @@
-// Harness203 background worker. Deliberately small and stateless: it opens a
-// side panel for each tab and locks extension storage away from web pages.
+// The worker never needs a model, provider settings or an open side panel.
+import { styleAllowed } from '../src/panel/grants.js';
+import { read } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
 // one panel page alive per tab and shows the right one as tabs change, so every tab has an
@@ -16,6 +17,47 @@ chrome.action.onClicked.addListener((tab) => {
 // Model keys live in storage.local. Content scripts run inside web pages, so
 // they are never allowed to read extension storage.
 chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
+
+// Only the top document can request its own styles. Never accept a site or
+// tab ID supplied in the message, or return the user's list of other sites.
+async function stylesFor(sender, path) {
+  const rules = await read('styleHooks', []);
+  if (!Array.isArray(rules) || !rules.some((rule) => rule?.origin === sender.origin)) return [];
+  // The page can see a new route before Chrome updates tabs.get. Give
+  // Chrome time to catch up without trusting the requested path alone.
+  for (const delay of [0, 30, 120, 350]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const tab = await chrome.tabs.get(sender.tab.id);
+    const url = new URL(tab.url);
+    if (url.origin !== sender.origin) return [];
+    if (url.pathname !== path) continue;
+    const styles = new Map();
+    for (const rule of rules) {
+      if (await styleAllowed(rule, tab.url)) styles.set(rule.id, { revision: rule.sha256, css: rule.css, path: rule.path });
+    }
+    return [...styles.values()];
+  }
+  return [];
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type !== 'styles:get' || sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.id) return;
+  stylesFor(sender, message.path).then(respond, () => respond([]));
+  return true;
+});
+
+// Notify open documents on both the old and new sites. Each one requests
+// fresh grants, so the notification itself contains no CSS or settings.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.styleHooks) return;
+  const { oldValue, newValue } = changes.styleHooks;
+  const sites = new Set([oldValue, newValue].filter(Array.isArray).flat().map((rule) => rule?.origin));
+  for (const tab of await chrome.tabs.query({})) {
+    if (tab.url && sites.has(new URL(tab.url).origin)) {
+      chrome.tabs.sendMessage(tab.id, { type: 'styles:refresh' }, { frameId: 0 }).catch(() => {});
+    }
+  }
+});
 
 // Clean up storage keys left behind by the removed Lenses feature on upgrade.
 chrome.runtime.onInstalled.addListener(async () => {

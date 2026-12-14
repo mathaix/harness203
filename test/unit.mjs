@@ -7,7 +7,8 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
+import { ATTACHED_TAB_TOOLS, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
@@ -1748,4 +1749,37 @@ test('Notion API connections separate credentials and constrain page reads and w
   await assert.rejects(callNotion(cfg, 'delete_page', { page_id: id }), /Unknown/);
   assert.match(explain({ kind: 'origin', status: 403, url: 'https://mcp.notion.com/mcp' }), /Notion declined browser sign-in/);
   assert.match(explain({ kind: 'origin', status: 403, url: 'https://other.example/mcp' }), /server blocks/);
+});
+
+test('saved styles match an exact web origin and path subtree only', () => {
+  const origin = 'https://example.org:8443';
+  const scope = { origin, path: stylePath(origin, '/feed/') };
+  for (const path of ['/feed', '/feed/', '/feed/x?a=1#here']) assert.ok(matchesStyle(scope, origin + path));
+  for (const url of [origin + '/feedback', origin + '/feed/../other', 'https://example.org/feed', 'http://example.org:8443/feed', 'https://sub.example.org:8443/feed', 'about:blank']) assert.ok(!matchesStyle(scope, url));
+  for (const path of ['*', '//other.site', 'news', '/a?b', '/a/../b', '/x#y', '/a/*']) assert.throws(() => stylePath(origin, path));
+  for (const site of ['*', 'https://*.example.org', 'file://', 'https://a:b@example.org']) assert.throws(() => stylePath(site));
+  assert.ok(!matchesStyle({ origin, path: '/' }, 'blob:' + origin + '/id'));
+});
+
+test('automatic styles reject imports, escaped URLs, relative and embedded loads', () => {
+  checkStyleCss('aside { display:none }');
+  for (const css of ['', '@import "a";', 'a{color:red;background:url(/img)}', 'a{background:u\\72l(https://example.org)}', 'a{background:url(data:image/png;base64,AA)}', 'a{background:image-set("a" 1x)}']) {
+    assert.throws(() => checkStyleCss(css));
+  }
+});
+
+test('a style grant covers its complete revision, event, payload and scope', async () => {
+  const hook = { id: 'a', name: 'Calm', version: 1, type: 'style', events: ['page:load', 'page:navigate'], origin: 'https://example.org', path: '/', css: 'aside{display:none}', enabled: true };
+  const url = hook.origin + '/news';
+  assert.equal(await styleAllowed(hook, url), false);
+  hook.sha256 = await stylePrint(hook);
+  assert.equal(await styleAllowed(hook, url), true);
+  for (const patch of [{ id: 'b' }, { name: 'Other' }, { version: 2 }, { events: ['page:load'] }, { type: 'skill' }, { enabled: false }, { path: '/news' }, { css: 'body{}' }]) {
+    assert.equal(await styleAllowed({ ...hook, ...patch }, url), false);
+  }
+  for (const patch of [{ css: 'aside{background:url(/image)}' }, { id: null }, { name: ' ' }, { events: ['page:load', 'tool:before'] }]) {
+    const bad = { ...hook, ...patch };
+    bad.sha256 = await stylePrint(bad);
+    assert.equal(await styleAllowed(bad, url), false);
+  }
 });

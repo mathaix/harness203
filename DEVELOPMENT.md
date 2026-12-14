@@ -28,12 +28,14 @@ already open keep the old page script until refreshed.
 
 ```
 src/lib.js                 helpers shared by the panel and the page script
+src/style-hooks.js         exact origin and path matching, CSS resource checks
 src/glow.js                light and specular motion shared by the panel and page layer
 src/content/               the page script, one file per job:
   index.js                   answers the panel's messages
   dom.js                     element references, describing elements, risk of a click
   tools.js                   the model's page tools, extract included
   edits.js                   sanitizing model-written HTML, the undo journal, peek
+  style-hooks.js             applies saved styles on load and URL changes
   pageindex.js               the page index, and the reading tools as queries on it
   loads.js                   finding what added HTML or CSS would fetch from other websites
   area-select.js             selecting an area: the box, the words and elements inside it
@@ -42,6 +44,10 @@ src/panel/                 the side panel:
   main.js                    the conversation: sending, one thread per tab, start-up
   agent.js                   the agent and its tools put together
   grants.js                  what runs without asking, and lasting approvals
+  skill-hooks.js             runs isolated skill turns for matching tab events
+  skill-hooks-ui.js          reviews the skill, event and model before enabling
+  hook-scope.js              shared site and section controls for both hook editors
+  styles-ui.js               creates and manages style hooks from Hooks or Chat
   approve.js                 asking before the model acts, by kind of request
   executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts
@@ -68,7 +74,8 @@ tools/<name>/              one folder per tool: tool.json, page.js, panel.js (se
 src/generated/             the tool wiring build.mjs writes from ./tools; not in git
 bench/                     the benchmark: tasks, runner, report
 skills/<name>/             SKILL.md, optional scripts, references and assets
-static/                    copied as it is: manifest, background.js, panel.html/css, icons
+static/background.js       worker bundled with the shared style grant checks
+static/                    panel.html/css and icons copied directly, manifest assembled at build time
 extension/                 what Chrome loads; all of it is built, none is in git
 build.mjs                  builds static/ and src/ into extension/
 scripts/package.mjs        builds the Chrome Web Store zip into dist/
@@ -92,6 +99,11 @@ the built extension into Chromium and drives it against a fake
 model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
+
+Run `node test/style-prerender.mjs` separately after building. It launches Chromium
+with a temporary profile and no attached DevTools session, since DevTools can
+disable prerendering. The test checks that Chrome activated the preloaded
+document and that its saved style took effect with the panel closed.
 
 `test/realistic.html` and `/strict.html` (both served by the fake
 server) behave like real sites: a clock and a countdown that change by

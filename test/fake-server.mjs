@@ -40,6 +40,15 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('[Skill: summarize-page]')) {
+      if (!step) return call('read_text', {});
+      return { text: flat(msgs.at(-1)).includes('Original heading') ? 'Hook read the fixture.' : 'Missing page.' };
+    }
+    if (user.includes('[Skill: fixture-highlighter]')) {
+      if (!step) return call('insert_css', { css: 'h1 { color: rgb(2, 3, 4) !important }' });
+      return { text: 'Hook highlighted the heading.' };
+    }
+
     if (user.includes('fixture notion notes')) {
       const page_id = 'a'.repeat(32);
       if (step === 0) return call('notion__search_pages', { query: 'Field notes' });

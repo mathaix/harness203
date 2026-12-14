@@ -25,6 +25,7 @@ extension allows, and in you reading what it asks.
 |---|---|
 | Prompts, relevant notes, page excerpts and any screenshots taken with Look | To your model provider. Choose a local Ollama model to keep inference on your computer. |
 | Keys and tokens | Stored unencrypted in Chrome extension storage, inaccessible to web pages. Used to authenticate with the configured service. |
+| Saved styles | The extension stores the CSS and site scope locally. Matching pages can see the CSS applied to them. Keep secrets out of style rules. |
 | History, memory and traces | Saved locally by default. Each can be switched off in Settings. Traces can include sensitive page content. |
 | Tool calls and table exports | Connected MCP servers receive permitted tool arguments. A webhook gets table data and page details when you press **Send**. |
 | Find creators | Tavily receives search queries and public links. Automatic previews contact Instagram, TikTok, YouTube and their image hosts without cookies or referrers. Those services see your IP address and which previews you request. |

@@ -2252,7 +2252,20 @@ try {
   );
   const clutterAll = await clutterTool('read_text', { all: true });
   check('the left-out parts are still there when the whole page is asked for', clutterAll.includes('COOKIE-BANNER-TEXT') && clutterAll.includes('CRUMB-HOME'), clutterAll.slice(0, 300));
-  // The reply shows its first three rows, so the five pictures are read in two calls.
+  check('wrapped skip links only appear in full text and their neighbours stay visible',
+    !clutterText.includes('WRAPPED-SKIP') && clutterText.includes('NEARBY-TEXT') && clutterAll.includes('WRAPPED-SKIP'), clutterText.slice(0, 400));
+  const clutterMap = await clutterTool('page_map');
+  const resultsSection = await clutterTool('read_text', { root: '#results' });
+  check('skip links preserve headings, bullets and sentences in a section and the page map',
+    /\] Results \(/.test(clutterMap) && resultsSection.includes('## Results\n\n- First result\n\nPress to jump.') &&
+    clutterText.includes('## Results\n\n- First result\n\nPress to jump.'), resultsSection.slice(0, 200));
+  check('full text keeps inline skip links in their original blocks',
+    clutterAll.includes('## Results Skip heading\n\n- First result Skip item\n\nPress skip to jump.'), clutterAll.slice(-540));
+  const skipSearch = await clutterTool('search_page', { pattern: 'Skip item', root: '#results', count: true });
+  const resultSearch = await clutterTool('search_page', { pattern: 'Press to jump', all: false, context: 0 });
+  check('full search finds the link and main text search keeps the section name',
+    skipSearch.startsWith('1 of ') && resultSearch.includes('under “Results”'), skipSearch + resultSearch);
+  // Each reply shows the first three rows.
   const picField = { alt: 'img@alt', src: 'img@src' };
   const latePics = (await clutterTool('extract', { rows: '.pic:nth-child(-n+3)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+4)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+6)', fields: picField }));
   const clutterOrigin = fake.origin;
@@ -2261,6 +2274,41 @@ try {
     latePics.includes(`${clutterOrigin}/tiny.png`) && latePics.includes(`${clutterOrigin}/real-lazy.jpg`) && latePics.includes('https://cdn.example/original.jpg') && latePics.includes(`${clutterOrigin}/large.jpg`) && !latePics.includes('small.jpg') && latePics.includes('alt: tabbed') && !/javascript:|data:image|alert/.test(latePics),
     latePics.slice(0, 700),
   );
+  const responsive = await clutterTool('extract', { rows: '.responsive', fields: picField });
+  check('a spacer gives way to a lazy image and the largest usable width or density wins regardless of order',
+    ['actual', 'big', 'dense'].every((id) => responsive.includes(clutterOrigin + '/' + id + '.jpg')) && !/spacer.gif|small.jpg|AAAA/.test(responsive), responsive);
+
+  // Each row also looks like a list of three cells. Count selector work in the content
+  // script's world so a slow machine cannot make the regression check flaky.
+  await clutter.evaluate(() => {
+    const table = document.createElement('table');
+    table.id = 'list-cost';
+    const body = table.createTBody();
+    for (let i = 0; i < 300; i++) {
+      const row = body.insertRow();
+      for (let j = 0; j < 3; j++) row.insertCell().textContent = 'Cell ' + i + '-' + j;
+    }
+    document.body.append(table);
+  });
+  await inOwn(clutter, () => {
+    const prop = Object.getOwnPropertyDescriptor(Element.prototype, 'previousElementSibling');
+    let reads = 0;
+    Object.defineProperty(Element.prototype, 'previousElementSibling', { ...prop, get() {
+      if (this.tagName === 'TR') reads++;
+      return prop.get.call(this);
+    } });
+    globalThis.restoreSiblingReads = () => {
+      Object.defineProperty(Element.prototype, 'previousElementSibling', prop);
+      delete globalThis.restoreSiblingReads;
+      return reads;
+    };
+    return true;
+  });
+  const largeLists = await clutterTool('find_lists', { root: '#list-cost' });
+  const siblingReads = await inOwn(clutter, () => globalThis.restoreSiblingReads());
+  check('selector work is bounded by the returned lists even when every table row is itself a list',
+    largeLists.startsWith('12 lists') && largeLists.includes('1. 300 rows') && largeLists.includes('#list-cost > tbody:nth-of-type(1) > tr') &&
+    largeLists.includes('tr:nth-of-type(101) > td') && siblingReads <= 12 * 300, siblingReads + ' reads, ' + largeLists.slice(0, 350));
   await clutter.close();
 
   // A newest-first chat pane scrolls with negative positions, and a smooth box can also snap.
@@ -3101,27 +3149,44 @@ try {
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
   const domBundle = (await esbuild.build({ entryPoints: [path.join(root, 'src/content/dom.js')], bundle: true, write: false, format: 'iife', globalName: '__dom' })).outputFiles[0].text;
-  const checkDeepTextMap = async (page) => {
-    await page.addScriptTag({ content: domBundle });
-    return page.evaluate(() => {
-      const { deepText, deepTextMap, queryAllDeep } = globalThis.__dom;
-      const map = deepTextMap(document.body);
-      const diffs = [];
-      for (const [el, got] of map) {
-        const want = deepText(el);
-        if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
-      }
-      for (const el of queryAllDeep(document.body, '*')) {
-        if (!map.has(el)) {
-          const single = deepTextMap(el).get(el) ?? '';
-          const want = deepText(el);
-          if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
-        }
-      }
-      return { count: map.size, diffs };
-    });
+  // Use the extension world so chrome.dom can see the real closed root. The
+  // test bundle has its own host registry, so give it the recorder's actual host.
+  const withRecording = async (page, id, inspect) => {
+    const message = (type) => sw.evaluate(([id, type]) => chrome.tabs.sendMessage(id, { type }, { frameId: 0 }), [id, type]);
+    await message('rec:start');
+    try {
+      return await inOwn(page, `(roots, one) => {
+        ${domBundle}
+        const badge = one('.rec');
+        const host = badge.getRootNode().host;
+        __dom.claimHost(host);
+        return (${inspect})(__dom, host, badge);
+      }`);
+    } finally {
+      await message('rec:stop');
+    }
   };
-  const dtMapCheck = await checkDeepTextMap(dt);
+  const checkDeepTextMap = (page, id) => withRecording(page, id, ({ deepText, deepTextMap, queryAllDeep }, host, badge) => {
+    const map = deepTextMap(document.documentElement);
+    const diffs = [];
+    for (const el of [host, badge, badge.querySelector('b')]) {
+      if (!el?.textContent && el !== host) diffs.push({ missingBadge: true });
+      else if (deepText(el) !== '' || deepTextMap(el).get(el) !== '') diffs.push({ leaked: el.tagName });
+    }
+    for (const [el, got] of map) {
+      const want = deepText(el);
+      if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
+    }
+    for (const el of queryAllDeep(document.documentElement, '*')) {
+      if (!map.has(el)) {
+        const single = deepTextMap(el).get(el) ?? '';
+        const want = deepText(el);
+        if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
+      }
+    }
+    return { count: map.size, diffs };
+  });
+  const dtMapCheck = await checkDeepTextMap(dt, dtTab);
   await dt.evaluate(() => {
     document.getElementById('nest')?.remove();
     wide(300);
@@ -3135,8 +3200,7 @@ try {
     wideEntries < 100 && !!wideText?.result?.includes('### SHADOW-HEADING') && !!wideText?.result?.includes('### FRAME-HEADING'),
     JSON.stringify({ wideEntries, hasShadow: !!wideText?.result?.includes('### SHADOW-HEADING'), hasFrame: !!wideText?.result?.includes('### FRAME-HEADING') }),
   );
-  const queryParity = await dt.evaluate(() => {
-    const { queryAllDeep, queryDeep } = globalThis.__dom;
+  const queryParity = await withRecording(dt, dtTab, ({ queryAllDeep, queryDeep }, host, badge) => {
     const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#frame >>> p', 'x-box >>> h3', '#host >>> .missing', '#nonexistent', 'h3, p'];
     const roots = [
       document,
@@ -3148,6 +3212,8 @@ try {
       document.querySelector('#shadow-wrap x-box').shadowRoot,
     ];
     const diffs = [];
+    const ui = badge.getRootNode();
+    if (queryDeep(ui, '.rec') || queryAllDeep(ui, '.rec').length || queryAllDeep(document, '*').includes(host)) diffs.push({ leakedUi: true });
     if (roots.some((r) => !r)) diffs.push({ missingRoot: true });
     for (const r of roots) {
       for (const s of sels) {
@@ -3177,9 +3243,9 @@ try {
     return diffs;
   });
   check('queryDeep returns the exact same element as queryAllDeep(...)[0] across light, own-UI, shadow and frame scopes', queryParity.length === 0, JSON.stringify(queryParity));
-  const fixMapCheck = await checkDeepTextMap(site);
+  const fixMapCheck = await checkDeepTextMap(site, tabId);
   await dt.goto(`${fake.origin}/realistic.html`);
-  const realMapCheck = await checkDeepTextMap(dt);
+  const realMapCheck = await checkDeepTextMap(dt, dtTab);
   check(
     'deepTextMap matches deepText byte for byte on every element across the test fixtures',
     dtMapCheck.count > 100 && fixMapCheck.count > 20 && realMapCheck.count > 10 && !dtMapCheck.diffs.length && !fixMapCheck.diffs.length && !realMapCheck.diffs.length,
@@ -3507,7 +3573,7 @@ try {
     JSON.stringify({ tugMoves, tugLater, tugPoint, tugMark, tugTarget, tugAsk }),
   );
   // The shared text walk must agree with the single-element read on the forged-tag page too.
-  const fgMapCheck = await checkDeepTextMap(fg.page);
+  const fgMapCheck = await checkDeepTextMap(fg.page, fgTab);
   check('deepTextMap matches deepText byte for byte on the forged-tag page', fgMapCheck.count > 10 && !fgMapCheck.diffs.length, JSON.stringify(fgMapCheck).slice(0, 600));
   await fg.pane.close();
   await fg.page.close();

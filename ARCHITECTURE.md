@@ -157,6 +157,8 @@ A tool is a function the model can call. The panel [describes its arguments](src
 
 [`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggestions use the list category and count in a prompt written by the extension.
 
+By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default.
+
 ### Frames and references
 
 An element reference such as `e12` lasts until the document reloads. The script traverses open shadow roots and same-origin frames directly. It injects a script into eligible cross-origin frames on demand. A reference such as `f42:e12` identifies both the frame and the element. The frame’s own site determines trust.
@@ -192,7 +194,11 @@ Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are
 <a id="table-tools"></a>
 ### Extracting lists
 
+`find_lists` ranks repeated groups by how much text their rows contain. It returns up to 12 lists. A table row can itself look like a list of cells, so the script waits until ranking to build individual selector paths. It checks combined selectors earlier when deciding whether to merge groups.
+
 The model specifies row and column selectors. The page script copies the matching values directly into the table. The panel gets the full table. The model gets a count and the first three rows.
+
+For `img@src`, the extractor prefers a regular image URL. When it finds a placeholder such as `spacer.gif`, it checks lazy-loading attributes first, then picks the largest usable width or pixel density from the source set. Inline data URLs stay out of the table.
 
 <details>
 <summary>Scrolling, table limits and follow-up calls</summary>

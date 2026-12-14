@@ -1346,6 +1346,11 @@ test('the client sends extra headers under its own, and keeps them out of its er
     assert.equal(seen.accept, 'application/json, text/event-stream');
     assert.equal(seen['mcp-session-id'], 'sess-1', 'the session the server gave, not the pasted one');
 
+    const requests = fake.stats.mcpKeyHeaders.length;
+    const redirect = await new ToolServer({ url: `${fake.origin}/mcp-redirect`, headers: { 'X-API-Key': 'k-123' } }).connect();
+    assert.equal(redirect.status, 'error');
+    assert.equal(fake.stats.mcpKeyHeaders.length, requests, 'even a same-origin redirect must not receive custom headers');
+
     const without = await new ToolServer({ url: `${fake.origin}/mcp-key` }).connect();
     assert.deepEqual([without.status, without.problem], ['error', { status: 401, kind: 'http' }]);
 

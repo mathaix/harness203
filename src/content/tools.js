@@ -28,10 +28,34 @@ function scrollerOf(el) {
   return pageScroller(doc);
 }
 
-// Where a picture comes from. One that loads late keeps nothing, or a tiny placeholder, in src until
-// it scrolls into view, and its real address waits in a data attribute or a list of sizes (the last
-// entry is usually the largest). Only an address a picture can be fetched from is returned, judged after
-// the browser's own reading of it: "java<tab>script:" is javascript: once read, so the raw text proves nothing.
+// A URL can itself contain commas (including data URLs). Read through the next
+// space, then the width or density up to the comma, even when no space follows it.
+function largestPicture(srcset, full) {
+  let best = '';
+  let size = 0;
+  const tokens = /[^,\s]\S*/g;
+  for (let match; (match = tokens.exec(srcset));) {
+    const raw = match[0];
+    let descriptor = '';
+    if (!raw.endsWith(',')) {
+      const comma = srcset.indexOf(',', tokens.lastIndex);
+      const end = comma < 0 ? srcset.length : comma;
+      descriptor = srcset.slice(tokens.lastIndex, end).trim();
+      tokens.lastIndex = end + 1;
+    }
+    if (descriptor && !/^(?:\d+w|(?:\d+|\d*\.\d+)x)$/.test(descriptor)) continue;
+    const rank = descriptor ? parseFloat(descriptor) : 1;
+    if (rank <= size || !Number.isFinite(rank)) continue;
+    const url = full(raw.replace(/,+$/, ''));
+    if (url) {
+      best = url;
+      size = rank;
+    }
+  }
+  return best;
+}
+
+// Check the parsed protocol. The browser reads "java<tab>script:" as javascript:.
 function pictureAddress(img) {
   const full = (raw) => {
     const s = String(raw ?? '').trim();
@@ -43,8 +67,10 @@ function pictureAddress(img) {
       return '';
     }
   };
-  const sizes = String(img.getAttribute('data-srcset') || img.getAttribute('srcset') || '').split(/,\s+/).pop().trim().split(/\s+/)[0];
-  return full(img.getAttribute('src')) || full(img.getAttribute('data-src')) || full(img.getAttribute('data-lazy-src')) || full(img.getAttribute('data-original')) || full(sizes);
+  const src = full(img.getAttribute('src'));
+  if (src && !/\/(?:spacer|blank|transparent|pixel|1x1)\.(?:gif|png|webp)$/i.test(new URL(src).pathname)) return src;
+  return full(img.getAttribute('data-src')) || full(img.getAttribute('data-lazy-src')) || full(img.getAttribute('data-original')) ||
+    largestPicture(img.getAttribute('data-srcset') || '', full) || largestPicture(img.getAttribute('srcset') || '', full) || src;
 }
 
 // A field is "selector", "selector@attribute", "@attribute", or "" for the row's own text.
@@ -186,8 +212,9 @@ const TOOLS = {
     const from = Math.max(Number(offset) || 0, 0);
     const el = root ? resolve(root) : null;
     // A heading's reference reads the section under it.
-    const full = buildIndex();
-    const entries = el ? (sectionAt(full, el) ?? buildIndex(el)) : mainOf(full, all);
+    const options = { includeSkipLinks: all };
+    const full = buildIndex(document.body, options);
+    const entries = el ? (sectionAt(full, el) ?? buildIndex(el, options)) : mainOf(full, all);
     const { text, total, next } = asText(entries, budget, from);
     say(el ? `Read the text of ${human(el)}` : 'Read the page as text');
     if (!text) return from ? `There is no more text: the ${el ? 'part' : 'page'} has ${total} characters.` : 'There is no text here to read. If the page is a picture, a chart or a map, use look.';
@@ -219,7 +246,9 @@ const TOOLS = {
     const wanted = [...new Set([pattern, ...(Array.isArray(patterns) ? patterns : [])].map((p) => String(p ?? '').trim()).filter(Boolean))].slice(0, 10);
     if (!wanted.length) throw new Error('pattern is required: the words to look for, or a regular expression with regex set to true.');
     const el = root ? resolve(root) : null;
-    const index = el ? (sectionAt(buildIndex(), el) ?? buildIndex(el)) : buildIndex();
+    const options = { includeSkipLinks: all !== false };
+    const full = buildIndex(document.body, options);
+    const index = el ? (sectionAt(full, el) ?? buildIndex(el, options)) : full;
     const entries = all === false ? mainOf(index) : index;
     const n = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const lists = count ? [] : findLists();

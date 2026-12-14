@@ -822,6 +822,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(`<!doctype html><html><head><title>Clutter fixture</title></head><body>
         <a class="skip-link" href="#main">SKIP-TO-CONTENT</a>
+        <span><a class="skip-to-content" href="#main">WRAPPED-SKIP</a>NEARBY-TEXT</span>
         <div id="onetrust-banner-sdk"><p>COOKIE-BANNER-TEXT we use cookies to improve your experience.</p><button>Accept all</button></div>
         <ol class="breadcrumb"><li>CRUMB-HOME</li><li>CRUMB-KITCHEN</li></ol>
         <div id="main">
@@ -832,6 +833,9 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
           <p>INLINE-BEFORE you are in <span class="breadcrumb">INLINE-CRUMB</span> right now, INLINE-AFTER.</p>
           <form><label><input type="checkbox" aria-label="Consent to the newsletter"> CONSENT-CHECKBOX-TEXT send me the newsletter</label></form>
           <div class="share-buttons"><a href="#">SHARE-BAR-TEXT</a></div>
+          <h2 id="results"><span>Results <a href="#pics" class="skip-link">Skip heading</a></span></h2>
+          <ul><li><span>First result <a href="#pics" class="skip-to-content">Skip item</a></span></li></ul>
+          <p>Press <a class="skip-link" href="#pics">skip</a> to jump.</p>
           <ul id="pics">
             <li class="pic"><img id="p-plain" src="/tiny.png" alt="plain"></li>
             <li class="pic"><img id="p-lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/real-lazy.jpg" alt="lazy"></li>
@@ -839,6 +843,9 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
             <li class="pic"><img id="p-set" data-srcset="/small.jpg 320w, /large.jpg 1280w" alt="set"></li>
             <li class="pic"><img id="p-script" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="javascript:alert(1)" alt="script"></li>
             <li class="pic"><img id="p-tabbed" src="java&#9;script:alert(2)" data-src="&#1;javascript:alert(3)" alt="tabbed"></li>
+            <li class="responsive"><img src="/spacer.gif?v=1" data-src="/actual.jpg" alt="spacer"></li>
+            <li class="responsive"><img data-srcset="/small.jpg 320w,/big.jpg 1280w,/medium.jpg 640w" alt="width"></li>
+            <li class="responsive"><img data-srcset="data:image/png;base64,AAAA 4x, /dense.jpg 2x, /small.jpg 1x" alt="density"></li>
           </ul>
         </div>
       </body></html>`);
@@ -932,6 +939,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end('{"ok":true}');
       }
+      if (req.url === '/mcp-redirect') return res.writeHead(307, { location: '/mcp-key' }).end();
       if (req.url.startsWith('/mcp-key')) {
         stats.mcpKeyHeaders.push(req.headers);
         if (req.headers['x-api-key'] !== 'k-123') return res.writeHead(401, { 'content-type': 'text/plain' }).end('missing or wrong key');

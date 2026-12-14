@@ -4,7 +4,7 @@
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
 import { CREATORS, tavilyServer } from './tavily.js';
-import { saveSettings, state } from './state.js';
+import { current, saveSettings, state } from './state.js';
 import { read, store } from './store.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
@@ -85,6 +85,74 @@ export function changeStyle(previous, fields) {
       else list.push(rule);
     }
     await store.set({ styleHooks: list });
+  });
+}
+
+// Automatic turns have no access to the normal agent or its approvals.
+const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
+export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
+export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
+  !(skill.builtin && skill.name === 'skill-builder');
+
+export const hookEvents = {
+  'page:load': 'Page loads or reloads',
+  'page:navigate': 'Path changes within a page',
+  both: 'Page loads or path changes',
+};
+
+// Bind the destination without storing a second copy of a provider URL or a key.
+export async function hookBinding(skill) {
+  const profile = current();
+  if (!profile || !hookSkillAvailable(skill)) return null;
+  return sha(JSON.stringify([await skillPrint(skill), state.active?.providerId, profile.api, profile.baseUrl, profile.modelId]));
+}
+
+const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event, r.skill, r.binding, r.enabled]));
+
+export async function validSkillHook(rule, skill) {
+  try {
+    return rule?.type === 'skill' && rule.version === 1 && typeof rule.enabled === 'boolean' &&
+      typeof rule.id === 'string' && !!rule.id && Object.hasOwn(hookEvents, rule.event) &&
+      stylePath(rule.origin, rule.path) === rule.path && skill?.name === rule.skill &&
+      !!rule.binding && rule.binding === await hookBinding(skill) && rule.sha256 === await hookPrint(rule);
+  } catch {
+    return false;
+  }
+}
+
+export async function skillHookAllowed(rule, skill, event, url) {
+  return rule?.enabled === true && (rule.event === event || rule.event === 'both') &&
+    (event === 'page:load' || event === 'page:navigate') && matchesStyle(rule, url) &&
+    state.settings.termsAccepted && !state.agentSkillsOff.includes(rule.skill) && validSkillHook(rule, skill);
+}
+
+// Only the panel editor grants a run. Disabling and deleting remain available
+// when the skill has been removed or the model has changed.
+export function changeSkillHook(previous, fields, skill) {
+  return navigator.locks.request('harness203:skillHooks', async () => {
+    const rules = await read('skillHooks', []);
+    const list = Array.isArray(rules) ? rules : [];
+    const index = previous ? list.findIndex((r) => r?.id === previous.id && r.sha256 === previous.sha256) : -1;
+    if (previous && index < 0) throw new Error('This hook changed. Open it again.');
+    if (!fields && previous) list.splice(index, 1);
+    else {
+      let next;
+      if (previous && fields.enabled === false) {
+        next = { ...previous, enabled: false };
+      } else {
+        const { origin, path, event, binding } = fields;
+        if (!binding || binding !== await hookBinding(skill) || state.agentSkillsOff.includes(skill.name) ||
+            !Object.hasOwn(hookEvents, event) || (previous && previous.origin !== origin)) {
+          throw new Error('The skill or model changed. Open the hook again.');
+        }
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 1, enabled: true,
+          origin, path: stylePath(origin, path), event, skill: skill.name, binding };
+      }
+      next.sha256 = await hookPrint(next);
+      if (previous) list[index] = next;
+      else list.push(next);
+    }
+    await store.set({ skillHooks: list });
   });
 }
 

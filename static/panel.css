@@ -166,6 +166,7 @@ body.busy.glow::after, body.busy #composer .box.glow::after { opacity: 1; transi
 body[data-view='chat'] #nav-chat,
 body[data-view='history'] #nav-history,
 body[data-view='skills'] #nav-skills,
+body[data-view='hooks'] #nav-hooks,
 body[data-view='tools'] #nav-tools {
   color: var(--text);
   font-weight: 600;
@@ -765,13 +766,21 @@ form details[open] { display: grid; gap: 9px; }
 .group .actions { margin-top: 2px; }
 
 /* ── history & compact widths ── */
-@media (max-width: 470px) {
+@media (max-width: 520px) {
   .nav-rail .nav span { display: none; }
-  /* In a narrow panel the view you are on keeps its name, so the row of icons says where you are. */
+  /* Keep Hooks discoverable even before the first page edit. */
+  #nav-hooks span,
   body[data-view='chat'] #nav-chat span,
   body[data-view='history'] #nav-history span,
   body[data-view='skills'] #nav-skills span,
   body[data-view='tools'] #nav-tools span { display: inline; }
+}
+@media (max-width: 360px) {
+  header { padding-inline: 5px; gap: 2px; }
+  .nav-rail .nav { padding-inline: 6px; }
+}
+@media (max-width: 310px) {
+  .nav-rail .nav[aria-current]:not(#nav-hooks) span { display: none; }
 }
 @media (max-width: 430px) { #routines span { display: none; } }
 #history-search { width: 100%; padding: 7px 10px; border: 1px solid var(--border-control); border-radius: 10px; background: var(--panel); color: var(--text); }
@@ -923,21 +932,40 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .first-connect #provider-form .actions .primary { flex: 1; }
 #provider-ready { font-size: 14px; overflow-wrap: anywhere; }
 
-/* Saved site styles */
+/* Page hooks */
+.hook-options { display: flex; gap: 6px; margin: 14px 0 18px; flex-wrap: wrap; }
+.hook-options button { display: flex; align-items: center; justify-content: center; flex: 1 0 auto; min-height: 38px; font-size: 14px; padding-inline: 8px; gap: 4px; }
+#new-style { border: 1px solid var(--border-control); }
+.hook-editor summary { display: list-item; color: var(--accent); cursor: pointer; font-size: 13px; }
+#skill-hook-result { margin-bottom: 12px; overflow-wrap: anywhere; font-size: 14px; }
+#skill-hook-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow: auto; font: 13px/1.45 var(--mono); }
+.hook-run { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+#skill-hook-info { margin: 0; overflow-wrap: anywhere; }
+#hooks-view .hint, #hooks-start p { font-size: 14px; line-height: 1.5; }
+#hooks-start { border-top: 1px solid var(--line); }
+#hooks-start h3 { font-size: 15px; margin: 16px 0 4px; }
+#hooks-start p { color: var(--muted); margin: 0; }
+#hooks-start b { color: var(--text); font-weight: 600; }
+#styles-error:not(:empty) { margin-bottom: 12px; }
+#style-css { line-height: 1.4; }
+#style-example { margin-top: 6px; font-size: 14px; }
+.saved-style .actions span.applied { color: var(--good); font-weight: 600; }
+.hook-editor form select { width: 100%; min-height: 34px; }
 #keep-style, #manage-styles { color: var(--accent); }
-#style-editor { width: min(420px, calc(100% - 24px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
-#style-editor::backdrop { background: rgb(0 0 0 / 36%); }
-#style-form { margin: 0; padding: 16px; border: 0; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-#style-title, #style-origin, #style-info { margin: 0; }
-#style-origin { margin-top: -8px; color: var(--accent); overflow-wrap: anywhere; font-weight: 600; }
-#style-form label, #style-form .hint { font-size: 13px; line-height: 1.45; }
-#style-form input, #style-form textarea { min-width: 0; width: 100%; }
-#style-form .actions button { font-size: 14px; min-height: 36px; }
-#style-scope { margin: -7px 0 0; }
-#style-error, #styles-error { color: var(--bad); overflow-wrap: anywhere; }
-#style-error:empty { display: none; }
+.hook-editor { width: min(420px, calc(100% - 24px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
+.hook-editor::backdrop { background: rgb(0 0 0 / 36%); }
+.hook-editor form { margin: 0; padding: 16px; border: 0; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.hook-editor h2, #skill-hook-origin, #style-origin, #style-info { margin: 0; }
+#skill-hook-origin, #style-origin { margin-top: -8px; color: var(--accent); overflow-wrap: anywhere; font-weight: 600; }
+.hook-editor form label, .hook-editor form .hint { font-size: 13px; line-height: 1.45; }
+.hook-editor form input, .hook-editor form textarea { min-width: 0; width: 100%; }
+.hook-editor form .actions button { font-size: 14px; min-height: 36px; }
+#skill-hook-scope, #style-scope { margin: -7px 0 0; overflow-wrap: anywhere; }
+#skill-hooks-error, #skill-hook-error, #style-error, #styles-error { color: var(--bad); overflow-wrap: anywhere; }
+#skill-hook-error:empty, #style-error:empty { display: none; }
 .saved-style { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 6px; background: var(--panel); overflow-wrap: anywhere; }
 .saved-style > span { color: var(--muted); }
 .saved-style .actions { flex-wrap: wrap; gap: 2px; }
-.saved-style .actions span { margin-right: auto; color: var(--muted); font-size: 12px; }
+.saved-style .actions span { margin-right: auto; color: var(--muted); font-size: 13px; }
+@media (max-width: 360px) { .saved-style .actions span { flex-basis: 100%; } }
 .saved-style .actions button { color: var(--accent); font-size: 13px; }

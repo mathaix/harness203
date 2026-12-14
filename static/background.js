@@ -23,14 +23,21 @@ chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch((
 async function stylesFor(sender, path) {
   const rules = await read('styleHooks', []);
   if (!Array.isArray(rules) || !rules.some((rule) => rule?.origin === sender.origin)) return [];
-  const tab = await chrome.tabs.get(sender.tab.id);
-  const url = new URL(tab.url);
-  if (url.pathname !== path || url.origin !== sender.origin) return [];
-  const styles = new Map();
-  for (const rule of rules) {
-    if (await styleAllowed(rule, tab.url)) styles.set(rule.id, { revision: rule.sha256, css: rule.css });
+  // The page can see a new route before Chrome updates tabs.get. Give
+  // Chrome time to catch up without trusting the requested path alone.
+  for (const delay of [0, 30, 120, 350]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const tab = await chrome.tabs.get(sender.tab.id);
+    const url = new URL(tab.url);
+    if (url.origin !== sender.origin) return [];
+    if (url.pathname !== path) continue;
+    const styles = new Map();
+    for (const rule of rules) {
+      if (await styleAllowed(rule, tab.url)) styles.set(rule.id, { revision: rule.sha256, css: rule.css, path: rule.path });
+    }
+    return [...styles.values()];
   }
-  return [...styles.values()];
+  return [];
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

@@ -1,6 +1,6 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
 import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
-import { watchStyles, refreshStyles, undoVisit, draftCss, keptStyle, styleStatus } from './style-hooks.js';
+import { watchPageHooks, refreshStyles, undoVisit, draftCss, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -259,7 +259,7 @@ const MOVED = 'This tab is no longer on the site it was attached on.';
 // page that was open before harness203 was installed or reloaded. Only the first one answers.
 if (!window.__harness203Loaded) {
   window.__harness203Loaded = true;
-  if (isTop) watchStyles();
+  if (isTop) watchPageHooks(documentId);
   chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
     const fn = msg && HANDLERS[msg.type];
     if (!fn) return;

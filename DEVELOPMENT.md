@@ -44,7 +44,10 @@ src/panel/                 the side panel:
   main.js                    the conversation: sending, one thread per tab, start-up
   agent.js                   the agent and its tools put together
   grants.js                  what runs without asking, and lasting approvals
-  styles-ui.js               reviews temporary CSS and manages saved styles
+  skill-hooks.js             runs isolated skill turns for matching tab events
+  skill-hooks-ui.js          reviews the skill, event and model before enabling
+  hook-scope.js              shared site and section controls for both hook editors
+  styles-ui.js               creates and manages style hooks from Hooks or Chat
   approve.js                 asking before the model acts, by kind of request
   executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts
@@ -96,6 +99,11 @@ the built extension into Chromium and drives it against a fake
 model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
+
+Run `node test/style-prerender.mjs` separately after building. It launches Chromium
+with a temporary profile and no attached DevTools session, since DevTools can
+disable prerendering. The test checks that Chrome activated the preloaded
+document and that its saved style took effect with the panel closed.
 
 `test/realistic.html` and `/strict.html` (both served by the fake
 server) behave like real sites: a clock and a countdown that change by

@@ -26,6 +26,8 @@ import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
+import { wireSkillEvents } from './skill-hooks.js';
+import { renderSkillHooks, wireSkillHooks } from './skill-hooks-ui.js';
 import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 
@@ -453,6 +455,8 @@ function renderEmpty(about) {
 
 function newChat() {
   if (state.busy) return;
+  $('skill-hook-result').hidden = true;
+  $('skill-hook-result').replaceChildren();
   state.agent = null;
   state.memoryShown = null;
   state.carry = '';
@@ -477,7 +481,9 @@ async function onStored(changes, area) {
     if (inView('skills')) renderAgentSkills();
     refreshAgent();
   }
-  if (changes.styleHooks && settings) renderStyles();
+  if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
+      changes.providers || changes.activeModel)) renderSkillHooks();
+  if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
@@ -634,6 +640,8 @@ function wire() {
   wireProviders();
   wireSettings();
   wireStyles(refreshTab, addNote);
+  wireSkillHooks();
+  wireSkillEvents({ setBusy, refreshTab });
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });

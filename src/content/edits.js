@@ -123,7 +123,7 @@ export function resetEdits() {
 
 // Keep the original text in the isolated world. A page can change a style
 // node, so neither saving nor redoing an edit should read back its contents.
-export function recordStyle(css, revision) {
+export function recordStyle(css, revision, path) {
   return quietly(() => {
     const style = h('style', { 'data-harness203': 'css' });
     const redo = () => {
@@ -138,7 +138,7 @@ export function recordStyle(css, revision) {
       throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
     }
     if (peeking) style.remove();
-    record({ css, revision, undo: () => style.remove(), redo });
+    record({ css, revision, path, undo: () => style.remove(), redo });
     return rules;
   });
 }

@@ -19,7 +19,8 @@ All extension data is stored locally on your device using Chrome's extension sto
 - **Settings & preferences:** Approval rules, trusted sites/skills, appearance, and feature toggles.
 - **Memory, routines & skills:** Notes you or the model save, recorded routines, and added `SKILL.md` files.
 - **Saved styles** include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.
-- **History & traces:** Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from pages you actively worked on, never your API keys.
+- **Skill hooks** store the selected event, site, path, skill name and a fingerprint of the approved configuration.
+- **History & traces:** Up to 500 past questions/answers (History) and up to 50 run logs (Traces), which may contain page text from chats and automatic skill runs, never your API keys.
 
 Keys and tokens are stored locally without additional encryption by Harness203. Conversations and extracted tables stay in panel memory until you start a new chat or close the panel. The undo journal lives in the page until you undo changes or leave the document.
 
@@ -28,6 +29,7 @@ Keys and tokens are stored locally without additional encryption by Harness203. 
 Harness203 sends data off your device **only** to services that you explicitly configure:
 
 - **AI Model Providers** (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when `/look` is used and enabled.
+- **Automatic skill runs** can send skill instructions and page text to your selected model on matching page loads or path changes while the tab’s panel is open. Turn off or delete the hook in Hooks to stop future runs.
 - **MCP Tool Servers:** Receive connection requests and the arguments of permitted calls. For services with dynamic registration, the extension registers a client, opens the service’s sign-in page and exchanges and refreshes tokens directly with that service. Disconnect removes the local credentials. You can revoke access with the service.
 - **Direct Notion connections** use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.
 - **Google sign-in** asks for read and edit access to documents or spreadsheets when you connect each app. Chrome manages those tokens. Harness203 saves the connection details. If you paste a token manually, Harness203 stores it locally. Content read in chat goes to your chosen model provider.
@@ -49,7 +51,7 @@ Harness203 requests only the browser permissions required to function:
 - `sidePanel` — displays the assistant beside your active tab.
 - `storage` — saves your local settings, keys, saved styles, routines, skills, memory, history, and traces on your device.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
-- `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, records routines when started by you, and reapplies saved styles to matching pages.
+- `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, records routines when started by you, and runs enabled hooks on matching pages.
 - `downloads` — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.
 
 ## 5. Your Controls and Data Deletion

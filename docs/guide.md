@@ -4,13 +4,13 @@
 
 Everything the panel does, feature by feature.
 
-**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
+**Contents:** [The basics](#the-basics) · [Hooks](#run-a-skill-automatically) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
 ## The basics
 
 Open a page you trust and click the Harness203 icon in Chrome. On first use,
 [connect a model](setup.md#5-connect-a-model) or choose **Skip for now**.
-You can explore Skills and Tools, then return to **Chat → Connect a model**.
+You can explore Skills, Tools and Hooks, then return to **Chat → Connect a model**.
 
 <img align="right" width="235" src="images/getting-started.png" alt="Getting started in the Docs tab with six provider shortcuts and Get key links">
 
@@ -46,7 +46,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Keep a style on one site](#keep-a-style-on-one-site) | After a CSS change, select **Keep on this site** |
+| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **Hooks → New skill hook** and select a skill and event |
+| [Keep a style on one site](#keep-a-style-on-one-site) | Open **Hooks → New style hook** or choose **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
@@ -111,17 +112,38 @@ deleting or going to another website.
 | **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
 | **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
 
+## Run a skill automatically
+
+To get a summary every time you open an article, connect a model, open an article and choose **Hooks → New skill hook**.
+
+1. Under **When**, choose **Page loads or reloads**.
+2. Under **Apply to**, select **Whole site** or **One section**. For example, `/news` covers `/news/story` and leaves `/newsletter` alone.
+3. Choose **Summarize page** under **Run skill**. Review its instructions and the model that will receive page text.
+4. Choose **Enable hook**. Keep this tab’s panel open and reload the article. Select **View in Chat** to read the summary.
+
+<img src="images/hooks.png" width="300" alt="Hooks beside Tools in the top bar, with New skill hook and New style hook buttons."> <img src="images/skill-hook.png" width="300" alt="A skill hook runs Summarize page when a page loads or its path changes under /news. The example uses a local test model.">
+
+For a web app that changes from `/tickets/42` to `/tickets/43` without a reload, choose **Path changes within a page**. Choose **Page loads or path changes** to handle both. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
+
+**Each run can use model credits.** A skill hook can read the matching page and apply local CSS. Run skills that need clicks, forms, other tabs or connected apps manually in Chat. A saved [style hook](#keep-a-style-on-one-site) runs without a model and works with the panel closed.
+
+**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs. If the skill or model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+
 ## Keep a style on one site
 
-On a news site, try “Use CSS to hide the sidebar and make the article text larger.” Use **Hold to see original** to compare the two layouts.
+Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
 
-1. Choose **Keep on this site** below the message box. The editor shows the site and the CSS from your temporary styles. Text and HTML edits stay temporary.
-2. Give the style a name. Leave **Path** at `/` for the whole site, or enter `/news` to include `/news` and `/news/story` while leaving `/newsletter` alone.
-3. Review the CSS and choose **Save and apply**. Remove any imports or resource links first.
+1. Select **Try larger text**. The editor fills in the name and CSS for you.
+2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
+3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
 
-<img src="images/keep-style.png" width="390" alt="Keep on this site editor. Quiet reading hides the sidebar and enlarges article text on the /news section of news.example.com.">
+<img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
-Harness203 reapplies the style locally on reload and when the address changes, even with the panel closed. This uses no model tokens. **Undo changes** restores the page until the next navigation or reload. To change future visits, select the saved style count in Chat or open **Settings → Saved styles** to edit, turn off or delete a style. [Check which style ran →](tracing.md#check-a-saved-style)
+**Write your own CSS** with **Hooks → New style hook**. Remove imports and resource links before saving.
+
+**Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
+
+**Undo changes** keeps the style off until you reload or move to a different path. Jumping to a heading or changing only the query string preserves Undo. Open **Hooks** to edit, turn off or delete a hook for future visits. [Check which style ran →](tracing.md#check-a-saved-style)
 
 ## Getting lists out of a page
 

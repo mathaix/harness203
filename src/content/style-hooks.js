@@ -1,10 +1,10 @@
 // One instance in the top document. The worker supplies only styles for
 // this address. Never read page-provided CSS or run commands on navigation.
 import { cssLoads, journal, quietly, recordStyle, resetEdits } from './edits.js';
-import { checkStyleCss } from '../style-hooks.js';
+import { checkStyleCss, matchesStyle } from '../style-hooks.js';
 
 let request = 0;
-let address = '';
+let path = '';
 let reported = '';
 const temporary = (entry) => entry.css && !entry.revision;
 
@@ -43,22 +43,25 @@ function removeStyles(predicate) {
 }
 
 export async function refreshStyles() {
-  if (window !== window.top || !/^https?:$/.test(location.protocol)) return;
-  const href = location.href;
+  if (window !== window.top || document.prerendering || !/^https?:$/.test(location.protocol)) return;
   const current = ++request;
-  if (address !== href) {
-    address = href;
+  // Only the path selects styles. A jump to a heading or a query change
+  // must neither interrupt an in-flight lookup nor reverse Undo.
+  if (path !== location.pathname) {
+    path = location.pathname;
     undone.clear();
-    // Leave the old scope immediately, even if the worker is still waking up.
-    if (journal.some((entry) => entry.revision)) removeStyles((entry) => entry.revision);
+    // Drop only styles that left their approved scope. Keep matching nodes
+    // in place while the worker checks the new route.
+    if (journal.length) removeStyles((entry) => entry.revision &&
+      !matchesStyle({ origin: location.origin, path: entry.path }, location.href));
   }
   let rules;
   try {
-    rules = await chrome.runtime.sendMessage({ type: 'styles:get', path: location.pathname });
+    rules = await chrome.runtime.sendMessage({ type: 'styles:get', path });
   } catch {
     return;
   }
-  if (current !== request || location.href !== href || !Array.isArray(rules)) return;
+  if (current !== request || location.pathname !== path || !Array.isArray(rules)) return;
   const revisions = new Set(rules.map((rule) => rule.revision));
   for (const key of undone) if (!revisions.has(key)) undone.delete(key);
   const active = rules.filter((rule) => !undone.has(rule.revision));
@@ -70,7 +73,7 @@ export async function refreshStyles() {
       try {
         checkStyleCss(rule.css);
         if (cssLoads(rule.css).length) continue;
-        recordStyle(rule.css, rule.revision);
+        recordStyle(rule.css, rule.revision, rule.path);
       } catch {
         // A broken style must not prevent the other approved rules from running.
       }
@@ -85,12 +88,21 @@ export async function refreshStyles() {
   }
 }
 
-export function watchStyles() {
-  refreshStyles();
+export function watchPageHooks(documentId) {
+  let lastPath;
+  const visit = (event) => {
+    if (document.prerendering) return;
+    lastPath = location.pathname;
+    refreshStyles();
+    // Only an open panel can start a skill. Never send page content here.
+    chrome.runtime.sendMessage({ type: 'hook:visit', event, documentId, path: lastPath }).catch(() => {});
+  };
+  if (document.prerendering) document.addEventListener('prerenderingchange', () => visit('page:load'), { once: true });
+  else visit('page:load');
   window.navigation?.addEventListener('currententrychange', () => {
-    if (location.href !== address) refreshStyles();
+    if (location.pathname !== lastPath) visit('page:navigate');
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) refreshStyles();
+    if (event.persisted) visit('page:navigate');
   });
 }

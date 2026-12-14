@@ -116,7 +116,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Page editing &amp; restyling</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">3.5</td>
-      <td>Edit HTML and CSS, preview the original and undo changes. <a href="docs/guide.md#keep-a-style-on-one-site">Keep a style</a> across visits without another model call.</td>
+      <td>Edit HTML and CSS, preview the original and undo changes. Use <a href="docs/guide.md#keep-a-style-on-one-site">Hooks</a> to reapply CSS on future visits without a model call.</td>
     </tr>
   </tbody>
   <tbody>
@@ -156,7 +156,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Scheduling, hooks &amp; desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 reapplies saved CSS on page load and navigation. Recorded routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
+      <td>Harness203 <a href="docs/guide.md#run-a-skill-automatically">runs skills</a> on page loads or path changes while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
     </tr>
   </tbody>
   <tbody>
@@ -176,8 +176,8 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
 | Size | Harness203 0.2.1 | Claude 1.0.112 |
 |---|---:|---:|
 | ZIP | **0.80 MiB** | **7.76 MiB** |
-| Unpacked | 3.96 MiB | 22.43 MiB |
-| Scripts on all URLs | 217.4 KiB | 66.6 KiB |
+| Unpacked | 3.98 MiB | 22.43 MiB |
+| Scripts on all URLs | 218.8 KiB | 66.6 KiB |
 
 ## More demos
 

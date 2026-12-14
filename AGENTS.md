@@ -47,7 +47,8 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/cdp.js` | The only file that uses `chrome.debugger` and redacts console/network diagnostics |
 | `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
-| `src/content/style-hooks.js` | Applies approved styles to the current visit through the undo journal |
+| `src/panel/skill-hooks.js` | Runs an approved skill on a matching visit in a fresh agent bound to that document. Only the tools allowed by `grants.js` are registered. Never reuse the chat agent for automatic runs. |
+| `src/content/style-hooks.js` | Reports top-level page visits. Applies approved styles to the current visit through the undo journal |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
 | `src/lib.js` | `h()`, which builds interface from DOM calls |
 

@@ -189,11 +189,20 @@ Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are
 
 **Hold to see original** temporarily reverses the page’s edit journal. **Undo changes** reverses it and clears the journal. Neither reverses a form submission.
 
+### Skill hooks
+
+1. **Enable.** [The editor](src/panel/skill-hooks-ui.js) shows the event, site, path, instructions and model. [Grants](src/panel/grants.js) binds them to a saved revision under `skillHooks`. Saving starts no model call.
+2. **Match.** The top document reports a load after activation or an in-page path change. Only the [panel pinned to that tab](src/panel/skill-hooks.js) listens. After 750 ms of quiet it checks the live URL, document ID, event and grant. A newer visit cancels stale work. An active chat or recording takes priority.
+3. **Run.** A fresh Pi agent receives the selected skill body and only the approved reading tools and `insert_css`. Each call targets the exact document and URL. It cannot load CSS resources, use attached tabs, access conversation history or memory, or invoke other skills or servers. The existing chat renderer and traces show results. The original conversation and unsent draft stay intact.
+4. **Stop.** Closing the panel ends the run. Stop cancels the current request. Hook, skill or provider changes cancel pending and running work. Each panel limits automatic starts to five per minute and each run to eight model replies.
+
+[Try the summary example →](docs/guide.md#run-a-skill-automatically)
+
 ### Saved styles
 
-1. **Review.** [Keep on this site](src/panel/styles-ui.js) reads temporary `insert_css` entries from the top document’s isolated journal. A site can rewrite a style node, so the editor uses the original CSS. Saving replaces those temporary sheets, leaving unrelated edits in place.
-2. **Match.** On load and same-document URL changes, the [page script](src/content/style-hooks.js) requests styles from the worker. The worker checks Chrome’s sender, top frame, origin and live tab URL. It returns only matching CSS and revision hashes. A path matches itself and descendants at a slash boundary.
-3. **Apply.** The page checks the CSS again and adds it to the undo journal. A newer navigation or Undo invalidates pending replies. Undo suppresses the applied revisions until the next URL change or reload. Storage changes refresh open tabs on affected sites.
+1. **Review.** [Hooks](src/panel/styles-ui.js) opens a blank editor or a built-in example. **Keep on this site** in Chat opens the same editor with the original `insert_css` entries from the top document’s isolated journal. The page can rewrite style nodes, so the editor never reads them back. **Save and apply** checks the document and URL before saving the chosen site or section. Only the Chat shortcut replaces temporary sheets.
+2. **Match.** On load or a path change, the [page script](src/content/style-hooks.js) requests styles from the worker. A prerendered page waits for activation. The worker checks Chrome’s sender, top frame, origin and live tab URL. If Chrome still reports the previous path, it checks again after 30, 120 and 350 ms, then returns no styles if the paths still disagree. Each match includes its CSS, path and revision hash. A path matches itself and descendants at a slash boundary.
+3. **Apply.** While waiting, the page removes styles that no longer match and leaves matching styles in place. It checks incoming CSS again before adding it to the undo journal. A path change or Undo invalidates pending replies. Undo lasts until a different path or reload. Query and fragment changes preserve it. Storage changes refresh open tabs on affected sites.
 
 The page can appear briefly before the style takes effect at `document_idle`. No model, open panel or extra Chrome permission is required.
 
@@ -290,6 +299,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 
 | Grant | Boundary |
 |---|---|
+| Skill hook | A SHA-256 fingerprint binds the event, origin, path, skill content, provider, endpoint, model, enabled state and hook identity. Each run has a separate, restricted tool list. |
 | Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
 | Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. |

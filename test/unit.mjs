@@ -2133,8 +2133,9 @@ test('local passages retain their own source even deep in a batch', async () => 
     { url: 'https://example.com/b', raw_content: 'unrelated' },
   ]);
   const result = store.search({ query: 'rarephrase' });
-  assert.match(result, /example\.com\/a/);
-  assert.doesNotMatch(result, /unrelated|partial|example\.com\/b/);
+  assert.ok(result.split('\n').includes('> https://example.com/a'));
+  assert.ok(!result.includes('example.com/b'));
+  assert.doesNotMatch(result, /unrelated|partial/);
 });
 
 test('Pi stops before a request with no usable reply budget', async () => {

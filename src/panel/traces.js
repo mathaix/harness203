@@ -85,7 +85,7 @@ export function endTrace(trace, error, save = true) {
   trace.ms = since(trace);
   if (error) trace.error = cut(String(error), 2000);
   const stops = trace.steps.map((s) => s.stop);
-  trace.outcome = trace.error || stops.includes('error') ? 'error' : stops.includes('aborted') ? 'stopped' : 'ok';
+  trace.outcome = trace.error || stops.includes('error') || trace.steps.some(s => s.error) ? 'error' : stops.includes('aborted') ? 'stopped' : 'ok';
   trace.failedSteps = trace.steps.filter((s) => (s.ok === false && !/declined this action/i.test(String(s.output))) || !!s.error || s.stop === 'error').length;
   phases.delete(trace);
   tell(trace, 'end');

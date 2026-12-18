@@ -1,0 +1,14 @@
+{
+  "sdk": 1,
+  "name": "search_evidence",
+  "label": "Search saved research",
+  "description": "Search saved E results by keyword and shared context, or supply a t ID to search that table. Omit query to list E results or read one by E ID.",
+  "applies": "evidence",
+  "permission": null,
+  "parameters": {
+    "query": { "type": "string", "description": "Optional keywords, ranked by relevance." },
+    "id": { "type": "string", "description": "Optional result or table ID." },
+    "offset": { "type": "number", "description": "Optional next offset returned by this tool." }
+  },
+  "required": []
+}

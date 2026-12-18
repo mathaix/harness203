@@ -1,0 +1,31 @@
+{
+  "sdk": 1,
+  "name": "compare_data",
+  "label": "Compare saved rows",
+  "description": "Compare distinct nonblank keys in two local datasets by exact text. Supply left and right IDs, key column and optional right_key.",
+  "applies": "comparison",
+  "permission": null,
+  "parameters": {
+    "left": {
+      "type": "string"
+    },
+    "right": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "right_key": {
+      "type": "string"
+    },
+    "offset": {
+      "type": "number",
+      "description": "Optional next offset from the previous result."
+    }
+  },
+  "required": [
+    "left",
+    "right",
+    "key"
+  ]
+}

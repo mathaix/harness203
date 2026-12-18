@@ -31,7 +31,7 @@
 
 <img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%">
 
-[Watch the translation and hiking demos](#more-demos) · [Find local creators with Tavily](docs/workflows/find-creators.md)
+[Watch the translation and hiking demos](#more-demos) · [Find local creators with Firecrawl or Tavily](docs/workflows/find-creators.md)
 
 ## Inside the harness
 
@@ -70,7 +70,7 @@ Harness203 manages permissions, approvals and execution traces, giving you visib
     <td width="50%" align="left" valign="top">
       <img src="docs/images/examples/creators.svg" width="100%" alt="A route from Los Angeles to Joshua Tree and a question about weekend availability.">
       <p><b>Find travel creators</b></p>
-      On a Joshua Tree listing, run <a href="docs/guide.md#find-creators"><code>/find-creators</code></a>. Look for LA readers asking about weekend rates. Uses Tavily credits.
+      On a Joshua Tree listing, run <a href="docs/guide.md#find-creators"><code>/find-creators</code></a>. Look for LA readers asking about weekend rates. Requires Firecrawl or Tavily.
     </td>
     <td width="50%" align="left" valign="top">
       <img src="docs/images/examples/stock.svg" width="100%" alt="A parcel and a recorded search that replaces part number 203-A with 203-B.">
@@ -254,9 +254,9 @@ Choose **Skip for now** to explore Skills and Tools before connecting a model. Y
 
 ### Connect third-party tools and use skills
 
-A **tool** is a function the model can call, like `click` to press a button in Chrome. Connecting an **MCP server** can add several tools. The **Find creators** skill tells the model how to use Tavily’s `tavily_search` to find candidates and `tavily_extract` to read their public profiles.
+A **tool** is a function the model can call, like `click` to press a button in Chrome. Connecting an **MCP server** can add several tools. The **Find creators** skill uses Firecrawl, Tavily or both to find people, check public posts and combine the evidence into one shortlist.
 
-[See how a bakery uses Tavily to find local creators](docs/workflows/find-creators.md).
+[See how a bakery finds local creators](docs/workflows/find-creators.md).
 
 <table>
   <tr>

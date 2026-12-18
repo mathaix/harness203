@@ -43,6 +43,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/executor.js` | Sequences interactive actions for chat and routine replay. Permission decisions stay in `grants.js` and callers report results |
 | `src/panel/approve.js` | Shows the approval card. It decides nothing |
 | `src/panel/mcp-auth.js` | Chrome sign-in and token refresh for bundled integrations. OAuth endpoints come from `integrations.js` only |
+| `src/panel/datasets.js` | Read-only local queries over this chat’s evidence and tables. No page, storage or network access |
 | `src/panel/store.js` | The only way into saved storage |
 | `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |
 | `src/panel/cdp.js` | The only file that uses `chrome.debugger` and redacts console/network diagnostics |

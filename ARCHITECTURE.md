@@ -32,6 +32,12 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 **What if the button changes?** The click can fail before it reaches the page. The model can find the button again and request a new click. [Inspect the failed click and recovery →](docs/tracing.md#inspect-a-failed-step)
 
+### When the model cannot finish
+
+[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+
+If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
+
 ### What an approval covers
 
 Chat and [routine replay](#routines) share [`executeAction()`](src/panel/executor.js) for `click`, `type` and `press_key`. Before dispatch, the extension checks three things.
@@ -244,17 +250,41 @@ An approved skill can use its declared servers for that turn. It cannot approve 
 </details>
 
 <details>
-<summary>Example · How Find creators uses Tavily</summary>
+<summary>Example · How Find creators uses Firecrawl and Tavily</summary>
 
-For a Joshua Tree rental, the audience might be weekend travelers from Los Angeles. The [skill](skills/find-creators/SKILL.md) asks the model to identify that market before it searches.
+For a Joshua Tree rental, the audience might be weekend travelers from Los Angeles. The [skill](skills/find-creators/SKILL.md) separates the target market from the creator’s location and posting language. It asks the model to search for original posts, then use the format of a strong match to find more candidates. Public posts can show coverage of a place. They cannot establish where followers live.
 
-1. [The queue](src/panel/creator-search.js) runs up to three independent searches at once. A turn allows ten search attempts and two sequential extracts. A retry consumes the same budget.
-2. [The results code](skills/find-creators/scripts/creator-results.js) merges leads and updates up to 20 creator cards. A link built from a handle lets you visit the profile. Extraction and export require a link observed during the run.
-3. A creator needs a market, a valid sample and two distinct supporting posts to qualify for export. The panel can check those links and counts. It cannot verify the model’s interpretation of the posts.
+1. [The queue](src/panel/creator-search.js) runs up to three independent searches at once. The [connection resolver](src/panel/creator-servers.js) checks endpoints and tool names. A turn needs at least one service. Both share ten searches with up to 20 results each. Tavily can extract two batches of eight observed URLs. Firecrawl can scrape four observed URLs individually. A quota or authentication error stops that service. Retries count toward the budget. The skill starts with up to six searches and reserves four for missing profiles, original posts and gaps in the market.
+2. [Discovery](skills/find-creators/scripts/discovery.js) gives each result URL a short reference for this turn. The model sees compact, quoted excerpts and can use those references in table cells. After each batch the panel points out other authors in the results using their source numbers. [The results code](skills/find-creators/scripts/creator-results.js) resolves the references, merges leads and updates up to 20 creator cards. A link built from a handle lets you visit the profile. Extraction and export require a link observed during the run.
+3. A creator needs a market, a valid sample and two distinct supporting posts to qualify for export. The panel rejects conflicting known authors and treats Instagram profiles that identify themselves as nonprofits as partners. Other classifications and the interpretation of posts depend on the model.
+4. [Profile analysis](skills/find-creators/scripts/score-creators.js) prefers the follower count in a matching Instagram profile header when available. Otherwise it uses the model’s reported count. Median views use a complete set of counts for two or three cited posts from the same platform. Neither metric changes the ranking.
 
 [Read the creator cards →](docs/workflows/find-creators.md)
 
 </details>
+
+## Local research in a chat
+
+The [evidence store](src/panel/evidence.js) keeps successful text reads from the page and results from connected tool servers in panel memory. Page snapshots carry the read tool and site. A saved result has an ID such as `E3`. Repeated complete results from the same source reuse their ID. The model gets a short preview, up to 6,000 characters for page or server results and 1,200 for structured server previews. For longer page reads, the preview names the saved ID and omitted character range. Follow the zero-based offsets from `read_evidence` to reach the page’s own continuation hint. The `max_chars` argument controls how much to collect for that read. Page actions, screenshots, approvals and diagnostics stay out of this store.
+
+[Local queries](src/panel/datasets.js) also read the chat’s live tables (`t1`, `t2` and so on). Appending rows and adding columns takes effect on the next call. The panel registers the applicable read tools between Pi steps, so the same skill can collect and query data in one turn. When a skill loads with data already in the chat, [the panel](src/panel/agentskills-ui.js) suggests `list_datasets` after the installed instructions. No saved text enters the skill body. Skill Builder teaches generated workflows to name the facts to look up and the conditions that justify another request.
+
+Find creators shows the first leads promptly. Its first batch result reminds the model to check missing facts in saved passages before spending more credits. A similar passage can suggest a lead. Only sources observed during the current run can support verification and export. The model decides whether to request more evidence.
+
+The local tools receive read functions only. They cannot call a server, read another tab or change the data. Results are untrusted text. Excerpts returned to the chat model can appear in traces.
+
+| Tool | What it returns |
+|---|---|
+| `list_datasets` | IDs and sources, plus row counts and columns for structured data |
+| `read_evidence` | A page of text by character offset or live table rows by zero-based row offset |
+| `search_evidence` | Ranked passages across E results, within one E result or in a specified table |
+| `find_similar` | Passages like an example from an E result, or similar rows in one table |
+| `query_data` | Filtered rows (a value requires a filter column), selected columns, numeric sorting within each unit, natural text sorting, counts, sums, averages, minima and maxima with optional grouping |
+| `compare_data` | Shared and unmatched nonblank keys by exact text, including duplicate counts and sample row numbers |
+
+[Ranking](src/panel/ranking.js) uses sparse term vectors built on demand. Direct matches come first. A second pass scores shared vocabulary from matching passages and marks indirect matches as related. A query needs some vocabulary in the data. No embedding model or outside search service runs during retrieval. The panel quotes excerpts with their source and position. Search hits never span two creator posts. A lookup never adds a link to the creator skill’s approved sources. The skill’s `S` references last one turn.
+
+The panel holds up to two million characters with no separate result count limit, evicting the least recently saved result first. A result gets up to 256,000 characters shared across up to 20 creator sources or 1,000 complete flat records. MCP arrays of objects can be at the top level or under `rows`, `items`, `results` or `data`. Nested documents stay searchable as text. Table similarity and keyword searches sample up to 1,000 rows, 640 characters per row and 256,000 characters in total. Local aggregations use all retained rows. The tools flag partial coverage. Starting a new chat or closing the panel clears the store and live tables.
 
 ## Tool servers
 

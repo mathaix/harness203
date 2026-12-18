@@ -1,6 +1,6 @@
 // Only these bundled endpoints get a branded setup or a browser sign-in.
 // A custom server with the same name is still a custom server.
-import { TAVILY, tavilyEndpoint } from './tavily.js';
+import { TAVILY, tavilyEndpoint } from './creator-servers.js';
 
 export const NOTION_HOSTED = 'https://mcp.notion.com/mcp';
 export const NOTION_API = 'https://api.notion.com/v1';

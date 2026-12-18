@@ -77,12 +77,31 @@ function resultRows(body) {
 // Tavily often returns the reel and its author, with no profile link.
 // Keep this association separate from observed URLs. It supplies a lead
 // and a source, never permission to extract a guessed profile or export it.
-export function observeAuthors({ authors, handles }, body) {
+export function observeAuthors(run, body) {
+  const { authors, handles } = run;
   const results = resultRows(body);
   if (!Array.isArray(results)) return;
   for (const result of results) {
     const post = publicLink(result?.url);
     const text = [result?.title, result?.content, result?.raw_content].join('\n');
+    // Tavily's Instagram profile header can include the count even when
+    // the model omits it. Do not attribute a mention or a post to the profile.
+    const account = /^https:\/\/www\.instagram\.com\/([\w.]+)\/$/.exec(post)?.[1];
+    if (account) {
+      const header = text.split(/^## Posts\b/m, 1)[0];
+      const ids = [...header.matchAll(/^- Account: @([\w.]+)(?=\s|$)/gm)];
+      // Use only a self-description in the matching profile header.
+      // A review of a nonprofit or a fundraiser in the feed is not enough.
+      const matches = ids.length ? ids.length === 1 && ids[0][1].toLowerCase() === account :
+        header.match(/\(@([\w.]+)\)/)?.[1].toLowerCase() === account;
+      if (matches && /^(?:- Category: |(?:we are |we're )?(?:a |an )?)(?:non[- ]?profit\b|501\(c\)\(3\))/im.test(header)) {
+        (run.partners ??= new Set()).add(post);
+      }
+      const counts = [...header.matchAll(/^- Followers: ([\d,.]+[KM]?)\s*$/gim)];
+      if (ids.length === 1 && ids[0][1].toLowerCase() === account && counts.length === 1) {
+        (run.followers ??= new Map()).set(post, counts[0][1]);
+      }
+    }
     for (const match of text.matchAll(/(?:^|[\s(\[])@([\w.-]{1,30})(?=\s|$|[),!?:;\]])/g)) {
       const handle = match[1].toLowerCase().replace(/\.$/, '');
       if (!handles.has(handle)) handles.set(handle, new Set());
@@ -102,5 +121,8 @@ export function observeAuthors({ authors, handles }, body) {
     handles.get(author).add(profile);
     if (!authors.has(profile)) authors.set(profile, new Set());
     authors.get(profile).add(post);
+    const owners = run.postAuthors ??= new Map();
+    owners.set(post, owners.has(post) && owners.get(post) !== profile ? null : profile);
   }
+  return results;
 }

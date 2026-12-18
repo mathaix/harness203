@@ -1,6 +1,7 @@
 // harness203 side panel: the conversation. Starts everything else.
 import { ensureAgent, refreshAgent } from './agent.js';
 import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
+import { evidenceStore } from './evidence.js';
 import { skillTitle } from './agentskills.js';
 import { approve, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
@@ -449,6 +450,7 @@ function newChat() {
   state.agent = null;
   state.memoryShown = null;
   state.carry = '';
+  state.evidence = evidenceStore();
   state.tables = new Map();
   state.tableSeq = 0;
   state.chatSkills = new Set();

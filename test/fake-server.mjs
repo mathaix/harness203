@@ -40,6 +40,47 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture local analysis')) {
+      return [
+        call('read_text', { root: '#feed' }),
+        call('extract', { rows: '#feed li', fields: { item: '' } }),
+        call('list_datasets', {}),
+        call('search_evidence', { query: 'apples' }),
+        call('query_data', { id: 't1', op: 'count' }),
+        call('read_evidence', { id: 'E1' }),
+      ][step] ?? { text: 'Done checking local data.' };
+    }
+    if (user.includes('fixture length stop')) return { text: '', finish: 'length', input: 125016 };
+    if (user.includes('fixture empty stop')) return { text: '' };
+    if (user.includes('fixture saved transcript')) {
+      if (!step) return call('search_evidence', { query: 'Westminster' });
+      return { text: 'Local lookup complete.' };
+    }
+    if (user.includes('fixture creator sources')) {
+      if (!step) return call('use_skill', { name: 'find-creators' });
+      const both = user.includes('both');
+      const objective = 'Do not forward this model-supplied context';
+      const profile = 'https://pastries.example/guide';
+      if (step === 1) {
+        const tools = [{ name: 'research__firecrawl_search', args: { query: 'Laguna Hills bakery writers', limit: 80, objective } }];
+        if (both) tools.push({ name: 'web_search__tavily_search', args: { query: 'Laguna Hills pastry videos' } });
+        return { tools };
+      }
+      const next = both ? step - 1 : step;
+      if (next === 2) return call('firecrawl__firecrawl_search', { query: 'unapproved service', objective });
+      if (next === 3) return call('research__firecrawl_scrape', { url: 'https://guess.example/', objective });
+      if (next === 4) return call('research__firecrawl_scrape', { url: profile, objective });
+      if (next === 5) return call('make_table', {
+        columns: ['Creator', 'Market', 'Profile', 'Why', 'Posts', 'Sample'],
+        rows: [['Pastry guide', 'Laguna Hills', profile, 'Bakery reviews', profile + '/one ' + profile + '/two', '2/3, May to June']],
+      });
+      return { text: 'Source checks complete.' };
+    }
+    if (user.includes('fixture firecrawl page')) {
+      if (!step) return call('firecrawl__firecrawl_scrape', { url: 'https://example.com/', objective: 'Check a public example page for an integration test.' });
+      return { text: 'Finished reading the public page.' };
+    }
+
     if (user.includes('fixture notion notes')) {
       const page_id = 'a'.repeat(32);
       if (step === 0) return call('notion__search_pages', { query: 'Field notes' });
@@ -68,7 +109,15 @@ export function startFakeServer() {
       if (step === 3) return { tools: ['Browser automation walkthroughs', 'Local model tutorials', 'Research workflow demos', 'Open source extension reviews'].map(query =>
         ({ name: 'web_search__tavily_search', args: { query } })) };
       if (step === 7) return call('web_search__tavily_extract', { urls: ['https://tutorials.example/guide19'] });
-      if (step === 8) return call('make_table', {
+      if (step === 8) {
+        const id = flat(msgs.at(-1)).match(/Saved (E\d+) /)?.[1];
+        return call('search_evidence', { id, query: 'Westminster' });
+      }
+      if (step === 9) {
+        const hit = flat(msgs.at(-1)).match(/(E\d+) [^\n]*?at character (\d+)/);
+        return call('read_evidence', { id: hit?.[1], offset: Number(hit?.[2]) });
+      }
+      if (step === 10) return call('make_table', {
         columns: ['Creator', 'Market', 'Profile', 'Why', 'Posts', 'Sample'],
         rows: Array.from({ length: 20 }, (_, i) => {
           if (i === 19) return ['@workflow.guide', 'Developers', 'https://www.instagram.com/workflow.guide/', 'Featured in a browser tutorial.', '', ''];
@@ -87,7 +136,7 @@ export function startFakeServer() {
       const profile = (name) => 'https://www.instagram.com/' + name + '/';
       if (step === 2 || step === 4) return call('make_table', {
         columns: ['Type', 'Creator', 'Towns', 'Profile', 'Why', 'Posts', 'Sample'],
-        rows: profiles.map((name) => ['Creator', '@' + name, 'Laguna Hills', profile(name), 'Covers local bakeries.',
+        rows: profiles.map((name) => ['Creator', '@' + name, 'Laguna Hills', name === 'pastry.notes' ? 'S1' : profile(name), 'Covers local bakeries.',
           '', step === 4 ? 'One post read' : '']),
       });
       if (step === 3) return call('web_search__tavily_extract', { urls: [profile('pastry.notes'), profile('taggedonly')] });
@@ -572,10 +621,10 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       chunk({}, 'tool_calls');
     } else {
       for (let i = 0; i < move.text.length; i += 12) chunk({ content: move.text.slice(i, i + 12) });
-      chunk({}, 'stop');
+      chunk({}, move.finish || 'stop');
     }
     if (wantUsage)
-      res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'fake', choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'fake', choices: [], usage: { prompt_tokens: move.input ?? 1, completion_tokens: 1, total_tokens: (move.input ?? 1) + 1 } })}\n\n`);
     res.end('data: [DONE]\n\n');
   }
 

@@ -53,7 +53,7 @@ export function evidenceStore() {
   const entries = new Map();
   let seq = 0, size = 0;
 
-  const describe = e => ({ label: e.label, columns: e.columns, count: e.count });
+  const describe = e => ({ id: e.id, label: e.label, columns: e.columns, count: e.count, length: e.text.length });
 
   function save(tool, body, rows, data, summary = '') {
     // A server may send a prose summary and independent structured data.
@@ -95,9 +95,9 @@ export function evidenceStore() {
     }
     const id = 'E' + ++seq;
     const label = id + ' ' + tool + (partial ? ' (partial)' : '');
-    entries.set(id, { label, tool, text, sources, partial, count, columns: flat?.columns });
+    entries.set(id, { id, label, tool, text, sources, partial, count, columns: flat?.columns });
     size += text.length;
-    while (size > MAX_CHARS || entries.size > 100) {
+    while (size > MAX_CHARS) {
       const oldest = entries.keys().next().value;
       size -= entries.get(oldest).text.length;
       entries.delete(oldest);

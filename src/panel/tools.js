@@ -77,9 +77,16 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       if (['read_page', 'read_text', 'search_page', 'query', 'find', 'find_lists', 'page_map'].includes(name) && res.result) {
         const site = siteOf(target.expected?.url || target.tab?.url);
         const source = [name, site, target.entry?.tabId, target.frameId].filter(Boolean).join(' ');
-        const { label: evidence } = state.evidence.save(source, res.result);
-        // Preserve any frame banner and the page's continuation hint.
-        const preview = res.result.length > 6000 ? res.result.slice(0, 5600) + '\n… (excerpt) …\n' + res.result.slice(-300) : res.result;
+        const { id, label: evidence, length } = state.evidence.save(source, res.result);
+        // Keep the page's own continuation hint at the end of the saved
+        // text. Showing it here would skip the rest of this read.
+        let preview = res.result;
+        if (preview.length > 6000) {
+          const start = 5600;
+          const end = Math.min(preview.length, length - 1) - 1;
+          preview = preview.slice(0, start) +
+            `\n… Omitted characters ${start}–${end} of ${id}. Continue with read_evidence using id ${id} and offset ${start}. Follow its offsets before continuing on the page.`;
+        }
         return { result: preview + '\nSaved ' + evidence + '.', evidence, summary };
       }
       if (!res.table) return { result: res.result, summary };
@@ -96,7 +103,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       {
         root: { type: 'string', description: 'Optional. Read only this element and what is inside it: a reference or CSS selector.' },
         view: { type: 'string', enum: ['actions', 'structure'], description: 'Optional. Default actions.' },
-        max_chars: { type: 'number', description: 'Optional. Size limit, 500 to 40000. Default 12000.' },
+        max_chars: { type: 'number', description: 'Optional. Characters to collect, 500 to 40000. Default 12000. Use read_evidence beyond the preview.' },
         frame: FRAME,
       },
       [],
@@ -125,7 +132,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         root: { type: 'string', description: 'Optional. Read only this element, or pass a heading\'s reference (from page_map) to read the section under it.' },
         offset: { type: 'number', description: 'Optional. Where to start, as given by an earlier read_text that was cut off.' },
         all: { type: 'boolean', description: 'Optional. Include menus, sidebars and footers.' },
-        max_chars: { type: 'number', description: 'Optional. Size limit, 500 to 40000. Default 20000.' },
+        max_chars: { type: 'number', description: 'Optional. Characters to collect, 500 to 40000. Default 20000. Use read_evidence beyond the preview.' },
         frame: FRAME,
       },
       [],

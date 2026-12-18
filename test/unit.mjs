@@ -1975,6 +1975,47 @@ test('creator Firecrawl reads allow only four distinct Markdown requests per tur
   assert.equal(sent.length, 4);
 });
 
+test('startup waits are bounded for both local and hosted models', async t => {
+  const { watchedStream } = await import('../src/panel/model-stream.js');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (const [baseUrl, timeout] of [['http://localhost:11434/v1', 300_000], ['https://localhost.example/v1', 120_000]]) {
+    let request;
+    const stream = watchedStream(signal => {
+      request = signal;
+      return new Promise(() => {});
+    }, undefined, { baseUrl });
+    const first = stream[Symbol.asyncIterator]().next();
+    t.mock.timers.tick(timeout - 1);
+    assert.equal(request.aborted, false);
+    t.mock.timers.tick(1);
+    await assert.rejects(first, /stopped responding/);
+  }
+});
+
+test('local models can load for three minutes but still time out after two minutes of idle streaming', async t => {
+  const { watchedStream } = await import('../src/panel/model-stream.js');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let request;
+  const stream = watchedStream(signal => {
+    request = signal;
+    return (async function* () {
+      yield { type: 'start' };
+      await new Promise(resolve => setTimeout(resolve, 180_000));
+      yield { type: 'text_delta', delta: 'Ready' };
+      await new Promise(() => {});
+    })();
+  }, undefined, { baseUrl: 'http://127.0.0.1:8080/v1' });
+  const events = stream[Symbol.asyncIterator]();
+  assert.equal((await events.next()).value.type, 'start');
+  const first = events.next();
+  t.mock.timers.tick(180_000);
+  assert.equal((await first).value.delta, 'Ready');
+  const stalled = events.next();
+  t.mock.timers.tick(120_000);
+  await assert.rejects(stalled, /stopped responding/);
+  assert.ok(request.aborted);
+});
+
 test('a stalled model times out while opening, reading or completing a stream, and Stop cancels the wait', async () => {
   const { watchedStream } = await import('../src/panel/model-stream.js');
   const never = () => new Promise(() => {});
@@ -1987,7 +2028,7 @@ test('a stalled model times out while opening, reading or completing a stream, a
         async *[Symbol.asyncIterator]() { if (phase === 'reading') await never(); },
         result: never,
       };
-    }, undefined, 15);
+    }, undefined, { idleMs: 15 });
     await assert.rejects(async () => {
       for await (const event of stream) assert.fail(event);
       await stream.result();
@@ -2013,6 +2054,50 @@ test('large research is shortened between turns without mutating tools, signed r
   assert.equal(assistant.usage.totalTokens, 125017);
   assert.equal(out[4], result);
   assert.equal(out[5], assistant);
+});
+
+test('long page previews lead through every saved character before the page continuation', async t => {
+  const { evidenceStore } = await import('../src/panel/evidence.js');
+  const previous = state.evidence;
+  t.after(() => { state.evidence = previous; });
+  state.evidence = evidenceStore();
+  state.evidence.save('other', 'first');
+  const article = Array.from({ length: 4000 }, (_, i) => String(i).padStart(9, '0')).join('\n');
+  const read = pageTools({
+    bindTarget: async () => ({}),
+    callPage: async (_, { max_chars }) => ({ result: article.slice(0, max_chars) +
+      (max_chars < article.length ? '\nCall read_text with offset ' + max_chars : '') }),
+  }).find(tool => tool.name === 'read_text');
+  for (const max_chars of [5000, 20000, 40000]) {
+    const preview = (await read.execute('read', { max_chars })).content[0].text;
+    const expected = article.slice(0, max_chars) + (max_chars < article.length ? '\nCall read_text with offset ' + max_chars : '');
+    if (max_chars === 5000) {
+      assert.ok(preview.startsWith(expected));
+      continue;
+    }
+    assert.doesNotMatch(preview, /Call read_text/);
+    const gap = preview.match(/Omitted characters (\d+)–(\d+).*read_evidence.*(E\d+).*offset (\d+)/);
+    assert.ok(gap, preview.slice(-180));
+    const [, start, end, id, offset] = gap;
+    assert.equal(Number(end), expected.length - 1);
+    assert.equal(start, offset);
+    let recovered = preview.slice(0, Number(start)), next = offset;
+    while (next) {
+      assert.equal(Number(next), recovered.length);
+      const page = state.evidence.search({ id, offset: Number(next) });
+      next = page.match(/\nMore available at offset (\d+)\.$/)?.[1];
+      recovered += page.split('\n').slice(2, next ? -1 : undefined).map(line => line.slice(2)).join('\n');
+    }
+    assert.equal(recovered, expected + '\n');
+  }
+});
+
+test('small page reads do not displace earlier paid results within the character budget', async () => {
+  const { evidenceStore } = await import('../src/panel/evidence.js');
+  const store = evidenceStore();
+  store.save('tavily', 'original creator');
+  for (let i = 0; i < 150; i++) store.save('read_text', 'page ' + i);
+  assert.match(store.search({ id: 'E1' }), /original creator/);
 });
 
 test('local research ranks overlapping passages, quotes markers, pages by ID and evicts without reusing an ID', async () => {
@@ -2074,6 +2159,27 @@ test('local ranking marks related passages, keeps authors separate and supports 
   assert.match(store.search({ id: 'E1' }, true), /financing/);
   assert.doesNotMatch(store.search({ id: 'E1' }, true), /lease/);
   assert.match(store.search({ query: 'unseenword' }), /No matching/);
+});
+
+test('local queries sort decimal prices numerically and labels naturally', async () => {
+  const { research } = await import('../src/panel/datasets.js');
+  const table = { columns: ['price', 'label'], rows: [[1.5, 'item2'], ['1.25', 'item10'], [-2, 'item1']] };
+  const api = research(null, new Map([['t1', { table }]]));
+  const sorted = (sort, descending) => api.queryData({ id: 't1', sort, descending });
+  assert.match(sorted('price'), /item1".*item10".*item2"/s);
+  assert.match(sorted('price', true), /item2".*item10".*item1"/s);
+  assert.match(sorted('label'), /item1".*item2".*item10"/s);
+  table.rows = [['£1.5'], ['£1.25'], ['£1,000.12']];
+  assert.match(sorted('price'), /£1\.25.*£1\.5.*£1,000\.12/s);
+});
+
+test('a value without a filter column cannot silently count every row', async () => {
+  const { research } = await import('../src/panel/datasets.js');
+  const table = { columns: ['status'], rows: [['open'], ['closed']] };
+  const api = research(null, new Map([['t1', { table }]]));
+  for (const value of ['open', '', '0']) {
+    assert.throws(() => api.queryData({ id: 't1', op: 'count', column: 'status', value }), /filter column/);
+  }
 });
 
 test('local queries combine structured results and live table data without exposing executable input', async () => {

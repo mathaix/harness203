@@ -28,21 +28,27 @@ function column(table, name) {
 
 // Accept numbers and common currency prefixes. Reject ranges, dates, mixed
 // units and ambiguous grouping instead of guessing from a numeric prefix.
+function amount(value) {
+  if (typeof value === 'number') return { unit: '', n: value };
+  const match = String(value).trim().match(/^([$£€]?)\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)$/);
+  if (match) return { unit: match[1], n: Number(match[2].replaceAll(',', '')) };
+}
+
 function numeric() {
   let unit;
   return value => {
     if (value == null || String(value).trim() === '') return null;
-    const match = String(value).trim().match(/^([$£€]?)\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)$/);
-    if (!match || (unit !== undefined && unit !== match[1])) throw new Error('Choose a numeric column with one consistent unit.');
-    unit = match[1];
-    const n = Number(match[2].replaceAll(',', ''));
+    const parsed = amount(value);
+    if (!parsed || (unit !== undefined && unit !== parsed.unit)) throw new Error('Choose a numeric column with one consistent unit.');
+    const { n } = parsed;
+    unit = parsed.unit;
     if (!Number.isFinite(n)) throw new Error('Number outside the supported range.');
     return n;
   };
 }
 
 function query(table, { op = 'rows', column: field, group_by, filter, test = 'eq', value, sort, descending, select, offset }) {
-  if (test !== 'eq' && !filter) throw new Error('Choose a filter column.');
+  if (!filter && (value !== undefined || test !== 'eq')) throw new Error('Choose a filter column.');
   const parse = numeric();
   const f = filter ? column(table, filter) : -1;
   const group = group_by ? column(table, group_by) : -1;
@@ -74,7 +80,16 @@ function query(table, { op = 'rows', column: field, group_by, filter, test = 'eq
     if (group >= 0) throw new Error('Choose an aggregate operation for grouping.');
     if (order >= 0) {
       const collator = new Intl.Collator('en', { numeric: true });
-      matches.sort((a, b) => (descending ? -1 : 1) * collator.compare(table.rows[a][order], table.rows[b][order]));
+      // Group numbers by unit and keep text separate so mixed columns
+      // have a consistent order even for negative and decimal values.
+      const keys = new Map(matches.map(i => [i, amount(table.rows[i][order])]));
+      const direction = descending ? -1 : 1;
+      matches.sort((a, b) => {
+        const left = keys.get(a), right = keys.get(b);
+        if (left && right) return direction * (collator.compare(left.unit, right.unit) || left.n - right.n);
+        if (left || right) return left ? -direction : direction;
+        return direction * collator.compare(table.rows[a][order], table.rows[b][order]);
+      });
     }
     return page(prefix + matches.length + ' matching rows. First field is the zero-based row number.',
       matches, offset, i => [i, ...cols.map(c => small(table.rows[i][c]))],

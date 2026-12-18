@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "query_data",
   "label": "Query saved rows",
-  "description": "Filter and aggregate a local table or structured E result. Use column for numeric aggregates, filter for the column to test against value, and select or natural text sort for rows.",
+  "description": "Filter and aggregate a local table or structured E result. Use column for numeric aggregates, filter with value for conditions, and select or sort for rows (numeric within each unit, natural order for text).",
   "applies": "records",
   "permission": null,
   "parameters": {

@@ -1,17 +1,22 @@
+import { hostOf } from './urls.js';
+
 // A provider can leave a stream open without sending a final event. Bound each
 // wait separately, including connection setup and the last result. Never retry
 // a prompt here, since earlier tools may already have acted.
-export function watchedStream(open, signal, idleMs = 120000) {
+export function watchedStream(open, signal, { baseUrl, idleMs = 120_000 } = {}) {
   const controller = new AbortController();
   const request = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  async function wait(next) {
+  // A local server may load weights and process the prompt before
+  // producing any tokens. Pi can emit a start event before that work.
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/.test(hostOf(baseUrl));
+  async function wait(next, timeout = idleMs) {
     request.throwIfAborted();
     let timer, stop;
     const stopped = new Promise((_, reject) => {
       stop = () => reject(request.reason);
       request.addEventListener('abort', stop, { once: true });
       timer = setTimeout(() => controller.abort(new Error(
-        'The model stopped responding. Check your connection and try again.')), idleMs);
+        'The model stopped responding. Check your connection and try again.')), timeout);
     });
     try {
       return await Promise.race([stopped, next()]);
@@ -24,11 +29,14 @@ export function watchedStream(open, signal, idleMs = 120000) {
   let stream;
   return {
     async *[Symbol.asyncIterator]() {
-      stream = await wait(() => open(request));
+      let deadline = local ? Date.now() + 300_000 : 0;
+      const remaining = () => deadline ? Math.max(0, deadline - Date.now()) : idleMs;
+      stream = await wait(() => open(request), remaining());
       const events = stream[Symbol.asyncIterator]();
       while (true) {
-        const event = await wait(() => events.next());
+        const event = await wait(() => events.next(), remaining());
         if (event.done) return;
+        if (!event.value.type.endsWith('start')) deadline = 0;
         yield event.value;
       }
     },

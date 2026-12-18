@@ -237,7 +237,7 @@ export function createAgent({ conn, tools, additionalTools, messages, systemProm
     streamFn: (model, context, options) => {
       if (clampMaxTokensToContext(model, context, model.maxTokens) < 512)
         throw new Error('This chat is too long for the model to answer. Copy any results you need, then start a new chat.');
-      return watchedStream(signal => conn.models.streamSimple(model, context, { ...options, signal }), options.signal);
+      return watchedStream(signal => conn.models.streamSimple(model, context, { ...options, signal }), options.signal, { baseUrl: model.baseUrl });
     },
     // A truncated tool call must not start another round of the same request.
     finishTurn: ({ message }) => message.stopReason === 'length' ? { action: 'end' } : undefined,
@@ -268,7 +268,7 @@ Rules
 // Settings and routine recording use Pi without an agent loop. Consume
 // the same stream so the idle timer also covers these one-shot requests.
 async function completeText(conn, context) {
-  const stream = watchedStream(signal => conn.models.streamSimple(conn.model, context, { signal }));
+  const stream = watchedStream(signal => conn.models.streamSimple(conn.model, context, { signal }), undefined, { baseUrl: conn.model.baseUrl });
   for await (const event of stream) {
     if (event.type === 'done' || event.type === 'error') break;
   }

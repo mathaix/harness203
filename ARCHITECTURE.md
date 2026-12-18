@@ -36,7 +36,7 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 [The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
 
-If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) cancels a model request after two minutes without an event, including when waiting for the first event or the final result. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
+If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
 
 ### What an approval covers
 
@@ -265,7 +265,7 @@ For a Joshua Tree rental, the audience might be weekend travelers from Los Angel
 
 ## Local research in a chat
 
-The [evidence store](src/panel/evidence.js) keeps successful text reads from the page and results from connected tool servers in panel memory. Page snapshots carry the read tool and site. A saved result has an ID such as `E3`. Repeated complete results from the same source reuse their ID. The model gets a short preview, up to 6,000 characters for page or server results and 1,200 for structured server previews. Page actions, screenshots, approvals and diagnostics stay out of this store.
+The [evidence store](src/panel/evidence.js) keeps successful text reads from the page and results from connected tool servers in panel memory. Page snapshots carry the read tool and site. A saved result has an ID such as `E3`. Repeated complete results from the same source reuse their ID. The model gets a short preview, up to 6,000 characters for page or server results and 1,200 for structured server previews. For longer page reads, the preview names the saved ID and omitted character range. Follow the zero-based offsets from `read_evidence` to reach the page’s own continuation hint. The `max_chars` argument controls how much to collect for that read. Page actions, screenshots, approvals and diagnostics stay out of this store.
 
 [Local queries](src/panel/datasets.js) also read the chat’s live tables (`t1`, `t2` and so on). Appending rows and adding columns takes effect on the next call. The panel registers the applicable read tools between Pi steps, so the same skill can collect and query data in one turn. When a skill loads with data already in the chat, [the panel](src/panel/agentskills-ui.js) suggests `list_datasets` after the installed instructions. No saved text enters the skill body. Skill Builder teaches generated workflows to name the facts to look up and the conditions that justify another request.
 
@@ -279,12 +279,12 @@ The local tools receive read functions only. They cannot call a server, read ano
 | `read_evidence` | A page of text by character offset or live table rows by zero-based row offset |
 | `search_evidence` | Ranked passages across E results, within one E result or in a specified table |
 | `find_similar` | Passages like an example from an E result, or similar rows in one table |
-| `query_data` | Filtered rows, selected columns, natural text sorting, counts, sums, averages, minima and maxima with optional grouping |
+| `query_data` | Filtered rows (a value requires a filter column), selected columns, numeric sorting within each unit, natural text sorting, counts, sums, averages, minima and maxima with optional grouping |
 | `compare_data` | Shared and unmatched nonblank keys by exact text, including duplicate counts and sample row numbers |
 
 [Ranking](src/panel/ranking.js) uses sparse term vectors built on demand. Direct matches come first. A second pass scores shared vocabulary from matching passages and marks indirect matches as related. A query needs some vocabulary in the data. No embedding model or outside search service runs during retrieval. The panel quotes excerpts with their source and position. Search hits never span two creator posts. A lookup never adds a link to the creator skill’s approved sources. The skill’s `S` references last one turn.
 
-The panel holds up to 100 results and two million characters, evicting the least recently saved result first. A result gets up to 256,000 characters shared across up to 20 creator sources or 1,000 complete flat records. MCP arrays of objects can be at the top level or under `rows`, `items`, `results` or `data`. Nested documents stay searchable as text. Table similarity and keyword searches sample up to 1,000 rows, 640 characters per row and 256,000 characters in total. Local aggregations use all retained rows. The tools flag partial coverage. Starting a new chat or closing the panel clears the store and live tables.
+The panel holds up to two million characters with no separate result count limit, evicting the least recently saved result first. A result gets up to 256,000 characters shared across up to 20 creator sources or 1,000 complete flat records. MCP arrays of objects can be at the top level or under `rows`, `items`, `results` or `data`. Nested documents stay searchable as text. Table similarity and keyword searches sample up to 1,000 rows, 640 characters per row and 256,000 characters in total. Local aggregations use all retained rows. The tools flag partial coverage. Starting a new chat or closing the panel clears the store and live tables.
 
 ## Tool servers
 

@@ -11,7 +11,7 @@ const ctx = await chromium.launchPersistentContext('', { headless: true, channel
 const fake = await startFakeServer();
 try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  // This suite exercises the standard release build with no desktop companion.
+  // Standard and Store setups must both work without a desktop grant.
   assert.equal(await sw.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging')), false);
   const site = await ctx.newPage();
   await site.goto(fake.origin + '/fixture.html');
@@ -43,6 +43,25 @@ try {
   await panel.press('#terms-accept', 'Enter');
   await panel.waitForSelector('#router-login');
   assert.ok(await panel.isVisible('#provider-options input:checked:focus'));
+  if (await panel.evaluate(() => chrome.runtime.getManifest().optional_permissions?.includes('nativeMessaging'))) {
+    const option = panel.locator('#provider-options input[value=chatgpt]');
+    const mac = await panel.evaluate(() => navigator.userAgentData?.platform === 'macOS');
+    assert.equal(await option.count(), mac ? 1 : 0);
+    if (mac) {
+      await panel.evaluate(() => {
+        window.requests = [];
+        chrome.permissions.request = async request => { window.requests.push(request); return false; };
+      });
+      await option.check();
+      assert.deepEqual(await panel.evaluate(() => window.requests), []);
+      assert.match(await panel.getByText('Install the Mac companion').getAttribute('href'), /#install-for-the-chrome-web-store$/);
+      await panel.click('.chatgpt-connect .primary');
+      await panel.waitForSelector('.chatgpt-connect [role=status]:text("Chrome needs permission")');
+      assert.deepEqual(await panel.evaluate(() => window.requests), [{ permissions: ['nativeMessaging'] }]);
+      assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('chatgptHost')).chatgptHost), undefined);
+      await panel.check('#provider-options input[value=openrouter]');
+    }
+  }
   await panel.waitForFunction(() => getComputedStyle(document.querySelector('.provider-mark.openrouter')).maskImage !== 'none');
   await panel.evaluate(() => document.fonts.ready);
   if (process.env.HARNESS203_SHOTS) await panel.waitForTimeout(150);

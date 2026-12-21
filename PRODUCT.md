@@ -27,9 +27,9 @@ Success means a user can complete a page-reading, extraction, restyling, or repe
 
 ## Positioning
 
-Harness203 combines browser-native execution, strict local-first safety, and bring-your-own-model independence in a way hosted browser-AI assistants cannot truthfully replicate:
+Harness203 lets people choose their model, extend the assistant with skills and tools, and review its actions in Chrome.
 
-- **Zero developer servers, zero telemetry, no account:** Everything runs locally in Chrome; messages and page excerpts go only to the AI provider, approved MCP tool server, or clicked webhook destination the user explicitly configured (and nothing leaves the machine with local Ollama).
+- **Your browser. Your model. Your choice.** In the current version, model requests go directly to a provider or local endpoint the user chooses. Harness203 collects no usage telemetry. Connected tools, websites and image previews can still use the network with a local model.
 - **Direct DOM verification instead of LLM retyping:** An in-browser page index lets the model search only relevant lines, and list/table extraction copies rows directly from the page DOM (scrolling long feeds automatically) without passing row contents through the model—preventing transcription errors and cutting token cost.
 - **Zero-cost local routine replay with model fallback:** Recorded clicks, typing, and menu selections replay locally at zero model cost as long as steps remain intact, handing off to the model only if a user rewrites a step in plain words or a control moves.
 - **Reversible edits with instant comparison:** Page restyling and edits support one-click **Undo changes** and **Hold to see original**.
@@ -67,7 +67,7 @@ Harness203 combines browser-native execution, strict local-first safety, and bri
 
 ## Brand Commitments
 
-- **Name & meaning:** **Harness203** (`Harness203: Browser Assistant` in Chrome) — derived from HTTP status code `203` (*"what you received was changed on its way to you"*), reflecting its role in reshaping and extracting from live web pages on the user's behalf.
+- **Name & meaning:** **Harness203** (`Harness203: Open-Source AI Browser Agent` in Chrome) — derived from HTTP status code `203` (*"what you received was changed on its way to you"*), reflecting its role in reshaping and extracting from live web pages on the user's behalf.
 - **Voice & copy:** Plain-language, direct, honest, and jargon-free. Every action line in chat reads in plain English (e.g., *"Read the page"*, *"Clicked the button 'Buy now'"*), and risks, API-key billing, and experimental limits are stated candidly without hype.
 - **Open-source & privacy identity:** Apache-2.0-licensed open-source software with zero telemetry, no account sign-up, and user-owned keys/data.
 - **Existing identity assets:** Extension icon set (`static/icons/16.png`, `32.png`, `48.png`, `128.png`) and bundled legal pages (`static/terms.html`, `static/privacy.html`).

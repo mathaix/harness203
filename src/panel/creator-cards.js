@@ -2,6 +2,7 @@
 import { photoSource, loadPhoto } from './creator-photos.js';
 import { h } from './dom.js';
 import { skillView } from './skill-panel.js';
+import { creatorFilters } from './creator-filters.js';
 
 const link = (href, text) => h('a', { href, text, target: '_blank', rel: 'noopener noreferrer' });
 
@@ -20,7 +21,7 @@ function creatorMedia(card, photos, spec) {
     });
   }
   return {
-    avatar, gallery, platform: photoSource(url)?.platform,
+    avatar, gallery, platform: card.platform,
     sources: spec.links && h('div', { class: 'sources' }, url && link(url, 'View profile'), postLinks),
     contact: spec.links && cells?.[8] && h('p', {}, cells[8] + ' ', link(cells[9], 'Contact source')),
     expand: type === 'excluded' && 'When to reconsider',
@@ -95,9 +96,16 @@ function photoControls(turnSignal, root) {
 }
 
 export function creatorView({ signal, panel }) {
-  const view = skillView(panel, (root) => {
+  const view = skillView(panel, (root, refilter) => {
     const photos = photoControls(signal, root);
-    return { ...photos, render: (card) => creatorMedia(card, photos, panel) };
+    const filters = creatorFilters(refilter);
+    return {
+      controls: h('div', {}, filters.root, photos.controls),
+      matches: filters.matches,
+      refresh(visible) { filters.refresh(visible); photos.refresh(); },
+      prune: photos.prune,
+      render: (card) => creatorMedia(card, photos, panel),
+    };
   });
   return {
     root: view.root,
@@ -105,7 +113,9 @@ export function creatorView({ signal, panel }) {
       const records = cards.map((card) => {
         const badge = card.type === 'partner' ? 'Partner' : card.type === 'excluded' ? 'Excluded' :
           card.gap ? 'Unverified creator' : card.recommend ? 'Recommended creator' : 'Creator';
-        return [card.key, { ...card, badge, status: card.gap || card.evidence, reach: card.cells?.[10], sample: card.cells?.[5] }];
+        const platform = card.url ? photoSource(card.url)?.platform : photoSource(card.posts[0], true)?.platform;
+        const reach = card.cells?.[10] || (card.followerLabel ? card.followerLabel + ' followers' : '');
+        return [card.key, { ...card, badge, platform, status: card.gap || card.evidence, reach, sample: card.cells?.[5] }];
       });
       view.update(records, table ?? null);
     },

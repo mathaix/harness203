@@ -1,6 +1,6 @@
 // Slash commands: type / (or click the / button) in the message box to pick a command, skill, or routine.
 import { skillTitle } from './agentskills.js';
-import { skillsOn } from './agentskills-ui.js';
+import { missingServers, skillsOn, skillSummary } from './agentskills-ui.js';
 import { isWatchingTab } from './cdp.js';
 import { $, h, icon } from './dom.js';
 import { state } from './state.js';
@@ -25,7 +25,11 @@ const BUILT_IN = [
 const commands = () => {
   const all = [
     ...BUILT_IN.map((c) => ({ ...c, title: c.name === 'watch' && isWatchingTab(state.tab?.id) ? 'Stop watching this tab' : c.title, builtin: true, group: 'Commands' })),
-    ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', group: 'Skills' })),
+    ...skillsOn().map((s) => {
+      const missing = missingServers(s).join(' and ');
+      const about = missing ? 'Needs ' + missing + ' in Tools' : skillSummary(s);
+      return { name: s.name, title: skillTitle(s.name), about, missing, icon: 'skill', group: 'Skills' };
+    }),
     ...state.routines.map((r) => ({ name: slug(r.name), title: r.name, about: r.description || 'Routine', icon: 'play', routine: r, group: 'Routines' })),
   ].filter((c) => c.name);
   const builtInNames = new Set(BUILT_IN.map((c) => c.name));
@@ -95,7 +99,7 @@ function render() {
           id: `slash-opt-${i}`,
           role: 'option',
           'aria-selected': String(i === at),
-          class: [i === at ? 'on' : '', c.shadowed ? 'shadowed' : ''].filter(Boolean).join(' ') || null,
+          class: [i === at ? 'on' : '', c.shadowed ? 'shadowed' : '', c.group === 'Skills' ? 'slash-skill' : ''].filter(Boolean).join(' ') || null,
           'data-command': c.name,
           title: c.about,
           onmousedown: (e) => e.preventDefault(),
@@ -112,7 +116,7 @@ function render() {
       'div',
       { class: 'slash-foot' },
       h('span', {}, h('kbd', { text: '↑↓' }), ' move'),
-      h('span', {}, h('kbd', { text: '↵' }), ' run'),
+      h('span', {}, h('kbd', { text: '↵' }), shown[at]?.missing ? ' set up' : ' run'),
       h('span', {}, h('kbd', { text: 'Tab' }), ' fill'),
       h('span', {}, h('kbd', { text: 'Esc' }), ' close'),
     ),
@@ -130,7 +134,7 @@ let pick = () => {};
 
 // `run` is given the chosen command. Returns the key handler for the message box, which
 // says whether it used the key.
-export function wireSlash(run) {
+export function wireSlash(run, hasSkill) {
   pick = (c) => {
     const draft = draftText();
     setOpen(false);
@@ -150,6 +154,7 @@ export function wireSlash(run) {
     $('input').focus();
   });
   $('input').addEventListener('input', () => {
+    if (hasSkill()) return setOpen(false);
     if ($('input').value) forced = false;
     at = 0;
     render();
@@ -167,7 +172,7 @@ export function wireSlash(run) {
       const draft = draftText();
       forced = false;
       $('input').value = draft ? `/${shown[idx].name} ${draft}` : `/${shown[idx].name} `;
-      render();
+      $('input').dispatchEvent(new Event('input'));
     } else if (e.key === 'Enter' && !e.shiftKey) {
       if (at < 0) {
         setOpen(false);

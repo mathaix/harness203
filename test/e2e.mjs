@@ -213,7 +213,11 @@ try {
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
   check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
   await panel.click('#empty .first-time');
-  const planEnabled = await panel.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging'));
+  const planEnabled = await panel.evaluate(() => {
+    const manifest = chrome.runtime.getManifest();
+    return manifest.permissions.includes('nativeMessaging') ||
+      (manifest.optional_permissions?.includes('nativeMessaging') === true && navigator.userAgentData?.platform === 'macOS');
+  });
   const providerCount = planEnabled ? 7 : 6;
   check(`"First time? Read this" opens Getting started with all ${providerCount} provider shortcuts and four key links`, !!(await until(async () =>
     (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === providerCount &&
@@ -987,7 +991,7 @@ try {
   const skillRow = (name) => panel.locator(`#agentskills-list .row[data-skill-name="${name}"]`);
   const skillMd = (name, about, servers, body) => ({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from(`---\nname: ${name}\ndescription: ${about}\nservers: ${servers}\n---\n${body}\n`) });
   await panel.click('#nav-skills');
-  check('the built-in skill-builder skill is listed', !!(await until(async () => (await skillRow('skill-builder').locator('.sub').innerText()).endsWith('· built in'))), await panel.locator('#agentskills-list').innerText());
+  check('the built-in skill-builder skill is listed', !!(await until(async () => (await skillRow('skill-builder').locator('.sub').innerText()).endsWith('Built in'))), await panel.locator('#agentskills-list').innerText());
   const packageView = skillRow('find-creators').locator('.skill-files');
   const filePaths = (view) => view.locator('[data-file]').evaluateAll((els) => els.map((el) => el.dataset.file).sort());
   const expectedPaths = ['SKILL.md', ...creatorFiles, 'assets/panel.json'].sort();
@@ -1152,8 +1156,13 @@ try {
   await building;
   check('discarding it keeps nothing, and the model is told', !(await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe') && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: not kept.'));
   await panel.click('#nav-skills');
+  const beforeBuilding = fake.stats.chat;
   await panel.click('#agentskill-build');
-  check('Build a skill under Skills starts it in the chat, with no question about using the builder', !!(await until(async () => (await panel.locator(waitingCard).count()) === 1)) && (await panel.locator('#chat-view').isVisible()) && (await panel.locator('.approval:not(.allowed):not(.denied)').count()) === 0);
+  check('choosing Skill builder focuses the draft without making a request', await panel.locator('#input').evaluate(el => el === document.activeElement) &&
+    await panel.locator('#chips .skill-chip').innerText() === 'Skill builder' && await panel.isEnabled('#send') && fake.stats.chat === beforeBuilding);
+  await panel.click('#send');
+  check('sending a selected builder runs it once and clears the skill from the composer', !!(await until(async () => (await panel.locator(waitingCard).count()) === 1)) && (await panel.locator('#chat-view').isVisible()) && (await panel.locator('.approval:not(.allowed):not(.denied)').count()) === 0 &&
+    await panel.locator('#chips .skill-chip').count() === 0 && await panel.locator('.msg.user .skill-chip').last().innerText() === 'Skill builder');
   await panel.click(`${waitingCard} .save`);
   check('keeping it saves the skill', !!(await until(async () => (await agentSkills()).agentSkills.some((s) => s.name === 'tidy-recipe' && s.body.includes('TIDY-RECIPE-BODY')) && (await panel.locator('.msg.assistant').last().innerText()).includes('Done: built.'))));
   await idle();
@@ -1517,7 +1526,7 @@ try {
   });
   await until(async () => (await skillRow('echo-helper').locator('.badge').count()) === 1);
   await skillRow('echo-helper').getByText('Remove').click();
-  check('an added skill can be removed and clears Always allowed; a built-in one cannot', !!(await until(async () => (await agentSkills()).agentSkills?.length === 1 && (await skillRow('echo-helper').count()) === 0 && !((await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills ?? []).includes('echo-helper'))) && (await skillRow('skill-builder').locator('button').count()) === 0);
+  check('an added skill can be removed and clears Always allowed; a built-in one cannot', !!(await until(async () => (await agentSkills()).agentSkills?.length === 1 && (await skillRow('echo-helper').count()) === 0 && !((await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills ?? []).includes('echo-helper'))) && (await skillRow('skill-builder').getByRole('button', { name: /Remove/ }).count()) === 0);
   await panel.click('#nav-skills');
   await sleep(250);
   await say('look at it now');

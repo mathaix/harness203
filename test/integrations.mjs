@@ -29,6 +29,7 @@ try {
   let inactive = false;
   let googleLogin = false, rejectGoogle = false, rejected = 0;
   const notionCalls = [];
+  const firecrawlCalls = [];
   const sent = [];
   await ctx.route(/^https:/, async (route) => {
     requests++;
@@ -37,10 +38,18 @@ try {
     if (pathname.endsWith('/register') || pathname.endsWith('/register_oauth_client')) {
       registrations++;
       assert.equal(req.postDataJSON().token_endpoint_auth_method, 'none');
+      if (hostname === 'www.firecrawl.dev') {
+        assert.equal(pathname, '/api/oauth/register');
+        assert.equal(req.postDataJSON().scope, 'firecrawl:global offline_access');
+      }
       return route.fulfill({ json: { client_id: 'test-client' } });
     }
     if (pathname.endsWith('/token')) {
       const params = new URLSearchParams(req.postData());
+      if (hostname === 'www.firecrawl.dev') {
+        assert.equal(pathname, '/api/oauth/token');
+        assert.equal(params.get('resource'), 'https://mcp.firecrawl.dev/v2/mcp-oauth');
+      }
       if (params.get('grant_type') === 'refresh_token') {
         refreshes++;
         assert.equal(params.get('refresh_token'), 'test-refresh');
@@ -83,6 +92,27 @@ try {
       return route.fulfill({ status: 403, json: { jsonrpc: '2.0', error: { code: -32000, message: 'Invalid Origin: ' + new URL(sw.url()).host }, id: null } });
     }
     const { method, id, params } = req.postDataJSON();
+    if (hostname === 'mcp.firecrawl.dev') {
+      const auth = req.headers().authorization;
+      if (pathname === '/v2/mcp-search') return route.fulfill({ status: 401, body: 'Access token required' });
+      assert.equal(pathname, auth === 'Bearer test-access' ? '/v2/mcp-oauth' : '/v2/mcp');
+      if (auth === 'Bearer invalid-key') return route.fulfill({ status: 401, body: 'invalid-key' });
+      assert.ok(!auth || auth === 'Bearer test-access' || auth === 'Bearer test-key');
+      const result = {};
+      if (method === 'initialize') result.protocolVersion = '2025-06-18';
+      if (method === 'tools/list') {
+        const names = ['firecrawl_scrape', 'firecrawl_search', 'firecrawl_parse'];
+        if (auth) names.push('firecrawl_crawl');
+        result.tools = names.map((name) => ({ name, inputSchema: {
+          type: 'object', properties: { url: { type: 'string' }, objective: { type: 'string' } }, required: ['url', 'objective'],
+        } }));
+      }
+      if (method === 'tools/call') {
+        firecrawlCalls.push(params);
+        result.content = [{ type: 'text', text: 'Example Domain' }];
+      }
+      return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+    }
     const sheets = hostname === 'sheetsmcp.googleapis.com';
     if (hostname === 'mcp.instantly.ai' && req.headers().authorization !== 'Bearer test-access') {
       assert.equal(req.headers().authorization, 'test-instantly');
@@ -123,6 +153,7 @@ try {
       const p = new URL(url).searchParams;
       window.challenge = p.get('code_challenge');
       window.authorize = new URL(url).host;
+      window.authorizePath = new URL(url).pathname;
       if (p.get('code_challenge_method') !== 'S256') throw new Error();
       if (window.pause) await new Promise((resolve) => { window.complete = resolve; });
       return p.get('redirect_uri') + '?code=test-code&state=' + (window.allow ? p.get('state') : 'wrong');
@@ -179,6 +210,20 @@ try {
   await back('Tools');
   await back('chat');
   assert.ok(await panel.isVisible('#chat-view'));
+  const beforeSetup = requests;
+  await panel.fill('#input', '/find-creators weekend trips');
+  await panel.press('#input', 'Enter');
+  await panel.waitForSelector('#skills-view');
+  for (const provider of ['Firecrawl', 'Tavily']) {
+    await panel.getByRole('button', { name: 'Set up ' + provider }).click();
+    assert.ok((await panel.innerText('#app-signin')).includes(provider));
+    await back('Tools');
+    await back('Skills');
+  }
+  await back('chat');
+  assert.equal(await panel.inputValue('#input'), 'weekend trips');
+  assert.equal(requests, beforeSetup);
+  await panel.fill('#input', '');
   await panel.click('#nav-tools');
   await panel.setViewportSize({ width: 320, height: 780 });
   await setup('clay');
@@ -222,6 +267,51 @@ try {
   }
   assert.equal(exchanges, 4, 'no token exchange after cancellation');
   const token = panel.locator('#server-form [name=token]');
+  await setup('firecrawl');
+  await shot('firecrawl');
+  await panel.click('#server-try');
+  await panel.waitForSelector('#server-test.ok');
+  assert.match(await panel.innerText('#server-test'), /3 tools/);
+  assert.deepEqual(await sw.evaluate(async () => (await chrome.storage.local.get('servers')).servers), []);
+  await panel.click('#server-cancel');
+  // A previously saved keyless connection can be repaired without reusing its grants.
+  await sw.evaluate(() => chrome.storage.local.set({
+    servers: [{ id: 'old-search', name: 'firecrawl', url: 'https://mcp.firecrawl.dev/v2/mcp-search', token: '', ask: false }],
+  }));
+  await panel.waitForSelector('#servers-list .error');
+  assert.match(await panel.innerText('#servers-list'), /Edit.*Use without a key/);
+  await panel.getByRole('button', { name: 'Edit firecrawl' }).click();
+  await panel.getByRole('button', { name: 'Use without a key' }).click();
+  await panel.waitForSelector('#servers-list .ready');
+  assert.ok(await panel.isChecked('#servers-list input[type=checkbox]'));
+  await panel.click('#nav-tools');
+  await panel.fill('#input', 'fixture firecrawl page');
+  await panel.press('#input', 'Enter');
+  const scrape = panel.locator('.approval').filter({ hasText: 'firecrawl_scrape' });
+  await scrape.waitFor();
+  assert.equal(firecrawlCalls.length, 0);
+  await scrape.locator('.allow').click();
+  await panel.waitForSelector('#clear:enabled');
+  assert.equal(firecrawlCalls.length, 1);
+  assert.equal(firecrawlCalls[0].arguments.url, 'https://example.com/');
+  assert.match(JSON.stringify(fake.stats.lastChat.messages.at(-1)), /Example Domain/);
+  await panel.click('#nav-tools');
+  await panel.getByRole('button', { name: 'Edit firecrawl' }).click();
+  await token.fill('invalid-key');
+  await panel.getByRole('button', { name: 'Connect with key' }).click();
+  await panel.waitForSelector('#server-test.bad');
+  assert.doesNotMatch(await panel.innerText('#server-test'), /invalid-key/);
+  assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('servers')).servers[0].token), '');
+  await token.fill('test-key');
+  await panel.click('#server-form [type=submit]');
+  await panel.waitForSelector('#servers-list .ready');
+  assert.match(await panel.textContent('#servers-list'), /firecrawl_crawl/);
+  await panel.getByRole('button', { name: 'Edit firecrawl' }).click();
+  await panel.click('#app-signin');
+  await panel.waitForSelector('#servers-list .ready');
+  assert.equal(await panel.evaluate(() => window.authorize), 'www.firecrawl.dev');
+  assert.equal(await panel.evaluate(() => window.authorizePath), '/api/oauth/authorize');
+  await panel.getByRole('button', { name: 'Disconnect firecrawl' }).click();
   inactive = true;
   await setup('apollo');
   await panel.click('#app-signin');
@@ -368,7 +458,7 @@ try {
   assert.equal(sent[1].arguments.values[2][0], "'=HYPERLINK(\"x\")");
   assert.equal(sent.length, 2);
   assert.match(await panel.innerText('.datastatus'), /Saved 2 rows/);
-  console.log('PASS integration library, OAuth state, PKCE, refresh, Google scope isolation, disconnect, key errors and Sheets preview');
+  console.log('PASS integration library, Firecrawl setup and scrape, OAuth state, PKCE, refresh, Google scope isolation, disconnect, key errors and Sheets preview');
 } finally {
   await ctx.close();
   await fake.close();

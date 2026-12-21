@@ -1,187 +1,208 @@
-# Chrome Web Store Listing — Harness203: Browser Assistant
+# Chrome Web Store submission · Harness203
 
-> Last Updated: 2026-12-09
+**Draft for 0.2.1 · Updated December 21, 2026 · Not submitted**
 
-## Store Listing
+[Checklist](#before-submitting) · [Listing copy](#store-listing) · [Artwork](#graphics-and-assets) · [Privacy and permissions](#privacy-practices) · [Reviewer instructions](#private-test-instructions) · [Supporting documents](#supporting-documents)
 
-**Extension Name** [REQUIRED]
-Harness203: Browser Assistant
+**Five screenshots selected.** Review the unchanged V21 video with the gallery. Use a YouTube URL only after rights and publication approval. The public listing copy is under Store listing. Keep the checklist, reviewer instructions and test credentials out of the public description.
 
-**Short Description** [REQUIRED]
-Ask any page, extract clean tables, restyle layouts, and automate tasks—with your own AI model (Claude, OpenAI, Ollama).
+The Store package includes **ChatGPT subscription** on macOS. Its Mac companion installs separately. OpenAI API keys work on all supported platforms. Google Gemini uses an AI Studio key. This package uses manual tokens for Google Docs and Sheets. Google sign-in needs a Chrome OAuth client at build time.
 
-**Detailed Description** [REQUIRED]
-Harness203 sits beside any web page in Chrome's side panel so you can ask questions about what you are viewing, pull clean tables, restyle page layouts, and automate repeating tasks using your own AI model.
+## Before submitting
 
-FEATURES
-• Ask about any page — Summarize articles, locate specific details, or answer questions about the page you have open without copying and pasting text.
-• Select an area — Drag a box around a specific section of a page to ask about or run a skill on just that part.
-• Extract clean tables — Turn lists, feeds, and search results (including long lists that load as you scroll) into structured tables you can copy to a spreadsheet, download as CSV, or send to your own webhook.
-• Restyle and edit pages — Hide clutter, adjust readability, or reshape page layouts with one-click Undo and Hold-to-see-original comparison.
-• Record and replay routines — Show Harness203 a series of clicks and form entries once, edit the plain-language steps, and replay them anytime without re-entering repetitive work.
-• Reusable skills and external tools — Teach the assistant repeatable workflows with plain-text skill instructions, or connect your own MCP tool servers for extra capabilities.
-• Bring your own AI model — Connect Anthropic (Claude), OpenAI, OpenRouter, or a local Ollama setup on your computer, and switch models anytime from the message box.
-• Per-tab conversations and searchable history — Keep an independent conversation for each tab, save short site notes between chats, and search or export your question history.
-• Built-in safety approvals — Reviews every click, form entry, external tool call, file download, and cross-site navigation with clear approval prompts before acting, and always asks before anything that looks like buying, sending, deleting, or entering private fields.
+- [ ] Confirm the Claramap LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+- [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Sync the website with the revised policy, including the optional services, feedback and creator search disclosures.
+- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build -- --store`, `npm test`, then `npm run package` and `node scripts/check-bundle.mjs`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package.
+- [ ] Upload the package as a draft to obtain the extension ID. Check OpenRouter and hosted integrations using that ID. Track real-account results in [#36](https://github.com/mathaix/harness203/issues/36) and [#39](https://github.com/mathaix/harness203/issues/39). If offering Google Workspace sign-in, bind the client to this ID and rebuild with `HARNESS203_GOOGLE_CLIENT_ID`. Recheck the final package after any change.
+- [ ] Publish the [companion setup guide](docs/local-model-bridge.md#install-for-the-chrome-web-store) and Store installer source before review. Use the draft ID to test on a clean Mac. Check permission denial, grant, sign-in, a tool call, restart and sign-out. Verify the provider stays hidden on other platforms.
+- [ ] Run the [reviewer walkthrough](#private-test-instructions) with a dedicated, capped test key in a fresh profile. Provide the key privately in the dashboard. Keep it valid during review and revoke it afterwards.
+- [ ] Compare the selected gallery with the release build and confirm rights to displayed content. Check support links, certification and distribution. Select deferred publishing if you want to choose the launch date after approval.
 
-HOW TO USE
-1. Click the Harness203 icon in Chrome's toolbar to open the side panel beside your active tab.
-2. Review and accept the local-use Terms & Privacy notice, then add your AI provider (Anthropic, OpenAI, OpenRouter, or local Ollama) in Settings.
-3. Type a question or request in the message box, click Select area to point at one part of the page, or type / to open commands, skills, and routines.
-4. Approve any interactive actions when prompted, and use Undo changes or Hold to see original whenever you want to compare or revert page edits.
+## Store listing
 
-PRIVACY
-Harness203 has no account sign-up, no analytics, and no developer servers. Your settings, API keys, history, memory notes, routines, and run logs stay locally on your device. Page content and messages are sent only to the AI provider, tool servers, or destinations that you explicitly configure (and nothing leaves your device when using local Ollama). You can disable or clear History, Memory, Traces, and page vision at any time in Settings.
+| Field | Value |
+| --- | --- |
+| Name | Harness203: Open-Source AI Browser Agent |
+| Short description | Chat with web pages, compare tabs and automate browser tasks with Claude, OpenAI, Gemini or a local model you run yourself. |
+| Primary category | Tools |
+| Language | English |
+| Proposed distribution | Public · All regions |
+| Publisher | Claramap LLC |
+| Contact | mmathew@claramap.com |
+| Homepage | https://harness203.dev |
+| Support | https://github.com/mathaix/harness203/issues |
+| Privacy policy | https://github.com/mathaix/harness203/blob/main/PRIVACY.md |
 
-PERMISSIONS
-• Side panel — Displays the assistant beside your active tab so you can work alongside any page.
-• Storage — Saves your provider settings, preferences, routines, skills, notes, and history locally on your device.
-• Read and change data on websites you visit — Needed to read the page you ask about, highlight selected areas, extract tables, apply reversible layout edits, and replay recorded steps when you ask.
-• Downloads — Saves page pictures, CSV tables, history exports, and run logs to your Downloads folder only when you click Download or approve saving images.
+### Detailed description
 
-SUPPORT
-Open source under the Apache License 2.0. The Harness203 name and logo are not covered by that licence. Report bugs, request features, or ask questions at https://github.com/mathaix/harness203/issues or email mmathew@claramap.com.
+```text
+Harness203 is an open-source AI assistant for Chrome. You choose the model and the provider. Chat with the page you’re on, compare information across tabs and automate tasks on sites where you’re already signed in.
 
-Version 0.1.0 — Initial Chrome Web Store release with per-tab side-panel chat, area selection, table extraction and CSV/webhook export, reversible page restyling, routine recording and replay, reusable skills, MCP tool server support, and multi-provider BYOK model switching.
+Open the side panel and describe what you want done. Harness203 can follow links, fill in forms and turn a page into a spreadsheet. Review proposed actions as you go, then open the trace to see the steps behind the answer.
 
-**Category** [REQUIRED]
-Productivity
+Make it your own
 
-**Single Purpose** [REQUIRED]
-Provides a side-panel AI browser assistant that lets users ask questions about, extract structured tables from, restyle, and automate tasks on web pages using their own AI model provider.
+• Choose your models and providers. Use Claude from Anthropic, GPT from OpenAI or Gemini from Google. Connect through OpenRouter or run a model on your computer with Ollama, LM Studio or llama.cpp. Browser actions require a model that supports tool calls.
 
-**Primary Language** [REQUIRED]
-English
+• Build your own skills. Describe how you review a supplier quote or evaluate a product. Turn your checklist into a reusable skill, then type / to run it on another page.
 
-## Graphics & Assets
+• Connect optional tools. Add web search or connect your own tools through the Model Context Protocol (MCP). You can chat with pages and compare tabs without connecting any extra tools.
 
-| Asset | Dimensions | Status | Filename |
-|-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG (unboxed ember bolt) | ✅ Ready | `static/icons/128.png` (+ `16`/`32`/`48`) |
-| Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-1-chat-and-summary.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-2-table-extraction.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-3-area-select.png` |
-| Screenshot 4 | 1280×800 | ⬜ Not created | `store-assets/screenshot-4-safety-approval.png` |
-| Screenshot 5 | 1280×800 | ⬜ Not created | `store-assets/screenshot-5-settings-byok.png` |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | `store-assets/promo-small-440x280.png` |
-| Marquee Promo Tile | 1400×560 | ⬜ Not created | `store-assets/promo-marquee-1400x560.png` |
+• See what happened with built-in tracing. Open the timeline below a reply to see which tools ran, what they returned, where a step failed and how much time went into waiting for approval.
 
-### Screenshot Notes
-1. **Chat & Page Summary (`1280×800`)**: Show a clean article or documentation page on the left with the Harness203 side panel open on the right displaying a concise answer, plain-language step lines, and the composer toolbar (`Select area`, `Routines`, model selector).
-2. **Table Extraction & Export (`1280×800`)**: Show a directory or listing page alongside the side panel displaying an extracted table card with row/column counts and the **Copy**, **Send**, and **CSV** action buttons.
-3. **Select an Area (`1280×800`)**: Show the page with a dashed amber selection rectangle around a specific card or paragraph and the floating prompt bubble (`Ask about this area…`, `Skills ▾`, `Add to chat`).
-4. **Safety Approval & Reversible Edits (`1280×800`)**: Show an approval prompt card in the side panel with the target element highlighted on the page, plus the **Hold to see original** and **Undo changes** controls visible.
-5. **Bring Your Own Model (`1280×800`)**: Show the Settings view with provider choices (Anthropic, OpenAI, OpenRouter, Ollama), permissions toggles, and zero-telemetry notice (with no real API keys visible).
+What can you do in Chrome?
 
-## Permissions Justification
+Compare prices across tabs
+Open three pricing pages and ask, “What would each plan cost for 12 people per month? Which ones require an annual commitment?” Check the totals side by side.
 
-| Permission | Type | Justification |
-|------------|------|---------------|
-| `sidePanel` | permissions | Opens and manages an independent Harness203 assistant side panel per browser tab so users can chat about, restyle, or extract data from a webpage while keeping the page visible beside it. |
-| `storage` | permissions | Stores user-configured AI provider settings and API keys, approval rules, trusted sites, memory notes, recorded routines, imported skills, conversation history, and optional run traces locally on the user's device via `chrome.storage.local` (restricted to trusted extension contexts; never synced off-device). |
-| `identity` | permissions | Opens a provider sign-in window when a user connects OpenRouter or an integration and returns its OAuth callback to the extension. For Google sign-in, Chrome manages tokens for the selected Docs or Sheets scope. Harness203 does not request Chrome profile or email access. |
-| `scripting` | permissions | Injects the page assistant on demand into tabs that were already open prior to installation or extension updates, and lazily into visible non-ad embedded frames when the user asks about a page containing them (rather than loading into every frame on every site). |
-| `debugger` | permissions | Chrome does not allow this permission to be optional, so it is held from install, but nothing uses it until the user turns on real mouse and keyboard for a specific site (Settings → Permissions) or starts watching a tab's page errors and network requests (Settings → Extras). Used to dispatch trusted mouse and keyboard input on strict web apps that ignore script clicks, to open Chrome's native file picker so the user selects files themselves (the model never names file paths), and to capture redacted console and network diagnostics while the user watches a tab. Clicks ask first unless the user switched asking off or trusted that site; anything that looks like buying, sending or deleting always asks. The debugger detaches at the end of each turn, when the user stops watching, when the tab moves to another site, and when the side panel closes. |
-| `downloads` | permissions | Saves images from the current webpage to the user's `Downloads/harness203/` folder (always requiring explicit per-action user approval first) and supports exporting extracted tables, history, and traces as local files. |
-| `<all_urls>` | host_permissions | Harness203 is a general-purpose browser assistant that works on whichever website the user chooses to inspect, extract tables from, restyle, or automate. Because users trigger actions from buttons and chat prompts inside Chrome's side panel rather than solely from toolbar-icon clicks, `activeTab` does not grant tab access from side-panel interactions. Broad host permissions are also required so the side panel can connect directly to whichever AI model provider, local Ollama server, MCP tool server, or HTTPS webhook destination the user configures. |
+Summarize product reviews
+Ask what buyers complain about most. Group the issues by theme, see how many reviews were read and check an example behind each finding.
 
-## Privacy & Data Use
+Find collaborators
+If you connect a supported search tool, run /find-creators on a bakery’s website to find local food creators. Review the posts behind each suggestion before reaching out.
 
-### Data Collection
+Turn a page into a spreadsheet
+Ask for every speaker, session and start time on a conference agenda. Check the rows against the page and download a CSV.
 
-**Does the extension collect user data?** Yes (stored locally on the user's device and transmitted only to third-party AI providers, MCP tool servers, or webhook destinations explicitly configured by the user; zero data is collected by or sent to the extension developer).
+Automate repeat work
+Record a supplier search and replay it with a different part number. Harness203 can repeat unchanged steps in Chrome without another model call.
 
-| Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
-|-----------|-----------|------------------------|---------|---------------------------|
-| Personally identifiable info | Yes, when it is on a page the user asks about | Only to the user's configured AI provider, approved MCP tool server, or clicked webhook destination, and only as part of a page the user asks about | Not sought or stored separately. Names, addresses and similar details are handled only as part of the website content the user chooses to work on | No |
-| Health info | Yes, when it is on a page the user asks about | Only to the user's configured AI provider, approved MCP tool server, or clicked webhook destination, and only as part of a page the user asks about | Not sought or stored separately; handled only as part of website content the user chooses to work on | No |
-| Financial info | Yes, when it is on a page the user asks about | Only to the user's configured AI provider, approved MCP tool server, or clicked webhook destination, and only as part of a page the user asks about | Not sought or stored separately; handled only as part of website content the user chooses to work on. Password and payment fields are excluded from routine recording | No |
-| Authentication info | Yes | Only to the user's configured provider/server | User-entered AI provider API keys, MCP server bearer tokens and extra headers, and custom destination headers are stored locally in `chrome.storage.local` and sent only in requests to the corresponding endpoint configured by the user | Only the provider/server configured by the user |
-| Personal communications | Yes, when the page the user asks about is a mailbox or chat | Only to the user's configured AI provider, approved MCP tool server, or clicked webhook destination, and only as part of a page the user asks about | Not sought or stored separately; handled only as part of website content the user chooses to work on | No |
-| Location | No | No | Not collected | No |
-| Web history | Yes | Only page URL/title of the active tab sent to the user's chosen AI provider when the user submits a prompt | Stores URLs and titles of pages where the user actively submitted a question in local History (up to 500 entries, optional and toggleable off in Settings); passive browsing is never recorded | Only the AI provider configured by the user (or webhook destination when the user clicks Send on a table) |
-| User activity | Yes | No (stored locally only) | Records clicks, field entries (excluding passwords/cards), and selections only while the user explicitly enables Routine Recording so the user can replay their workflow | No |
-| Website content | Yes | Only to the user's configured AI provider, approved MCP tool server, or clicked webhook destination | Reads text, structure, lists/tables, and optional visible-tab screenshots (when `/look` is enabled and used) from the active tab solely to fulfill the user's explicit request. When the user explicitly starts watching a tab's page errors and network requests and approves `read_console` or `read_network`, redacted console messages and network request metadata (with cookies, sign-in headers, tokens, keys, and response bodies removed) are sent to the user's configured AI provider | Only the third-party AI provider, MCP server, or destination explicitly configured and approved by the user |
+Troubleshoot a page
+When a form won’t save on your test site, start /watch and try again. Approve sharing redacted diagnostics, then ask which request failed.
 
-### Data Use Certification
-- [x] Data is NOT sold to third parties
-- [x] Data is NOT used for purposes unrelated to the extension's core functionality
-- [x] Data is NOT used for creditworthiness or lending purposes
+Get started
 
-## Privacy Policy
+Open Harness203 from Chrome’s extensions menu and connect a model. Ask about the current page or use + Tabs to attach another one.
 
-**Privacy Policy URL** [REQUIRED]
-https://github.com/mathaix/harness203/blob/main/PRIVACY.md
+No Harness203 account or subscription is required. Hosted models and connected services may charge for use. On macOS, an eligible ChatGPT subscription works with a separate companion that requires Node.js and Apple’s Command Line Tools. Usage counts toward your plan.
 
-*(Note: Verify this URL is publicly accessible on GitHub before submission. The same Privacy Policy and Terms of Service are also bundled locally inside the extension at `privacy.html` and `terms.html`.)*
+Permissions and privacy
 
-## Distribution
+By default, Harness203 asks before clicking or typing. Trusted sites and approved routines can skip individual prompts. Undo can restore page edits, but it can’t reverse purchases, sent messages or submitted forms.
 
-**Visibility**: Public
-**Regions**: All regions
+Chrome requests access to websites so Harness203 can work across tabs. Harness203 requests Chrome’s debugger permission at installation for two optional features. Real mouse and keyboard input is off until you enable it for a site. Diagnostics start only when you turn on /watch.
 
-## Developer Info
+Your prompts, page addresses and relevant content go directly to your chosen provider or local model. Vision is on by default, so supported models can request screenshots of the visible tab. Optional tools receive permitted requests only after you connect them. If you use creator search, the panel may load public previews from social sites.
 
-**Publisher Name** [REQUIRED]
-Claramap LLC
+Chrome stores API keys, settings, history and traces locally. You can turn off vision, history, memory and tracing in Settings. The optional Mac companion stores ChatGPT tokens in Keychain. The current version of Harness203 collects no usage telemetry.
 
-**Contact Email** [REQUIRED]
-mmathew@claramap.com
+Website
+https://harness203.dev
 
-**Support URL / Email** [RECOMMENDED]
-https://github.com/mathaix/harness203/issues
-
-**Homepage URL** [RECOMMENDED]
+Source code and setup guide
 https://github.com/mathaix/harness203
+```
 
-## Version History
+## Graphics and assets
+
+Use the five numbered 1280 × 800 PNGs in the local submission folder. The first three pair the original V21 artwork with unsent example prompts captured in Harness203. The last two show settings captured from a fresh profile of the local Store build. Use `video/Harness203-thumbnail.png` for the video cover. Keep the gallery, promo, video and internal notes separate from the extension ZIP.
+
+| Filename | What the viewer sees |
+| --- | --- |
+| 01-reviews.png | Summarize Product Reviews asks which problems keep coming up in kettle reviews |
+| 02-collaborators.png | Find Collaborators asks who could promote a bakery with a connected search tool |
+| 03-tabs.png | Compare Options across Tabs asks about three nights, fees and cancellation rules |
+| 04-skills.png | Build Custom Skills shows how to start a reusable travel checklist with Skill builder |
+| 05-connections.png | Connect Your Provider & Tools shows model choices and optional integrations for Sheets and Docs |
+
+Use the 128 × 128 icon and 440 × 280 light promo. Omit the optional marquee. Preview the unchanged 58-second V21 locally. Confirm the soundtrack and third-party visual permissions before publishing. The Store takes a YouTube link for the video. Keep the video field empty while rights are unresolved. The gallery uses the same page imagery, so review those rights separately. The gallery shows the bakery without creator profiles.
+
+[Google image specifications](https://developer.chrome.com/docs/webstore/images) · [Listing fields](https://developer.chrome.com/docs/webstore/cws-dashboard-listing)
+
+## Privacy practices
+
+### Single purpose
+
+Help users work with the web pages they choose by letting their AI model read those pages and perform user-directed actions from Chrome’s side panel.
+
+### Permission justifications
+
+Use the generated ZIP manifest. Tool declarations add two permissions during the build.
+
+| Permission | Why the Store build uses it |
+| --- | --- |
+| `sidePanel` | Shows the conversation, results and action approvals beside the tab the user opened it for. |
+| `storage` | Keeps model connections, credentials, permissions, preferences, notes, skills, routines, history and traces on the device across sessions. |
+| `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
+| `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
+| `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |
+| `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. It also captures redacted console and network diagnostics when the user starts /watch. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately. |
+| `downloads` | Saves selected page pictures into a subfolder of Downloads after the user approves the image batch. |
+| `<all_urls>` | Users choose sites, attached tabs, embedded pages and service addresses at runtime. The page script loads on matching pages for reading, selection, edits and routines. A temporary grant to one tab cannot cover the other tabs, cross-site steps or custom service hosts. Visiting a page alone does not send it to a model. |
+
+**Remote code answer for the Store build** — No. The ZIP includes the browser actions, model adapters and built-in skill helpers. Model responses select packaged operations with arguments. Connected servers describe tools and perform their own operations remotely. Imported skills supply text and restricted layouts. The extension does not download or execute third-party scripts. Model-written HTML goes through sanitization. Explain these boundaries to reviewers if requested.
+
+### Data use
+
+**Handles user data** — Yes. These proposed selections cover both local processing and possible transfers. Confirm them against the final build. Claramap receives no telemetry.
+
+| Dashboard category | Proposed | What is handled and where it goes |
+| --- | --- | --- |
+| Personally identifiable information | Yes | Names, contact details and account identifiers can appear in selected pages, prompts, tool results, sign-in and local records. |
+| Health information | Yes | A user may include medical information in a page or question processed for their task. |
+| Financial and payment information | Yes | Selected pages or prompts can include financial details. Recording masks recognized payment fields. |
+| Authentication information | Yes | User-provided keys, headers and service tokens are kept locally and used with the corresponding services. |
+| Personal communications | Yes | Mail or messages can be part of a page, selection, screenshot or connected document the user works with. |
+| Location | Yes | Addresses and places may be present in content or search queries. Services receiving requests can see the network address. No GPS permission is requested. |
+| Web history | Yes | Page titles and URLs are used in chats, attached-tab context, routines, history, traces and some exports. The tab picker displays open tabs locally. |
+| User activity | Yes | Recorded steps can include clicks, selections and field entries. The model can receive steps for drafting and replay. Approved diagnostic reads can send redacted console and request details. |
+| Website content | Yes | Text, structure, tables and visible-page screenshots can go to the selected model. Allowed tool calls and user-directed exports can send data to connected services. |
+
+Content in any category can appear in local history or traces, model requests, permitted tool calls and exports. The [privacy policy](PRIVACY.md) describes routine recording, retention, deletion and creator photo requests.
+
+**ChatGPT data flow** — The Mac companion handles one temporary callback and local Keychain operations. The panel exchanges the code, checks identity and uses tokens for OpenAI requests. Chrome keeps account and client identifiers, a lookup ID and the model list. Sign out before uninstalling to remove the Keychain session and request revocation. The companion is a separate local install.
+
+**Publisher certification to review** — Confirm that data is never sold or transferred outside permitted uses, used for unrelated purposes or used to assess creditworthiness or lending eligibility. Only the publisher should accept the dashboard certification.
+
+**Security review before release** — Chrome storage is restricted to trusted extension contexts. Harness203 adds no encryption to saved keys. Custom model URLs can use HTTP and tool servers allow HTTP on private networks. Review these paths against [Google’s user data guidance](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) before certifying. Keep test traffic on HTTPS or loopback.
+
+## Private test instructions
+
+Use the dashboard’s private credential field for the dedicated OpenRouter key. Verify the Auto route with the dedicated key before sharing these steps. If a fixed tool-capable model is needed, test it and name it in step 3. Never put a working key in the listing, repository, screenshots or an issue.
+
+```text
+This OpenRouter walkthrough requires no Harness203 account or companion app.
+
+1. Open https://example.com/ in a new tab. Click Harness203 in Chrome’s extensions menu.
+2. Choose “I agree & continue”. Select OpenRouter and “Use an API key instead”.
+3. Paste the supplied test key. Choose Auto, then “Save model” and “Start chatting”.
+4. Ask “What is this page for?” The answer should explain the example domain.
+5. Ask “Change the heading to Review sample.” Check the page, then choose “Undo 1 change” to restore the original heading.
+6. Ask “Click the link on this page.” Check that the panel asks before clicking. Choose Decline to stay on the page.
+7. Open https://github.com/mathaix/harness203 in another tab and open Harness203 there. Ask “Extract the Harness203 vs Claude in Chrome comparison into a table.” Compare the rows with the page and try Copy or CSV.
+
+The supplied key covers model use. No separate subscription, connected tools, file upload or debugger session is needed.
+```
+
+### Optional Mac review
+
+Include this alongside the private instructions. Never share a personal ChatGPT login or passkey.
+
+```text
+On macOS, select ChatGPT subscription in Connect a model. Follow “Install the Mac companion” for this extension’s ID. Return to the panel and select Continue with ChatGPT. Declining Chrome’s request leaves the other providers available. Allowing it lets Chrome start the companion. With an eligible test account, complete sign-in on OpenAI’s site, select a model and ask a question. Check Settings → ChatGPT subscription → Sign out before removing the companion.
+```
+
+[OpenAI callback requirements](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) · [Optional permissions](https://developer.chrome.com/docs/extensions/reference/api/permissions)
+
+## Supporting documents
+
+- [Privacy policy](PRIVACY.md) and [terms of service](TERMS.md)
+- [ChatGPT subscription setup for Store users](docs/local-model-bridge.md#install-for-the-chrome-web-store)
+- [License](LICENSE) and [notices](NOTICE)
+
+Keep the public policy and setup guide accessible separately when publishing. The dashboard needs a public privacy URL. The local review document is for the publisher.
+
+## Version history
 
 | Version | Date | Changes | Status |
-|---------|------|---------|--------|
-| 0.2.1 | 2026-12-10 | Fix: real mouse and keyboard, file picker uploads, click at a point and tab watching now work; `debugger` moved from optional to required permission (Chrome does not allow it optional). | Draft |
-| 0.2.0 | 2026-12-10 | Open Shadow DOM and embedded frames; saving pictures; opt-in per-site real mouse and keyboard, Chrome file picker uploads, click at a point; watching a tab's errors and network requests (redacted); optional `debugger` permission; Getting started guide. | Draft |
-| 0.1.0 | 2026-12-09 | Initial Chrome Web Store release: per-tab side-panel AI assistant, area selection, table extraction & CSV/webhook export, reversible page restyling, routine recording & replay, reusable Markdown skills, MCP tool server client, multi-provider BYOK (Anthropic, OpenAI, OpenRouter, Ollama), and safety approval prompts. | Draft |
+| --- | --- | --- | --- |
+| 0.2.1 | 2026-12-21 | Updated homepage, model choice, custom skills, MCP, tracing, use cases and permissions. Five screenshots and light promo. Local V21 preview. | Local candidate |
+| 0.2.1 | 2026-12-13 | First submission candidate with optional ChatGPT subscription support on macOS, multi-tab actions, model setup, skills, integrations, routines, traces and opt-in diagnostics | Draft |
+| 0.2.0 | 2026-12-10 | Embedded frames, Shadow DOM, image saving and browser input | Draft |
+| 0.1.0 | 2026-12-09 | Initial side panel, extraction and page edits | Draft |
 
-## Review Notes
+## Reviewer references
 
-### Known Issues / Limitations
-- **Model access for review**: Harness203 has no hosted backend and bundles no key, so reviewers get a test key with a small spending limit in the private Test Instructions below.
-- **Why `<all_urls>` instead of `activeTab`**: Users submit prompts and trigger tools from inside Chrome's side panel rather than clicking the toolbar icon for each action. In Manifest V3, `activeTab` does not grant tab access from side-panel interactions, so `<all_urls>` + `scripting` are required for the assistant to work on user-selected websites.
-- **No remote executable code**: All JavaScript is bundled in the extension package with no `eval()`, `new Function()`, or external script loading. "Agent skills" (`SKILL.md` files) are plain-text Markdown instructions read by the user's AI model—never executable code—and always require full user review before saving and explicit approval before loading.
-- **No obfuscation**: Code in `extension/` is standard esbuild bundle output (unobfuscated, no source maps included in the ZIP).
-- **Independent project**: Harness203 is an independent open-source extension and is not affiliated with or endorsed by Anthropic, OpenAI, OpenRouter, or Ollama.
+[Publishing](https://developer.chrome.com/docs/webstore/publish) · [Listing fields](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) · [Privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) · [Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) · [Manifest V3](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements) · [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions)
 
-### Test Instructions for Reviewers
-
-Paste this into the dashboard's private test instructions field, never into the public listing.
-Fill in the key on submission day, and revoke it once the review is finished.
-
-```
-Harness203 needs an AI model to answer. Use this test key, which has a small spending limit:
-  Provider: [Anthropic (Claude) or OpenRouter]
-  API key:  [TEST KEY]
-
-1. Open any article, for example https://en.wikipedia.org/wiki/Chrome_Web_Store
-2. Click the Harness203 icon in the toolbar. The side panel opens beside the page.
-3. Read the terms and click "I agree & continue". Choose the provider above.
-4. For OpenRouter, click "Use an API key instead". Paste the key, pick a model
-   and click "Save model", then "Start chatting".
-5. Select a suggested question or type your own and press Enter.
-   The answer appears in the panel. Each step it took is listed above the answer.
-6. Optional: type "Hide the images on this page". Harness203 changes the page, and
-   "Undo changes", below the message box, puts it back.
-7. Optional: open a page with a list and start a new chat. Select the table
-   suggestion showing the item count, or type "Extract the results into a table".
-   Check the rows against the page and click "Copy" to paste into a spreadsheet.
-
-Harness203 asks before it clicks, types, opens another site or saves a file.
-```
-
-Before submitting:
-- Create a key used only for review. Set a spending limit on it: an OpenRouter key credit limit, or an Anthropic workspace limit. About $5 covers a review; one question costs a few cents.
-- Choose a low-cost model for that provider in Settings, for example Claude Haiku.
-- Try the steps yourself with that key in a fresh Chrome profile.
-- After the review, revoke the key.
-
-### Rejection History
-*(None yet — first submission.)*
+No submission or rejection recorded yet.

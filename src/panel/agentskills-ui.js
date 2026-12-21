@@ -58,6 +58,29 @@ export function missingServers(skill) {
   return skill.servers.map((name) => serverFor(name, skill)).filter((s) => !s.connected).map((s) => s.name);
 }
 
+// Keep picker copy separate from the instructions sent to the model.
+export function skillSummary(skill) {
+  if (isCreator(skill)) return 'Find up to 20 creators for this business. Compare their posts and audience interest.';
+  if (skill.builtin && skill.name === 'skill-builder') return 'Describe a task to create a reusable skill or update one you already have.';
+  return skill.description;
+}
+
+let chooseSkill, setupTool;
+function skillActions(skill) {
+  const title = skillTitle(skill.name);
+  if (missingServers(skill).length) {
+    if (!isCreator(skill)) return h('button', { type: 'button', class: 'skill-action', onclick: () => setupTool() }, icon('plug'), 'Open Tools');
+    return h('div', { class: 'skill-connect' }, ...optionalServers(skill).map(({ provider, cfg, name }) =>
+      h('button', { type: 'button', class: 'skill-action', 'aria-label': (cfg ? 'Manage ' : 'Set up ') + name,
+        onclick: () => setupTool(provider) }, icon('app-' + provider, 'server-mark'), name)));
+  }
+  const builder = skill.builtin && skill.name === 'skill-builder';
+  return h('div', { class: 'skill-launch' },
+    h('button', { type: 'button', id: builder ? 'agentskill-build' : null, class: 'skill-action use-skill',
+      'aria-label': 'Use ' + title + ' in chat', onclick: () => chooseSkill(skill) }, icon('chat'), 'Use in chat'),
+    h('code', { text: '/' + skill.name }));
+}
+
 // The index of skills in the system prompt: one line each, so the model knows what it can load.
 export const skillLines = () =>
   skillsOn().filter((s) => !s.builtin || !missingServers(s).length).map((s) => {
@@ -329,7 +352,7 @@ export function renderAgentSkills() {
     const connected = optional.filter(n => n.connected).map(n => n.name);
     const status = isCreator(s) ? (connected.length ? 'Connected to ' + joinList(connected) : 'Set up one search service to get started.') :
       needs.length ? 'Needs ' + needs.join(', ') : '';
-    const sub = [s.description, status, s.builtin ? 'built in' : 'added by you'].filter(Boolean).join(' · ');
+    const meta = isCreator(s) ? status : s.builtin ? 'Built in' : status ? status + ' · added by you' : 'Added by you';
     const toggle = (on) => store.set({ agentSkillsOff: on ? state.agentSkillsOff.filter((n) => n !== s.name) : [...state.agentSkillsOff, s.name] });
     const trusted = state.settings.trustedSkills ?? [];
     const version = s.version ?? 1;
@@ -348,12 +371,17 @@ export function renderAgentSkills() {
     const top = h(
       'div',
       { class: 'skill-top' },
-      h('div', { class: 'main' }, titleEl, h('div', { class: 'sub', text: sub })),
-      trusted.includes(s.name) ? h('span', { class: 'badge', text: 'Always allowed' }) : null,
-      trusted.includes(s.name)
-        ? h('button', { type: 'button', class: 'ghost askagain', text: 'Ask again', 'aria-label': `Ask before using ${skillTitle(s.name)} again`, title: 'Ask before using this skill again', onclick: () => saveSettings({ trustedSkills: trusted.filter((n) => n !== s.name) }) })
-        : null,
-      h('label', { class: 'check', title: 'On or off' }, h('input', { type: 'checkbox', 'aria-label': `Enable ${skillTitle(s.name)}`, checked: !off, onchange: (e) => toggle(e.target.checked) }), 'on'),
+      icon(isCreator(s) ? 'search' : s.builtin ? 'wand' : 'skill'),
+      h('div', { class: 'main' }, titleEl),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', 'aria-label': `Enable ${skillTitle(s.name)}`, checked: !off, onchange: (e) => toggle(e.target.checked) }), off ? 'Off' : 'On'),
+    );
+    const info = h('div', { class: 'sub' },
+      h('div', { class: 'skill-description', text: skillSummary(s) }),
+      h('div', { class: 'skill-meta', text: meta }),
+    );
+    const trust = trusted.includes(s.name) && h('div', { class: 'skill-trust' },
+      h('span', { class: 'badge', text: 'Always allowed' }),
+      h('button', { type: 'button', class: 'ghost askagain', text: 'Ask again', 'aria-label': `Ask before using ${skillTitle(s.name)} again`, title: 'Ask before using this skill again', onclick: () => saveSettings({ trustedSkills: trusted.filter((n) => n !== s.name) }) }),
     );
 
     const bar = s.builtin
@@ -439,7 +467,7 @@ export function renderAgentSkills() {
     );
 
     const files = skillFiles(s, state.builtinSkills.some((item) => item.name === s.name), previous.get(s.name));
-    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, files, view, bar, historyBox);
+    return h('div', { class: 'row agentskill' + (off ? ' off' : ''), 'data-skill-name': s.name }, top, info, !off && skillActions(s), trust, files, view, bar, historyBox);
   };
   $('agentskills-list').replaceChildren(...allAgentSkills().map(row));
 }
@@ -597,10 +625,10 @@ export async function loadBuiltinSkills() {
   }
 }
 
-// `build` starts a chat turn with the skill-builder skill picked.
-export function wireAgentSkills(build) {
+export function wireAgentSkills(choose, setup) {
+  chooseSkill = choose;
+  setupTool = setup;
   $('agentskill-add').addEventListener('click', () => $('agentskill-file').click());
-  $('agentskill-build').addEventListener('click', () => build());
   $('agentskill-file').addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';

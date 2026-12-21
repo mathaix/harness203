@@ -10,7 +10,7 @@ const distDir = path.join(root, 'dist');
 
 // 0. Package only what is committed, so a release never contains work that was not committed and tested.
 //    Pass --allow-dirty to build a trial package from the folder as it is.
-const shipped = ['src', 'static', 'tools', 'skills', 'build.mjs', 'package.json', 'package-lock.json'];
+const shipped = ['src', 'static', 'tools', 'skills', 'build.mjs', 'scripts/package.mjs', 'LICENSE', 'NOTICE', 'package.json', 'package-lock.json'];
 const dirty = execFileSync('git', ['status', '--porcelain', '--', ...shipped], { cwd: root, encoding: 'utf8' }).trim();
 if (dirty && !process.argv.includes('--allow-dirty')) {
   console.error(`Not packaging: these files have uncommitted changes.\n${dirty}\nCommit them, or run: npm run package -- --allow-dirty`);
@@ -18,7 +18,8 @@ if (dirty && !process.argv.includes('--allow-dirty')) {
 }
 
 // 1. Fresh production build
-execFileSync(process.execPath, [path.join(root, 'build.mjs')], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'build.mjs'), '--store'], { cwd: root, stdio: 'inherit' });
+execFileSync(process.execPath, [path.join(root, 'scripts/check-bundle.mjs')], { cwd: root, stdio: 'inherit' });
 
 // 2. Validate manifest and package requirements before zipping
 const manifestPath = path.join(extDir, 'manifest.json');
@@ -29,6 +30,8 @@ if (manifest.manifest_version !== 3) throw new Error(`Expected manifest_version 
 if (!manifest.name || manifest.name.length > 75) throw new Error(`Manifest name must be 1–75 chars (got ${manifest.name?.length ?? 0}).`);
 if (!manifest.description || manifest.description.length > 132) throw new Error(`Manifest description must be 1–132 chars (got ${manifest.description?.length ?? 0}).`);
 if (!manifest.version) throw new Error('Manifest version is missing.');
+if (!manifest.optional_permissions?.includes('nativeMessaging') || manifest.permissions.includes('nativeMessaging'))
+  throw new Error('The Store package must offer ChatGPT with optional native messaging.');
 
 const requiredFiles = [
   manifest.background?.service_worker,

@@ -27,7 +27,7 @@ function item(spec, row, open, media) {
 
 export function skillView(spec, createMedia) {
   const root = h('div', { class: createMedia ? 'skill-results creator-results' : 'skill-results', role: 'region', 'aria-label': spec.title });
-  const media = createMedia?.(root);
+  const media = createMedia?.(root, () => show(selected));
   const filters = h('div', { class: 'skill-filters', role: 'group', 'aria-label': 'Filter ' + spec.title });
   const list = h('div');
   const exportArea = h('div');
@@ -41,14 +41,14 @@ export function skillView(spec, createMedia) {
   function show(group) {
     selected = group;
     for (const button of filters.children) button.setAttribute('aria-pressed', String(button.value === group));
-    let visible = 0;
-    for (const { node } of entries.values()) {
-      node.hidden = !!group && node.dataset.type !== group;
-      if (!node.hidden) visible++;
+    const visible = [];
+    for (const { node, row } of entries.values()) {
+      node.hidden = (!!group && node.dataset.type !== group) || media?.matches?.(row) === false;
+      if (!node.hidden) visible.push(row);
     }
     const label = group && Object.hasOwn(spec.filters ?? {}, group) ? spec.filters[group] : group;
-    count.textContent = (label || spec.title) + ' · ' + visible;
-    media?.refresh();
+    count.textContent = (label || spec.title) + ' · ' + visible.length;
+    media?.refresh(visible);
     exportArea.hidden = !!(group && spec.exportGroup && group !== spec.exportGroup);
   }
 
@@ -63,7 +63,7 @@ export function skillView(spec, createMedia) {
       if (previous?.signature === signature) next.set(key, previous);
       else {
         const open = previous?.node.querySelector('details')?.open;
-        next.set(key, { signature, node: item(spec, row, open, media) });
+        next.set(key, { signature, row, node: item(spec, row, open, media) });
       }
       if (spec.groupBy && Object.hasOwn(row, spec.groupBy) && row[spec.groupBy]) groups.add(row[spec.groupBy]);
     }

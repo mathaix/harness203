@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>Harness203: Browser Assistant</title>
+    <title>Harness203: Open-Source AI Browser Agent</title>
     <link rel="preload" href="fonts/chakra-petch-700.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="panel.css" />
   </head>
@@ -68,7 +68,7 @@
       <nav class="nav-rail" aria-label="Views">
         <button id="nav-chat" type="button" class="nav" title="The conversation about this page" aria-label="Chat" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg><span>Chat</span></button>
         <button id="nav-history" type="button" class="nav" title="Pages you worked on, what you asked, and what came back" aria-label="History"><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><span>History</span></button>
-        <button id="nav-skills" type="button" class="nav" title="Know-how the model can use for one kind of task" aria-label="Skills"><svg class="icon" aria-hidden="true"><use href="#i-skill" /></svg><span>Skills</span></button>
+        <button id="nav-skills" type="button" class="nav" title="Choose, build or manage a skill" aria-label="Skills"><svg class="icon" aria-hidden="true"><use href="#i-skill" /></svg><span>Skills</span></button>
         <button id="nav-tools" type="button" class="nav" title="Tool servers that give the model extra abilities" aria-label="Tools"><svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg><span>Tools</span></button>
       </nav>
       <div class="nav-util">
@@ -85,7 +85,7 @@
           <li><b>Use it lawfully.</b> No illegal activity, unauthorized extraction, bypassing security controls or violating site terms.</li>
           <li><b>Use trusted sites.</b> Pages can mislead a model. Review each action you approve. You’re responsible for the results.</li>
           <li><b>Bring your own model.</b> You’re responsible for provider and tool terms and usage charges.</li>
-          <li><b>No telemetry.</b> Data stays in Chrome except for requests to the services you configure or approve.</li>
+          <li><b>What you share.</b> Your model receives prompts and page content, including data from attached tabs. With vision on, it can request a screenshot of the visible page. Approved tools can send data to connected services. Harness203 collects no telemetry.</li>
           <li><b>Provided as is.</b> Harness203 runs locally under Apache 2.0, without warranty. Use it at your own risk.</li>
         </ul>
         <p class="terms-links">
@@ -107,7 +107,8 @@
         <div id="recbar" role="status" aria-live="polite" hidden><i aria-hidden="true"></i><span id="rec-count"></span><button id="rec-finish" type="button" class="primary">Finish</button><button id="rec-cancel" type="button" class="ghost">Cancel</button></div>
         <div class="box glow sheen">
           <div id="chips"></div>
-          <textarea id="input" rows="2" role="combobox" aria-autocomplete="list" aria-controls="slash-menu" aria-expanded="false" aria-label="Message" placeholder="Ask about this page, or say what to change…"></textarea>
+          <div id="skill-notice" role="status"></div>
+          <textarea id="input" rows="2" role="combobox" aria-autocomplete="list" aria-controls="slash-menu" aria-expanded="false" aria-label="Message" aria-describedby="skill-notice" placeholder="Ask about this page, or say what to change…"></textarea>
           <div class="tools">
             <button id="slash-btn" type="button" class="pill keycap" title="Commands, skills and routines (type /)" aria-label="Commands" aria-haspopup="listbox" aria-expanded="false">/</button>
             <button id="areaSelect" type="button" class="pill" title="Drag a box on the page to point at one part of it">
@@ -311,9 +312,8 @@
 
     <section id="skills-view" hidden>
       <div class="viewhead"><h2>Skills</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
-      <p class="hint">A skill teaches the model one kind of task, such as tidying a recipe. The model asks to use it when your request matches. Some need a tool server, added under <b>Tools</b>.</p>
+      <p class="hint">Choose a skill, add any details in Chat, then press Send. You can also type <b>/</b> in Chat.</p>
       <div id="agentskills-list"></div>
-      <button id="agentskill-build" type="button" class="add" title="Describe a task in the chat and have a skill written for it"><svg class="icon small" aria-hidden="true"><use href="#i-skill" /></svg>Build a skill in the chat</button>
       <button id="agentskill-add" type="button" class="add" title="Add a new skill or update an existing one from a SKILL.md file"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add or update a skill from a file</button>
       <input id="agentskill-file" type="file" accept=".md,text/markdown,text/plain" hidden />
       <div id="agentskill-status" class="test" aria-live="polite"></div>

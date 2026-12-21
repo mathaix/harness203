@@ -139,7 +139,7 @@ Chat and Settings share a [model picker](src/panel/model-picker.js). When severa
 <summary>Sign-in, model discovery and connection failures</summary>
 
 - **OpenRouter.** [PKCE](src/panel/pkce.js) ties each callback to the sign-in attempt. The panel exchanges the code directly with OpenRouter. Leaving Settings cancels the attempt. A failed reconnect preserves the saved key. A rejected new manual key removes the Auto fallback.
-- **ChatGPT subscription.** In the opt-in build, [the panel](src/panel/chatgpt-auth.js) exchanges the code, verifies the signed account identity and loads visible models. Storage keeps a host ID, account and client identifiers, and the model catalog. The panel and the [companion](scripts/bridge/chatgpt.mjs) allow ten minutes for sign-in, including passkey verification. Closing the sign-in window cancels the attempt. The companion stores tokens in macOS Keychain. Panels share a lookup ID and refresh under a Web Lock. Sign-out removes the credentials across tabs. Pi keeps developer messages and omits the reasoning effort so each plan model uses its own default. HTTP errors use known error codes and parameter names to select local messages. Raw provider error bodies stay out of chat and traces. Losing the selected plan never switches billing to a saved API key.
+- **ChatGPT subscription.** The Store build offers this provider on macOS. Only a sign-in click requests the optional `nativeMessaging` permission through `grants.js`. The Store companion allows the exact installed extension ID and registers separately from the unpacked development host. After Chrome grants access, [the panel](src/panel/chatgpt-auth.js) exchanges the code, verifies the signed account identity and loads visible models. Storage keeps a host ID, account and client identifiers, and the model catalog. The panel and the [companion](scripts/bridge/chatgpt.mjs) allow ten minutes for sign-in, including passkey verification. Closing the sign-in window cancels the attempt. The companion stores tokens in macOS Keychain. Panels share a lookup ID and refresh under a Web Lock. Sign-out removes the credentials across tabs. Pi keeps developer messages and omits the reasoning effort so each plan model uses its own default. HTTP errors use known error codes and parameter names to select local messages. Raw provider error bodies stay out of chat and traces. Losing the selected plan never switches billing to a saved API key.
 - **Local servers.** The API address determines the default name and whether to show Ollama restart instructions. Changing the address clears the optional key. The picker never scans ports.
 - **Refresh.** The picker keeps the selected model if it remains available. Refreshing or changing the endpoint clears the previous test result and discards late responses.
 
@@ -236,6 +236,8 @@ The [build](build.mjs) reads each tool’s `tool.json` and bundles its page or p
 
 A skill starts with [`SKILL.md`](docs/skills.md). The model sees the name and description first. When it calls `use_skill`, the panel checks required servers and asks for approval unless an existing grant applies.
 
+**Use in chat** prepares a [skill draft](src/panel/skill-draft.js) in panel memory. Choosing a skill or adding an example makes no model or server call. Send checks that the enabled skill and connected accounts still match the selection, then uses the same one-turn approval as an explicit skill command. Removing the chip keeps the text. A slash command missing a required connection opens Skills with the request text preserved.
+
 An approved skill can use its declared servers for that turn. It cannot approve a click, install code or override a safety rule.
 
 <details>
@@ -258,6 +260,7 @@ For a Joshua Tree rental, the audience might be weekend travelers from Los Angel
 2. [Discovery](skills/find-creators/scripts/discovery.js) gives each result URL a short reference for this turn. The model sees compact, quoted excerpts and can use those references in table cells. After each batch the panel points out other authors in the results using their source numbers. [The results code](skills/find-creators/scripts/creator-results.js) resolves the references, merges leads and updates up to 20 creator cards. A link built from a handle lets you visit the profile. Extraction and export require a link observed during the run.
 3. A creator needs a market, a valid sample and two distinct supporting posts to qualify for export. The panel rejects conflicting known authors and treats Instagram profiles that identify themselves as nonprofits as partners. Other classifications and the interpretation of posts depend on the model.
 4. [Profile analysis](skills/find-creators/scripts/score-creators.js) prefers the follower count in a matching Instagram profile header when available. Otherwise it uses the model’s reported count. Median views use a complete set of counts for two or three cited posts from the same platform. Neither metric changes the ranking.
+5. [Filters and comparison](src/panel/creator-filters.js) run in the panel. They track creators by card key as new batches arrive. The shared renderer applies filters before refreshing photo previews. The export keeps its original columns and all qualifying rows.
 
 [Read the creator cards →](docs/workflows/find-creators.md)
 
@@ -299,6 +302,7 @@ Browsing the [app library](src/panel/integrations.js) makes no requests to sugge
 |---|---|
 | Manual key | The panel sends the configured token or headers to the saved endpoint. |
 | Hosted OAuth | [The OAuth client](src/panel/mcp-auth.js) checks callback state and uses PKCE. Refreshes are serialized per connection. |
+| Firecrawl | Sign-in uses `/v2/mcp-oauth`. Keyless and API key connections use `/v2/mcp`. The panel checks the tool list before saving either manual option. [Connect Firecrawl →](docs/guide.md#connect-firecrawl) |
 | Google Docs or Sheets | Chrome manages tokens. A configured build requests the scope for the selected service. |
 | Notion | [The direct adapter](src/panel/notion.js) checks the API token before replacing a connection. Appending always asks. |
 
@@ -323,7 +327,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 | Grant | Boundary |
 |---|---|
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
-| Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. |
+| Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. Find creators also binds saved grants to the selected connections and their tool fingerprints. |
 | Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |
 | Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. |
 

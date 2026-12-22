@@ -1,5 +1,5 @@
 // What the panel knows while it is open, and the saved settings behind it.
-import { CHATGPT, localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
+import { isPlan, CHATGPT, localServerFor, migrateProfiles, readsPictures, resolveActive } from './providers.js';
 import { evidenceStore } from './evidence.js';
 import { store } from './store.js';
 import { CREATORS } from './creator-servers.js';
@@ -90,7 +90,7 @@ export function current() {
   const cur = resolveActive(state.providers, state.active);
   if (!cur) return null;
   const { provider, modelId } = cur;
-  if (provider.auth === 'chatgpt') {
+  if (isPlan(provider)) {
     return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, planId: provider.slot, modelId, pictures: false };
   }
   return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, apiKey: provider.apiKey, modelId, pictures: readsPictures({ ...provider, modelId }) };

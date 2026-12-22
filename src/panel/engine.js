@@ -3,13 +3,14 @@
 import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options';
 import { replyError, watchedStream } from './model-stream.js';
 import { Agent } from '@earendil-works/pi-agent-core';
-import { createModels, createProvider } from '@earendil-works/pi-ai';
+import { createAssistantMessageEventStream, createModels, createProvider, getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy';
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import { request as planRequest } from './chatgpt-auth.js';
-import { CHATGPT, GEMINI, geminiError } from './providers.js';
+import { streamDevin } from './devin.js';
+import { CHATGPT, DEVIN, GEMINI, geminiError } from './providers.js';
 
 // Keep native Gemini requests on Google's API and error bodies out of traces.
 async function geminiFetch(input, init) {
@@ -20,6 +21,11 @@ async function geminiFetch(input, init) {
   if (!response.ok) throw new Error(geminiError(response.status));
   return response;
 }
+
+// `context` arrives as Pi's transcript: system messages carry the prompt and tools.
+const devinStream = (model, { messages }, options) => streamDevin(createAssistantMessageEventStream(), model, {
+  system: getCurrentSystemPrompt(messages), tools: getCurrentTools(messages), messages: messages.filter(m => m.role !== 'system'),
+}, options?.signal);
 
 const google = googleGenerativeAIApi();
 
@@ -35,7 +41,10 @@ export function connect(profile) {
   if (plan && (!import.meta.chatGPT || profile.baseUrl !== CHATGPT.baseUrl))
     throw new Error('Open the build with ChatGPT support to reconnect.');
   if (plan && !profile.planId) throw new Error('Reconnect your ChatGPT subscription in Settings.');
-  const api = plan || profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
+  const devin = profile.api === DEVIN.api;
+  if (devin && !import.meta.devin) throw new Error('Open the build with Devin support to reconnect.');
+  if (devin && !profile.planId) throw new Error('Reconnect your Devin subscription in Settings.');
+  const api = plan || devin || profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
   const baseUrl = String(profile.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) throw new Error('This provider has no address.');
   if (!profile.modelId) throw new Error('No model is chosen.');
@@ -85,6 +94,7 @@ export function connect(profile) {
         stream: (m, context, options) => responses.stream(m, context, optionsForPlan(options)),
         streamSimple: (m, context, options) => responses.streamSimple(m, context, optionsForPlan(options)),
       } }),
+      ...(import.meta.devin && devin && { [DEVIN.api]: { stream: devinStream, streamSimple: devinStream } }),
       'openai-completions': openAICompletionsApi(),
       'anthropic-messages': anthropicMessagesApi(),
       [GEMINI.api]: {

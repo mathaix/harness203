@@ -9,6 +9,7 @@ import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
 const chatGPT = process.argv.includes('--chatgpt');
+const devin = process.argv.includes('--devin');
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
@@ -18,7 +19,7 @@ const builds = [
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
-    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT) },
+    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.devin': JSON.stringify(devin) },
     entryPoints: { panel: 'src/panel/main.js' },
     outdir: 'extension',
     format: 'esm',
@@ -80,7 +81,7 @@ const copyStatic = () => {
     }
     manifest.oauth2 = { client_id: google, scopes: [] };
   }
-  if (chatGPT) manifest.permissions.push('nativeMessaging');
+  if (chatGPT || devin) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
 };

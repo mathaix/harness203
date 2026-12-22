@@ -213,6 +213,9 @@ For the [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatg
 run `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs`. The test
 installs a temporary companion for a disposable browser profile. It uses macOS Keychain with simulated credentials and intercepts OpenAI requests. Run `npm run build` to
 restore the standard extension before testing the regular provider picker.
+For the [Devin subscription](docs/local-model-bridge.md#connect-devin-on-macos),
+run `npm run build -- --devin` then `node test/devin-plan.mjs`. It needs macOS
+and no Devin account.
 The [Codex app server experiment](docs/local-model-bridge.md#reproduce-the-offline-checks)
 requires the CLI and runs separately.
 

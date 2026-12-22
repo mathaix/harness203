@@ -39,6 +39,7 @@ Files that are a boundary. Keep each to its one job:
 |---|---|
 | `src/panel/engine.js` | The only file that imports the Pi model libraries |
 | `src/panel/chatgpt-auth.js` | Controls plan credentials. Only the opt-in Mac companion can persist them in Keychain. It never receives page content or prompts |
+| `src/panel/devin.js` | Relays a Devin plan’s turns and tool calls to its local helper. The helper sees page content, so it stays separate from the ChatGPT companion. It decides no permission |
 | `src/panel/grants.js` | The only place that decides what runs without a question, and the only place a lasting "yes" is saved |
 | `src/panel/executor.js` | Sequences interactive actions for chat and routine replay. Permission decisions stay in `grants.js` and callers report results |
 | `src/panel/approve.js` | Shows the approval card. It decides nothing |

@@ -70,7 +70,7 @@ src/panel/                 the side panel:
   skill-file.js, agentskills.js, agentskills-ui.js  parsing, versioning and using skills
   skill-files.js             read-only file tree and source previews in Skills
   panel-spec.js, skill-panel.js  validating layouts and rendering skill cards
-  creator-search.js, creator-cards.js  Tavily request limits and creator previews
+  creator-search.js, creator-cards.js  Shared search limits and creator previews
   memory.js, traces.js, history.js, history-ui.js, settings.js
   mcp.js                     client for remote tool servers
   integrations.js, mcp-auth.js  bundled endpoints and Chrome OAuth
@@ -93,6 +93,8 @@ Built on [Pi](https://github.com/earendil-works/pi): `pi-ai` for the model
 connection and `pi-agent-core` for the agent loop.
 
 ## Test
+
+See the [Web Store gallery checklist](CHROMEWEBSTORE.md#graphics-and-assets) for the five screenshots to verify against the Store build.
 
 ```
 npm run setup   # once
@@ -191,10 +193,10 @@ share one round trip. Pi runs a group sequentially if any member requires
 it. All tools require it except eligible creator searches. Run
 `node test/creator-demo.mjs` after building to check the disabled setting
 across the rename, six parallelizable searches, a batched extract, progressive
-lead cards, filters and a 20-creator market without a town in disposable
+lead cards, follower and interest filters, side-by-side comparisons and a 20-creator market without a town in disposable
 Chromium. Set `HARNESS203_SHOTS` to a directory to save the 320, 360 and
 470 px panel screenshots.
-The scripted model and intercepted Tavily and social requests use no
+The scripted model and intercepted Tavily, Firecrawl and social requests use no
 account. The extension icon stands in for a profile image and post
 thumbnails. The test checks automatic loading before the extract finishes,
 deduplication across batches, filtering, cancellation, mismatched accounts,
@@ -231,6 +233,13 @@ Run `node test/onboarding.mjs` after building to exercise the welcome screen,
 skipping setup, local model discovery, the first chat and approval controls.
 It intercepts the server requests, so you can leave local model servers off.
 CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+The Web Store package uses `npm run build -- --store` with optional native
+messaging. Run `node test/onboarding.mjs` on this build to check setup without
+a companion and permission denial on Mac. On macOS, `node test/chatgpt-plan.mjs`
+tests the approved path using a disposable copy with access pre-granted.
+Confirm Chrome’s actual permission dialog with the release ID before submitting.
+The Store companion and unpacked companion have separate registrations.
+
 For the [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos),
 run `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs`. The test
 installs a temporary companion for a disposable browser profile. It uses macOS Keychain with simulated credentials and intercepts OpenAI requests. Run `npm run build` to
@@ -304,6 +313,10 @@ message from the request in progress: Claude models tie their saved reasoning
 to the exact messages before it, and Anthropic answers 400 ("Invalid
 `signature` in `thinking` block") if those are rewritten. For the same reason,
 when it trims it also leaves out the reasoning blocks from earlier requests.
+See [context limits and recovery](ARCHITECTURE.md#when-the-model-cannot-finish)
+for how Pi estimates the shortened history. Run `node test/creator-demo.mjs`
+to check that a long transcript stays out of the initial model request, a later
+lookup can read the ending, and New chat discards it.
 
 Newer Claude models also refuse a request when the instructions or tools
 changed ("bound to a different conversation"). The panel therefore keeps the
@@ -575,7 +588,7 @@ Verify consent, tool discovery and disconnect separately for each service.
 - The extension contacts only the model endpoint, tool servers and
   destinations the user configures. The tracing hooks in the Pi libraries are
   left switched off.
-- Keys are stored in Chrome's extension storage, unencrypted. Web pages, and
+- Keys are stored encrypted in Chrome's extension storage. Web pages, and
   the extension's own in-page script, cannot read them.
 - Clicking, typing, going to another website, tool-server calls and notes meant
   for every site are shown for approval first. Running a routine is approved

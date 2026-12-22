@@ -276,6 +276,21 @@ const cases = {
     await next.locator('#hook-shortcuts button', { hasText: 'Translate' }).first().click();
     assert.match(await next.inputValue('#input'), /Use the skill .translate/);
   },
+
+  async 'describing a hook in chat goes to hook setup, not to a skill chosen earlier'({ fake, panel }) {
+    const ui = await panel();
+    await ui.click('#nav-skills');
+    await ui.click('#agentskill-build');
+    await ui.locator('#chips .skill-chip').waitFor();
+    await ui.click('#nav-hooks');
+    await ui.click('#hooks-start summary');
+    await ui.click('#hook-chat');
+    assert.equal(await ui.locator('#chips .skill-chip').count(), 0, 'the skill is no longer selected');
+    await ui.fill('#input', '/hook Offer Summarize page on this site.');
+    await ui.click('#send');
+    await ui.waitForSelector('#hook-preview:visible');
+    assert.deepEqual(fake.stats.lastChat.tools.map((t) => t.function.name), ['draft_hook']);
+  },
 };
 
 const only = process.argv[2];

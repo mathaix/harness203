@@ -108,7 +108,7 @@ try {
     const saved = await sw.evaluate(async (count) => {
       const { providers, activeModel } = await chrome.storage.local.get(['providers', 'activeModel']);
       const p = providers[0];
-      return providers.length === 1 && p.auth === 'openrouter' && p.apiKey === 'test-only-' + count &&
+      return providers.length === 1 && p.auth === 'openrouter' && p.apiKey && !p.apiKey.includes('test-only-' + count) &&
         activeModel.providerId === p.id && activeModel.modelId === 'openrouter/auto' && p.models;
     }, exchanged);
     assert.deepEqual(saved, models);

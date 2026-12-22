@@ -43,16 +43,28 @@ export function checkDestination(dest) {
   return url;
 }
 
-export function checkServerUrl(raw) {
+function checkPrivate(raw, what) {
   let url;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error('The tool server address is not a valid URL.');
+    throw new Error(`The ${what} address is not a valid URL.`);
   }
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && PRIVATE_NET.test(url.hostname)))
-    throw new Error('A tool server must use https. Plain http is allowed only on localhost or a local network.');
+    throw new Error(`A ${what} must use https. Plain http is allowed only on localhost or a local network.`);
   return url;
+}
+
+export const checkServerUrl = (raw) => checkPrivate(raw, 'tool server');
+export const checkModelUrl = (raw) => checkPrivate(raw, 'model server');
+
+// For requests that carry a key or the user's data. Chrome would pass a header such as x-api-key,
+// and the body, on to wherever an address redirects, so a redirect ends the request here. The user's cookies never go along.
+export async function fetchDirect(input, init) {
+  const res = await fetch(input, { ...init, credentials: 'omit', redirect: 'manual' });
+  if (res.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(res.status))
+    throw new Error('This address redirects to another one. Enter the final address instead.');
+  return res;
 }
 
 export function buildPayload(dest, table, source) {
@@ -73,11 +85,12 @@ export function buildPayload(dest, table, source) {
 
 export async function sendTable(dest, table, source) {
   checkDestination(dest);
+  const headers = parseHeaders(dest.headers);
   let res;
   try {
-    res = await fetch(dest.url, {
+    res = await fetchDirect(dest.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...parseHeaders(dest.headers) },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(buildPayload(dest, table, source)),
       signal: AbortSignal.timeout(30_000),
     });

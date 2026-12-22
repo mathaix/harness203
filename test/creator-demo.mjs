@@ -171,8 +171,18 @@ try {
   assert.equal(await enabled.isChecked(), false, 'renaming the built-in preserves a disabled skill');
   await enabled.check();
   await panel.waitForFunction(() => chrome.storage.local.get('agentSkillsOff').then((s) => !s.agentSkillsOff.length));
+  const useCreators = panel.getByRole('button', { name: 'Use Find creators in chat' });
+  await useCreators.click();
+  assert.match(await panel.innerText('#skill-notice'), /Tavily .*Web Search/);
+  await panel.locator('.skill-welcome .ideas button').first().click();
+  assert.match(await panel.inputValue('#input'), /customers near/);
+  await panel.click('#chips .skill-chip button');
+  assert.match(await panel.inputValue('#input'), /customers near/);
+  await panel.fill('#input', 'fixture rides in Acton, Concord and Maynard');
   await panel.click('#nav-skills');
-  await panel.fill('#input', '/find-creators fixture rides in Acton, Concord and Maynard');
+  await useCreators.click();
+  assert.equal(await panel.inputValue('#input'), 'fixture rides in Acton, Concord and Maynard');
+  assert.equal(fake.stats.chat, 0);
   await panel.press('#input', 'Enter');
   let partnerNode;
   try {
@@ -236,12 +246,53 @@ try {
   await filter('Partners');
   await filter('All');
   assert.equal(await picks.first().locator('img').count(), 4);
+  const visible = view.locator('.creator-pick:visible');
+  const toolsBefore = [searches, extracts, fake.stats.chat];
+  await filter('Filters');
+  await view.getByLabel('Maximum followers').fill('10000');
+  assert.equal(await visible.count(), 1, 'missing follower counts stay unknown');
+  assert.match(await visible.innerText(), /Family trails/);
+  await view.getByLabel('Platform', { exact: true }).selectOption('Instagram');
+  assert.equal(await visible.count(), 0);
+  assert.match(await view.innerText(), /No matches/);
+  await filter('Clear filters');
+  await view.getByLabel('Minimum followers').fill('12500');
+  assert.equal(await visible.count(), 1);
+  await filter('Clear filters');
+  await view.getByLabel('Search leads').fill('Spanish maps');
+  assert.equal(await visible.count(), 1);
+  await filter('Clear filters');
+  await view.getByLabel('Public contact available').check();
+  assert.equal(await visible.count(), 1);
+  await filter('Clear filters');
+  await view.getByLabel('Customer interest on 2+ posts').check();
+  assert.match(await visible.innerText(), /Weekend ride guide/);
+  assert.equal(await view.locator('.data tbody tr').count(), 2);
+  await filter('Clear filters');
+  await filter('Filters');
+  await filter('Compare');
+  const comparison = view.locator('.creator-grid');
+  assert.match(await comparison.innerText(), /3,000 .*3 posts/);
+  assert.match(await comparison.innerText(), /6 of 28 comments/);
+  assert.match(await comparison.innerText(), /8,600/);
+  await view.getByLabel('Creator 3', { exact: true }).selectOption({ index: 3 });
+  assert.match(await comparison.innerText(), /Ride notes/);
+  assert.ok(await view.locator('.creator-comparison select').first().locator('option').nth(3).isDisabled());
+  assert.deepEqual([searches, extracts, fake.stats.chat], toolsBefore);
+  await filter('Compare');
   for (const [width, colorScheme] of [[360, 'light'], [320, 'dark'], [470, 'light']]) {
     await panel.setViewportSize({ width, height: 800 });
     await panel.emulateMedia({ colorScheme });
     await view.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
     assert.ok(await view.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
     if (process.env.HARNESS203_SHOTS) await panel.screenshot({ animations: 'disabled', path: resolve(process.env.HARNESS203_SHOTS, 'creators-' + width + '.png') });
+    for (const section of ['Filters', 'Compare']) {
+      await filter(section);
+      await view.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      assert.ok(await view.evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (process.env.HARNESS203_SHOTS) await panel.screenshot({ animations: 'disabled', path: resolve(process.env.HARNESS203_SHOTS, section + width + '.png') });
+      await filter(section);
+    }
   }
   const compare = async () => {
     await view.locator('.data .send').click();

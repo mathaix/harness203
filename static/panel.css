@@ -200,7 +200,10 @@ main { display: flex; flex-direction: column; }
   z-index: 0;
 }
 #empty > * { position: relative; z-index: 1; }
-#empty.branded::before { display: none; }
+#empty.skill-welcome { margin: 12px 2px auto; padding-top: 4px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+#empty.skill-welcome .ideas p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+#skill-notice:not(:empty) { margin: 5px 3px 8px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+#empty.skill-welcome::before, #empty.branded::before { display: none; }
 /* The start screen sits right under the menu; the message box stays at the bottom. */
 #empty.branded { margin: 0 2px auto; padding-top: 6px; }
 #empty .banner { display: block; width: 100%; height: auto; margin: 0 0 14px; border-radius: 10px; }
@@ -536,9 +539,24 @@ details.doc-item:not([open])::details-content, details.group:not([open])::detail
 .diagram .num { fill: var(--accent); font: 600 10px var(--sans); }
 
 .row { display: flex; align-items: center; gap: 6px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.row.agentskill { flex-direction: column; align-items: stretch; gap: 0; }
+.row.agentskill { flex-direction: column; align-items: stretch; gap: 0; padding: 12px 13px 8px; margin-bottom: 12px; border-radius: 12px; }
+.skill-top > .icon { color: var(--accent); width: 18px; height: 18px; }
+.skill-top .check { font-size: 13px; }
+.skill-top .check input { width: 16px; height: 16px; }
+.skill-description { color: var(--text); font-size: 14px; line-height: 1.45; margin: 5px 0 7px; }
+.skill-meta { font-size: 13px; }
+.skill-launch, .skill-connect, .skill-trust { display: flex; align-items: center; gap: 8px; margin: 10px 0 3px; }
+.skill-connect { flex-wrap: wrap; }
+.skill-launch code { color: var(--muted); overflow-wrap: anywhere; font: 12px/1.4 var(--mono); }
+.skill-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line-strong); font-size: 14px; font-weight: 600; }
+.skill-action:hover { background: var(--raised); }
+.skill-action.use-skill { background: var(--cta); color: var(--cta-ink); border-color: transparent; flex: none; }
+.skill-action.use-skill:hover { background: color-mix(in oklab, var(--cta) 90%, var(--cta-ink)); }
+.skill-connect button { flex: 1; overflow-wrap: anywhere; }
+.skill-connect .server-mark { width: 18px; height: 18px; stroke: none; }
+.chip.skill-chip { color: var(--accent); background: color-mix(in oklab, var(--accent) 7%, var(--panel)); border-style: solid; font-size: 13px; font-weight: 600; min-height: 28px; }
 .row.agentskill .skill-top { display: flex; align-items: center; gap: 6px; }
-.row.agentskill .title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.row.agentskill .title { font-size: 16px; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .row.agentskill .title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.agentskill .sub { font-size: 12.5px; line-height: 1.45; }
 .skill-files { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); font: 13px/1.45 var(--mono); overflow-wrap: anywhere; }
@@ -621,7 +639,7 @@ details.doc-item:not([open])::details-content, details.group:not([open])::detail
 .ghost.danger:hover:not(:disabled) { color: var(--bad); background: color-mix(in oklab, var(--bad) 11%, transparent); }
 .add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-block-size: 34px; padding: 7px 10px; border: 1px dashed var(--border-control); border-radius: 10px; color: var(--muted); }
 .add + .add { margin-top: 8px; }
-#agentskill-build { border-style: solid; background: var(--raised); color: var(--text); font-weight: 600; }
+
 .add:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
 .check { display: inline-flex; align-items: center; gap: 5px; min-block-size: 26px; padding: 0 2px; cursor: pointer; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .check input, .switch input { margin: 0; }
@@ -857,6 +875,10 @@ form details[open] { display: grid; gap: 9px; }
   flex: none;
 }
 #slash-menu button.on::after { color: var(--text); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+#slash-menu button.slash-skill { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 3px; }
+#slash-menu button.slash-skill b { text-overflow: ellipsis; overflow: hidden; }
+#slash-menu button.slash-skill::after { grid-area: 1 / 3; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+#slash-menu button.slash-skill span { grid-column: 2 / -1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: 13px; line-height: 1.4; }
 .slash-foot {
   position: sticky;
   bottom: 0;
@@ -929,6 +951,21 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .skill-identity { display: flex; align-items: center; gap: 12px; }
 .skill-identity > div { min-width: 0; }
 .skill-identity h3 { margin-top: 1px; }
+.creator-refine { margin: -4px 0 10px; }
+.creator-actions, .creator-bounds, .creator-grid > div { display: flex; gap: 8px; }
+.creator-actions button, .creator-fields button { padding: 5px 0; color: var(--accent); font-weight: 600; }
+.creator-actions button::after { content: ''; display: inline-block; margin: 0 3px 3px 9px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.creator-actions button[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: 0; }
+.creator-actions button:disabled { color: var(--muted); opacity: .7; }
+.creator-actions { justify-content: space-between; }
+.creator-fields, .creator-comparison { background: var(--panel); border: 1px solid var(--line); padding: 10px; border-radius: 10px; margin: 6px 0; }
+.creator-fields, .creator-slots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.creator-fields label { display: flex; align-items: center; gap: 6px; }
+.creator-refine :is(select, input:not([type=checkbox])) { min-width: 0; width: 100%; background: var(--bg); padding: 7px; border: 1px solid var(--border-control); border-radius: 7px; }
+.creator-bounds { margin-top: 4px; }
+.creator-grid strong { display: block; margin-top: 9px; border-top: 1px solid var(--line); padding-top: 7px; }
+.creator-grid span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.creator-grid small { display: block; color: var(--muted); margin-top: 10px; font-size: 13px; }
 .creator-avatar { display: grid; place-items: center; flex: 0 0 56px; height: 56px; overflow: hidden; border-radius: 50%; font-size: 18px; font-weight: 650; background: var(--raised); color: var(--muted); }
 .creator-avatar img, .creator-posts img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .creator-avatar img { width: 56px; height: 56px; }

@@ -190,11 +190,11 @@ export function startFakeServer() {
       });
       if (step === 8) return call('web_search__tavily_extract', { urls: ['https://www.instagram.com/fixture_weekend/'] });
       if (step === 9) return call('make_table', {
-        columns: 'Creator,Towns,Why,Profile,Posts,Sample,Responses,Signals,Threads,Contact,Contact source,Ratings,Reach'.split(','),
+        columns: 'Creator,Towns,Why,Profile,Posts,Sample,Responses,Signals,Threads,Contact,Contact source,Ratings,Followers,Views,Format,Language'.split(','),
         rows: [['Weekend ride guide', 'Acton', 'Readers asked where to meet and whether children could join the beginner rides.', 'https://www.instagram.com/fixture_weekend/',
-          'https://www.youtube.com/watch?v=example0001 https://www.youtube.com/watch?v=example0002 https://www.youtube.com/watch?v=example0003', '4/10, September to November', '28', '6', '3/2', '', '', '2222', ''],
-          ['Family trails', 'Maynard', 'Maps rail trails and weekend rides for families.', 'https://www.tiktok.com/@fixture_family', 'https://www.instagram.com/p/fake1/ https://www.instagram.com/reel/fake2/ https://www.instagram.com/reel/Guide123/', '3/10', '', '', '', '', '', '2211', ''],
-          ['Ride notes', 'Concord', 'Only one ride report could be read.', 'https://www.youtube.com/@fixture_notes', 'https://ride.example/e', 'one post', '', '', '', '', '', '', '']],
+          'https://www.youtube.com/watch?v=example0001 https://www.youtube.com/watch?v=example0002 https://www.youtube.com/watch?v=example0003', '4/10, September to November', '28', '6', '3/2', 'guide@example.org', 'https://www.instagram.com/fixture_weekend/', '2222', '12.5K', '1000 3000 45000', 'Route videos', 'English'],
+          ['Family trails', 'Maynard', 'Maps rail trails and weekend rides for families.', 'https://www.tiktok.com/@fixture_family', 'https://www.instagram.com/p/fake1/ https://www.instagram.com/reel/fake2/ https://www.instagram.com/reel/Guide123/', '3/10', '', '', '', '', '', '2211', '8600', '', 'Trail maps', 'Spanish'],
+          ['Ride notes', 'Concord', 'Only one ride report could be read.', 'https://www.youtube.com/@fixture_notes', 'https://ride.example/e', 'one post', '', '', '', '', '', '', '', '', '', '']],
       });
       if (step === 10) return call('make_table', {
         columns: ['Creator', 'Why'], rows: [['Unknown', 'No supporting source.']],

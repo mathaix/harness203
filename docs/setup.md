@@ -124,7 +124,7 @@ Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https:/
 
 ### Use a ChatGPT subscription on Mac
 
-With the [ChatGPT build and companion](local-model-bridge.md#connect-chatgpt-on-macos), choose **ChatGPT subscription → Continue with ChatGPT**. Eligible Plus and Pro users can sign in once across tabs. The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
+The Chrome Web Store build includes **ChatGPT subscription** on macOS. [Install the Mac companion](local-model-bridge.md#install-for-the-chrome-web-store), choose **Continue with ChatGPT** and allow Chrome to connect. Eligible subscribers can sign in once across tabs. For an unpacked installation, use the [development setup](local-model-bridge.md#install-once-for-an-unpacked-build). The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
 
 <img src="images/chatgpt-subscription.png" width="285" alt="Connect a model with ChatGPT subscription selected and the Continue with ChatGPT button.">
 
@@ -170,6 +170,8 @@ without page content and may use credits.
   update the key and select **Save**.
 - When entering an address, include `/v1` if required. Leave off `/models`
   and `/chat/completions`. Changing the local address clears the key field.
+- A model server outside your computer or local network must use `https`. If an
+  address redirects, enter the final address.
 - **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
   model list can appear before you enter a key. You can also run `ollama signin`
@@ -180,8 +182,7 @@ without page content and may use credits.
 ### Optional tool servers
 
 Some skills use third-party services. For [Find creators](guide.md#find-creators),
-open **Tools → Tavily → Set up** and [sign in or use an API key](guide.md#connect-tavily).
-Tavily searches and page extracts can use credits.
+connect [Firecrawl](guide.md#connect-firecrawl), [Tavily](guide.md#connect-tavily) or both in **Tools**. Firecrawl offers limited use without a key. Searches and page reads may use credits.
 
 ## Updating
 

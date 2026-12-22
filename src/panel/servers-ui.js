@@ -1,7 +1,7 @@
 // The Tools view: the saved tool servers, and the form that adds one, by hand or from the
 // setup block a tool's instructions give you. Nothing here decides a permission: every
 // server starts as "ask first", and grants.js keeps its rules.
-import { apps, appFor, NOTION_API, NOTION_HOSTED } from './integrations.js';
+import { apps, appFor, FIRECRAWL_LEGACY, NOTION_API, NOTION_HOSTED } from './integrations.js';
 import { authEntry, forgetAuth, googleClient, signIn } from './mcp-auth.js';
 import { refreshAgent } from './agent.js';
 import { renderAgentSkills } from './agentskills-ui.js';
@@ -18,6 +18,27 @@ const saveServers = (servers) => store.set({ servers });
 let openServerForm = null;
 const mark = (app, cfg) => app ? icon('app-' + app.name, 'server-mark') : icon(markFor(cfg), 'server-mark custom');
 const group = (title) => h('h3', { class: 'app-group', text: title });
+
+// Custom connections keep their address and header fields visible.
+function editPreset(cfg, app) {
+  if (cfg.adapter === 'notion') return app;
+  if (Object.keys(cfg.headers ?? {}).length) return null;
+  if (app?.oauth?.google) return app;
+  if (cfg.name === 'firecrawl' && (cfg.url === app?.manualUrl || (cfg.url === FIRECRAWL_LEGACY && !cfg.token))) return app;
+  return null;
+}
+
+// Reuse the Tools editor. Leave any unfinished connection draft intact.
+export function openSkillTool(provider) {
+  showView('tools');
+  if (!$('server-form').hidden) return;
+  $('find-app').value = '';
+  renderServers();
+  $('tools-view').scrollTop = 0;
+  $('find-app').focus();
+  const preset = apps.find(a => a.name === provider);
+  if (preset && !state.servers.some(s => appFor(s.url) === preset)) openServerForm(null, preset);
+}
 
 function renderSuggested(matches) {
   const shown = [];
@@ -83,6 +104,8 @@ function whyNot(server, cfg) {
   if (server.problem?.status === 401) {
     const app = appFor(cfg.url);
     if (cfg.oauth) reason = 'Sign-in failed. Sign in again to reconnect.';
+    else if (cfg.url === FIRECRAWL_LEGACY && editPreset(cfg, app)) reason = 'Firecrawl changed its address. Choose Edit, then Use without a key to reconnect.';
+    else if (app?.optional && !cfg.token && !Object.keys(cfg.headers ?? {}).length) reason = app.title + ' refused access without a key. ' + (app.oauth ? 'Sign in or enter an API key.' : 'Enter an API key.');
     else if (app?.oauth?.google) reason = 'Google rejected the token. Check your access and use a fresh token.';
     else if (app?.key) reason = app.title + ' rejected the key. Check the key and try again.';
   }
@@ -135,7 +158,7 @@ function connection(cfg) {
         h('input', { type: 'checkbox', 'aria-label': 'Ask before calling ' + cfg.name, checked: cfg.ask !== false,
           onchange: (e) => saveServers(state.servers.map((s) => s.id === cfg.id ? { ...s, ask: e.target.checked, toolsChanged: false } : s)) }),
         'Ask first'),
-      !blocked && !legacy && !inactive && (cfg.oauth ? action('Sign in again', () => openServerForm(cfg, app)) : action('Edit', () => openServerForm(cfg, cfg.adapter === 'notion' || (app?.oauth?.google && !cfg.headers) ? app : null))),
+      !blocked && !legacy && !inactive && (cfg.oauth ? action('Sign in again', () => openServerForm(cfg, app)) : action('Edit', () => openServerForm(cfg, editPreset(cfg, app)))),
       action(cfg.oauth ? 'Disconnect' : 'Remove', async () => {
         await saveServers(state.servers.filter((s) => s.id !== cfg.id));
         if (cfg.oauth) await forgetAuth(cfg.id);
@@ -157,6 +180,10 @@ export function wireServers() {
   const login = $('app-signin');
   let app, pending, opener, listScroll;
   const submit = sf.querySelector('button[type="submit"]');
+  const updateOptionalLogin = () => {
+    if (app?.optional && app.oauth) submit.textContent = sf.elements.token.value.trim() ? 'Connect with key' : 'Use without a key';
+  };
+  sf.elements.token.addEventListener('input', updateOptionalLogin);
   const notes = $('server-notes');
   const picks = $('server-picks');
   const result = $('server-test');
@@ -209,7 +236,7 @@ export function wireServers() {
     sf.dataset.id = existing?.id ?? '';
     const fields = sf.elements;
     fields.name.value = existing?.name ?? app?.name ?? '';
-    fields.url.value = app?.url ?? existing?.url ?? '';
+    fields.url.value = app?.manualUrl ?? app?.url ?? existing?.url ?? '';
     const notion = app?.name === 'notion';
     const google = app?.oauth?.google;
     const configure = google && !googleClient();
@@ -259,6 +286,7 @@ export function wireServers() {
     }
     submit.className = google && !configure ? 'ghost' : 'primary';
     submit.textContent = google || notion ? 'Connect with token' : existing ? 'Save' : app?.oauth ? 'Connect with key' : 'Connect';
+    updateOptionalLogin();
     $('integration-library').hidden = true;
     sf.hidden = false;
     $('tools-view').scrollTop = 0;
@@ -338,10 +366,9 @@ export function wireServers() {
   // What the form holds, checked the same way for Connect and for Test. Throws what to tell the user.
   const readForm = () => {
     const v = (n) => sf.elements[n].value.trim();
-    const parsed = checkServerUrl(app?.url ?? v('url'));
+    const parsed = checkServerUrl(app?.manualUrl ?? app?.url ?? v('url'));
     if (app?.name === 'supabase') parsed.search = new URLSearchParams({ project_ref: v('project'), read_only: 'true' });
     const token = v('token');
-    if (app?.keyless && !token) return { name: app.name, url: app.keyless, token: '' };
     if (app?.key && !app.optional && !token) throw new Error('Enter a ' + app.key + '.');
     if (app?.name === 'notion') return { name: v('name'), url: NOTION_API, adapter: 'notion', token };
     if (app?.header && token) return { name: app.name, url: app.url, headers: { [app.header]: token }, token: '' };
@@ -390,7 +417,7 @@ export function wireServers() {
   sf.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (submit.disabled || submit.hidden || !sf.elements.url.value.trim()) return;
-    if (app?.name === 'notion') return testServer(true);
+    if (app?.name === 'notion' || app?.manualUrl) return testServer(true);
     let cfg;
     try {
       cfg = readForm();

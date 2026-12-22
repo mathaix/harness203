@@ -1,6 +1,6 @@
 // The worker never needs a model, provider settings or an open side panel.
 import { styleAllowed } from '../src/panel/grants.js';
-import { read } from '../src/panel/store.js';
+import { read, sealSaved } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
 // one panel page alive per tab and shows the right one as tabs change, so every tab has an
@@ -59,6 +59,9 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     }
   }
 });
+
+// Startup is the second chance, should the update have been cut short.
+for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) event.addListener(() => sealSaved().catch(() => {}));
 
 // Clean up storage keys left behind by the removed Lenses feature on upgrade.
 chrome.runtime.onInstalled.addListener(async () => {

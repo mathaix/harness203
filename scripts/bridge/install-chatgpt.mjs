@@ -1,4 +1,4 @@
-// Install for this macOS user and the unpacked extension at this exact path.
+// A Store install has a stable ID. Only unpacked builds derive it from a path.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,10 +10,13 @@ if (process.platform !== 'darwin') throw new Error('This companion requires macO
 const browser = 'Google/Chrome';
 const support = join(homedir(), 'Library/Application Support');
 const hosts = join(support, browser, 'NativeMessagingHosts');
-const name = 'com.claramap.harness203';
+const args = process.argv.slice(2);
+if (args.length && (args.length !== 2 || args[0] !== '--store-id' || !/^[a-p]{32}$/.test(args[1])))
+  throw new Error('Use --store-id followed by the 32-letter ID from Harness203.');
+const storeId = args[1];
+const name = storeId ? 'com.claramap.harness203.store' : 'com.claramap.harness203';
 const registration = join(hosts, name + '.json');
-const extension = realpathSync(fileURLToPath(new URL('../../extension', import.meta.url)));
-const id = createHash('sha256').update(extension).digest('hex').slice(0, 32)
+const id = storeId ?? createHash('sha256').update(realpathSync(fileURLToPath(new URL('../../extension', import.meta.url)))).digest('hex').slice(0, 32)
   .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
 const origin = 'chrome-extension://' + id + '/';
 const dir = join(support, 'Harness203', id);

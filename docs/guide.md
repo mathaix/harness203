@@ -51,7 +51,7 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
-| Build a skill | Ask for it, such as "build a skill", or press **Build a skill in the chat** under **Skills** |
+| Build a skill | Open **Skills → Skill builder → Use in chat**, describe the task and press **Send**. |
 | Switch to another model | Press the model's name in the message box |
 | Start over on this website | Press **New chat** |
 | Look back at what you asked | Press **History** |
@@ -239,19 +239,25 @@ What you type into password and payment boxes is never recorded.
 
 ## Skills: know-how for one kind of task
 
-A skill is not something you record. It is a set of instructions that teaches
-the model one kind of task. You ask in plain words, and when your request
-matches a skill, the model asks to use it. One card asks for your go-ahead and
-names the tool servers it will send page content to. Once you allow it, those
-servers are not asked about call by call for the rest of that request. Clicks,
-typing, buying, sending and deleting still ask as usual.
+A skill teaches the model how to repeat a task. Open **Skills** and choose
+**Use in chat**. If a connection is missing, choose a service on the skill
+first. For example, Find creators works with either Firecrawl or Tavily.
+
+Your draft stays in the message box. In a new chat, you can pick an example
+for Find creators or Skill builder and edit it. Remove the skill with **×**
+to keep just your message. **Send** allows the selected skill and its listed
+services for that turn. Clicks, typing and sensitive actions still follow
+your usual approval rules.
+
+You can also ask in plain words. When the model suggests a matching skill,
+its approval card names the services it can use.
 
 **Inspect a skill.** Open **Skills** and select the folder below the
 description, such as **find-creators/**. Select a file to read it. Start
 with `SKILL.md` for the header and instructions. In Find creators, open
 `scripts/` for the JavaScript helpers, `references/` for the market guide
 and `assets/panel.json` for the card layout. You can open several files at
-once. Reading them runs no code and uses no model or Tavily credits.
+once. Reading them runs no code and uses no model or search credits.
 
 Skills you create in chat or import have one `SKILL.md`. Its preview matches
 the download, including any layout in the header. **View instructions**
@@ -288,7 +294,8 @@ Open **Tools** and search by app or task. Select **Set up** to see what the app 
 | Task | App | How to connect |
 |---|---|---|
 | Search the web | [Tavily](#connect-tavily) | Sign in or paste an API key |
-| Find sources and extract pages | [Exa](https://exa.ai/mcp), [Firecrawl](https://docs.firecrawl.dev/mcp-server) | Try limited access or use an API key |
+| Find similar sites and sources | [Exa](https://exa.ai/mcp) | Try limited access or use an API key |
+| Search the web, scrape pages and parse files | [Firecrawl](#connect-firecrawl) | Use without a key, sign in or paste an API key |
 | Find sales leads | [Apollo](https://docs.apollo.io/docs/apollo-mcp) | Sign in or use an API key. Apollo requires model training to be off in your AI account |
 | Enrich leads | [Clay](https://university.clay.com/docs/connect-to-clay-mcp) | Sign in to a workspace |
 | Run campaigns | [Instantly](https://help.instantly.ai/en/articles/12980002-instantly-mcp-model-context-protocol) | Sign in or use an API key on an eligible plan |
@@ -299,6 +306,16 @@ Open **Tools** and search by app or task. Select **Set up** to see what the app 
 The table lists the setup options in the extension. [Live account checks are still in progress](https://github.com/mathaix/harness203/issues/39). For example, an inactive Apollo workspace needs API access restored by Apollo support before you can reconnect. Expand **Technical details** when available to see the server’s message.
 
 Open **Connected** to inspect the tools an app offers. Keep **Ask first** on to review requests. Check the servers a skill will use before approving it. Searches and enrichment may cost credits, and campaign tools can send real messages. **Disconnect** clears the local sign-in. To revoke the authorization itself, use the app's security settings.
+
+## Connect Firecrawl
+
+Open **Tools → Firecrawl → Set up**. Choose **Use without a key** to search the web, read a public page or parse a document within daily limits. For site crawling and other tools on your plan, choose **Sign in with Firecrawl** or paste an API key and select **Connect with key**. These calls can use Firecrawl credits. [Firecrawl setup guide](https://docs.firecrawl.dev/mcp-server)
+
+In Chat, try “Use Firecrawl to read https://example.com/ and tell me what this domain is for.” Check the URL and the purpose of the request on the approval card. Firecrawl fetches the public page from its own servers. It cannot see your signed-in tab.
+
+For a public PDF, give Firecrawl the link and ask it to scrape the document. The separate Parse tool requires a Firecrawl upload reference. Harness203 does not upload local files to Firecrawl.
+
+If an older connection reports an access error, choose **Edit → Use without a key** to reconnect. Expand **Connected** to check which tools are available. With `firecrawl_search` and `firecrawl_scrape` available, you can [run Find creators](#find-creators).
 
 ## Connect Tavily
 
@@ -351,7 +368,7 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ## Find creators
 
-Connect Firecrawl, [Tavily](#connect-tavily) or both in **Tools**, then open a page for the product, service or place you want to promote.
+Connect [Firecrawl](#connect-firecrawl), [Tavily](#connect-tavily) or both in **Tools**, then open a page for the product, service or place you want to promote. To start without a key, choose **Firecrawl → Set up → Use without a key**.
 
 <table>
   <tr>
@@ -387,8 +404,12 @@ needs checking. A link built from a handle can help you find a profile.
 It does not establish who wrote a post. Check the bio, posts and contact
 source before reaching out. The skill does not contact people for you.
 
+**Narrow the results.** Open **Filters** to search by name, market, format or language. Choose a platform, set a follower range, or keep creators with a public contact or signs of interest on two or more posts. A follower range hides accounts with unknown counts. **Clear filters** restores them.
+
+**Compare creators.** With at least two creators visible, select **Compare**. Choose up to three accounts. Look at the sample size, what people asked and whether the posts fit your market. [See how to interpret the numbers](workflows/find-creators.md#compare-creators).
+
 **Check the export.** The table includes creators with a market, a usable
-post sample and at least two supporting post links. A card may still say
+post sample and at least two supporting post links. Filters only change which cards you see. The export includes every qualifying creator. A card may still say
 audience interest is unconfirmed if comments were unavailable. Keep that
 distinction in mind when choosing whom to contact.
 

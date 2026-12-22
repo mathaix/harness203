@@ -6,9 +6,9 @@ A skill gives the model instructions it can reuse on different pages. For exampl
 
 ## Turn a recipe into cards
 
-1. Open a recipe in Chrome. In **Chat**, enter the request below. You can also open **Skills → Build a skill in the chat** to start.
+1. Open a recipe in Chrome. Choose **Skills → Skill builder → Use in chat**. Enter the request below and press **Send**. You can also start from Chat by typing `/skill-builder` before the request.
 
-   > /skill-builder Turn each ingredient into a card. Show the amount, let me filter by pantry or produce, and put substitutions under Details.
+   > Turn each ingredient into a card. Show the amount, let me filter by pantry or produce, and put substitutions under Details.
 
 2. Review the instructions, card layout and any tool servers the skill would use. Choose **Keep this skill** to save it or **Discard** to ask for changes.
 3. Open another recipe. Type `/` in **Chat**, select the skill you saved and press Enter. Check the amounts against the original recipe.

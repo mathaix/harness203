@@ -31,8 +31,9 @@ export function append(node, force = false) {
   return node;
 }
 
-export function addUser(text, selections) {
+export function addUser(text, selections, skill) {
   const chips = selections.map((s) => h('span', { class: 'chip', text: s.label }));
+  if (skill) chips.unshift(h('span', { class: 'chip skill-chip' }, icon('skill', 'small'), h('span', { class: 'chip-label', text: skill })));
   append(h('div', { class: 'msg user' }, chips.length ? h('div', { class: 'chips' }, chips) : null, h('div', { class: 'text', text })), true);
 }
 

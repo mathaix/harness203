@@ -1,9 +1,10 @@
 // Only these bundled endpoints get a branded setup or a browser sign-in.
 // A custom server with the same name is still a custom server.
-import { TAVILY, tavilyEndpoint } from './creator-servers.js';
+import { FIRECRAWL, FIRECRAWL_OAUTH, TAVILY, tavilyEndpoint } from './creator-servers.js';
 
 export const NOTION_HOSTED = 'https://mcp.notion.com/mcp';
 export const NOTION_API = 'https://api.notion.com/v1';
+export const FIRECRAWL_LEGACY = 'https://mcp.firecrawl.dev/v2/mcp-search';
 
 export const apps = [
   {
@@ -17,8 +18,11 @@ export const apps = [
     key: 'API key', header: 'x-api-key', optional: true, help: 'Connect without a key for limited searches, or use your Exa credits.', docs: 'https://exa.ai/mcp',
   },
   {
-    name: 'firecrawl', title: 'Firecrawl', group: 'Web research', what: 'Turn websites into clean data', url: 'https://mcp.firecrawl.dev/v2/mcp',
-    keyless: 'https://mcp.firecrawl.dev/v2/mcp-search', key: 'API key', optional: true, help: 'Try limited access or use your Firecrawl credits to read and crawl sites.', docs: 'https://docs.firecrawl.dev/mcp-server',
+    name: 'firecrawl', title: 'Firecrawl', group: 'Web research', what: 'Search the web, scrape pages and parse files',
+    url: FIRECRAWL_OAUTH, manualUrl: FIRECRAWL,
+    oauth: { issuer: 'https://www.firecrawl.dev', register: '/api/oauth/register', authorize: '/api/oauth/authorize', token: '/api/oauth/token', scope: 'firecrawl:global offline_access' },
+    key: 'API key', optional: true, docs: 'https://docs.firecrawl.dev/mcp-server',
+    help: 'Search, scrape pages and parse files without a key, up to daily limits. Sign in or paste a key to crawl sites using your Firecrawl credits.',
   },
   {
     name: 'apollo', title: 'Apollo', group: 'Prospecting & outreach', what: 'Find people and companies', url: 'https://mcp.apollo.io/mcp',
@@ -56,6 +60,7 @@ export const apps = [
 
 export function appFor(url) {
   if (url === NOTION_HOSTED) return apps.find((app) => app.name === 'notion');
+  if (url === FIRECRAWL_LEGACY) return apps.find((app) => app.name === 'firecrawl');
   if (tavilyEndpoint(url)) return apps[0];
-  return apps.find((app) => app.url === url || (app.keyless && app.keyless === url) || (app.name === 'supabase' && /^https:\/\/mcp\.supabase\.com\/mcp\?project_ref=[a-z0-9]+&read_only=true$/.test(url)));
+  return apps.find((app) => app.url === url || (app.manualUrl && app.manualUrl === url) || (app.name === 'supabase' && /^https:\/\/mcp\.supabase\.com\/mcp\?project_ref=[a-z0-9]+&read_only=true$/.test(url)));
 }

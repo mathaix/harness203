@@ -1,6 +1,6 @@
 // harness203 side panel: the conversation. Starts everything else.
 import { ensureAgent, refreshAgent } from './agent.js';
-import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
+import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
 import { evidenceStore } from './evidence.js';
 import { skillDraft } from './skill-draft.js';
@@ -121,6 +121,8 @@ export async function submit(text, selections = state.selections, routine = null
   const given = Object.entries(values).filter(([, v]) => v !== '');
   const extra = [...given.map(([k, v]) => `${k}: ${v}`), ...(text ? [text] : [])].join(', ');
   const shown = routine ? `Run routine: ${routine.name}${extra ? ` (${extra})` : ''}` : text;
+  // Taken before anything is awaited: the go-ahead is for the skill as the user saw it.
+  const pick = picked ? pickOf(picked) : null;
   let told = routine ? `Run the routine “${routine.name}” on this page now.${text ? ` The user adds: ${text}` : ''}` : text;
 
   let agent;
@@ -238,7 +240,7 @@ export async function submit(text, selections = state.selections, routine = null
         if (ran.done) told += ` Steps 1 to ${ran.done} are already done.`;
       }
     }
-    if (picked) state.pickedSkills.add(picked);
+    if (pick) state.pickedSkills.set(picked, await pick);
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;
       const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';
@@ -784,8 +786,11 @@ async function start() {
   await refreshTab();
   connectServers();
   if (!state.settings.termsAccepted) showView('terms');
-  else if (current()) showView('chat');
-  else openSettings(true);
+  // The buttons work before this point, so leave a view the user has already opened.
+  else if (inView('chat')) {
+    if (current()) showView('chat');
+    else openSettings(true);
+  }
 }
 
 start();

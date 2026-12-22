@@ -4,7 +4,7 @@ import { parsePanel } from './panel-spec.js';
 import { skillFiles } from './skill-files.js';
 import { CREATORS, creatorServer } from './creator-servers.js';
 import { creatorSearch } from './creator-search.js';
-import { bindCreatorGrant, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
+import { bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
 import { $, clip, download, h, icon, uid } from './dom.js';
@@ -53,6 +53,13 @@ export function serverFor(name, skill) {
   return { name: cfg?.name ?? name, cfg, connected: !!cfg && state.toolServers.get(cfg.id)?.status === 'ready' };
 }
 const optionalServers = skill => (skill.optional ?? []).map(name => serverFor(name, skill));
+// Optional servers never block a skill; those that are connected are treated like its own.
+const usedServers = (skill) => [...skill.servers.map((name) => serverFor(name, skill)), ...optionalServers(skill).filter((s) => s.connected)];
+// What choosing this skill allows, as it stands now.
+export function pickOf(name) {
+  const skill = skillsOn().find((s) => s.name === name);
+  return skill ? pickPrint(skill, usedServers(skill)) : null;
+}
 export function missingServers(skill) {
   if (isCreator(skill)) return optionalServers(skill).some(s => s.connected) ? [] : ['Tavily or Firecrawl'];
   return skill.servers.map((name) => serverFor(name, skill)).filter((s) => !s.connected).map((s) => s.name);
@@ -116,13 +123,14 @@ export async function useSkill({ name, resource }) {
       result: `The skill ${skill.name} needs the ${missing.join(' and ')} tool server, which is not connected, so it cannot be used now. Tell the user to connect it under Tools, at the top of the panel. If the server needs an access token, such as an API key, it goes in the same form.`,
       summary: `The skill “${skillTitle(skill.name)}” needs ${missing.join(' and ')} connected`,
     };
-  // Optional servers never block a skill; those that are connected are treated like its own.
-  const optional = optionalServers(skill).filter((s) => s.connected);
-  const servers = [...skill.servers.map((name) => serverFor(name, skill)), ...optional];
+  const servers = usedServers(skill);
+  const optional = servers.slice(skill.servers.length);
   const binding = isCreator(skill) ? state.creatorRun ?? await bindCreatorGrant(skill, servers) : null;
   const recipients = binding ? binding.recipients : servers.map(s => s.name);
   const print = await skillPrint(skill);
-  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: recipients, creatorPhotos: !!binding, grantPrint: binding?.grantPrint });
+  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: recipients, creatorPhotos: !!binding,
+    // The text read above, not whatever is saved by the time the user answers.
+    grantPrint: binding?.grantPrint ?? print, picked: await pickPrint(skill, servers) });
   if (binding) {
     const scripts = await import('../../skills/find-creators/scripts/creator-results.js');
     await binding.check();

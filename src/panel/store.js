@@ -5,18 +5,21 @@ import { plainItems, seal, unseal } from './seal.js';
 // Encrypting takes a moment, so calls wait their turn: a later one never overtakes an earlier one.
 let last = Promise.resolve();
 const inTurn = (job) => (last = last.catch(() => {}).then(job));
+// Writes also take a lock shared by every panel and the worker, or converting old credentials in
+// the worker could write back one the user has just removed in a panel.
+const write = (job) => inTurn(() => navigator.locks.request('harness203:storage', job));
 
 export const store = {
   get: (keys) => inTurn(async () => unseal(await chrome.storage.local.get(keys))),
   set: (patch) => {
     const now = structuredClone(patch); // the caller may go on changing its own copy
-    return inTurn(async () => chrome.storage.local.set(await seal(now)));
+    return write(async () => chrome.storage.local.set(await seal(now)));
   },
-  remove: (keys) => inTurn(() => chrome.storage.local.remove(keys)),
+  remove: (keys) => write(() => chrome.storage.local.remove(keys)),
 };
 
 // Encrypt what an earlier version saved as plain text. Runs in the worker, before a panel is open.
-export const sealSaved = () => inTurn(async () => {
+export const sealSaved = () => write(async () => {
   const names = await plainItems(await chrome.storage.local.get(null));
   if (names.length) await chrome.storage.local.set(await seal(await unseal(await chrome.storage.local.get(names))));
 });

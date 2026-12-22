@@ -354,7 +354,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 | Automatic skill hook | A SHA-256 fingerprint binds the event, origin, path, action, trigger and target skill content, provider, endpoint, model, enabled state and hook identity. Each run has a separate, restricted tool list. |
 | Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
-| Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. Find creators also binds saved grants to the selected connections and their tool fingerprints. |
+| Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. Choosing a skill allows it for one turn, for the text and connections it had when the message was sent. Find creators also binds saved grants to the selected connections and their tool fingerprints. |
 | Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |
 | Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. The active tab, attached tabs and frames keep the same origin restrictions when the model continues replay. |
 
@@ -380,7 +380,7 @@ Model-written HTML goes through separate cleaners for [page edits](#sanitizing-e
 
 ## Storage
 
-[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens, custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Web pages cannot access this storage.
+[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens, custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed. Web pages cannot access this storage.
 
 The live conversation, attached tabs and tables stay in panel memory. Page edits and element references belong to the current document. History and traces can retain text from a run after it ends.
 

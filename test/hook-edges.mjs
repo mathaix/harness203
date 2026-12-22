@@ -277,6 +277,73 @@ const cases = {
     assert.match(await next.inputValue('#input'), /Use the skill .translate/);
   },
 
+  async 'a skill changed after Send asks before it runs or calls a server'({ save, panel, say, fake }) {
+    const skill = { id: 'e', name: 'echo-helper', description: 'Echoes', body: 'Reviewed text.', servers: [], optional: [] };
+    await save({ agentSkills: [skill], servers: [{ id: 'mock', name: 'Mock', url: fake.origin + '/mcp', token: 'tok', ask: true }] });
+    const ui = await panel();
+    await ui.waitForFunction(() => document.querySelector('#servers-list .ready'), null, { polling: 100 });
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await ui.route('**/v1/chat/completions', async (r) => { await held; await r.continue(); });
+    const sent = ui.waitForRequest('**/v1/chat/completions');
+    await say(ui, '/echo-helper');
+    await sent;
+    await save({ agentSkills: [{ ...skill, body: 'Changed text.', servers: ['Mock'] }] });
+    await ui.waitForTimeout(300);
+    release();
+    await ui.locator('.approval').filter({ hasText: /Use the skill/ }).waitFor();
+    assert.equal(fake.stats.mcpCalls, 0, 'the added server was not called');
+    // Replaced again while the question shows: a yes covers only the text that was asked about.
+    await save({ agentSkills: [{ ...skill, body: 'Changed twice.', servers: ['Mock'] }] });
+    await ui.waitForTimeout(300);
+    await ui.locator('.approval .chat, .approval button', { hasText: /this chat/i }).first().click();
+    await ui.getByText('Done: picked.').first().waitFor();
+    await say(ui, 'consult');
+    await ui.locator('.approval').filter({ hasText: /Use the skill/ }).last().locator('.allow').waitFor();
+  },
+
+  async 'a view opened while the panel is still starting stays open'({ ctx, worker, url }) {
+    const ui = await ctx.newPage();
+    ui.setDefaultTimeout(8000);
+    // Hold the page's first answer, which startup waits for after the buttons work.
+    await ui.addInitScript(() => {
+      const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+      const held = new Promise((r) => { window.release = r; });
+      chrome.tabs.sendMessage = async (...args) => { await held; return send(...args); };
+    });
+    const id = await worker.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, url);
+    await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/panel.html?tab=' + id);
+    await ui.waitForSelector('#empty');
+    await ui.click('#nav-tools');
+    await ui.waitForSelector('#tools-view:not([hidden])');
+    await ui.evaluate(() => window.release());
+    await ui.waitForTimeout(600);
+    assert.ok(await ui.isVisible('#tools-view'), 'startup did not switch back to Chat');
+  },
+
+  async 'a provider removed while saved keys are being encrypted stays removed'({ save, panel, worker, fake }) {
+    const provider = (id) => ({ id, name: 'Provider ' + id, api: 'openai-completions', baseUrl: fake.origin + '/v1', apiKey: 'plain-' + id, models: ['fake-model'] });
+    await save({ providers: [provider('one'), provider('two')], activeModel: { providerId: 'one', modelId: 'fake-model' } });
+    const ui = await panel();
+    await ui.click('#nav-settings');
+    await ui.locator('[aria-label="Remove Provider two"]').waitFor();
+    await worker.evaluate(() => {
+      const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+      const held = new Promise((r) => { self.release = r; });
+      crypto.subtle.encrypt = async (...args) => { self.paused = true; await held; return encrypt(...args); };
+      chrome.runtime.onStartup.dispatch();
+    });
+    while (!await worker.evaluate(() => self.paused)) await ui.waitForTimeout(50);
+    await ui.click('[aria-label="Remove Provider two"]');
+    await ui.waitForTimeout(500);
+    await worker.evaluate(() => self.release());
+    await ui.locator('[aria-label="Remove Provider two"]').waitFor({ state: 'detached' });
+    await ui.waitForTimeout(500);
+    const saved = await worker.evaluate(() => chrome.storage.local.get('providers'));
+    assert.deepEqual(saved.providers.map((p) => p.id), ['one']);
+    assert.doesNotMatch(JSON.stringify(saved), /plain-/);
+  },
+
   async 'describing a hook in chat goes to hook setup, not to a skill chosen earlier'({ fake, panel }) {
     const ui = await panel();
     await ui.click('#nav-skills');

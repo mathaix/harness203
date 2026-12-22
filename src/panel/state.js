@@ -27,7 +27,7 @@ export const state = /* @__PURE__ */ (() => ({
   lastTrace: '', // id of the latest run's trace, which feedback is tied to
   pageHas: {}, // what the page holds right now (a video, …), for tools offered only then
   loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
-  pickedSkills: new Set(), // skills the user picked from the area's Skills menu: allowed once, for this turn
+  pickedSkills: new Map(), // skills the user picked: name -> what was picked. Allowed once, for this turn
   evidence: evidenceStore(),
   tables: new Map(), // tables extracted in this chat: id -> { table, redraw }
   tableSeq: 0,

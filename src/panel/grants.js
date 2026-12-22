@@ -233,10 +233,17 @@ export const toolsPrint = (tools) => sha(JSON.stringify((tools ?? []).map((t) =>
 const skillNow = (name) => [...state.builtinSkills, ...state.agentSkills].find((s) => s.name === name);
 const chatPrints = new Map(); // skill name -> the fingerprint it was allowed with, for this chat
 
-// Picked from the area's Skills menu, allowed for this chat, or allowed for good: the last
-// two only for the very text the user said yes to.
-async function skillAllowed(name, grantPrint) {
-  if (state.pickedSkills.has(name)) return true;
+// A pick covers the skill's words and the connections it had at that moment. Taken when the
+// message is sent, and again when the model loads the skill, which can be much later.
+export const pickPrint = async (skill, servers) => {
+  const ids = servers.map((s) => s.cfg?.id);
+  return sha(JSON.stringify([await skillPrint(skill), ids]));
+};
+
+// Picked by the user for this turn, allowed for this chat, or allowed for good: each only for
+// the very text the user said yes to.
+async function skillAllowed({ name, grantPrint, picked }) {
+  if (picked && state.pickedSkills.get(name) === picked) return true;
   const skill = skillNow(name);
   if (!skill) return false;
   const print = grantPrint ?? await skillPrint(skill);
@@ -406,7 +413,7 @@ const FREE = {
     return !!to && !navigationRisk(url) && (to === site || (state.runApproved && state.runOrigins.has(to)));
   },
   server: serverAllowed,
-  skill: (r) => skillAllowed(r.name, r.grantPrint),
+  skill: (r) => skillAllowed(r),
   // A routine that needs a value, or starts on another page, always shows its card.
   routine: (r) => state.settings.autoApprove && !r.blanks?.length && !r.startUrl,
   note: () => false,

@@ -3397,7 +3397,7 @@ try {
   const animated = (id) => fgGet((id) => document.getElementById(id).getAttribute('values'), id);
   const held = [await animate('#mask-steps', 'none;url(https://other.example/a.svg#m)'), await animate('#image-steps', '#a;https://other.example/a.svg')];
   const hidden = await animate('#mask-steps', '";url(https://other.example/a.svg#m);"');
-  check('an animation cannot load from another website unasked', held.every((r) => JSON.stringify(r).includes('https://other.example')) && !hidden.ok &&
+  check('an animation cannot load from another website unasked', held.every((r) => r.outside?.join() === 'https://other.example') && !hidden.ok &&
     (await animated('mask-steps')) === 'none;none' && (await animated('image-steps')) === '#a;#b', JSON.stringify({ held, hidden }));
   check('an animation that stays on the page still changes', (await animate('#mask-steps', 'none;url(#local)')).ok && (await animated('mask-steps')) === 'none;url(#local)');
   await fgMsg({ type: 'reset' });

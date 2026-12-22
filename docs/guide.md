@@ -111,6 +111,7 @@ deleting or going to another website.
 
 | Try this | What happens |
 |---|---|
+| **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, see weak headers and cookies, libraries with known flaws and risky forms or scripts, each with a fix. This is a first check, not a penetration test. |
 | **Translate** · “Translate this paragraph.” | Press **Select area** and draw a box around the passage. |
 | **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
 | **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |

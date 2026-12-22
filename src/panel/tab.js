@@ -733,7 +733,11 @@ export async function landed(tabId = null) {
   } catch {
     // A page harness203 cannot work on. The next step will say so.
   }
-  return (await getTab().catch(() => null)) ?? tab;
+  const now = (await getTab().catch(() => null)) ?? tab;
+  // The model is told about this page, so a site tip it suggests next belongs here.
+  // A move the user makes does not come through here, and leaves the site alone.
+  if (now?.id && now.id === state.tab?.id) state.memoryOrigin = siteOf(now.url);
+  return now;
 }
 
 export async function goBack({ tab: tabRef } = {}, signal) {

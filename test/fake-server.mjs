@@ -364,6 +364,11 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 1) return call('read_page', {});
       return { text: 'Done: visited.' };
     }
+    if (user.includes('scout')) {
+      const move = user.includes('scout open') ? call('open_page', { url: `http://localhost:${port}/fixture.html?scout=1` })
+        : user.includes('scout back') ? call('go_back', {}) : call('click', { target: '#away' });
+      return [move, call('remember', { note: 'The list here loads as it scrolls.' })][step] ?? { text: 'Done: wandered.' };
+    }
     if (user.includes('roam')) {
       if (step === 0) return call('open_page', { url: `http://localhost:${port}/fixture.html?far=1` });
       return { text: 'Done: roamed.' };

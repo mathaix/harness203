@@ -34,7 +34,7 @@ export const state = /* @__PURE__ */ (() => ({
   rec: null, // a routine being recorded: { steps, tabId, url, startUrl, startTitle }
   runApproved: false, // true while a routine the user approved is running
   runOrigins: new Set(), // origins the approved routine itself visited when recorded
-  memoryOrigin: '', // the site in the current request, even if the tab navigates
+  memoryOrigin: '', // the site the model was last told it is on, even if the user navigates
   carry: '', // what was done without the model since its last turn, told to it next time
   site: null, // the website the tab is on; null until the tab is first seen
   conn: null,

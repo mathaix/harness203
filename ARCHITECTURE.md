@@ -382,7 +382,7 @@ The live conversation, attached tabs and tables stay in panel memory. Page edits
 
 ## Memory
 
-[Notes](src/panel/memory.js) give the model context across chats. A site note belongs to the exact web origin in the request, even if the tab navigates before the model responds. After routine replay, the panel checks the page again before handing work to the model. If the page cannot be identified, only global notes are available. A model-suggested global note always requires approval.
+[Notes](src/panel/memory.js) give the model context across chats. A site note belongs to the exact web origin the model was last told it is on. Opening a page, going back or following a link in the main tab moves it. A move the user makes while the model is responding does not. After routine replay, the panel checks the page again before handing work to the model. If the page cannot be identified, only global notes are available. A model-suggested global note always requires approval.
 
 The panel reads notes once per user turn. [The model interface](src/panel/engine.js) adds them to the outgoing copy of the current message and keeps that copy stable during tool calls. It quotes site notes as untrusted data and neutralizes context markers. On the next turn it omits the text of earlier `remember` calls and reloads the applicable notes. This preserves messages the user wrote, including literal memory markers. Changes apply to the next turn. They cannot retract past requests or remove words already repeated in conversation, history or traces.
 

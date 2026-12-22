@@ -1775,6 +1775,23 @@ try {
     return everywhere.length === 1 && everywhere[0].text === 'Use short paragraphs.';
   })));
   await panel.click('#nav-settings');
+  // The tab is on the first site. The model opens the second, goes back, then follows a link to the second.
+  const offeredFor = async (text) => {
+    const finished = say(text);
+    const offer = panel.locator('.note-offer');
+    await until(async () => {
+      if (await panel.locator('.approval .allow').count()) await panel.click('.approval .allow');
+      return offer.count();
+    });
+    await finished;
+    const label = await offer.locator('.note-site').innerText().catch(() => 'no offer');
+    if (await offer.count()) await offer.locator('.dismiss-note').click();
+    return label.replace('Suggested note for ', '');
+  };
+  const tipSites = [await offeredFor('scout open'), await offeredFor('scout back')];
+  await site.evaluate((href) => document.body.prepend(Object.assign(document.createElement('a'), { id: 'away', href, textContent: 'Guest list' })), `${other}/fixture.html`);
+  tipSites.push(await offeredFor('scout along the link'));
+  check('a tip is offered for the site the model moved to, whether it opened a page, went back or followed a link', tipSites.join() === [other, fake.origin, other].join(), tipSites.join());
   await site.goto(`${other}/fixture.html`);
   await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'));
   await say('jot that down');

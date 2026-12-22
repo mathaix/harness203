@@ -248,7 +248,7 @@ Type `chrome://extensions` in Chrome’s address bar. Switch on **Developer mode
   </tr>
 </table>
 
-On macOS, the [optional ChatGPT build](docs/local-model-bridge.md#connect-chatgpt-on-macos) lets you use an eligible ChatGPT subscription. To switch models, select the model name in Chat or **Settings → Choose model**.
+On macOS, the [optional ChatGPT build and companion](docs/local-model-bridge.md#connect-chatgpt-on-macos) let you use an eligible ChatGPT subscription. To switch models, select the model name in Chat or **Settings → Choose model** beside a connected provider.
 
 Choose **Skip for now** to explore Skills and Tools before connecting a model. You don’t need a Harness203 account. Hosted models may use credits.
 

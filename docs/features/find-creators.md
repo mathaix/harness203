@@ -1,6 +1,8 @@
 # Find creators
 
-**Product requirements · Draft · Chrome side panel**
+**Original product requirements · Chrome side panel**
+
+For the current workflow, including Firecrawl support and reuse of saved evidence, see [Find creators in the user guide](../guide.md#find-creators). The requirements below describe the original Tavily-only design.
 
 Run `/find-creators` on the page for an offer. The first question is **who decides to visit, book, buy or install, and whose work helps them decide?** The skill should translate that goal into a visible search prompt, then find up to 20 creators with evidence of audience fit.
 

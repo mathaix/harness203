@@ -1,7 +1,7 @@
 # Feature Spec: Multi-Tab Context & Comparison Workflows
 
 - **Issue:** [#5: Multi-tab context](https://github.com/mathaix/harness203/issues/5)
-- **Status:** Draft, decisions made (see section 8)
+- **Status:** Historical Phase 1 design. Attached tabs are no longer read-only; see [the current architecture](../../ARCHITECTURE.md#attached-tabs) for supported actions and approvals.
 - **Target:** v0.3.0 (Phase 1)
 - **Follow-up:** [Phase 2 covers searching and acting in attached tabs from the same chat](005-multi-tab-phase-2.md).
 - **New Chrome permissions:** None (Phase 1 uses existing `scripting` + `<all_urls>`)

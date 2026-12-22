@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 368 542" width="368" height="542" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
-<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
+<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, keeps evidence and tables for the current chat, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
 <rect x="1" y="1" width="366" height="540" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
 <rect x="14" y="14" width="340" height="112" rx="10" fill="#fcf0e7" stroke="#d6d9d3"/>
 <g transform="translate(29 30)">
@@ -24,7 +24,8 @@
 <g transform="translate(30 320)">
 <path d="M3 6a9 3.5 0 1 0 18 0a9 3.5 0 1 0-18 0v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
 </g>
-<text x="64" y="338" font-size="16" fill="#175846" font-weight="600" text-anchor="start">Local keys, settings and traces</text>
+<text x="64" y="334" font-size="16" fill="#175846" font-weight="600" text-anchor="start">Local keys, settings and traces</text>
+<text x="64" y="352" font-size="16" fill="#175846" font-weight="600" text-anchor="start">Evidence and tables for this chat</text>
 <path d="M184 366v30m-5-6 5 6 5-6M179 372l5-6 5 6" fill="none" stroke="#656e66" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
 <rect x="14" y="402" width="340" height="112" rx="10" fill="#edf3fa" stroke="#d6d9d3"/>
 <g transform="translate(29 418)">

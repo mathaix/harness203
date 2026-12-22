@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 434" width="960" height="434" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, Helvetica, sans-serif">
-<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
+<title id="title">Where Harness203 runs</title><desc id="desc">The worker opens a side panel for each tab and restricts access to storage. The panel runs Pi, keeps evidence and tables for the current chat, calls models and tools, and sends messages to the page script. The page script works on the DOM without access to keys.</desc>
 <rect x="1" y="1" width="958" height="432" rx="14" fill="#fbfaf7" stroke="#dcd9d1"/>
 <rect x="22" y="22" width="266" height="112" rx="10" fill="#fcf0e7" stroke="#d6d9d3"/>
 <g transform="translate(37 38)">
@@ -41,7 +41,8 @@
 <text x="365" y="290" font-size="19" fill="#175846" font-weight="700" text-anchor="start">Harness203</text>
 <text x="365" y="321" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Binds actions to a tab</text>
 <text x="365" y="350" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Checks permissions</text>
-<text x="365" y="379" font-size="18" fill="#282923" font-weight="400" text-anchor="start">Records each step</text>
+<text x="365" y="377" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Keeps chat evidence and tables</text>
+<text x="365" y="399" font-size="17" fill="#282923" font-weight="400" text-anchor="start">Records each step</text>
 <rect x="672" y="22" width="266" height="112" rx="10" fill="#fff" stroke="#d6d9d3"/>
 <g transform="translate(687 38)">
 <path d="M3 4h18v13H11l-6 4v-4H3zM7 9h10M7 13h6" fill="none" stroke="#175846" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>

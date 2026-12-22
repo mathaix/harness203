@@ -52,13 +52,13 @@ Harness203 combines browser-native execution, strict local-first safety, and bri
 - **Technical architecture & constraints:**
   - Chrome Manifest V3 extension (`minimum_chrome_version: 116`), bundled with `esbuild` from vanilla HTML, CSS, and ES-module JavaScript.
   - Built on `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, and `dompurify`. Must remain lightweight with **no heavy UI frameworks**; panel DOM is constructed directly rather than via arbitrary HTML injection.
-  - Permissions scoped to `sidePanel`, `storage`, `scripting`, `downloads` (when exporting/saving), and `<all_urls>` host access for side-panel page inspection and user-configured provider/MCP/webhook connections.
-  - Local storage (`chrome.storage.local`) is restricted to trusted extension contexts so web pages cannot read it, though API keys/tokens are stored unencrypted locally.
+  - Permissions include `sidePanel`, `storage`, `identity`, `scripting`, `downloads`, and `<all_urls>` host access. Chrome requires `debugger` at install; its features are off by default. The opt-in ChatGPT build also requires `nativeMessaging`.
+  - Local storage (`chrome.storage.local`) is restricted to trusted extension contexts so web pages cannot read it. API keys and most tokens are stored unencrypted locally; the optional macOS companion stores ChatGPT plan credentials in Keychain.
 - **Honest experimental limitations (must not be hidden or overstated):**
   - Real-site coverage is still early: Claude and local Ollama have been exercised most; OpenAI and OpenRouter have had less real-world testing, and routines/skills/memory can hit edge cases on complex web apps.
   - Visual page reading (`/look`) captures a single visible-viewport still image and requires a vision-capable model; video and non-vision models fall back to text.
-  - Cross-origin embedded iframes (e.g., payment frames, embedded video pages) and Chrome internal pages (`chrome://`, Chrome Web Store) cannot be read or modified.
-  - Some websites ignore synthetic (non-trusted) clicks; identical table rows deduplicate unless a link/ID column distinguishes them.
+  - Eligible cross-origin embedded frames can be inspected on demand. Sandboxed frames that block scripting and restricted Chrome pages (`chrome://`, Chrome Web Store) cannot be read or modified.
+  - Some websites ignore synthetic clicks; real mouse and keyboard can be enabled per site. When appending to a table, each prior row matches at most one incoming row with the same original values. A link or ID column can distinguish otherwise identical records.
 - **Established product terminology:** Use plain everyday terms consistent with the UI and docs—**model** (or LLM), **provider**, **key**, **side panel**, **routine**, **skill**, and **tool server** (avoid unnecessary developer jargon in user-facing copy).
 - **Explicitly undecided / out-of-scope product facts:**
   - Commercial business model (custom workflow setup/maintenance fees, hosted AI credits, skills/tools marketplace, pricing, and revenue split) remains exploratory and unvalidated.

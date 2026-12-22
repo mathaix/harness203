@@ -61,7 +61,9 @@ Each tab has its own panel and conversation. By default, a chat works on
 the tab where you opened it. Use **+ Tabs** to attach up to eight other
 tabs. For example, open three pricing pages, attach the other two and ask
 “Compare the monthly price and cancellation policy for each plan.” Check
-the tab named on an approval before you allow a change.
+the tab named on an approval before you allow a change. An attachment that
+leaves its site through a click or Back is detached. An approved request to
+open an address can keep the attachment if it lands on the approved site.
 
 The conversation follows the original tab as you browse. Closing its panel
 stops the run. With History on, you can revisit past questions and answers.
@@ -77,6 +79,12 @@ deleting, before typing into a password or card box, and before going to a
 different website. It recognises these by the words on the button, in English.
 Settings lists the sites you have stopped being asked on, each with an **Ask
 again** button.
+
+An approval is for the control as shown. If the tab, page or control changes
+while you decide, the action may be refused. **Stop** dismisses a pending
+question but cannot undo an action already sent. Pressing Enter or Space
+to activate a button or link, or Enter to submit a form, gets the same
+safety checks as clicking.
 
 **Fewer questions.** When a skill or a tool server asks first, you can choose
 **Allow once**, **Allow for this chat** (no more questions in this website's
@@ -221,6 +229,11 @@ skills from people you trust.
 ## Connect an app
 
 Open **Tools** and search by app or task. Select **Set up** to see what the app needs. Browsing the list is local. You can also choose **Custom MCP** to paste the setup for an HTTP tool server, or **Manage webhook destinations** to configure table delivery.
+
+In **Custom MCP**, paste a setup block or enter the server address and any
+required token or extra headers yourself. **Test** connects without saving.
+If the form changes, test it again. On failure, the panel explains what
+went wrong and masks configured secrets in the server details.
 
 | Task | App | How to connect |
 |---|---|---|

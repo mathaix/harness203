@@ -32,6 +32,7 @@ name and keeps browser actions on the existing path through `grants.js`.
 
 ## Connect ChatGPT on macOS
 
+First [build the extension with ChatGPT enabled and install the companion](#install-once-for-an-unpacked-build).
 Choose **Settings → Add a provider → ChatGPT subscription → Continue with ChatGPT**.
 Sign in and approve plan access with OpenAI. Eligible Plus and Pro accounts
 can use their [ChatGPT allowance](https://chatgpt.com/settings/usage).

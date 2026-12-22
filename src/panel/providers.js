@@ -18,6 +18,15 @@ export const CHATGPT = {
   baseUrl: 'https://api.openai.com/v1', models: [], fixedEndpoint: true,
 };
 
+// The helper on this Mac talks to Devin. The panel never fetches this address.
+export const DEVIN = {
+  key: 'devin', label: 'Devin subscription', name: 'Devin subscription', api: 'devin-acp',
+  baseUrl: 'https://app.devin.ai', models: [], fixedEndpoint: true,
+};
+
+// A plan the user signed in to, as opposed to a key billed per request.
+export const isPlan = (p) => p?.auth === 'chatgpt' || p?.auth === 'devin';
+
 export const PROVIDER_PRESETS = [
   {
     key: 'anthropic',
@@ -32,6 +41,7 @@ export const PROVIDER_PRESETS = [
   },
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', keyUrl: 'https://platform.openai.com/api-keys', models: [] },
   ...(import.meta.chatGPT ? [CHATGPT] : []),
+  ...(import.meta.devin ? [DEVIN] : []),
   GEMINI,
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', keyUrl: 'https://openrouter.ai/keys', models: ['openrouter/auto'] },
   { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Optional for local servers', models: [] },
@@ -207,7 +217,7 @@ export function resolveActive(providers, active) {
   const chosen = providers.find((p) => p.id === active?.providerId);
   if (chosen?.models.includes(active.modelId)) return { provider: chosen, modelId: active.modelId };
   // Removing or losing an active plan must not switch to separately billed usage.
-  if (active?.plan || chosen?.auth === 'chatgpt') return null;
+  if (active?.plan || isPlan(chosen)) return null;
   const first = providers.find((p) => p.models.length);
   return first ? { provider: first, modelId: first.models[0] } : null;
 }

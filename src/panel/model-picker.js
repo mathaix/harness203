@@ -1,9 +1,9 @@
 // Search saved catalogs locally. The same choices work in Settings and Chat.
 import { h, icon, plural } from './dom.js';
-import { OPENROUTER, modelHint, modelLabel, readsPictures } from './providers.js';
+import { OPENROUTER, isPlan, modelHint, modelLabel, readsPictures } from './providers.js';
 
 export const SEARCH_FROM = 9;
-export const labelFor = (p, m) => p.auth === 'chatgpt' && p.labels?.[m] || modelLabel(m);
+export const labelFor = (p, m) => isPlan(p) && p.labels?.[m] || modelLabel(m);
 
 const normalize = (s) => s.toLowerCase().replace(/[\s._:/-]+/g, ' ').trim();
 

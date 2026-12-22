@@ -10,6 +10,8 @@
 | Another Chat Completions server | Custom endpoint → base address and optional key | Available in the panel |
 | OpenAI API key | OpenAI → paste a key | Available, billed to the API account |
 | ChatGPT subscription | OpenAI sign-in with a local callback and direct Responses requests | [Optional macOS build](#connect-chatgpt-on-macos), tested offline |
+| Devin plan | Sandboxed Devin CLI behind a relay helper | [Optional macOS build](#connect-devin-on-macos), tested with one account |
+| GitHub Copilot plan | The same kind of helper | [Evaluated](#github-copilot), not built |
 | Codex app server | A second agent with its own tools and event stream | Isolated experiment |
 
 Local servers already expose the two operations Pi needs. The panel discovers
@@ -80,12 +82,88 @@ receives page content or prompts. A plan error never selects an API key.
 See [session handling](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
+## Connect Devin on macOS
+
+Choose **Settings → Add a provider → Devin subscription → Connect Devin** and
+sign in on the page that opens. Usage counts toward your Devin plan. This
+sign-in belongs to Harness203. It neither reads nor changes the one the Devin
+CLI uses in a terminal.
+
+### Install and remove
+
+You need Google Chrome, [Node.js](https://nodejs.org) and the
+[Devin CLI](https://docs.devin.ai/cli) 3000.17 or later. Tested with 3000.17.27.
+
+1. Run `npm run build -- --devin`. Add `--chatgpt` to include both plans.
+2. In Finder, open `scripts/bridge/Install Devin helper.command`.
+3. Open `chrome://extensions` and reload Harness203.
+
+Open the installer again to upgrade the helper. Your sign-in is kept. The
+helper has its own registration and folder, so installing, upgrading or
+removing it leaves the ChatGPT companion alone.
+
+**Sign out** in Settings deletes the saved sign-in from this Mac. It does not
+revoke access on Devin's side, so manage that in Devin. To remove everything,
+open `scripts/bridge/Remove Devin helper.command`, then choose **Remove** in
+Settings.
+
+### What the helper does
+
+This helper differs from the ChatGPT companion, which handles credentials
+only. Devin is an agent with its own loop, so the [helper](../scripts/bridge/devin.mjs)
+relays your messages, the page text Devin reads and each tool result.
+
+1. Chrome starts the helper for one request. It starts `devin acp`, which
+   speaks the [Agent Client Protocol](https://agentclientprotocol.com).
+2. Devin is offered the panel's tools from a server on `127.0.0.1` with a
+   random token that lasts for one request.
+3. Each tool call goes to the panel, which decides through `grants.js`, asks
+   you where it must and carries out the action. The helper decides nothing.
+4. Stop, closing the panel or finishing the reply ends Devin and deletes its
+   temporary files.
+
+Devin's own tools are contained in three ways:
+
+- **Settings:** shell, web, file writing and subagent tools are denied, and
+  settings from other coding tools are ignored. Devin may read one place: the
+  temporary folder where it saves a tool result too long to show at once.
+- **macOS sandbox:** Devin cannot start another program, read files in user
+  folders or write outside its temporary folder.
+- **Relay:** any other tool call, apart from listing Harness203's own tools,
+  ends the request.
+
+**Known limits.** The sandbox does not restrict the network, because Devin
+needs it to reach its service. The sign-in is a file only your account can
+read, not a Keychain item. Pictures of the page are not available. Each
+message starts a new Devin session and sends the conversation again.
+
+### Checked with a real account
+
+On December 21, 2026, with CLI 3000.17.27 and the SWE-2 High model on a local
+test page: sign-in, model list, a page read, an approved click, a declined
+click and Stop. Asked directly, Devin's shell tool and a read of a system file
+were refused and the request ended. Quota, an expired sign-in and other plans
+were tested only offline. We have not confirmed how Devin counts this usage.
+
+## GitHub Copilot
+
+Issue [#48](https://github.com/mathaix/harness203/issues/48) asks for Copilot
+to be evaluated first. This is from its documentation. Nothing was run.
+
+| Question | Finding |
+|---|---|
+| Supported connection | [`copilot --acp --stdio`](https://docs.github.com/en/copilot/reference/acp-server), the protocol the Devin helper uses. It is in public preview. |
+| Supported sign-in | [An OAuth app](https://docs.github.com/en/copilot/how-tos/copilot-sdk/authenticate-copilot-sdk/authenticate-copilot-sdk) registered for Harness203, whose user token is passed to Copilot. The CLI's own token must not be reused. |
+| Isolation | [`--available-tools`](https://docs.github.com/en/copilot/how-tos/copilot-cli/allowing-tools) removes every tool not listed. The macOS sandbox would apply too. |
+| Still needed | The OAuth app, an authorized Copilot account and the same checks on a test page. |
+
 ## Reproduce the offline checks
 
 | Command | What it proves |
 |---|---|
 | `npm run build` then `node test/onboarding.mjs` | The built panel discovers simulated local models, tests without page content, starts a chat and respects Stop, decline and approval. |
 | `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs` | On macOS, Chrome starts a test companion, stores simulated credentials in Keychain, streams a Pi turn, checks approval, restarts, reuses the session in two tabs and signs out without switching billing. |
+| `npm run build -- --devin` then `node test/devin-plan.mjs` | On macOS, the real helper and sandbox run a scripted agent. It covers setup and recovery messages, a page read, decline, Stop, an approved click, blocked file and program access, quota, helper upgrade, sign-out and removal, at 320 and 360 px. |
 | `node test/chatgpt-callback.mjs` | A real loopback listener accepts one matching callback, handles denial, refuses an account mismatch and closes on cancellation. |
 | `node test/codex-app-server.mjs` | An installed Codex CLI streams a turn from a simulated Responses endpoint and interrupts a second one. Uses temporary empty home directories and stdio. |
 
@@ -93,4 +171,4 @@ Before wider release, confirm extension eligibility, registration, consent,
 account switching, refresh and revocation with OpenAI. With an authorized test account, check a
 streamed reply, a read from an explicitly selected tab and an approved click,
 then repeat with decline and Stop. Verify which plan paid for the request.
-None of the offline checks uses a ChatGPT account.
+None of the offline checks uses a ChatGPT or Devin account.

@@ -131,6 +131,7 @@ Chat and Settings share a [model picker](src/panel/model-picker.js). When severa
 | Anthropic | A Claude API key connects to the Messages API. |
 | OpenAI and compatible servers | The same Chat Completions adapter handles hosted endpoints, Ollama, LM Studio and llama.cpp. |
 | [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos) | Chrome launches a local companion for sign-in and Keychain access. Pi streams Responses directly from OpenAI using the selected plan. |
+| [Devin subscription on macOS](docs/local-model-bridge.md#connect-devin-on-macos) | Chrome launches a local helper that relays messages and tool calls to a sandboxed Devin CLI. The panel still decides and carries out every tool. |
 | Google Gemini | An AI Studio key connects to the native Gemini API. Google Docs and Sheets use separate authorization. |
 
 [`providers.js`](src/panel/providers.js) loads the model list. [`engine.js`](src/panel/engine.js) loads the selected Pi adapter on demand. **Test connection** sends a fixed prompt without page content. [Provider setup →](docs/setup.md#5-connect-a-model)
@@ -140,6 +141,7 @@ Chat and Settings share a [model picker](src/panel/model-picker.js). When severa
 
 - **OpenRouter.** [PKCE](src/panel/pkce.js) ties each callback to the sign-in attempt. The panel exchanges the code directly with OpenRouter. Leaving Settings cancels the attempt. A failed reconnect preserves the saved key. A rejected new manual key removes the Auto fallback.
 - **ChatGPT subscription.** In the opt-in build, [the panel](src/panel/chatgpt-auth.js) exchanges the code, verifies the signed account identity and loads visible models. Storage keeps a host ID, account and client identifiers, and the model catalog. The panel and the [companion](scripts/bridge/chatgpt.mjs) allow ten minutes for sign-in, including passkey verification. Closing the sign-in window cancels the attempt. The companion stores tokens in macOS Keychain. Panels share a lookup ID and refresh under a Web Lock. Sign-out removes the credentials across tabs. Pi keeps developer messages and omits the reasoning effort so each plan model uses its own default. HTTP errors use known error codes and parameter names to select local messages. Raw provider error bodies stay out of chat and traces. Losing the selected plan never switches billing to a saved API key.
+- **Devin subscription.** Devin runs its own loop, so [the panel](src/panel/devin.js) keeps one helper port open across Pi’s turns: a tool call ends one turn, and its result resumes the same Devin session. A changed tool list or a new message starts a fresh session from the transcript. Storage keeps the model list and a lookup ID. The [helper](scripts/bridge/devin.mjs) holds the sign-in and sends fixed error codes, never provider text.
 - **Local servers.** The API address determines the default name and whether to show Ollama restart instructions. Changing the address clears the optional key. The picker never scans ports.
 - **Refresh.** The picker keeps the selected model if it remains available. Refreshing or changing the endpoint clears the previous test result and discards late responses.
 

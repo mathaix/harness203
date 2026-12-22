@@ -3,7 +3,9 @@ import { $, h, icon, plural, uid } from './dom.js';
 import { APIS, testProfile } from './engine.js';
 import { disconnect } from './chatgpt-auth.js';
 import { planForm, usageLink } from './chatgpt-ui.js';
-import { CHATGPT, LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, resolveActive } from './providers.js';
+import { disconnectDevin } from './devin.js';
+import { devinForm, devinLink } from './devin-ui.js';
+import { CHATGPT, DEVIN, isPlan, LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, resolveActive } from './providers.js';
 import { SEARCH_FROM, labelFor, matchingModels, modelPicker, publisherFilter } from './model-picker.js';
 import { explain, state } from './state.js';
 import { store } from './store.js';
@@ -15,12 +17,12 @@ const presetFor = (provider) => PROVIDER_PRESETS.find((p) => p.baseUrl && p.base
 
 function providerMark(provider) {
   const match = presetFor(provider);
-  if (!match) return icon('plug', 'provider-mark');
+  if (!match || match === DEVIN) return icon('plug', 'provider-mark');
   return h('span', { class: 'provider-mark ' + (match === CHATGPT ? 'openai' : match.key), 'aria-hidden': 'true' });
 }
 
 function providerOption(p) {
-  const method = { chatgpt: 'Sign in', openrouter: 'Sign in or key', ollama: 'Ollama & more', custom: 'API URL' }[p.key] ?? 'API key';
+  const method = { chatgpt: 'Sign in', devin: 'Sign in', openrouter: 'Sign in or key', ollama: 'Ollama & more', custom: 'API URL' }[p.key] ?? 'API key';
   return h('label', { class: 'provider-option' },
     providerMark(p),
     h('span', { text: p.label }),
@@ -33,6 +35,7 @@ function providerOption(p) {
 function providerGuide(p) {
   const hint = {
     chatgpt: 'Sign in with OpenAI',
+    devin: 'Sign in with Devin on this Mac',
     openrouter: 'Sign in or paste a key',
     gemini: 'Google AI Studio key',
     ollama: LOCAL_SERVERS.map((s) => s.name).join(', '),
@@ -52,11 +55,11 @@ function providerGuide(p) {
       'aria-label': 'Get a key for ' + p.label, text: 'Get key' }));
 }
 
-const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...(p.auth === 'chatgpt' && { plan: true }) });
+const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...(isPlan(p) && { plan: true }) });
 
 export function renderModel() {
   const cur = resolveActive(state.providers, state.active);
-  const plan = cur?.provider.auth === 'chatgpt';
+  const plan = isPlan(cur?.provider);
   const label = cur ? labelFor(cur.provider, cur.modelId) : 'Add a model';
   $('model-name').textContent = plan ? (cur.provider.slot ? label : 'Reconnect') + ' · ' + cur.provider.name : label;
   $('model').title = cur ? `${cur.provider.name} · ${modelLabel(cur.modelId)}. ${modelHint(cur.modelId) ? modelHint(cur.modelId) + '. ' : ''}Press to switch.` : 'Add a provider to choose a model';
@@ -72,7 +75,7 @@ const supportsAnchor = typeof CSS !== 'undefined' && CSS.supports('position-area
 function populateModelMenu() {
   const menu = $('model-menu');
   const cur = resolveActive(state.providers, state.active);
-  const available = state.providers.filter(p => p.auth !== 'chatgpt' || p.slot);
+  const available = state.providers.filter(p => !isPlan(p) || p.slot);
   const picker = modelPicker(available, cur, providerMark, chooseModel, true);
   menu.replaceChildren(picker,
     h('button', { type: 'button', class: 'manage', onclick: () => {
@@ -87,7 +90,7 @@ function populateModelMenu() {
 
 // Show the selected model or how many choices this provider offers.
 function providerSummary(p, cur) {
-  if (p.auth === 'chatgpt' && !p.slot) return 'Reconnect to use your ChatGPT subscription.';
+  if (isPlan(p) && !p.slot) return `Reconnect to use your ${p.auth === 'devin' ? 'Devin' : 'ChatGPT'} subscription.`;
   if (!p.models.length) return 'No models yet. Press Edit to get its list.';
   return cur?.provider.id === p.id ? labelFor(p, cur.modelId) : plural(p.models.length, 'model');
 }
@@ -99,7 +102,7 @@ function closePicker() {
 }
 
 function chooseButton(p, cur) {
-  if (!p.models.length || (p.auth === 'chatgpt' && !p.slot)) return null;
+  if (!p.models.length || (isPlan(p) && !p.slot)) return null;
   const button = h('button', {
     type: 'button', class: 'choose-model', 'aria-expanded': 'false', 'aria-label': 'Choose model for ' + p.name,
     onclick: () => {
@@ -148,7 +151,7 @@ export function renderProviders() {
           'div',
           { class: 'main' },
           h('div', { class: 'title', text: p.name }),
-          cur?.provider.id === p.id && (p.auth !== 'chatgpt' || p.slot) && h('span', { class: 'active-provider' }, icon('check', 'small'), 'In use'),
+          cur?.provider.id === p.id && (!isPlan(p) || p.slot) && h('span', { class: 'active-provider' }, icon('check', 'small'), 'In use'),
           h('div', { class: 'sub', text: providerSummary(p, cur) }),
         ),
         h('div', { class: 'provider-actions' },
@@ -164,7 +167,16 @@ export function renderProviders() {
               $('providers-list').append(h('div', { role: 'status', text: 'Could not sign out. Check the Mac companion and Keychain, then try again.' }));
             }
           } }),
-          !(p.auth === 'chatgpt' && p.slot) && h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${p.name}`, onclick: () => {
+          import.meta.devin && p.auth === 'devin' && p.slot && h('button', { type: 'button', class: 'ghost danger', text: 'Sign out', 'aria-label': `Sign out of ${p.name}`, onclick: async () => {
+            closeProviderForm();
+            $('provider-ready').hidden = true;
+            try {
+              await disconnectDevin(p);
+            } catch {
+              $('providers-list').append(h('div', { role: 'status' }, 'Disconnected here, but the Devin helper did not answer. Open Remove Devin helper.command to delete its sign-in. ', devinLink()));
+            }
+          } }),
+          !(isPlan(p) && p.slot) && h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${p.name}`, onclick: () => {
             if (pf().dataset.id === p.id) closeProviderForm();
             store.set({ providers: state.providers.filter((x) => x.id !== p.id) });
           } }),
@@ -245,9 +257,10 @@ async function saveProvider(p, start, activate) {
   await store.set(patch);
   closeProviderForm();
   $('provider-ready-text').textContent = `Ready with ${labelFor(p, start)}.`;
+  if (p.auth === 'devin') $('provider-ready-text').append(' Requests use your Devin plan. ', devinLink());
   if (p.auth === 'chatgpt') $('provider-ready-text').append(' Requests use your ChatGPT subscription. ', usageLink());
   $('provider-ready').hidden = false;
-  if (p.auth === 'chatgpt') {
+  if (isPlan(p)) {
     $('settings-view').scrollTop = 0;
   }
   if (!editing && inView('settings')) $('provider-go-chat').focus();
@@ -359,9 +372,17 @@ function fillProviderForm(p, preset) {
     help.textContent = 'Open the build with ChatGPT support to manage this account.';
     return;
   }
-  if (import.meta.chatGPT && (source === CHATGPT || p.auth === 'chatgpt')) {
+  if (!import.meta.devin && p.auth === 'devin') {
     showManualFields(false);
-    help.append(planForm(preset ? null : p, () => {
+    help.textContent = 'Open the build with Devin support to manage this account.';
+    return;
+  }
+  const devin = import.meta.devin && (source === DEVIN || p.auth === 'devin');
+  if ((import.meta.devin || import.meta.chatGPT) && (devin || (source === CHATGPT || p.auth === 'chatgpt'))) {
+    showManualFields(false);
+    // The helper holds one Devin account, so adding it again reconnects it.
+    const saved = !devin ? null : preset ? state.providers.find(item => item.auth === 'devin') : p;
+    help.append((import.meta.devin && devin ? devinForm : import.meta.chatGPT && planForm)(devin ? saved : preset ? null : p, () => {
       if (pendingLogin) return;
       const controller = new AbortController();
       pendingLogin = controller;
@@ -371,8 +392,12 @@ function fillProviderForm(p, preset) {
       $('settings-view').addEventListener('viewleave', stopLogin, { once: true, signal: controller.signal });
       return controller;
     }, async provider => {
+      if (devin) {
+        provider = { id: uid(), name: DEVIN.name, auth: 'devin', api: DEVIN.api, baseUrl: DEVIN.baseUrl, ...saved, ...provider };
+        if (saved) pf().dataset.id = saved.id;
+      }
       const start = provider.models.includes(state.active?.modelId) ? state.active.modelId : provider.models[0];
-      if (preset) {
+      if (preset && !devin) {
         const count = state.providers.filter(item => item.auth === 'chatgpt').length;
         if (count) provider.name += ' ' + (count + 1);
       }
@@ -407,7 +432,7 @@ function openProviderForm(existing, first = false) {
     $('provider-options').querySelector(':checked')?.focus({ preventScroll: true });
     return;
   }
-  if (existing?.auth === 'chatgpt') return $('provider-help').querySelector('.primary')?.focus();
+  if (isPlan(existing)) return $('provider-help').querySelector('.primary')?.focus();
   (existing ? $('models-find') : initial === OPENROUTER ? $('router-login') : pfield('apiKey')).focus();
 }
 

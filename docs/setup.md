@@ -126,6 +126,8 @@ Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https:/
 
 With the [ChatGPT build and companion](local-model-bridge.md#connect-chatgpt-on-macos), choose **ChatGPT subscription → Continue with ChatGPT**. Eligible Plus and Pro users can sign in once across tabs. The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
 
+For a Devin plan, use the [Devin build and helper](local-model-bridge.md#connect-devin-on-macos).
+
 <img src="images/chatgpt-subscription.png" width="285" alt="Connect a model with ChatGPT subscription selected and the Continue with ChatGPT button.">
 
 ### Using an API key

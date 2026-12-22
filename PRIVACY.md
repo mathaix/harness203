@@ -22,6 +22,8 @@ Harness203 keeps the following data in Chrome's extension storage (`chrome.stora
 
 The optional ChatGPT build stores plan credentials in macOS Keychain. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation.
 
+The optional Devin build stores its Devin sign-in in a file on your Mac that only your account can read. Sign out, or run the removal script, to delete it. Uninstalling the extension alone does not. To revoke access, use your Devin account.
+
 Other keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
@@ -29,6 +31,7 @@ Other keys and tokens are stored locally without additional encryption by Harnes
 Harness203 sends data off your device **only** to services that you explicitly configure:
 
 - **AI Model Providers** (e.g., Anthropic, OpenAI, OpenRouter, or a local Ollama instance): Receive your messages, saved memory notes (if enabled), excerpts of web pages read by tools, and screenshots of the visible tab when `/look` is used and enabled.
+- **Devin** (optional build): A helper on your Mac passes your messages, excerpts of web pages read by tools and tool results to the Devin CLI, which sends them to Devin. Each request's temporary files are deleted when it ends.
 - **MCP Tool Servers:** Receive connection requests and the arguments of permitted calls. For services with dynamic registration, the extension registers a client, opens the service’s sign-in page and exchanges and refreshes tokens directly with that service. Disconnect removes the local credentials. You can revoke access with the service.
 - **Direct Notion connections** use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.
 - **Google sign-in** asks for read and edit access to documents or spreadsheets when you connect each app. Chrome manages those tokens. Harness203 saves the connection details. If you paste a token manually, Harness203 stores it locally. Content read in chat goes to your chosen model provider.
@@ -49,7 +52,7 @@ Harness203 requests only the browser permissions required to function:
 
 - `sidePanel` — displays the assistant beside your active tab.
 - `storage` — saves your local settings, keys, routines, skills, memory, history, and traces on your device.
-- `nativeMessaging` — the optional ChatGPT build uses the Mac companion for sign-in and Keychain access. Messages and page content go directly to OpenAI.
+- `nativeMessaging` — the optional ChatGPT build uses the Mac companion for sign-in and Keychain access. Messages and page content go directly to OpenAI. The optional Devin build uses it to pass messages and page content to the Devin helper.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
 - `scripting` & `<all_urls>` — reads and edits the active page when you ask, enables area selection, and records routines when started by you.
 - `downloads` — saves page images, CSV tables, history exports, and trace files to your computer when you choose to save or download them.

@@ -146,7 +146,7 @@ Opening the panel on an existing tab does not start a load hook. Returning to a 
 
 **Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
 
-**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 
@@ -162,7 +162,7 @@ Open an article and select **Hooks** beside **Tools**. A style hook changes the 
 
 **Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
 
-**Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. Leave **Turn off automatic runs** checked and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
+**Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. If you narrow the style to one section, a site-wide skill stays on by default. To stop the skill across its original scope, check **Turn off automatic runs** and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
 
 [See the save dialog](images/keep-skill-style.png). If you still want the skill to run on each matching visit, clear its checkbox. Those runs can use model credits. Choose **Manage hooks** in the confirmation to review what’s on or off.
 

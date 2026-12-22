@@ -13,7 +13,7 @@ const ext = mkdtempSync(join(tmpdir(), 'harness203-visits-'));
 cpSync(fileURLToPath(new URL('../extension', import.meta.url)), ext, { recursive: true });
 const file = join(ext, 'manifest.json');
 const manifest = JSON.parse(readFileSync(file, 'utf8'));
-manifest.content_scripts[0].exclude_matches = ['http://127.0.0.1/fixture.html?lazy'];
+for (const script of manifest.content_scripts) script.exclude_matches = ['http://127.0.0.1/fixture.html?lazy'];
 writeFileSync(file, JSON.stringify(manifest));
 const fake = await startFakeServer();
 const ctx = await chromium.launchPersistentContext('', {

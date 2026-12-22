@@ -41,8 +41,10 @@ function syncSendState() {
 }
 
 // Stop also works while gathering the page or replaying steps before a model request.
-function setBusy(on) {
+function setBusy(on, { preparingHook = false } = {}) {
   state.busy = on;
+  $('hook-submit').disabled = on;
+  $('hook-busy').hidden = !on || preparingHook;
   state.runController = on ? new AbortController() : null;
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';

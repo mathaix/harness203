@@ -57,20 +57,20 @@ export async function renderStyles() {
 }
 
 // Only offer to turn off hooks that actually contributed CSS to this draft.
-function sourceChoices(rules, path) {
+function sourceChoices(rules) {
   const box = $('style-sources');
   box.hidden = !rules.length;
   if (!rules.length) {
     box.replaceChildren();
     box.onchange = null;
-    return () => [];
+    return { selected: () => [] };
   }
   const choices = rules.map(rule => {
-    const input = h('input', { type: 'checkbox', checked: rule.path === path, 'aria-describedby': 'style-cost' });
+    const input = h('input', { type: 'checkbox', 'aria-describedby': 'style-cost' });
     const title = skillTitle(namesOf(rule)[0]);
     const scope = rule.path === '/' ? 'this site' : rule.path + ' and subpages';
     const label = h('label', {}, input, h('span', {}, 'Turn off automatic runs of ', h('strong', { text: title }), ' on ' + scope));
-    return { input, label, revision: rule.sha256 };
+    return { input, label, revision: rule.sha256, path: rule.path };
   });
   const cost = h('p', { id: 'style-cost', class: 'hint', 'aria-live': 'polite' });
   const selected = () => choices.filter(c => c.input.checked).map(c => c.revision);
@@ -82,8 +82,13 @@ function sourceChoices(rules, path) {
   }
   box.replaceChildren(...choices.map(c => c.label), cost);
   box.onchange = explain;
-  explain();
-  return selected;
+  // A narrower style must not turn off a site-wide skill by default.
+  // Changing the scope leaves the choice open for an explicit override.
+  function onScope(path) {
+    for (const choice of choices) choice.input.checked = choice.path === path;
+    explain();
+  }
+  return { selected, onScope };
 }
 
 function editStyle(rule, draft, afterSave) {
@@ -98,8 +103,8 @@ function editStyle(rule, draft, afterSave) {
   $('style-name').value = rule?.name ?? draft.name ?? defaultName;
   // Scope a combined style to the narrowest contributing section.
   const path = rule?.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
-  const selectedPath = hookScope('style', origin, path, !!rule || !!sources.length);
-  const turnOff = sourceChoices(sources, path);
+  const { selected: turnOff, onScope } = sourceChoices(sources);
+  const selectedPath = hookScope('style', origin, path, !!rule || !!sources.length, onScope);
   $('style-css').rows = draft?.fromChat ? 3 : 5;
   $('style-css').value = rule?.css ?? draft.css;
   $('style-error').textContent = '';

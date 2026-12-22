@@ -104,9 +104,9 @@ export async function refreshStyles(again) {
 
 export function watchPageHooks(documentId) {
   let lastPath = location.pathname;
-  const report = event => {
+  const report = (event, loadPath) => {
     // Only an open panel can start a skill. Never send page content here.
-    chrome.runtime.sendMessage({ type: 'hook:visit', event, documentId, path: lastPath }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'hook:visit', event, documentId, path: lastPath, loadPath }).catch(() => {});
   };
   const visit = event => {
     if (document.prerendering) return;
@@ -124,8 +124,18 @@ export function watchPageHooks(documentId) {
   window.addEventListener('pageshow', event => {
     if (event.isTrusted && event.persisted) visit('page:load');
   });
-  return () => {
-    if (!document.prerendering) return report('page:load');
-    document.addEventListener('prerenderingchange', () => visit('page:load'), { once: true });
+  return openingPath => {
+    // A router can rewrite the URL before document_idle. Send one visit
+    // with both paths so load and navigation grants are checked separately.
+    const loaded = () => {
+      lastPath = location.pathname;
+      if (openingPath && openingPath !== lastPath) report('page:navigate', openingPath);
+      else report('page:load');
+    };
+    if (!document.prerendering) return loaded();
+    document.addEventListener('prerenderingchange', () => {
+      refreshStyles();
+      loaded();
+    }, { once: true });
   };
 }

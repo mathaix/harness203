@@ -964,7 +964,9 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #hook-preview pre { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 14px; }
 #hook-rule .actions button { min-height: 38px; font-size: 14px; }
 #hook-submit { flex: 1; }
-#hook-cost { margin: 0; }
+#hook-cost, #hook-busy { margin: 0; }
+#hook-busy { font-size: 14px; color: var(--text); }
+#hook-submit:disabled { opacity: 1; background: var(--raised); color: var(--muted); }
 #hook-problem, #hook-cost { overflow-wrap: anywhere; }
 #hook-problem { color: var(--bad); font-size: 14px; }
 #hook-problem:empty { display: none; }

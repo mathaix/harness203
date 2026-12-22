@@ -407,8 +407,8 @@ redirects, repeated styles, slow cancellation, independent hook failures,
 conversion to saved CSS and an actual back/forward cache restore. It uses a disposable extension copy and enables the browser cache that
 Playwright normally disables. Run `node test/style-prerender.mjs` separately to
 test activation of a prerendered page. Run `node test/hook-edges.mjs` for highlighted
-links, a rebuilt page head, a load missed while recording, model errors while drafting
-and slash-command name clashes. Add part of a check's name to run only that one.
+links, inline redirects, cross-tab edits, scope changes, busy and paused controls,
+a rebuilt page head, recording, model errors and slash-command name clashes. Add part of a check's name to run only that one.
 
 ## Agent skills
 

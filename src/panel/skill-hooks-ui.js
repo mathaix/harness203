@@ -41,7 +41,7 @@ export async function renderSkillHooks() {
       h('span', { text: plan?.when ?? hookEvents[rule.event] }),
       h('div', { class: 'actions' },
         h('span', { class: on ? 'applied' : '', text: !rule.enabled ? 'Off' : on ? 'On' : suggests(rule) ? 'Paused · Check skill' : 'Paused · Check skill and model' }),
-        on && h('button', { class: 'ghost', text: 'Turn off', onclick: () => update(rule, { enabled: false }) }),
+        rule.enabled && h('button', { class: 'ghost', text: 'Turn off', onclick: () => update(rule, { enabled: false }) }),
         h('button', { class: 'ghost', text: on ? 'Edit' : 'Review and enable', onclick: () => plan ? reviewSaved(rule) : editSkillHook(rule) }),
         h('button', { class: 'ghost danger', text: 'Delete', onclick: () => update(rule, null) })));
   }));

@@ -162,9 +162,10 @@
         </div>
         <div id="hook-preview" hidden></div>
         <p class="hint" id="hook-cost"></p>
+        <p id="hook-busy" class="hint" role="status" hidden>Wait for the current task to finish or stop it in Chat.</p>
         <div id="hook-problem" role="alert"></div>
         <div class="actions">
-          <button type="submit" class="primary" id="hook-submit">Review hook</button>
+          <button type="submit" class="primary" id="hook-submit" aria-describedby="hook-cost">Review hook</button>
           <button type="button" class="ghost" id="hook-back" hidden>Edit</button>
           <button type="button" class="ghost" id="hook-cancel" hidden>Cancel</button>
         </div>

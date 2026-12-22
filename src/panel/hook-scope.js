@@ -2,7 +2,7 @@
 import { $ } from './dom.js';
 import { stylePath } from '../style-hooks.js';
 
-export function hookScope(prefix, origin, path, section) {
+export function hookScope(prefix, origin, path, section, onScope) {
   const range = $(prefix + '-range');
   const input = $(prefix + '-path');
   const hint = $(prefix + '-scope');
@@ -16,12 +16,14 @@ export function hookScope(prefix, origin, path, section) {
   }
   function showScope() {
     hint.hidden = input.parentElement.hidden = input.disabled = range.value === 'site';
-    if (input.disabled) return;
+    let scope;
     try {
-      hint.textContent = 'Applies to ' + selectedPath() + ' and its subpages.';
+      scope = selectedPath();
+      hint.textContent = 'Applies to ' + scope + ' and its subpages.';
     } catch (error) {
       hint.textContent = error.message;
     }
+    onScope?.(scope);
   }
   range.onchange = input.oninput = showScope;
   showScope();

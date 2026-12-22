@@ -97,6 +97,11 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
 export function wireSkillEvents(controls) {
   let timer, pending, running, generation = 0, paused = false;
   const starts = [];
+  // Changes during a visit must neither start newly saved hooks on an old
+  // event nor cancel other tabs' unrelated work.
+  const changed = new Set();
+  let activeRule;
+  let revoked = false;
   const events = { page: { event: 'page:load' }, completed: new Map() };
   function clear() {
     events.completed.clear();
@@ -106,6 +111,7 @@ export function wireSkillEvents(controls) {
     clearTimeout(timer);
     pending = null;
     generation++;
+    changed.clear();
     if (running) state.runController?.abort();
   }
 
@@ -124,7 +130,7 @@ export function wireSkillEvents(controls) {
         controls.refreshShortcuts();
       }
       for (const rule of rules) {
-        if (!rule?.enabled || suggests(rule) || generation !== turn) continue;
+        if (!rule?.enabled || suggests(rule) || generation !== turn || changed.has(rule.id)) continue;
         const skills = skillsOn();
         const tab = await currentTab();
         if (tab.id !== fixedTab || new URL(tab.url).pathname !== visit.path) return;
@@ -135,6 +141,7 @@ export function wireSkillEvents(controls) {
         const info = await page({ type: 'ping', expected }, { tabId: fixedTab }).catch(() => null);
         if (!info) return;
         if (generation !== turn || state.busy || state.rec) return;
+        if (changed.has(rule.id)) continue;
         // A redirect loop must not create an unlimited stream of model calls.
         const now = Date.now();
         while (starts.length && starts[0] < now - 60000) starts.shift();
@@ -147,13 +154,18 @@ export function wireSkillEvents(controls) {
         starts.push(now);
         seen.add(skill.name);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
+        activeRule = rule;
+        revoked = false;
         running = runSkill({ rule, skill, expected, title: info.title, event }, controls);
         try {
           // Stop ends the visit. A failed skill loses only its own follow-ups.
           const outcome = await running;
+          if (turn !== generation) return;
+          if (revoked) continue;
           if (outcome === 'stopped') return;
           if (outcome === 'failed') continue;
         } finally {
+          activeRule = null;
           running = null;
         }
         queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected });
@@ -184,7 +196,7 @@ export function wireSkillEvents(controls) {
     // Preserve a pending load only across redirects in the same document.
     // Require a match on both the loaded path and the settled path.
     const loadPath = msg.event === 'page:load' ? msg.path :
-      pending?.documentId === msg.documentId ? pending.loadPath : undefined;
+      msg.loadPath ?? (pending?.documentId === msg.documentId ? pending.loadPath : undefined);
     cancel();
     const visit = { event: msg.event, path: msg.path, documentId: msg.documentId, loadPath };
     events.page = visit;
@@ -196,7 +208,20 @@ export function wireSkillEvents(controls) {
     timer = setTimeout(() => start([visit], turn), 750);
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && ['skillHooks', 'agentSkills', 'agentSkillsOff', 'providers', 'activeModel'].some((key) => changes[key])) cancel();
+    if (area !== 'local') return;
+    if (changes.providers || changes.activeModel || changes.agentSkills || changes.agentSkillsOff) return cancel();
+    if (!changes.skillHooks) return;
+    const { oldValue, newValue } = changes.skillHooks;
+    const before = new Map((Array.isArray(oldValue) ? oldValue : []).map(r => [r?.id, r]));
+    for (const rule of Array.isArray(newValue) ? newValue : []) {
+      if (JSON.stringify(before.get(rule?.id)) !== JSON.stringify(rule)) changed.add(rule?.id);
+      before.delete(rule?.id);
+    }
+    for (const id of before.keys()) changed.add(id);
+    if (activeRule && changed.has(activeRule.id) && !state.runController?.signal.aborted) {
+      revoked = true;
+      state.runController?.abort();
+    }
   });
   window.addEventListener('pagehide', cancel);
   return {

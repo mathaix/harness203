@@ -93,9 +93,9 @@ export function wireHookForm(setBusy) {
       const when = field('when').value.trim();
       const action = field('do').value.trim();
       if (!when || !action) return;
-      setBusy(true);
+      setBusy(true, { preparingHook: true });
       controller = state.runController;
-      field('fields').inert = field('examples').inert = field('submit').disabled = true;
+      field('fields').inert = field('examples').inert = true;
       field('submit').textContent = 'Preparing…';
       field('cancel').hidden = false;
       try {
@@ -108,7 +108,7 @@ export function wireHookForm(setBusy) {
           field('submit').textContent = 'Review hook';
           field('cancel').hidden = !previous;
         }
-        field('fields').inert = field('examples').inert = field('submit').disabled = false;
+        field('fields').inert = field('examples').inert = false;
         controller = null;
         setBusy(false);
       }

@@ -1851,8 +1851,10 @@ try {
     localData[2]?.includes('E1 read_text') && localData[2].includes('t1') && localData[3]?.includes('apples') &&
     localData[4]?.includes('"count":3') && localData[5]?.includes('pears'), JSON.stringify(localData).slice(-600));
   await panel.click('#clear');
-  await say('hello again', 'Hello from the fake model.');
-  check('new chat drops the local table query tool', !fake.stats.lastChat.tools.some(t => t.function?.name === 'query_data'));
+  await say('fixture old data', 'Done checking old data.');
+  const oldData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
+  check('a new chat cannot reach the last chat’s table or page text',
+    oldData.length === 3 && oldData[0].includes('0 datasets') && oldData[1].includes('Choose an available dataset') && oldData[2].includes('unavailable in this chat'), JSON.stringify(oldData));
 
   // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
   await panel.close();

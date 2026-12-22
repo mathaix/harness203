@@ -35,15 +35,6 @@ function cdpSdk(target, signal) {
   };
 }
 
-// Offer only local reads as new data arrives. Do not refresh live page
-// capabilities, permissions or connected servers in the middle of a turn.
-function researchTools() {
-  const records = state.tables.size + state.evidence.catalog().filter(e => e.columns).length;
-  const evidence = records > 0 || state.evidence.size > 0 || [...state.toolServers.values()].some(s => s.status === 'ready');
-  const has = { evidence, records: records > 0, comparison: records > 1 };
-  return folderTools(FOLDER_TOOLS.filter(t => Object.hasOwn(has, t.manifest.applies)), { has });
-}
-
 function buildTools() {
   const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, tableFor, appendRows, multiTab: state.attachedTabs.size > 0 });
   // A picture of the page is offered only while the user has looking switched on. A model that
@@ -57,7 +48,9 @@ function buildTools() {
       bindTarget,
       callPage: callPageTool,
       approve,
-      has: { ...state.pageHas, realInput, watching },
+      // Local research is offered before there is data to read. Adding it once data arrives
+      // changes the tools partway through an answer, and newer Claude models refuse that.
+      has: { ...state.pageHas, realInput, watching, evidence: true, records: true, comparison: true },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
@@ -65,7 +58,6 @@ function buildTools() {
       },
     }),
   );
-  tools.push(...researchTools());
   tools.push(...panelTools({ readTable, addColumns, makeTable: presentTable, showHtml }));
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
@@ -85,7 +77,7 @@ export function ensureAgent() {
   if (!conn) return null;
   if (!state.agent || state.agentConn !== conn) {
     const messages = state.agent?.state.messages;
-    state.agent = createAgent({ conn, tools: buildTools(), additionalTools: researchTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    state.agent = createAgent({ conn, tools: buildTools(), messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
     state.agentConn = conn;
     state.agent.subscribe(onAgentEvent);
   } else {

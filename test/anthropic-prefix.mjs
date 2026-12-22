@@ -1,0 +1,109 @@
+// Newer Claude models refuse a request when the instructions, tools or messages
+// before their saved thinking have changed. This stand-in applies that rule to
+// the real panel. Run after a build: node test/anthropic-prefix.mjs
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { startFakeServer } from './fake-server.mjs';
+
+const ext = fileURLToPath(new URL('../extension', import.meta.url));
+const bare = (value) => JSON.stringify(value, (key, v) => (key === 'cache_control' ? undefined : v));
+
+// What a thinking block is tied to: everything sent before it, and the thinking block before it.
+const sign = (body, before, previous) => createHash('sha256').update(bare([body.system, body.tools, before, previous])).digest('hex');
+
+// The first thinking block that no longer matches what it was written after, if any.
+function mismatch(body) {
+  const before = [];
+  let previous = '';
+  for (const [i, m] of body.messages.entries()) {
+    const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    const kept = [];
+    for (const [j, block] of content.entries()) {
+      if (block.type !== 'thinking') { kept.push(block); continue; }
+      if (block.signature !== sign(body, before, previous)) return `messages.${i}.content.${j}`;
+      previous = block.signature;
+    }
+    before.push({ role: m.role, content: kept });
+  }
+  body.next = sign(body, before, previous);
+}
+
+function reply(body, blocks) {
+  const event = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
+  const all = [{ type: 'thinking' }, ...blocks];
+  return event({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } })
+    + all.map((b, index) => {
+      const [start, delta] = b.type === 'thinking' ? [{ type: 'thinking', thinking: '', signature: '' }, { type: 'signature_delta', signature: body.next }]
+        : b.type === 'text' ? [{ type: 'text', text: '' }, { type: 'text_delta', text: b.text }]
+          : [{ type: 'tool_use', id: b.id, name: b.name, input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify(b.input) }];
+      return event({ type: 'content_block_start', index, content_block: start }) + event({ type: 'content_block_delta', index, delta }) + event({ type: 'content_block_stop', index });
+    }).join('')
+    + event({ type: 'message_delta', delta: { stop_reason: blocks.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 5 } })
+    + event({ type: 'message_stop' });
+}
+
+const fake = await startFakeServer();
+const ctx = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + ext, '--load-extension=' + ext] });
+try {
+  const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+  const site = await ctx.newPage();
+  await site.goto(fake.origin + '/fixture.html');
+  const profile = { id: 'test', name: 'Test', api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', modelId: 'claude-sonnet-5-6', apiKey: 'offline-test' };
+  await worker.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { termsAccepted: '2026-01-01' } }), profile);
+  const tab = await worker.evaluate(async (origin) => (await chrome.tabs.query({ url: origin + '/*' }))[0].id, fake.origin);
+  const ui = await ctx.newPage();
+  ui.setDefaultTimeout(15000);
+  const requests = [];
+  const refused = [];
+  let answers = 0;
+  let step = 0;
+  await ui.route('https://api.anthropic.com/v1/messages*', (r) => {
+    const body = r.request().postDataJSON();
+    requests.push(body);
+    const bad = mismatch(body);
+    if (bad) {
+      refused.push(bad);
+      return r.fulfill({ status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: `${bad}: thinking block is bound to a different conversation` } } });
+    }
+    const call = (name, input) => [{ type: 'tool_use', id: `toolu_${requests.length}`, name, input }];
+    const said = bare(body.messages.findLast((m) => m.role === 'user' && bare(m.content).includes('[Page]')));
+    const blocks = (said.includes('Just say hello') ? [] : [
+      call('read_text', { root: '#feed' }),
+      call('extract', { rows: '#feed li', fields: { item: '' } }),
+      call('query_data', { id: 't1', op: 'count' }),
+    ])[step++] ?? [{ type: 'text', text: `Answer ${++answers}.` }];
+    if (blocks[0].type === 'text') step = 0;
+    return r.fulfill({ contentType: 'text/event-stream', body: reply(body, blocks) });
+  });
+  await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/panel.html?tab=' + tab);
+  await ui.waitForSelector('#chat-view');
+  const ask = async (text, n) => {
+    await ui.fill('#input', text);
+    await ui.press('#input', 'Enter');
+    await Promise.race([ui.getByText(`Answer ${n}.`, { exact: true }).waitFor(), ui.locator('#messages .error').first().waitFor()]).catch(() => {});
+    assert.deepEqual(refused, [], `question ${n} was refused: ${await ui.innerText('#messages')}`);
+    assert.equal(answers, n);
+    await ui.waitForFunction(() => !document.querySelector('#stop:not([hidden])'));
+  };
+  const names = (body) => body.tools.map((t) => t.name).sort().join();
+
+  // Nothing is read here, so no earlier look is trimmed before the next question.
+  await ask('Just say hello.', 1);
+  const first = names(requests[0]);
+  // A video on the page brings its own tools.
+  await site.evaluate(() => { const v = document.createElement('video'); v.style.cssText = 'display:block;width:400px;height:300px'; document.body.prepend(v); });
+  const from = requests.length;
+  await ask('What questions would a first-time customer have?', 2);
+  assert.notEqual(names(requests.at(-1)), first, 'the page now offers other tools');
+  console.log('ok - a question is answered after the page brings other tools');
+  assert.equal(requests.length - from, 4, 'three tool calls and an answer');
+  assert.equal(new Set(requests.slice(from).map((b) => bare(b.tools))).size, 1, 'the tools stay the same while one question is answered');
+  console.log('ok - a question that reads the page and builds a table is answered');
+  await ask('And a returning customer?', 3);
+  console.log('ok - a third question is answered after earlier looks are trimmed');
+} finally {
+  await ctx.close();
+  await fake.close();
+}

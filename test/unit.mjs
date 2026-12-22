@@ -2060,6 +2060,18 @@ test('large research is shortened between turns without mutating tools, signed r
   assert.equal(out[5], assistant);
 });
 
+test('Claude gets no reasoning from earlier requests; other models keep theirs', async () => {
+  const { contextForModel } = await import('../src/panel/engine.js');
+  const reply = { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'ok' }], usage: { totalTokens: 10 } };
+  const messages = [{ role: 'user', content: 'one' }, reply, { role: 'user', content: 'two' }, reply];
+  for (const model of [{ api: 'anthropic-messages', id: 'some-model' }, { api: 'openai-completions', id: 'anthropic/claude-sonnet-5.6' }, { api: 'openai-completions', id: 'openrouter/auto' }]) {
+    const out = contextForModel(messages, { ...model, contextWindow: 128000 });
+    assert.deepEqual(out[1].content, [{ type: 'text', text: 'ok' }]);
+    assert.equal(out[3], reply); // the request in progress is untouched
+  }
+  assert.equal(contextForModel(messages, { api: 'openai-completions', id: 'gpt-6', contextWindow: 128000 }), messages);
+});
+
 test('long page previews lead through every saved character before the page continuation', async t => {
   const { evidenceStore } = await import('../src/panel/evidence.js');
   const previous = state.evidence;

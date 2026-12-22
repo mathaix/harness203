@@ -38,6 +38,8 @@ jobs:
         run: node test/chatgpt-callback.mjs
       - name: Check OpenRouter sign-in and model discovery offline
         run: node test/openrouter.mjs
+      - name: Check that Claude requests keep their tools and history
+        run: node test/anthropic-prefix.mjs
       - name: Check Gemini discovery, screenshots and tool calls offline
         run: node test/gemini.mjs
       - name: Check integration setup and OAuth offline

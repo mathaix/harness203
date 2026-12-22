@@ -16,6 +16,7 @@ The whole design follows from one fact: **the model reads text written by strang
 
 | Command | What it does |
 |---|---|
+| `npm run setup` | Once per checkout: installs packages, downloads the test browser and builds |
 | `npm run build` | Builds `extension/` from `src/`, `static/` and `tools/`. Run it before the browser tests |
 | `npm run test:unit` | Checks that need no browser. Under a second |
 | `npm test` | Unit checks, then about 300 browser checks against a fake model. Several minutes. Does not build first |

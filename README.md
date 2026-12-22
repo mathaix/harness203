@@ -22,6 +22,7 @@
   <a href="#inside-the-harness">Inside the harness</a> ·
   <a href="#use-cases">Use cases</a> ·
   <a href="docs/skills.md">Skills</a> ·
+  <a href="docs/hooks.md">Hooks</a> ·
   <a href="#harness203-vs-claude-in-chrome">Compare with Claude</a> ·
   <a href="#security-and-privacy">Privacy</a> ·
   <a href="#documentation">Docs</a>
@@ -31,7 +32,7 @@
 
 <img src="docs/images/demo-reviews.gif" alt="On an Amazon headphones page, Harness203 opens critical reviews and summarizes recurring complaints in the Chrome side panel." width="100%">
 
-[Watch the translation and hiking demos](#more-demos) · [Find local creators with Tavily](docs/workflows/find-creators.md)
+[Watch the translation and hiking demos](#more-demos) · [Find local creators with Firecrawl or Tavily](docs/workflows/find-creators.md)
 
 ## Inside the harness
 
@@ -70,7 +71,7 @@ Harness203 manages permissions, approvals and execution traces, giving you visib
     <td width="50%" align="left" valign="top">
       <img src="docs/images/examples/creators.svg" width="100%" alt="A route from Los Angeles to Joshua Tree and a question about weekend availability.">
       <p><b>Find travel creators</b></p>
-      On a Joshua Tree listing, run <a href="docs/guide.md#find-creators"><code>/find-creators</code></a>. Look for LA readers asking about weekend rates. Uses Tavily credits.
+      On a Joshua Tree listing, run <a href="docs/guide.md#find-creators"><code>/find-creators</code></a>. Look for LA readers asking about weekend rates. Requires Firecrawl or Tavily.
     </td>
     <td width="50%" align="left" valign="top">
       <img src="docs/images/examples/stock.svg" width="100%" alt="A parcel and a recorded search that replaces part number 203-A with 203-B.">
@@ -156,7 +157,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Scheduling, hooks &amp; desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 <a href="docs/guide.md#run-a-skill-automatically">runs skills</a> on page loads or path changes while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
+      <td>Harness203 <a href="docs/guide.md#suggest-a-skill-on-matching-pages">suggests skills in Chat</a> on matching pages or <a href="docs/guide.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
     </tr>
   </tbody>
   <tbody>
@@ -250,13 +251,15 @@ Type `chrome://extensions` in Chrome’s address bar. Switch on **Developer mode
   </tr>
 </table>
 
+On macOS, the [optional ChatGPT build](docs/local-model-bridge.md#connect-chatgpt-on-macos) lets you use an eligible ChatGPT subscription. To switch models, select the model name in Chat or **Settings → Choose model**.
+
 Choose **Skip for now** to explore Skills and Tools before connecting a model. You don’t need a Harness203 account. Hosted models may use credits.
 
 ### Connect third-party tools and use skills
 
-A **tool** is a function the model can call, like `click` to press a button in Chrome. Connecting an **MCP server** can add several tools. The **Find creators** skill tells the model how to use Tavily’s `tavily_search` to find candidates and `tavily_extract` to read their public profiles.
+A **tool** is a function the model can call, like `click` to press a button in Chrome. Connecting an **MCP server** can add several tools. The **Find creators** skill uses Firecrawl, Tavily or both to find people, check public posts and combine the evidence into one shortlist.
 
-[See how a bakery uses Tavily to find local creators](docs/workflows/find-creators.md).
+[See how a bakery finds local creators](docs/workflows/find-creators.md).
 
 <table>
   <tr>

@@ -44,6 +44,9 @@ src/panel/                 the side panel:
   main.js                    the conversation: sending, one thread per tab, start-up
   agent.js                   the agent and its tools put together
   grants.js                  what runs without asking, and lasting approvals
+  hook-chat.js               compiles prompts in one isolated model turn
+  hook-plan.js               validates trigger and action fields
+  hook-form.js               renders When, Do and the local rule preview
   skill-hooks.js             runs isolated skill turns for matching tab events
   skill-hooks-ui.js          reviews the skill, event and model before enabling
   hook-scope.js              shared site and section controls for both hook editors
@@ -221,6 +224,10 @@ Run `node test/onboarding.mjs` after building to exercise the welcome screen,
 skipping setup, local model discovery, the first chat and approval controls.
 It intercepts the server requests, so you can leave local model servers off.
 CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+For the [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos),
+run `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs`. The test
+installs a temporary companion for a disposable browser profile. It uses macOS Keychain with simulated credentials and intercepts OpenAI requests. Run `npm run build` to
+restore the standard extension before testing the regular provider picker.
 The [Codex app server experiment](docs/local-model-bridge.md#reproduce-the-offline-checks)
 requires the CLI and runs separately.
 
@@ -388,6 +395,19 @@ A routine is shared as a JSON file (`exportSkill`), without the values from
 earlier runs. `importSkill` cuts a file to size, keeps only known fields and
 web addresses, and the result is shown for review before it is saved.
 
+## Page hooks
+
+[Write a hook and test the URL scope offline](docs/hooks.md). Use a single
+`SKILL.md` or CSS file. Run `node scripts/check-hook.mjs` for usage.
+The checker reuses the extension’s routing and file checks. The browser
+tests cover Chat drafts, shortcut visibility, import, explicit activation,
+navigation, cancellation and Undo.
+After a build, run `node test/hook-lifecycle.mjs` for lazy attachment, startup
+redirects, repeated styles, slow cancellation, independent hook failures,
+conversion to saved CSS and an actual back/forward cache restore. It uses a disposable extension copy and enables the browser cache that
+Playwright normally disables. Run `node test/style-prerender.mjs` separately to
+test activation of a prerendered page.
+
 ## Agent skills
 
 Follow the [Agent Skills specification](https://agentskills.io/specification).
@@ -435,8 +455,8 @@ The panel reads the packaged file locally. Only request it when needed, since
 another call can take another model turn. Changing any packaged file
 invalidates the skill's saved approval.
 
-The built-in skills are `skill-builder` and `find-creators`. Only the
-creator skill needs Tavily. `skill-builder` has the model ask what the task
+The built-in skills are `translate`, `summarize-page`, `skill-builder` and `find-creators`.
+The creator skill needs Tavily, Firecrawl or both. `skill-builder` has the model ask what the task
 is, write a complete SKILL.md, and call `save_skill` with `name` and
 `markdown`. The file parser and review card are shared with imports.
 Nothing is saved unless the user presses Keep this skill.

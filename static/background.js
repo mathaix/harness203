@@ -37,12 +37,13 @@ async function stylesFor(sender, path) {
     }
     return [...styles.values()];
   }
-  return [];
+  // Unconfirmed is not the same as "no styles": the page keeps what it has.
+  return null;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type !== 'styles:get' || sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.tab?.id) return;
-  stylesFor(sender, message.path).then(respond, () => respond([]));
+  stylesFor(sender, message.path).then(respond, () => respond(null));
   return true;
 });
 

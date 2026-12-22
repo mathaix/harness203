@@ -53,8 +53,14 @@ also lets the model play or pause the video.
 - `label`: the few words shown in the chat when the tool runs.
 - `description` tells the model when to use the tool. Keep it short because the model receives it with every request where the tool is available.
 - `parameters`, `required`: JSON Schema properties for the arguments.
-- `applies` (optional): offer the tool only when the page holds this. Only `"video"` exists so far; the list is the `has` object in `src/content/index.js`.
+- `applies` (optional): offer the tool only when the page holds this. The panel adds `realInput` and `watching` to the page capabilities. Local research tools use `evidence` for saved data or a ready tool server, `records` for at least one queryable dataset and `comparison` for at least two. These tools only receive the [chat’s read functions](../src/panel/datasets.js) and need no live tab. See [local research](../ARCHITECTURE.md#local-research-in-a-chat) for limits.
 - `permission` (optional): a Chrome permission the tool needs. The build adds it to the manifest.
+
+## Make a skill available on a site
+
+Write a [skill or style hook](../docs/hooks.md) to offer a task on matching pages. A skill shortcut can use a packaged tool through normal Chat after the user sends the message. Adding a tool to this directory never enables it for automatic page visits.
+
+The panel reserves `applies: "hookSetup"` for [draft_hook](draft-hook/tool.json). The Hook form and `/hook` supply only the `draft(fields)` function. It checks the [trigger and action](../docs/hooks.md#what-gets-compiled), exact site, section and enabled skills. The returned object is a proposal for the editor. No page capability can expose this tool in ordinary Chat.
 
 ## page.js
 

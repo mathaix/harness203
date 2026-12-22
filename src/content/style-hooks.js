@@ -13,12 +13,19 @@ export const styleStatus = () => ({
   applied: journal.filter((entry) => entry.revision).map((entry) => entry.revision),
 });
 
-export const draftCss = () => journal.filter(temporary).map((entry) => entry.css).join('\n');
+// Take ownership from the isolated journal, never from DOM attributes.
+// Several sheets can belong to one revision of an automatic hook.
+export function styleDraft() {
+  const entries = journal.filter(temporary);
+  const sources = [...new Set(entries.map(entry => entry.hook?.sha256).filter(Boolean))];
+  return { css: entries.map(entry => entry.css).join('\n'), sources };
+}
 
 // Storage notifications can arrive before or after the save completes.
 // Replace just the temporary sheets the user inspected, once.
-export async function keptStyle(css) {
-  if (draftCss() === css) removeStyles(temporary);
+export async function keptStyle({ css, sources }) {
+  const current = styleDraft();
+  if (current.css === css && current.sources.join() === sources.join()) removeStyles(temporary);
   await refreshStyles();
   return {};
 }
@@ -42,7 +49,7 @@ function removeStyles(predicate) {
   });
 }
 
-export async function refreshStyles() {
+export async function refreshStyles(again) {
   if (window !== window.top || document.prerendering || !/^https?:$/.test(location.protocol)) return;
   const current = ++request;
   // Only the path selects styles. A jump to a heading or a query change
@@ -50,9 +57,10 @@ export async function refreshStyles() {
   if (path !== location.pathname) {
     path = location.pathname;
     undone.clear();
-    // Drop only styles that left their approved scope. Keep matching nodes
-    // in place while the worker checks the new route.
-    if (journal.length) removeStyles((entry) => entry.revision &&
+    // Drop only styles that left their approved scope: saved styles and CSS
+    // a hook run added. Keep matching nodes in place while the worker checks
+    // the new route. CSS the user asked for in chat has no path and stays.
+    if (journal.length) removeStyles((entry) => entry.path &&
       !matchesStyle({ origin: location.origin, path: entry.path }, location.href));
   }
   let rules;
@@ -61,7 +69,13 @@ export async function refreshStyles() {
   } catch {
     return;
   }
-  if (current !== request || location.pathname !== path || !Array.isArray(rules)) return;
+  if (current !== request || location.pathname !== path) return;
+  // No list means the worker could not confirm this path yet. Keep what is
+  // applied, and ask once more when Chrome has had time to catch up.
+  if (!Array.isArray(rules)) {
+    if (again !== true) setTimeout(() => refreshStyles(true), 1000);
+    return;
+  }
   const revisions = new Set(rules.map((rule) => rule.revision));
   for (const key of undone) if (!revisions.has(key)) undone.delete(key);
   const active = rules.filter((rule) => !undone.has(rule.revision));
@@ -89,20 +103,29 @@ export async function refreshStyles() {
 }
 
 export function watchPageHooks(documentId) {
-  let lastPath;
-  const visit = (event) => {
-    if (document.prerendering) return;
-    lastPath = location.pathname;
-    refreshStyles();
+  let lastPath = location.pathname;
+  const report = event => {
     // Only an open panel can start a skill. Never send page content here.
     chrome.runtime.sendMessage({ type: 'hook:visit', event, documentId, path: lastPath }).catch(() => {});
   };
-  if (document.prerendering) document.addEventListener('prerenderingchange', () => visit('page:load'), { once: true });
-  else visit('page:load');
-  window.navigation?.addEventListener('currententrychange', () => {
-    if (location.pathname !== lastPath) visit('page:navigate');
+  const visit = event => {
+    if (document.prerendering) return;
+    lastPath = location.pathname;
+    refreshStyles();
+    report(event);
+  };
+
+  // Both injection paths install the watcher and restore local styles. Only
+  // document-load.js, in the manifest, signals a real initial document.
+  refreshStyles();
+  window.navigation?.addEventListener('currententrychange', event => {
+    if (event.isTrusted && location.pathname !== lastPath) visit('page:navigate');
   });
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) visit('page:navigate');
+  window.addEventListener('pageshow', event => {
+    if (event.isTrusted && event.persisted) visit('page:load');
   });
+  return () => {
+    if (!document.prerendering) return report('page:load');
+    document.addEventListener('prerenderingchange', () => visit('page:load'), { once: true });
+  };
 }

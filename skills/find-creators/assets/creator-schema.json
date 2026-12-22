@@ -1,6 +1,6 @@
 {
-  "columns": ["Type", "Creator", "Market", "Profile", "Why", "Next step", "Pitch", "Posts", "Sample", "Responses", "Signals", "Threads", "Contact", "Contact source", "Ratings", "Reach"],
+  "columns": ["Type", "Creator", "Market", "Profile", "Why", "Next step", "Pitch", "Posts", "Sample", "Responses", "Signals", "Threads", "Contact", "Contact source", "Ratings", "Followers", "Views", "Format", "Language"],
   "rows": [
-    ["Creator", "<name or @handle>", "<audience and market>", "<profile URL>", "<evidence and limits>", "<what to check>", "<idea>", "<post URL> <post URL>", "2/10 <date range>", "28", "6", "2/2", "", "", "2212", ""]
+    ["Creator", "<name or @handle>", "<audience and market>", "<profile URL>", "<evidence and limits>", "<what to check>", "<idea>", "<post URL> <post URL>", "2/10 <date range>", "28", "6", "2/2", "", "", "2212", "12500", "1900 2300", "Reels", "Spanish"]
   ]
 }

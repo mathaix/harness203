@@ -25,6 +25,8 @@ extension allows, and in you reading what it asks.
 |---|---|
 | Prompts, relevant notes, page excerpts and any screenshots taken with Look | To your model provider. Choose a local Ollama model to keep inference on your computer. |
 | Keys and tokens | Stored unencrypted in Chrome extension storage, inaccessible to web pages. Used to authenticate with the configured service. |
+| Hook setup | Choosing **Review hook** or sending `/hook` shares the request, site origin, enabled skill names and eligibility for automatic runs with your model. Showing a saved shortcut stays local. |
+| Automatic skill hooks | Enabling an automatic run lets the selected model receive the skill instructions and matching page text while the panel is open. Traces can include these reads. |
 | Saved styles | The extension stores the CSS and site scope locally. Matching pages can see the CSS applied to them. Keep secrets out of style rules. |
 | History, memory and traces | Saved locally by default. Each can be switched off in Settings. Traces can include sensitive page content. |
 | Tool calls and table exports | Connected MCP servers receive permitted tool arguments. A webhook gets table data and page details when you press **Send**. |

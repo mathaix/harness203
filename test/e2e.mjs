@@ -145,8 +145,9 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles the page summary, skill builder and Tavily creator skills', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder,summarize-page' &&
-    bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && bundledCreators.servers.join() === 'tavily', bundled.map((s) => s.name).join());
+  check('the build bundles translation, page summary, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder,summarize-page,translate' &&
+    bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
+    bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
   const layout = readFileSync(path.join(root, 'skills/find-creators/assets/panel.json'));
   const layoutHash = createHash('sha256').update(layout).digest('hex');
@@ -154,7 +155,7 @@ try {
     bundledCreators.files['assets/panel.json'] === layoutHash &&
     JSON.stringify(bundledCreators.panel) === JSON.stringify(JSON.parse(layout)) &&
     !existsSync(path.join(ext, 'skill-data', layoutHash + '.txt')));
-  const creatorFiles = ['scripts/profiles.js', 'scripts/creator-results.js', 'scripts/score-creators.js',
+  const creatorFiles = ['scripts/discovery.js', 'scripts/profiles.js', 'scripts/creator-results.js', 'scripts/score-creators.js',
     'references/market-analysis.md', 'assets/creator-schema.json'];
   check('the creator package pins scripts and exposes only reference and asset files as model resources', creatorFiles.every((file) => {
     const bytes = readFileSync(path.join(root, 'skills/find-creators', file));
@@ -216,8 +217,11 @@ try {
   const ideas = () => panel.locator('#empty .ideas button').allInnerTexts();
   check('the opening screen shows the Harness203 banner', !!(await until(() => panel.evaluate(() => document.querySelector('#empty .banner')?.naturalWidth > 0))));
   await panel.click('#empty .first-time');
-  check('"First time? Read this" opens Getting started with all six provider shortcuts and four key links', !!(await until(async () =>
-    (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === 6 &&
+  const planEnabled = await panel.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging'));
+  const providerCount = planEnabled ? 7 : 6;
+  check(`"First time? Read this" opens Getting started with all ${providerCount} provider shortcuts and four key links`, !!(await until(async () =>
+    (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === providerCount &&
+    (await panel.locator('#doc-providers [aria-label="Set up ChatGPT subscription"]').count()) === Number(planEnabled) &&
     (await panel.locator('#doc-providers a[href^="https://"]').count()) === 4)));
   await panel.click('#doc-add-provider');
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
@@ -1068,6 +1072,9 @@ try {
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   check("after Allow, the skill's server is called without asking again in that turn", !!(await consulting) && fake.stats.mcpCalls === mcpBeforeSkill + 1, `${fake.stats.mcpCalls - mcpBeforeSkill} calls`);
   check("the model is given the skill's instructions, and the step says so", JSON.stringify(fake.stats.lastChat.messages).includes('ECHO-HELPER-BODY') && (await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText()) === 'Using the skill “Echo helper”', await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText());
+  const echoSkillResult = fake.stats.lastChat.messages.findLast(m => m.role === 'tool' && JSON.stringify(m.content).includes('ECHO-HELPER-BODY'));
+  check('imported skills learn about existing chat data outside their own instructions',
+    /ECHO-HELPER-BODY.*\[End of skill\].*list_datasets/.test(JSON.stringify(echoSkillResult?.content)));
   const echoingNext = say('echo something else');
   await panel.waitForSelector('.approval:not(.allowed):not(.denied) .allow');
   check('in the next turn the server asks first again', fake.stats.mcpCalls === mcpBeforeSkill + 1 && (await panel.locator('.approval .ask').last().innerText()) === 'Send this to Mock: echo?', await panel.locator('.approval .ask').last().innerText());
@@ -1523,9 +1530,10 @@ try {
   // ── settings: add a provider, then switch models from the chat box ──
   await panel.click('#nav-settings');
   await panel.click('#add-provider');
-  check('the provider picker shows all six options with packaged icons', await panel.evaluate(async () => {
+  check(`the provider picker shows all ${providerCount} options with packaged icons`, await panel.evaluate(async count => {
     const options = [...document.querySelectorAll('#provider-options label')];
-    if (options.length !== 6) return false;
+    const keys = options.map(option => option.querySelector('input').value);
+    if (options.length !== count || new Set(keys).size !== count || keys.includes('chatgpt') !== (count === 7)) return false;
     const results = await Promise.all(options.map(async (option) => {
       const mark = option.querySelector('.provider-mark');
       if (!mark?.getBoundingClientRect().width) return false;
@@ -1537,8 +1545,10 @@ try {
       await image.decode();
       return url;
     }));
-    return results.every(Boolean) && new Set(results).size === 6;
-  }));
+    // The OpenAI API key and the ChatGPT subscription share the OpenAI mark.
+    const sharedMark = count === 6 || results[keys.indexOf('chatgpt')] === results[keys.indexOf('openai')];
+    return results.every(Boolean) && new Set(results).size === 6 && sharedMark;
+  }, providerCount));
   await panel.press('#provider-options [value="anthropic"]', 'ArrowDown');
   check('keyboard navigation selects OpenAI and updates the key field', await panel.isChecked('#provider-options [value="openai"]') && (await panel.getAttribute('#key-row input', 'placeholder')).includes('OpenAI'));
   await panel.check('#provider-options [value="openrouter"]');
@@ -1617,12 +1627,15 @@ try {
     return p && s.activeModel.providerId === p.id ? { n: p.models.length, start: s.activeModel.modelId } : null;
   });
   check('every model is saved and the chosen one is put to use', big?.n === 60 && big.start === 'big-model-42', JSON.stringify(big));
-  check('settings sums the provider up in one line', (await panel.locator('#providers-list .row.provider .sub').last().innerText()) === 'Using big-model-42 · 60 models to choose from', await panel.locator('#providers-list .row.provider .sub').last().innerText());
+  check('settings shows the active provider and selected model', (await panel.locator('#providers-list .row.provider .active-provider').count()) === 1 && (await panel.locator('#providers-list .row.provider:has(.active-provider) .sub').innerText()) === 'big-model-42', await panel.locator('#providers-list .row.provider .sub').last().innerText());
   await panel.click('#nav-chat');
   await panel.click('#model');
+  check('long catalogs start collapsed with the selected model visible', (await panel.locator('#model-menu button[data-model^="big-model-"]').count()) === 1 && (await panel.locator('#model-menu .browse').innerText()).includes('60 models'));
+  await panel.click('#model-menu .browse');
   check('with many models the menu has a search box and keeps the one in use in view', (await panel.locator('#model-search').isVisible()) && (await panel.locator('#model-menu button.current').innerText()).trim() === 'big-model-42' && (await panel.locator('#model-menu button[data-model^="big-model-"]').count()) === 60 && (await panel.locator('#model-menu button[data-model^="big-model-"]').first().getAttribute('data-model')) === 'big-model-42', await panel.locator('#model-menu').innerText().then((t) => t.slice(0, 200)));
   await panel.fill('#model-search', 'model-57');
   check('searching the menu narrows it to what was typed', (await panel.locator('#model-menu button[data-model]').allTextContents()).map((t) => t.trim()).join() === 'big-model-57');
+  await panel.click('#model-menu .all-providers');
   await panel.fill('#model-search', 'third');
   await panel.click('#model-menu button[data-model="third-model"]');
   await until(async () => (await panel.locator('#model-name').innerText()) === 'third-model');
@@ -1817,6 +1830,29 @@ try {
   await say('look at it');
   await sleep(400);
   check('with history off, nothing is kept', (await history()).length === 0);
+
+  // A full context used to leave this chat silently asking for one token forever.
+  for (const [prompt, problem, stop] of [['fixture length stop', 'token limit', 'length'], ['fixture empty stop', 'returned no answer', 'stop']]) {
+    await panel.fill('#input', prompt);
+    await panel.press('#input', 'Enter');
+    check(prompt + ' shows a cause and releases the composer', !!await until(async () =>
+      (await panel.innerText('#messages')).includes(problem) && !(await panel.evaluate(() => document.body.classList.contains('busy')))));
+    check(prompt + ' fails the trace', !!await until(async () => {
+      const last = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1);
+      return last?.prompt === prompt && last.outcome === 'error' && last.failedSteps === 1 && last.steps.at(-1).stop === stop;
+    }));
+    check(prompt + ' allows another reply', await say('hello again', 'Hello from the fake model.') && fake.stats.lastChat.max_tokens === 8192);
+  }
+
+  await panel.click('#clear');
+  await say('fixture local analysis', 'Done checking local data.');
+  const localData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
+  check('a single turn can reuse page evidence and query its new table without a skill',
+    localData[2]?.includes('E1 read_text') && localData[2].includes('t1') && localData[3]?.includes('apples') &&
+    localData[4]?.includes('"count":3') && localData[5]?.includes('pears'), JSON.stringify(localData).slice(-600));
+  await panel.click('#clear');
+  await say('hello again', 'Hello from the fake model.');
+  check('new chat drops the local table query tool', !fake.stats.lastChat.tools.some(t => t.function?.name === 'query_data'));
 
   // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
   await panel.close();
@@ -2255,7 +2291,20 @@ try {
   );
   const clutterAll = await clutterTool('read_text', { all: true });
   check('the left-out parts are still there when the whole page is asked for', clutterAll.includes('COOKIE-BANNER-TEXT') && clutterAll.includes('CRUMB-HOME'), clutterAll.slice(0, 300));
-  // The reply shows its first three rows, so the five pictures are read in two calls.
+  check('wrapped skip links only appear in full text and their neighbours stay visible',
+    !clutterText.includes('WRAPPED-SKIP') && clutterText.includes('NEARBY-TEXT') && clutterAll.includes('WRAPPED-SKIP'), clutterText.slice(0, 400));
+  const clutterMap = await clutterTool('page_map');
+  const resultsSection = await clutterTool('read_text', { root: '#results' });
+  check('skip links preserve headings, bullets and sentences in a section and the page map',
+    /\] Results \(/.test(clutterMap) && resultsSection.includes('## Results\n\n- First result\n\nPress to jump.') &&
+    clutterText.includes('## Results\n\n- First result\n\nPress to jump.'), resultsSection.slice(0, 200));
+  check('full text keeps inline skip links in their original blocks',
+    clutterAll.includes('## Results Skip heading\n\n- First result Skip item\n\nPress skip to jump.'), clutterAll.slice(-540));
+  const skipSearch = await clutterTool('search_page', { pattern: 'Skip item', root: '#results', count: true });
+  const resultSearch = await clutterTool('search_page', { pattern: 'Press to jump', all: false, context: 0 });
+  check('full search finds the link and main text search keeps the section name',
+    skipSearch.startsWith('1 of ') && resultSearch.includes('under “Results”'), skipSearch + resultSearch);
+  // Each reply shows the first three rows.
   const picField = { alt: 'img@alt', src: 'img@src' };
   const latePics = (await clutterTool('extract', { rows: '.pic:nth-child(-n+3)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+4)', fields: picField })) + (await clutterTool('extract', { rows: '.pic:nth-child(n+6)', fields: picField }));
   const clutterOrigin = fake.origin;
@@ -2264,6 +2313,41 @@ try {
     latePics.includes(`${clutterOrigin}/tiny.png`) && latePics.includes(`${clutterOrigin}/real-lazy.jpg`) && latePics.includes('https://cdn.example/original.jpg') && latePics.includes(`${clutterOrigin}/large.jpg`) && !latePics.includes('small.jpg') && latePics.includes('alt: tabbed') && !/javascript:|data:image|alert/.test(latePics),
     latePics.slice(0, 700),
   );
+  const responsive = await clutterTool('extract', { rows: '.responsive', fields: picField });
+  check('a spacer gives way to a lazy image and the largest usable width or density wins regardless of order',
+    ['actual', 'big', 'dense'].every((id) => responsive.includes(clutterOrigin + '/' + id + '.jpg')) && !/spacer.gif|small.jpg|AAAA/.test(responsive), responsive);
+
+  // Each row also looks like a list of three cells. Count selector work in the content
+  // script's world so a slow machine cannot make the regression check flaky.
+  await clutter.evaluate(() => {
+    const table = document.createElement('table');
+    table.id = 'list-cost';
+    const body = table.createTBody();
+    for (let i = 0; i < 300; i++) {
+      const row = body.insertRow();
+      for (let j = 0; j < 3; j++) row.insertCell().textContent = 'Cell ' + i + '-' + j;
+    }
+    document.body.append(table);
+  });
+  await inOwn(clutter, () => {
+    const prop = Object.getOwnPropertyDescriptor(Element.prototype, 'previousElementSibling');
+    let reads = 0;
+    Object.defineProperty(Element.prototype, 'previousElementSibling', { ...prop, get() {
+      if (this.tagName === 'TR') reads++;
+      return prop.get.call(this);
+    } });
+    globalThis.restoreSiblingReads = () => {
+      Object.defineProperty(Element.prototype, 'previousElementSibling', prop);
+      delete globalThis.restoreSiblingReads;
+      return reads;
+    };
+    return true;
+  });
+  const largeLists = await clutterTool('find_lists', { root: '#list-cost' });
+  const siblingReads = await inOwn(clutter, () => globalThis.restoreSiblingReads());
+  check('selector work is bounded by the returned lists even when every table row is itself a list',
+    largeLists.startsWith('12 lists') && largeLists.includes('1. 300 rows') && largeLists.includes('#list-cost > tbody:nth-of-type(1) > tr') &&
+    largeLists.includes('tr:nth-of-type(101) > td') && siblingReads <= 12 * 300, siblingReads + ' reads, ' + largeLists.slice(0, 350));
   await clutter.close();
 
   // A newest-first chat pane scrolls with negative positions, and a smooth box can also snap.
@@ -3104,27 +3188,44 @@ try {
   const searches = (await dtEval('globalThis.__closest')).reduce((a, n) => a + (n || 0), 0);
   check('deciding whether each of 100 nested elements is ours does not search its ancestors again', searches === 0, `closest('harness203-ui') was called ${searches} times`);
   const domBundle = (await esbuild.build({ entryPoints: [path.join(root, 'src/content/dom.js')], bundle: true, write: false, format: 'iife', globalName: '__dom' })).outputFiles[0].text;
-  const checkDeepTextMap = async (page) => {
-    await page.addScriptTag({ content: domBundle });
-    return page.evaluate(() => {
-      const { deepText, deepTextMap, queryAllDeep } = globalThis.__dom;
-      const map = deepTextMap(document.body);
-      const diffs = [];
-      for (const [el, got] of map) {
-        const want = deepText(el);
-        if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
-      }
-      for (const el of queryAllDeep(document.body, '*')) {
-        if (!map.has(el)) {
-          const single = deepTextMap(el).get(el) ?? '';
-          const want = deepText(el);
-          if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
-        }
-      }
-      return { count: map.size, diffs };
-    });
+  // Use the extension world so chrome.dom can see the real closed root. The
+  // test bundle has its own host registry, so give it the recorder's actual host.
+  const withRecording = async (page, id, inspect) => {
+    const message = (type) => sw.evaluate(([id, type]) => chrome.tabs.sendMessage(id, { type }, { frameId: 0 }), [id, type]);
+    await message('rec:start');
+    try {
+      return await inOwn(page, `(roots, one) => {
+        ${domBundle}
+        const badge = one('.rec');
+        const host = badge.getRootNode().host;
+        __dom.claimHost(host);
+        return (${inspect})(__dom, host, badge);
+      }`);
+    } finally {
+      await message('rec:stop');
+    }
   };
-  const dtMapCheck = await checkDeepTextMap(dt);
+  const checkDeepTextMap = (page, id) => withRecording(page, id, ({ deepText, deepTextMap, queryAllDeep }, host, badge) => {
+    const map = deepTextMap(document.documentElement);
+    const diffs = [];
+    for (const el of [host, badge, badge.querySelector('b')]) {
+      if (!el?.textContent && el !== host) diffs.push({ missingBadge: true });
+      else if (deepText(el) !== '' || deepTextMap(el).get(el) !== '') diffs.push({ leaked: el.tagName });
+    }
+    for (const [el, got] of map) {
+      const want = deepText(el);
+      if (got !== want) diffs.push({ tag: el.tagName, id: el.id, got, want });
+    }
+    for (const el of queryAllDeep(document.documentElement, '*')) {
+      if (!map.has(el)) {
+        const single = deepTextMap(el).get(el) ?? '';
+        const want = deepText(el);
+        if (single !== want) diffs.push({ tag: el.tagName, id: el.id, single, want });
+      }
+    }
+    return { count: map.size, diffs };
+  });
+  const dtMapCheck = await checkDeepTextMap(dt, dtTab);
   await dt.evaluate(() => {
     document.getElementById('nest')?.remove();
     wide(300);
@@ -3138,8 +3239,7 @@ try {
     wideEntries < 100 && !!wideText?.result?.includes('### SHADOW-HEADING') && !!wideText?.result?.includes('### FRAME-HEADING'),
     JSON.stringify({ wideEntries, hasShadow: !!wideText?.result?.includes('### SHADOW-HEADING'), hasFrame: !!wideText?.result?.includes('### FRAME-HEADING') }),
   );
-  const queryParity = await dt.evaluate(() => {
-    const { queryAllDeep, queryDeep } = globalThis.__dom;
+  const queryParity = await withRecording(dt, dtTab, ({ queryAllDeep, queryDeep }, host, badge) => {
     const sels = ['p', '.probe', 'h3', 'span', '#host >>> span', '#frame >>> p', 'x-box >>> h3', '#host >>> .missing', '#nonexistent', 'h3, p'];
     const roots = [
       document,
@@ -3151,6 +3251,8 @@ try {
       document.querySelector('#shadow-wrap x-box').shadowRoot,
     ];
     const diffs = [];
+    const ui = badge.getRootNode();
+    if (queryDeep(ui, '.rec') || queryAllDeep(ui, '.rec').length || queryAllDeep(document, '*').includes(host)) diffs.push({ leakedUi: true });
     if (roots.some((r) => !r)) diffs.push({ missingRoot: true });
     for (const r of roots) {
       for (const s of sels) {
@@ -3180,9 +3282,9 @@ try {
     return diffs;
   });
   check('queryDeep returns the exact same element as queryAllDeep(...)[0] across light, own-UI, shadow and frame scopes', queryParity.length === 0, JSON.stringify(queryParity));
-  const fixMapCheck = await checkDeepTextMap(site);
+  const fixMapCheck = await checkDeepTextMap(site, tabId);
   await dt.goto(`${fake.origin}/realistic.html`);
-  const realMapCheck = await checkDeepTextMap(dt);
+  const realMapCheck = await checkDeepTextMap(dt, dtTab);
   check(
     'deepTextMap matches deepText byte for byte on every element across the test fixtures',
     dtMapCheck.count > 100 && fixMapCheck.count > 20 && realMapCheck.count > 10 && !dtMapCheck.diffs.length && !fixMapCheck.diffs.length && !realMapCheck.diffs.length,
@@ -3510,7 +3612,7 @@ try {
     JSON.stringify({ tugMoves, tugLater, tugPoint, tugMark, tugTarget, tugAsk }),
   );
   // The shared text walk must agree with the single-element read on the forged-tag page too.
-  const fgMapCheck = await checkDeepTextMap(fg.page);
+  const fgMapCheck = await checkDeepTextMap(fg.page, fgTab);
   check('deepTextMap matches deepText byte for byte on the forged-tag page', fgMapCheck.count > 10 && !fgMapCheck.diffs.length, JSON.stringify(fgMapCheck).slice(0, 600));
   await fg.pane.close();
   await fg.page.close();
@@ -3630,16 +3732,19 @@ try {
     await editor.goto(`chrome-extension://${extId}/panel.html?tab=${id}`);
     const stored = () => sw.evaluate(async () => (await chrome.storage.local.get('styleHooks')).styleHooks);
     await editor.click('#keep-style');
+    await editor.waitForSelector('#style-editor[open]');
     check('Keep uses the isolated journal and leaves out text edits', await editor.inputValue('#style-css') === hook.css);
     await editor.click('#style-cancel');
     check('opening the editor grants nothing', (await stored()).length === 0);
     await editor.click('#keep-style');
+    await editor.waitForSelector('#style-editor[open]');
     await visit.evaluate(() => history.pushState({}, '', '/other'));
     await editor.click('#style-save');
     check('a stale editor cannot grant styles after navigation', !!(await until(() => editor.isVisible('#style-error'))) && (await stored()).length === 0);
     await editor.click('#style-cancel');
     await visit.goBack();
     await editor.click('#keep-style');
+    await editor.waitForSelector('#style-editor[open]');
     await editor.selectOption('#style-range', 'section');
     await editor.fill('#style-path', '/fixture.html/');
     await editor.fill('#style-name', 'Quiet page');
@@ -3684,10 +3789,13 @@ try {
     check('Hooks stays labelled in narrow Chat without a draft', await editor.isVisible('#chat-view') &&
       await editor.isVisible('#nav-hooks span') && !await editor.isVisible('#keep-style'));
     await editor.click('#nav-hooks');
+    await editor.click('#hooks-start summary');
     await editor.click('#new-style');
+    await editor.waitForSelector('#style-editor[open]');
     check('a new style hook starts blank', await editor.inputValue('#style-css') === '');
     await editor.click('#style-cancel');
     await editor.click('#style-example');
+    await editor.waitForSelector('#style-editor[open]');
     check('the example waits for Save and apply', (await stored()).length === 0 && await editor.inputValue('#style-name') === 'Larger paragraphs');
     await editor.click('#style-save');
     check('a hook created directly from Hooks applies to the page without a chat', !!(await until(async () =>
@@ -3708,6 +3816,9 @@ try {
     const route = (path) => visit.evaluate((path) => history.pushState({}, '', path), path);
     const quiet = () => editor.waitForTimeout(1050);
     await editor.click('#new-skill-hook');
+    await editor.waitForSelector('#skill-hook-editor[open]');
+    check('a new hook starts as a shortcut', await editor.inputValue('#skill-hook-event') === 'suggest');
+    await editor.selectOption('#skill-hook-event', 'page:load');
     const choices = await editor.locator('#skill-hook-name option').allTextContents();
     check('automatic skills exclude connected apps and the skill builder',
       choices.includes('Summarize page') && !choices.includes('Find creators') && !choices.includes('Skill builder'));
@@ -3730,6 +3841,9 @@ try {
     check('only reading and CSS tools are offered to a fresh hook conversation',
       request.tools.map((t) => t.function.name).sort().join() === 'find,find_lists,insert_css,page_map,query,read_page,read_text,search_page' &&
       request.messages.filter((m) => m.role === 'user').length === 1 && !JSON.stringify(request).includes('private unsent draft'));
+    check('a hook never saves chat evidence or advertises unavailable frames or evidence tools',
+      !request.tools.some(t => t.function.parameters.properties.frame) &&
+      !/Saved E[0-9]|read_evidence/.test(JSON.stringify(request)));
     await route('/fixture.html/item');
     await quiet();
     check('a load-only hook ignores path changes', fake.stats.chat === calls + 2);
@@ -3779,6 +3893,172 @@ try {
     await quiet();
     check('turning off a skill hook prevents further calls', fake.stats.chat === calls + 4);
     await skillAction('Delete');
+    await hookList.locator('strong').waitFor({ state: 'detached' });
+    const picker = editor.waitForEvent('filechooser');
+    await editor.click('#hook-import');
+    await (await picker).setFiles(path.join(root, 'docs/examples/hooks/job-brief/SKILL.md'));
+    await editor.click('#agentskill-review .save');
+    await editor.locator('[data-skill-name="job-brief"]').waitFor();
+    await editor.click('#skills-view [data-back]');
+    await editor.click('#new-skill-hook');
+    await editor.waitForSelector('#skill-hook-editor[open]');
+    await editor.selectOption('#skill-hook-name', 'job-brief');
+    check('importing a hook example lets the user inspect it without enabling or running it',
+      (await editor.textContent('#skill-hook-body')).includes('Never infer a deadline') &&
+      !(await getHooks()).length && fake.stats.chat === calls + 4);
+    await editor.click('#skill-hook-cancel');
+    await editor.click('#hook-chat');
+    check('Describe in Chat preserves the unsent message and waits for Send',
+      await editor.inputValue('#input') === '/hook private unsent draft' && fake.stats.chat === calls + 4);
+    await editor.fill('#input', '/hook Offer Job brief under /fixture.html');
+    await editor.click('#send');
+    await editor.waitForSelector('#hook-preview:visible');
+    const setup = fake.stats.lastChat;
+    check('only the draft tool is available during setup, without conversation or page text',
+      setup.tools.map(t => t.function.name).join() === 'draft_hook' &&
+      !/private unsent draft|Original heading|Hook highlighted the heading/.test(JSON.stringify(setup)) &&
+      !JSON.stringify(setup).includes('fixture.html/disabled'));
+    check('the draft proposes a scoped shortcut and cannot save it',
+      !(await getHooks()).length && (await editor.innerText('#hook-preview')).includes('Suggest Job brief') &&
+      (await editor.innerText('#hook-preview')).includes(fake.origin + '/fixture.html'));
+    await route('/fixture.html/moved');
+    await editor.click('#hook-submit');
+    check('a draft cannot be saved after navigation even inside the proposed section',
+      !!(await until(async () => await editor.innerText('#hook-problem'))) && !(await getHooks()).length);
+    await editor.click('#hook-cancel');
+    check('cancelling a chat draft leaves storage unchanged', !(await getHooks()).length);
+    await editor.click('#new-skill-hook');
+    await editor.waitForSelector('#skill-hook-editor[open]');
+    await editor.selectOption('#skill-hook-event', 'suggest');
+    check('manual shortcuts include skills that need user interaction',
+      (await editor.locator('#skill-hook-name option').allTextContents()).includes('Find creators'));
+    await editor.selectOption('#skill-hook-name', 'find-creators');
+    await editor.selectOption('#skill-hook-event', 'both');
+    check('switching to automatic runs cannot silently substitute a different skill',
+      !await editor.inputValue('#skill-hook-name') && await editor.isDisabled('#skill-hook-save'));
+    await editor.click('#skill-hook-cancel');
+    await editor.click('#hook-chat');
+    await editor.locator('#hook-choices').getByText('Job brief').click();
+    check('Chat lists enabled skills and prepares an editable suggestion',
+      await editor.inputValue('#input') === '/hook Suggest Job brief on this site.' && !await editor.isVisible('#hook-setup'));
+    await editor.fill('#input', '/hook Offer Job brief under /fixture.html');
+    await editor.press('#input', 'Enter');
+    await editor.waitForSelector('#hook-preview:visible');
+    await editor.click('#hook-submit');
+    const shortcut = editor.locator('#hook-shortcuts button');
+    await shortcut.waitFor();
+    const afterDraft = fake.stats.chat;
+    await editor.fill('#input', 'Include the deadline');
+    await shortcut.click();
+    check('choosing a matching skill fills the composer without sending it',
+      await editor.inputValue('#input') === '/job-brief Include the deadline' && fake.stats.chat === afterDraft);
+    await route('/fixture.html-other');
+    await shortcut.waitFor({ state: 'hidden' });
+    await route('/fixture.html/another');
+    await shortcut.waitFor();
+    await quiet();
+    check('shortcuts follow path boundaries and never start a model turn on navigation',
+      await shortcut.innerText() === 'Job brief' && fake.stats.chat === afterDraft);
+    await editor.click('#nav-hooks');
+    await skillAction('Turn off');
+    await hookList.getByText('Off', { exact: true }).waitFor();
+    await editor.click('#nav-chat');
+    check('turning off a shortcut removes it from Chat', !await shortcut.isVisible());
+    await editor.click('#nav-hooks');
+    await skillAction('Delete');
+    await hookList.locator('strong').waitFor({ state: 'detached' });
+    const review = async (when, action) => {
+      if (!await editor.isVisible('#hooks-view')) await editor.click('#nav-hooks');
+      await editor.fill('#hook-when', when);
+      await editor.fill('#hook-do', action);
+      const count = fake.stats.chat;
+      await editor.click('#hook-submit');
+      await editor.waitForSelector('#hook-preview:visible');
+      return fake.stats.chat - count;
+    };
+    const enable = async (when, action) => {
+      await review(when, action);
+      await editor.click('#hook-submit');
+      await editor.waitForSelector('#hook-fields:not([hidden])', { state: 'attached' });
+    };
+    const removeHooks = async () => {
+      if (!await editor.isVisible('#hooks-view')) await editor.click('#nav-hooks');
+      while ((await getHooks()).length) {
+        const old = (await getHooks()).length;
+        await hookList.getByText('Delete', { exact: true }).first().click();
+        await hookList.locator('strong').nth(old - 1).waitFor({ state: 'detached' });
+      }
+    };
+    const compilation = await review('A New York Times page loads', 'Suggest Summarize page and Translate');
+    const preview = await editor.innerText('#hook-preview');
+    check('two prompts compile once into exact NYTimes scope and two shortcuts before saving',
+      compilation === 1 && preview.includes('https://www.nytimes.com') && preview.includes('Summarize page and Translate') &&
+      !(await getHooks()).length, preview);
+    await editor.click('#hook-submit');
+    await hookList.locator('strong').waitFor();
+    const [news] = await getHooks();
+    check('a named site is independent of the current tab', news.origin === 'https://www.nytimes.com' &&
+      news.event === 'page:load' && news.skills.join() === 'summarize-page,translate' && news.action === 'suggest');
+    if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');
+    check('the named-site shortcut stays off the fixture site', await shortcut.count() === 0);
+    await editor.click('#nav-hooks');
+    const beforeEnable = fake.stats.chat;
+    await skillAction('Turn off');
+    await hookList.getByText('Off', { exact: true }).waitFor();
+    await skillAction('Review and enable');
+    await editor.waitForSelector('#hook-preview:visible');
+    await editor.click('#hook-submit');
+    await hookList.getByText('On', { exact: true }).waitFor();
+    check('review and re-enable uses the saved rule without a model request',
+      fake.stats.chat === beforeEnable && (await getHooks())[0].enabled);
+    await replace({ ...news, action: 'run', skills: ['translate'] });
+    await hookList.getByText(/Paused/).waitFor();
+    check('altering an approved shortcut into an automatic run invalidates the grant',
+      !await hookList.getByText('On', { exact: true }).count());
+    await removeHooks();
+    await enable('When this page loads', 'Suggest Summarize page and Translate');
+    const savedCount = fake.stats.chat;
+    await visit.goto(url);
+    if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');
+    await shortcut.nth(1).waitFor();
+    await quiet();
+    check('one load offers both skills without a model call', fake.stats.chat === savedCount &&
+      (await shortcut.allTextContents()).join() === 'Summarize page,Translate');
+    await route('/fixture.html/new');
+    await shortcut.first().waitFor({ state: 'hidden' });
+    check('a path change clears load-only shortcuts', await shortcut.count() === 0);
+    await removeHooks();
+    await enable('Summarize page finishes on this site', 'Suggest Translate');
+    if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');
+    check('a skill follow-up waits for a real invocation', await shortcut.count() === 0);
+    const invokeSummary = async () => {
+      await editor.fill('#input', '/summarize-page');
+      await editor.click('#send');
+      await editor.waitForSelector('body:not(.busy)');
+    };
+    const beforeSummary = fake.stats.chat;
+    await invokeSummary();
+    await shortcut.first().waitFor({timeout:5000});
+    check('completing a skill offers a follow-up with no additional model calls',
+      await shortcut.innerText() === 'Translate' && fake.stats.chat === beforeSummary + 2);
+    await route('/fixture.html/next');
+    await shortcut.waitFor({ state: 'hidden' });
+    await removeHooks();
+    await enable('Summarize page finishes', 'Run Translate');
+    await enable('Translate finishes', 'Run Summarize page');
+    if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');
+    const beforeChain = fake.stats.chat;
+    await invokeSummary();
+    await editor.getByText('Translation finished.', { exact: true }).first().waitFor({ timeout: 5000 });
+    await quiet();
+    check('a cycle cannot run the starting skill again', fake.stats.chat === beforeChain + 3);
+    await removeHooks();
+    await enable('On this site', 'Use larger paragraphs');
+    const styledCalls = fake.stats.chat;
+    await visit.goto(url);
+    check('compiled CSS reapplies with no model on future visits', !!(await until(async () =>
+      visit.evaluate(() => getComputedStyle(document.querySelector('p')).fontSize === '22px'))) && fake.stats.chat === styledCalls);
+    await action('Delete');
     await setSkills(before);
     await editor.close();
     await visit.close();

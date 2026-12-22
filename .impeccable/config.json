@@ -30,16 +30,6 @@
         ],
         "createdAt": "2026-12-12T18:19:24.729Z",
         "reason": "Reviewer: run-sheen highlights the current live trace segment only. No content scrolls and reduced motion disables it."
-      },
-      {
-        "rule": "flat-type-hierarchy",
-        "value": "*",
-        "files": [
-          "extension/panel.html",
-          "static/panel.html"
-        ],
-        "createdAt": "2026-12-13T23:08:20.115Z",
-        "reason": "Chromium renders panel headings at 19px and the saved style dialog heading at 19.5px above 13px body text. The h1 is screen-reader only."
       }
     ]
   }

@@ -46,8 +46,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **Hooks → New skill hook** and select a skill and event |
-| [Keep a style on one site](#keep-a-style-on-one-site) | Open **Hooks → New style hook** or choose **Keep on this site** after a CSS change in Chat |
+| [Run a skill when a page opens](#run-a-skill-automatically) | Describe **When** and **Do** in **Hooks** |
+| [Keep a style on one site](#keep-a-style-on-one-site) | Describe the change in **Hooks** or choose **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
@@ -112,36 +112,59 @@ deleting or going to another website.
 | **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
 | **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
 
+## Suggest a skill on matching pages
+
+Open **Hooks**. Choose **On a news site** to fill in this example, or type your own request.
+
+| When | Do |
+| --- | --- |
+| A New York Times page loads | Suggest Summarize page and Translate |
+| Summarize page finishes on this site | Suggest Translate |
+| I move between tickets under /tickets | Suggest Ticket brief |
+
+**Review hook** sends the two prompts, the current site origin, and enabled skill names and eligibility to your model once. Check the exact site and action. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
+
+<img src="images/hooks.png" width="300" alt="The When and Do prompts for the New York Times example."> <img src="images/hook-review.png" width="300" alt="The proposed page load trigger on www.nytimes.com and both shortcuts.">
+
+On a matching page, choose a shortcut to fill the message box. Add any details and press **Send**. Showing shortcuts uses no model credits. Skills stay available in the slash menu elsewhere.
+
+**After a skill** offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
+
+<img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
+
+These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
+
+**From Chat**, type `/hook` and a space to see [enabled skills](images/hook-chat.png), or send a request such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
+
+**Without a model**, choose **More ways to create a hook → Choose a skill manually**. This lets you [configure a single skill](images/skill-hook.png) on the current site. You can also choose **Import a SKILL.md file** to add your own skill, such as Ticket brief. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
+
 ## Run a skill automatically
 
-To get a summary every time you open an article, connect a model, open an article and choose **Hooks → New skill hook**.
+For **When**, enter “An article loads under /news on this site”. For **Do**, enter “Run Summarize page automatically”. Choose **Review hook**. Check the skill instructions, site, path and model. Choose **Enable automatic run**, keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
 
-1. Under **When**, choose **Page loads or reloads**.
-2. Under **Apply to**, select **Whole site** or **One section**. For example, `/news` covers `/news/story` and leaves `/newsletter` alone.
-3. Choose **Summarize page** under **Run skill**. Review its instructions and the model that will receive page text.
-4. Choose **Enable hook**. Keep this tab’s panel open and reload the article. Select **View in Chat** to read the summary.
+Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. For web apps, you can ask for a path change within a page or both loads and path changes. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
 
-<img src="images/hooks.png" width="300" alt="Hooks beside Tools in the top bar, with New skill hook and New style hook buttons."> <img src="images/skill-hook.png" width="300" alt="A skill hook runs Summarize page when a page loads or its path changes under /news. The example uses a local test model.">
+**Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
 
-For a web app that changes from `/tickets/42` to `/tickets/43` without a reload, choose **Path changes within a page**. Choose **Page loads or path changes** to handle both. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
-
-**Each run can use model credits.** A skill hook can read the matching page and apply local CSS. Run skills that need clicks, forms, other tabs or connected apps manually in Chat. A saved [style hook](#keep-a-style-on-one-site) runs without a model and works with the panel closed.
-
-**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs. If the skill or model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 
 Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
 
-1. Select **Try larger text**. The editor fills in the name and CSS for you.
+1. Open **More ways to create a hook** and select **Try larger text**. The editor fills in the name and CSS for you.
 2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
 3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
 
 <img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
-**Write your own CSS** with **Hooks → New style hook**. Remove imports and resource links before saving.
+**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving.
 
 **Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
+
+**Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. Leave **Turn off automatic runs** checked and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
+
+[See the save dialog](images/keep-skill-style.png). If you still want the skill to run on each matching visit, clear its checkbox. Those runs can use model credits. Choose **Manage hooks** in the confirmation to review what’s on or off.
 
 **Undo changes** keeps the style off until you reload or move to a different path. Jumping to a heading or changing only the query string preserves Undo. Open **Hooks** to edit, turn off or delete a hook for future visits. [Check which style ran →](tracing.md#check-a-saved-style)
 
@@ -323,7 +346,7 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ## Find creators
 
-[Connect Tavily](#connect-tavily) once, then open a page for the product, service or place you want to promote.
+Connect Firecrawl, [Tavily](#connect-tavily) or both in **Tools**, then open a page for the product, service or place you want to promote.
 
 <table>
   <tr>
@@ -339,19 +362,19 @@ If you use a temporary access token, replace it under **Edit** when it expires.
 
 ### How the search works
 
-The skill explains which customers it will search for and why. You can specify a market, language, platform or number of creators.
+The skill explains which customers it will search for and why. You can specify a market, language, platform, post format, follower range or number of creators. If you have a creator in mind, share their public profile and say what you like about their work.
 
-The skill sends several searches to Tavily, merges duplicate leads and uses
-Tavily Extract to check selected public profiles and posts. It looks for
+With an example post open, try `/find-creators Find Instagram accounts under 10,000 followers that make Spanish-language carousels like this one. Look for weekend trips from LA to Joshua Tree with a cost breakdown.`
+
+With both services connected, the skill asks Tavily for social posts and Firecrawl for independent guides, bylines and creator websites. With one service, it uses that service for both tasks. It merges duplicate leads and checks public profiles and posts. It looks for
 specific signs of customer interest, such as questions about reservations.
-Likes alone cannot tell you whether someone intends to visit.
+Likes alone cannot tell you whether someone intends to visit. A location tag identifies a place in a post. To confirm where followers live, check the creator’s aggregate audience data.
 
-A run can issue up to ten basic search attempts and two extraction requests.
+A run shares ten search attempts across services, with up to three in flight. Tavily can extract two batches of up to eight public links each. Firecrawl can scrape up to four individual pages. Searches and page reads can use credits or count toward daily limits.
 If a search times out, the model can try it once more within that budget.
 Other searches can still finish. An account, quota or rate-limit error
-stops new requests.
-Each search returns at most five results. The skill combines them and
-aims for up to **20 distinct creators**. The number of good matches varies.
+stops requests to that service. The other connected service can continue within the remaining budget.
+Each search can return up to 20 results. The skill aims for **20 distinct creators** across the searches. It shows the first leads while it checks more profiles and posts. The number of good matches varies.
 
 **Read the cards.** Use **Creators**, **Partners** or **Excluded** to
 filter the list. Expand **Evidence and next steps** to see what still

@@ -71,7 +71,7 @@
         <button id="nav-history" type="button" class="nav" title="Pages you worked on, what you asked, and what came back" aria-label="History"><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><span>History</span></button>
         <button id="nav-skills" type="button" class="nav" title="Know-how the model can use for one kind of task" aria-label="Skills"><svg class="icon" aria-hidden="true"><use href="#i-skill" /></svg><span>Skills</span></button>
         <button id="nav-tools" type="button" class="nav" title="Tool servers that give the model extra abilities" aria-label="Tools"><svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg><span>Tools</span></button>
-        <button id="nav-hooks" type="button" class="nav" title="Hooks — Apply saved styles on page load and navigation" aria-label="Hooks"><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg><span>Hooks</span></button>
+        <button id="nav-hooks" type="button" class="nav" title="Hooks — Suggest skills, run them or apply styles on matching pages" aria-label="Hooks"><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg><span>Hooks</span></button>
       </nav>
       <div class="nav-util">
         <button id="nav-docs" type="button" class="nav" title="Docs — How everything works" aria-label="Docs"><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg><span>Docs</span></button>
@@ -103,9 +103,14 @@
     <main id="chat-view">
       <div id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
       <div id="composer">
-        <div id="model-menu" popover="auto" class="menu" role="menu" aria-label="Choose a model"></div>
+        <div id="model-menu" popover="auto" class="menu" role="dialog" aria-label="Choose a model"></div>
         <div id="routines-menu" popover="auto" class="menu" role="menu" aria-label="Routines"></div>
         <div id="slash-menu" class="menu" role="listbox" aria-label="Commands, skills and routines" hidden></div>
+        <div id="hook-setup" hidden>
+          <p>Describe when to use a skill, or pick one to suggest on this site.</p>
+          <div id="hook-choices"></div>
+        </div>
+        <div id="hook-shortcuts" hidden></div>
         <div id="recbar" role="status" aria-live="polite" hidden><i aria-hidden="true"></i><span id="rec-count"></span><button id="rec-finish" type="button" class="primary">Finish</button><button id="rec-cancel" type="button" class="ghost">Cancel</button></div>
         <div class="box glow sheen">
           <div id="chips"></div>
@@ -117,7 +122,7 @@
             </button>
             <button id="routines" type="button" popovertarget="routines-menu" class="pill quiet" title="Run a saved routine, or record a new one" aria-label="Routines" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span>Routines</span></button>
             <span class="grow"></span>
-            <button id="model" type="button" popovertarget="model-menu" class="pill quiet" title="Choose a model" aria-haspopup="menu" aria-expanded="false"><span id="model-name">Add a model</span><svg class="icon small" aria-hidden="true"><use href="#i-chevron" /></svg></button>
+            <button id="model" type="button" popovertarget="model-menu" class="pill quiet" title="Choose a model" aria-haspopup="dialog" aria-expanded="false"><span id="model-name">Add a model</span><svg class="icon small" aria-hidden="true"><use href="#i-chevron" /></svg></button>
             <button id="send" type="button" title="Send" aria-label="Send">
               <svg class="icon go" aria-hidden="true"><use href="#i-send" /></svg><svg class="icon halt" aria-hidden="true"><use href="#i-stop" /></svg>
             </button>
@@ -150,25 +155,38 @@
 
     <section id="hooks-view" hidden>
       <div class="viewhead"><h2>Hooks</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
-      <p class="hint">Run a skill or apply a saved style when a page opens or changes.</p>
-      <div class="hook-options">
-        <button id="new-skill-hook" type="button" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>New skill hook</button>
-        <button id="new-style" type="button" class="ghost"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>New style hook</button>
+      <form id="hook-rule">
+        <div id="hook-fields">
+          <label>When<textarea rows="2" id="hook-when" required placeholder="A New York Times page loads"></textarea></label>
+          <label>Do<textarea rows="2" id="hook-do" required placeholder="Suggest Summarize page and Translate"></textarea></label>
+        </div>
+        <div id="hook-preview" hidden></div>
+        <p class="hint" id="hook-cost"></p>
+        <div id="hook-problem" role="alert"></div>
+        <div class="actions">
+          <button type="submit" class="primary" id="hook-submit">Review hook</button>
+          <button type="button" class="ghost" id="hook-back" hidden>Edit</button>
+          <button type="button" class="ghost" id="hook-cancel" hidden>Cancel</button>
+        </div>
+      </form>
+      <div id="hook-examples">
+        <span>Try an example</span>
+        <button type="button" id="hook-example" class="link">On a news site</button>
+        <button type="button" id="hook-after" class="link">After a skill</button>
       </div>
       <div id="skill-hooks-error" role="alert"></div>
       <div id="skill-hook-result" class="hook-run" role="status" hidden></div>
       <div id="skill-hook-list" aria-live="polite"></div>
       <div id="styles-error" role="alert"></div>
       <div id="style-list" aria-live="polite"></div>
-      <div id="hooks-start">
-        <h3>Summarize a page on every visit</h3>
-        <p>Choose <b>New skill hook</b>, then <b>Summarize page</b>. Enable it and reload the page to see the result in Chat. Skill hooks use your model while this panel is open.</p>
-        <h3>Keep a style without a model</h3>
-        <p>Make paragraphs larger and easier to read. Review the example, then choose <b>Save and apply</b> to see it on this site.</p>
-        <button type="button" id="style-example" class="link">Try larger text →</button>
-        <h3>Save a style from Chat</h3>
-        <p>Ask “Use CSS to hide the sidebar.” If you like the result, choose <b>Keep on this site</b> below the message box.</p>
-      </div>
+      <details id="hooks-start">
+        <summary>More ways to create a hook</summary>
+        <button id="hook-chat" type="button" class="link">Describe in Chat</button>
+        <button id="new-skill-hook" type="button" class="link">Choose a skill manually</button>
+        <button id="hook-import" type="button" class="link">Import a SKILL.md file</button>
+        <button id="new-style" type="button" class="link">Write your own CSS</button>
+        <button id="style-example" type="button" class="link">Try larger text</button>
+      </details>
     </section>
 
     <section id="docs-view" hidden>
@@ -218,10 +236,11 @@
       </article>
 
       <details class="doc-item" id="doc-skill-hooks">
-        <summary><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg>Run a skill automatically</summary>
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg>Suggest or run a skill on a site</summary>
         <div class="doc-body">
-          <p>On a page you trust, open <b>Hooks → New skill hook</b>. Select <b>Summarize page</b> or a skill you saved. Choose when it runs and which pages it can read.</p>
-          <p>Select <b>Enable hook</b>. For a page load, reload the tab. For a path change, follow a link within a single-page app. Results appear in Chat while this tab’s panel is open.</p>
+          <p>In <b>Hooks</b>, describe <b>When</b> and <b>Do</b>. Try “A New York Times page loads” and “Suggest Summarize page and Translate”. Or type <b>/hook</b> and a request in Chat.</p>
+          <p>Choose <b>Review hook</b> to have your model prepare a rule. Check the site and action before saving. Showing shortcuts uses no model credits.</p>
+          <p>For a follow-up, try “Summarize page finishes on this site” and “Suggest Translate”. To run it automatically, say “Run Translate” instead.</p>
           <p>Each run can send page text to your model and use credits. Automatic skills can read and apply local CSS. Run skills that need clicks, typing or connected apps from Chat.</p>
           <button type="button" class="link" id="doc-skill-hooks-open">Open Hooks</button>
         </div>
@@ -233,7 +252,7 @@
           <p>A style hook applies CSS when a page loads or you move to a matching path. It works with the panel closed and uses no model tokens.</p>
           <ol>
             <li>Open an article and select <b>Hooks</b> in the top bar.</li>
-            <li>Select <b>Try larger text</b> for a ready-made example or <b>New style hook</b> for your own CSS.</li>
+            <li>Open <b>More ways to create a hook</b>. Select <b>Try larger text</b> or <b>Write your own CSS</b>.</li>
             <li>Choose the whole site or a section, then <b>Save and apply</b>. Reload to see it run again.</li>
           </ol>
           <p>Prefer Chat? Ask “Use CSS to make paragraphs larger.” Then choose <b>Keep on this site</b> below the message box. Only CSS repeats.</p>
@@ -410,7 +429,7 @@
 
       <p id="first-intro">Choose where to send your questions and the page content your model needs.</p>
       <h3>Providers</h3>
-      <p class="hint">Choose who runs your model. Switch models anytime from the chat box.</p>
+      <p class="hint">Choose a model here or switch from the chat box.</p>
       <div id="providers-list"></div>
       <div id="provider-ready" class="notice ok" role="status" hidden>
         <span id="provider-ready-text">Model ready.</span>
@@ -541,11 +560,11 @@
       <form id="skill-hook-form">
         <h2 id="skill-hook-title">New skill hook</h2>
         <p id="skill-hook-origin"></p>
-        <label>When<select id="skill-hook-event" autofocus></select></label>
+        <label>What happens<select id="skill-hook-event" autofocus></select></label>
         <label>Apply to<select id="skill-hook-range"><option value="site">Whole site</option><option value="section">One section</option></select></label>
         <label id="skill-hook-path-row" hidden>Path and subpages<input id="skill-hook-path" aria-describedby="skill-hook-scope" required disabled spellcheck="false" placeholder="/news" /></label>
         <p class="hint" id="skill-hook-scope" aria-live="polite"></p>
-        <label>Run skill<select id="skill-hook-name" required></select></label>
+        <label>Skill<select id="skill-hook-name" required></select></label>
         <details><summary>Review skill instructions</summary><pre id="skill-hook-body"></pre></details>
         <p class="hint" id="skill-hook-info"></p>
         <div id="skill-hook-error" role="alert"></div>
@@ -566,6 +585,7 @@
         <label id="style-path-row" hidden>Path and subpages<input id="style-path" aria-describedby="style-scope" required disabled spellcheck="false" placeholder="/news" /></label>
         <p class="hint" id="style-scope" aria-live="polite"></p>
         <label>CSS to apply<textarea id="style-css" rows="5" spellcheck="false" placeholder="Enter CSS for this site" required></textarea></label>
+        <div id="style-sources" hidden></div>
         <div id="style-error" role="alert"></div>
         <div class="actions">
           <button type="submit" class="primary" id="style-save">Save and apply</button>

@@ -123,7 +123,7 @@ export function resetEdits() {
 
 // Keep the original text in the isolated world. A page can change a style
 // node, so neither saving nor redoing an edit should read back its contents.
-export function recordStyle(css, revision, path) {
+export function recordStyle(css, revision, path, hook) {
   return quietly(() => {
     const style = h('style', { 'data-harness203': 'css' });
     const redo = () => {
@@ -138,7 +138,19 @@ export function recordStyle(css, revision, path) {
       throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
     }
     if (peeking) style.remove();
-    record({ css, revision, path, undo: () => style.remove(), redo });
+    // Ownership comes from the panel envelope, never the model's CSS or
+    // page-visible attributes. Preserve all sheets from this run and replace
+    // older runs only after the first new sheet has parsed successfully.
+    if (hook) {
+      for (let i = journal.length - 1; i >= 0; i--) {
+        const prior = journal[i].hook;
+        if (prior && prior.id === hook.id && prior.run !== hook.run) {
+          journal[i].undo();
+          journal.splice(i, 1);
+        }
+      }
+    }
+    record({ css, revision, path, hook, undo: () => style.remove(), redo });
     return rules;
   });
 }

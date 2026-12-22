@@ -15,6 +15,8 @@ Follow the [Agent Skills specification](https://agentskills.io/specification) an
 - Optional fields are license, compatibility (environment requirements, at most 500 characters), metadata (string keys and values) and experimental allowed-tools. Do not invent a license or grant permissions. Harness203 ignores allowed-tools for authorization.
 - Only include user-requested tool servers in metadata.harness203-servers as a comma-separated string. A trailing ? means optional. Name tools in the steps and explain what to do if unavailable. Never save credentials.
 
+For research or comparison skills, say which missing facts to look up locally before repeating a read or paying for another search. Use list_datasets to discover this chat's data, search_evidence and read_evidence to check passages, and find_similar for leads. Use query_data for calculations and compare_data for matching keys across tables. Include only relevant steps. Refer to IDs returned at runtime. Check freshness and coverage before reusing results. These built-in tools need no server entry.
+
 3. Choose an output. Use make_table for structured results. If cards are wanted, put a JSON string in metadata.harness203-panel. The example below is a complete skill. Adapt the column names and instructions together.
 
 ```markdown

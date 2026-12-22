@@ -17,6 +17,7 @@ const BUILT_IN = [
   { name: 'select', title: 'Select area', about: 'Point at one part of the page', icon: 'select' },
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
   { name: 'tabs', title: 'Tabs', about: 'Attach other open tabs to read alongside this one', icon: 'tab' },
+  { name: 'hook', title: 'Set up a hook', about: 'Suggest or run a skill on matching pages', icon: 'hook' },
   { name: 'watch', title: 'Watch this tab for errors and requests', about: 'Record page problems while you reproduce them', icon: 'trace' },
 ];
 

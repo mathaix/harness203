@@ -40,6 +40,62 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture local analysis')) {
+      return [
+        call('read_text', { root: '#feed' }),
+        call('extract', { rows: '#feed li', fields: { item: '' } }),
+        call('list_datasets', {}),
+        call('search_evidence', { query: 'apples' }),
+        call('query_data', { id: 't1', op: 'count' }),
+        call('read_evidence', { id: 'E1' }),
+      ][step] ?? { text: 'Done checking local data.' };
+    }
+    if (user.includes('fixture length stop')) return { text: '', finish: 'length', input: 125016 };
+    if (user.includes('fixture empty stop')) return { text: '' };
+    if (user.includes('fixture saved transcript')) {
+      if (!step) return call('search_evidence', { query: 'Westminster' });
+      return { text: 'Local lookup complete.' };
+    }
+    if (user.includes('fixture creator sources')) {
+      if (!step) return call('use_skill', { name: 'find-creators' });
+      const both = user.includes('both');
+      const objective = 'Do not forward this model-supplied context';
+      const profile = 'https://pastries.example/guide';
+      if (step === 1) {
+        const tools = [{ name: 'research__firecrawl_search', args: { query: 'Laguna Hills bakery writers', limit: 80, objective } }];
+        if (both) tools.push({ name: 'web_search__tavily_search', args: { query: 'Laguna Hills pastry videos' } });
+        return { tools };
+      }
+      const next = both ? step - 1 : step;
+      if (next === 2) return call('firecrawl__firecrawl_search', { query: 'unapproved service', objective });
+      if (next === 3) return call('research__firecrawl_scrape', { url: 'https://guess.example/', objective });
+      if (next === 4) return call('research__firecrawl_scrape', { url: profile, objective });
+      if (next === 5) return call('make_table', {
+        columns: ['Creator', 'Market', 'Profile', 'Why', 'Posts', 'Sample'],
+        rows: [['Pastry guide', 'Laguna Hills', profile, 'Bakery reviews', profile + '/one ' + profile + '/two', '2/3, May to June']],
+      });
+      return { text: 'Source checks complete.' };
+    }
+    if (user.includes('fixture firecrawl page')) {
+      if (!step) return call('firecrawl__firecrawl_scrape', { url: 'https://example.com/', objective: 'Check a public example page for an integration test.' });
+      return { text: 'Finished reading the public page.' };
+    }
+    if (body.tools?.some(t => t.function?.name === 'draft_hook')) {
+      const draft = (fields) => call('draft_hook', { event: 'both', path: '/', action: 'suggest', ...fields });
+      if (user.includes('New York Times')) return draft({ event: 'page:load', origin: 'https://www.nytimes.com', skills: ['summarize-page', 'translate'] });
+      if (user.includes('Offer Job brief under /fixture.html')) return draft({ skills: ['job-brief'], path: '/fixture.html' });
+      if (user.includes('Summarize page finishes')) return draft({ event: 'skill:complete', source: 'summarize-page',
+        action: user.includes('Run Translate') ? 'run' : 'suggest', skills: ['translate'] });
+      if (user.includes('Translate finishes')) return draft({ event: 'skill:complete', source: 'translate', action: 'run', skills: ['summarize-page'] });
+      if (user.includes('larger paragraphs')) return draft({ action: 'style', css: 'p { font-size: 22px !important }' });
+      if (user.includes('this page loads')) return draft({ event: 'page:load', skills: ['summarize-page', 'translate'] });
+      return draft({ skills: ['summarize-page'] });
+    }
+    if (user.includes('[Use skill] summarize-page')) {
+      if (!step) return call('use_skill', { name: 'summarize-page' });
+      return { text: 'Summary finished.' };
+    }
+    if (user.includes('[Skill: translate]')) return { text: 'Translation finished.' };
     if (user.includes('[Skill: summarize-page]')) {
       if (!step) return call('read_text', {});
       return { text: flat(msgs.at(-1)).includes('Original heading') ? 'Hook read the fixture.' : 'Missing page.' };
@@ -77,7 +133,15 @@ export function startFakeServer() {
       if (step === 3) return { tools: ['Browser automation walkthroughs', 'Local model tutorials', 'Research workflow demos', 'Open source extension reviews'].map(query =>
         ({ name: 'web_search__tavily_search', args: { query } })) };
       if (step === 7) return call('web_search__tavily_extract', { urls: ['https://tutorials.example/guide19'] });
-      if (step === 8) return call('make_table', {
+      if (step === 8) {
+        const id = flat(msgs.at(-1)).match(/Saved (E\d+) /)?.[1];
+        return call('search_evidence', { id, query: 'Westminster' });
+      }
+      if (step === 9) {
+        const hit = flat(msgs.at(-1)).match(/(E\d+) [^\n]*?at character (\d+)/);
+        return call('read_evidence', { id: hit?.[1], offset: Number(hit?.[2]) });
+      }
+      if (step === 10) return call('make_table', {
         columns: ['Creator', 'Market', 'Profile', 'Why', 'Posts', 'Sample'],
         rows: Array.from({ length: 20 }, (_, i) => {
           if (i === 19) return ['@workflow.guide', 'Developers', 'https://www.instagram.com/workflow.guide/', 'Featured in a browser tutorial.', '', ''];
@@ -96,7 +160,7 @@ export function startFakeServer() {
       const profile = (name) => 'https://www.instagram.com/' + name + '/';
       if (step === 2 || step === 4) return call('make_table', {
         columns: ['Type', 'Creator', 'Towns', 'Profile', 'Why', 'Posts', 'Sample'],
-        rows: profiles.map((name) => ['Creator', '@' + name, 'Laguna Hills', profile(name), 'Covers local bakeries.',
+        rows: profiles.map((name) => ['Creator', '@' + name, 'Laguna Hills', name === 'pastry.notes' ? 'S1' : profile(name), 'Covers local bakeries.',
           '', step === 4 ? 'One post read' : '']),
       });
       if (step === 3) return call('web_search__tavily_extract', { urls: [profile('pastry.notes'), profile('taggedonly')] });
@@ -581,10 +645,10 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       chunk({}, 'tool_calls');
     } else {
       for (let i = 0; i < move.text.length; i += 12) chunk({ content: move.text.slice(i, i + 12) });
-      chunk({}, 'stop');
+      chunk({}, move.finish || 'stop');
     }
     if (wantUsage)
-      res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'fake', choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'fake', choices: [], usage: { prompt_tokens: move.input ?? 1, completion_tokens: 1, total_tokens: (move.input ?? 1) + 1 } })}\n\n`);
     res.end('data: [DONE]\n\n');
   }
 
@@ -831,6 +895,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(`<!doctype html><html><head><title>Clutter fixture</title></head><body>
         <a class="skip-link" href="#main">SKIP-TO-CONTENT</a>
+        <span><a class="skip-to-content" href="#main">WRAPPED-SKIP</a>NEARBY-TEXT</span>
         <div id="onetrust-banner-sdk"><p>COOKIE-BANNER-TEXT we use cookies to improve your experience.</p><button>Accept all</button></div>
         <ol class="breadcrumb"><li>CRUMB-HOME</li><li>CRUMB-KITCHEN</li></ol>
         <div id="main">
@@ -841,6 +906,9 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
           <p>INLINE-BEFORE you are in <span class="breadcrumb">INLINE-CRUMB</span> right now, INLINE-AFTER.</p>
           <form><label><input type="checkbox" aria-label="Consent to the newsletter"> CONSENT-CHECKBOX-TEXT send me the newsletter</label></form>
           <div class="share-buttons"><a href="#">SHARE-BAR-TEXT</a></div>
+          <h2 id="results"><span>Results <a href="#pics" class="skip-link">Skip heading</a></span></h2>
+          <ul><li><span>First result <a href="#pics" class="skip-to-content">Skip item</a></span></li></ul>
+          <p>Press <a class="skip-link" href="#pics">skip</a> to jump.</p>
           <ul id="pics">
             <li class="pic"><img id="p-plain" src="/tiny.png" alt="plain"></li>
             <li class="pic"><img id="p-lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/real-lazy.jpg" alt="lazy"></li>
@@ -848,6 +916,9 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
             <li class="pic"><img id="p-set" data-srcset="/small.jpg 320w, /large.jpg 1280w" alt="set"></li>
             <li class="pic"><img id="p-script" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="javascript:alert(1)" alt="script"></li>
             <li class="pic"><img id="p-tabbed" src="java&#9;script:alert(2)" data-src="&#1;javascript:alert(3)" alt="tabbed"></li>
+            <li class="responsive"><img src="/spacer.gif?v=1" data-src="/actual.jpg" alt="spacer"></li>
+            <li class="responsive"><img data-srcset="/small.jpg 320w,/big.jpg 1280w,/medium.jpg 640w" alt="width"></li>
+            <li class="responsive"><img data-srcset="data:image/png;base64,AAAA 4x, /dense.jpg 2x, /small.jpg 1x" alt="density"></li>
           </ul>
         </div>
       </body></html>`);
@@ -941,6 +1012,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end('{"ok":true}');
       }
+      if (req.url === '/mcp-redirect') return res.writeHead(307, { location: '/mcp-key' }).end();
       if (req.url.startsWith('/mcp-key')) {
         stats.mcpKeyHeaders.push(req.headers);
         if (req.headers['x-api-key'] !== 'k-123') return res.writeHead(401, { 'content-type': 'text/plain' }).end('missing or wrong key');

@@ -148,7 +148,7 @@ export async function approve(request, { target: destination, signal = state.run
     const skill = kind === 'skill';
     // A tool that says it can change or delete things is asked about every time.
     const lasting = (skill || kind === 'server') && !request.risky;
-    const forChat = () => (skill ? allowSkill(request.name, 'chat') : allowServer(request.serverId, 'chat'));
+    const forChat = () => (skill ? allowSkill(request.name, 'chat', request.grantPrint) : allowServer(request.serverId, 'chat'));
     const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
     const buttons = h(
       'div',
@@ -171,7 +171,7 @@ export async function approve(request, { target: destination, signal = state.run
           title: 'Never ask about this again. Undo it in Settings.',
           onclick: () => allow('always', async () => {
             await forChat();
-            if (skill) await allowSkill(request.name, 'always');
+            if (skill) await allowSkill(request.name, 'always', request.grantPrint);
             else await allowServer(request.serverId, 'always');
           }),
         }),

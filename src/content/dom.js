@@ -182,15 +182,21 @@ export const claimHost = (host) => {
   HOST = host;
 };
 const isLiveHost = (n) => !!n && n === HOST && n.isConnected;
-// Ours means anything inside the shadow root of a host we made, live or not (the page cannot add to a closed root),
-// and the live host element itself. An old host element, and what a page puts into any host's light DOM, are the
-// page's. The walk visits every ancestor (across shadow roots and frames), so each step only asks whether its node
-// sits directly in one of our shadow roots.
+// Only the live host itself and the closed roots we made are ours. Anything a
+// page puts in a host's light DOM still belongs to the page. Jump straight to
+// each tree boundary instead of walking every ancestor for every element.
 export function isOwnUi(el) {
+  if (!HOST) return false;
   if (isLiveHost(el)) return true;
-  for (let n = el; n; n = parentAcross(n, true)) {
-    const up = n.parentNode;
-    if (up?.nodeType === 11 && HOSTS.has(up.host)) return true;
+  for (let n = el; n;) {
+    const root = Node.prototype.getRootNode.call(n);
+    if (root === document) return false;
+    if (root.nodeType === 11 && root.host) {
+      if (HOSTS.has(root.host)) return true;
+      n = root.host;
+    } else if (root.nodeType === 9) {
+      n = parentAcross(root.documentElement, true);
+    } else return false;
   }
   return false;
 }
@@ -254,9 +260,12 @@ export function deepElementChildren(node) {
 
 // Like el.closest(sel), but also climbs across shadow host boundaries.
 export function deepClosest(el, sel) {
-  for (let n = el; n; n = parentAcross(n, false)) {
+  for (let n = el; n;) {
     const hit = n.closest?.(sel);
     if (hit) return hit;
+    // closest already checked every ancestor in this tree.
+    const root = Node.prototype.getRootNode.call(n);
+    n = root.nodeType === 11 ? root.host : null;
   }
   return null;
 }

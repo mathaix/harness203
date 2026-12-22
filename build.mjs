@@ -9,17 +9,19 @@ import * as esbuild from 'esbuild';
 import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
+const chatGPT = process.argv.includes('--chatgpt');
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
 const builds = [
   // Bundle the worker with the same saved-style checks used in the panel.
-  { ...common, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
+  { ...common, define: { 'import.meta.chatGPT': 'false' }, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
   // The side panel: chat UI plus Pi's model layer and agent loop. Pi loads each
   // provider's code on first use, so the panel is split into chunks; bundling
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
+    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT) },
     entryPoints: { panel: 'src/panel/main.js' },
     outdir: 'extension',
     format: 'esm',
@@ -81,6 +83,7 @@ const copyStatic = () => {
     }
     manifest.oauth2 = { client_id: google, scopes: [] };
   }
+  if (chatGPT) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
   writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
 };

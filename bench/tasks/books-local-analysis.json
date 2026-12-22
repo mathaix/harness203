@@ -1,0 +1,11 @@
+{
+  "id": "books-local-analysis",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "Extract this page's book titles and prices into one table. Use query_data on that table to sum the prices for titles exactly matching Sharp Objects. Give the total in pounds.",
+  "expected_tools": ["extract", "query_data"],
+  "checks": {
+    "table_min_rows": 20,
+    "answer_all": ["47\\.82"]
+  }
+}

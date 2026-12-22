@@ -3,9 +3,10 @@
 // the thing it was given for: a skill by a fingerprint of its words, files and servers, a tool server by a
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
-import { CREATORS, tavilyServer } from './tavily.js';
+import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
 import { current, saveSettings, state } from './state.js';
 import { read, store } from './store.js';
+import { compilePlan, suggests } from './hook-plan.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
@@ -58,10 +59,12 @@ export async function styleAllowed(hook, url) {
   return hook?.enabled === true && matchesStyle(hook, url) && validStyle(hook);
 }
 
-// Only a panel action can create or replace a grant. Check the version the
-// person saw under the same lock as the write, across all open panels.
-export function changeStyle(previous, fields) {
-  return navigator.locks.request('harness203:styleHooks', async () => {
+// Both editors share this lock. Replacing a recurring run with saved CSS
+// changes both lists in one write, or leaves both alone after a stale review.
+const hookLock = 'harness203:hooks';
+
+export function changeStyle(previous, fields, turnOff = []) {
+  return navigator.locks.request(hookLock, async () => {
     const list = await read('styleHooks', []);
     const index = previous ? list.findIndex((r) => r?.id === previous.id && r?.sha256 === previous.sha256) : -1;
     if (previous && index < 0) throw new Error('This style changed in another tab. Open it again.');
@@ -84,7 +87,20 @@ export function changeStyle(previous, fields) {
       if (previous) list[index] = rule;
       else list.push(rule);
     }
-    await store.set({ styleHooks: list });
+    const patch = { styleHooks: list };
+    if (turnOff.length) {
+      const rules = await read('skillHooks', []);
+      for (const revision of turnOff) {
+        const index = rules.findIndex(r => r?.sha256 === revision);
+        const rule = rules[index];
+        if (!rule?.enabled || suggests(rule) || rule.origin !== fields.origin || await hookPrint(rule) !== revision) {
+          throw new Error('An automatic hook changed. Cancel and open Keep on this site again.');
+        }
+        rules[index] = await disabledHook(rule);
+      }
+      patch.skillHooks = rules;
+    }
+    await store.set(patch);
   });
 }
 
@@ -92,56 +108,106 @@ export function changeStyle(previous, fields) {
 const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
 export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
 export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
-  !(skill.builtin && skill.name === 'skill-builder');
+  // Find creators needs one of two optional search connections. Hooks have neither.
+  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS));
 
 export const hookEvents = {
-  'page:load': 'Page loads or reloads',
-  'page:navigate': 'Path changes within a page',
-  both: 'Page loads or path changes',
+  suggest: 'Show a shortcut in Chat',
+  'page:load': 'Run on page load or reload',
+  'page:navigate': 'Run when the path changes',
+  both: 'Run on page load or path change',
 };
 
 // Bind the destination without storing a second copy of a provider URL or a key.
-export async function hookBinding(skill) {
+export async function hookBinding(skill, event) {
+  // A shortcut grants no model access. It follows the skill across model changes.
+  if (event === 'suggest') return skill?.body ? skillPrint(skill) : null;
   const profile = current();
   if (!profile || !hookSkillAvailable(skill)) return null;
   return sha(JSON.stringify([await skillPrint(skill), state.active?.providerId, profile.api, profile.baseUrl, profile.modelId]));
 }
 
-const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event, r.skill, r.binding, r.enabled]));
+// Bind every participating skill, including the trigger, to the reviewed plan.
+// Only an automatic task binds the destination model.
+export async function planBinding(plan, skills) {
+  const active = skills.filter(s => !state.agentSkillsOff.includes(s.name));
+  const catalog = active.map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
+  const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
+  if (normalized.action === 'style' || normalized.path !== plan.path) return null;
+  const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
+  const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
+    name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
+  return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
+}
 
-export async function validSkillHook(rule, skill) {
+const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
+  r.version === 2 ? [r.source, r.action, r.skills] : r.skill, r.binding, r.enabled]));
+
+async function disabledHook(rule) {
+  const off = { ...rule, enabled: false };
+  off.sha256 = await hookPrint(off);
+  return off;
+}
+
+export async function validSkillHook(rule, skills) {
   try {
+    if (rule?.version === 2) {
+      return rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
+        !!rule.binding && rule.binding === await planBinding(rule, skills) && rule.sha256 === await hookPrint(rule);
+    }
+    const skill = skills.find(s => s.name === rule?.skill);
     return rule?.type === 'skill' && rule.version === 1 && typeof rule.enabled === 'boolean' &&
       typeof rule.id === 'string' && !!rule.id && Object.hasOwn(hookEvents, rule.event) &&
       stylePath(rule.origin, rule.path) === rule.path && skill?.name === rule.skill &&
-      !!rule.binding && rule.binding === await hookBinding(skill) && rule.sha256 === await hookPrint(rule);
+      !!rule.binding && rule.binding === await hookBinding(skill, rule.event) && rule.sha256 === await hookPrint(rule);
   } catch {
     return false;
   }
 }
 
-export async function skillHookAllowed(rule, skill, event, url) {
-  return rule?.enabled === true && (rule.event === event || rule.event === 'both') &&
-    (event === 'page:load' || event === 'page:navigate') && matchesStyle(rule, url) &&
-    state.settings.termsAccepted && !state.agentSkillsOff.includes(rule.skill) && validSkillHook(rule, skill);
+// The offline checker can test routing. Only a live panel can check the grant.
+export function matchesHookVisit(rule, event, url) {
+  return (event === 'page:load' || event === 'page:navigate') &&
+    (rule.event === event || rule.event === 'both') && matchesStyle(rule, url);
+}
+
+export async function matchesHookTrigger(rule, skills, visit, url) {
+  if (!rule?.enabled || !matchesStyle(rule, url)) return false;
+  if (rule.event === 'skill:complete') {
+    if (visit.event !== rule.event || !visit.source || visit.source !== rule.source) return false;
+    const source = skills.find(s => s.name === rule.source);
+    if (!source || visit.print !== await skillPrint(source)) return false;
+  } else if (rule.event === 'page:load' && visit.event === 'page:navigate' && visit.loadPath) {
+    if (!matchesStyle(rule, rule.origin + visit.loadPath)) return false;
+  } else if (rule.event !== 'suggest' && !matchesHookVisit(rule, visit.event, url)) return false;
+  return validSkillHook(rule, skills);
+}
+
+export async function skillHookAllowed(rule, skills, visit, url) {
+  return state.settings.termsAccepted && !suggests(rule) && matchesHookTrigger(rule, skills, visit, url);
 }
 
 // Only the panel editor grants a run. Disabling and deleting remain available
 // when the skill has been removed or the model has changed.
 export function changeSkillHook(previous, fields, skill) {
-  return navigator.locks.request('harness203:skillHooks', async () => {
+  return navigator.locks.request(hookLock, async () => {
     const rules = await read('skillHooks', []);
     const list = Array.isArray(rules) ? rules : [];
     const index = previous ? list.findIndex((r) => r?.id === previous.id && r.sha256 === previous.sha256) : -1;
     if (previous && index < 0) throw new Error('This hook changed. Open it again.');
     if (!fields && previous) list.splice(index, 1);
+    else if (previous && fields.enabled === false) list[index] = await disabledHook(previous);
     else {
       let next;
-      if (previous && fields.enabled === false) {
-        next = { ...previous, enabled: false };
+      if (fields.version === 2) {
+        const { origin, path, event, source, action, skills, binding } = fields;
+        const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
+        if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled: true,
+          origin, path, event, source, action, skills, binding };
       } else {
         const { origin, path, event, binding } = fields;
-        if (!binding || binding !== await hookBinding(skill) || state.agentSkillsOff.includes(skill.name) ||
+        if (!binding || binding !== await hookBinding(skill, event) || state.agentSkillsOff.includes(skill.name) ||
             !Object.hasOwn(hookEvents, event) || (previous && previous.origin !== origin)) {
           throw new Error('The skill or model changed. Open the hook again.');
         }
@@ -164,20 +230,20 @@ const chatPrints = new Map(); // skill name -> the fingerprint it was allowed wi
 
 // Picked from the area's Skills menu, allowed for this chat, or allowed for good: the last
 // two only for the very text the user said yes to.
-async function skillAllowed(name) {
+async function skillAllowed(name, grantPrint) {
   if (state.pickedSkills.has(name)) return true;
   const skill = skillNow(name);
   if (!skill) return false;
-  const print = await skillPrint(skill);
+  const print = grantPrint ?? await skillPrint(skill);
   if (state.chatSkills.has(name) && chatPrints.get(name) === print) return true;
   return (state.settings.trustedSkills ?? []).includes(name) && state.settings.skillPrints?.[name] === print;
 }
 
 // scope: 'chat' until the tab leaves the site or a new chat starts; 'always' until undone in Skills.
-export async function allowSkill(name, scope) {
+export async function allowSkill(name, scope, grantPrint) {
   const skill = skillNow(name);
   if (!skill) return;
-  const print = await skillPrint(skill);
+  const print = grantPrint ?? await skillPrint(skill);
   state.chatSkills.add(name);
   chatPrints.set(name, print);
   if (scope === 'always') await saveSettings({ trustedSkills: [...new Set([...(state.settings.trustedSkills ?? []), name])], skillPrints: { ...(state.settings.skillPrints ?? {}), [name]: print } });
@@ -292,7 +358,7 @@ const FREE = {
   // Going to another website asks, except origins already recorded inside an approved routine.
   open: (r) => state.runApproved && state.runOrigins.has(siteOf(r.url)),
   server: serverAllowed,
-  skill: (r) => skillAllowed(r.name),
+  skill: (r) => skillAllowed(r.name, r.grantPrint),
   // A routine that needs a value, or starts on another page, always shows its card.
   routine: (r) => state.settings.autoApprove && !r.blanks?.length && !r.startUrl,
   note: () => false,
@@ -322,28 +388,45 @@ export async function checkTools(cfg, tools) {
 
 // Capture before approval. A later reconnect, skill edit or turn cannot inherit
 // the permission for queued searches, even under the same display name.
-export async function bindCreatorGrant(skill, client) {
+export async function bindCreatorGrant(skill, servers) {
   const turn = state.runController;
   const fingerprint = await skillPrint(skill);
-  const tools = await toolsPrint(client.tools);
-  const { id, url, ask } = client.config;
+  const clients = new Map(servers.map(s => [s.client, s.provider]));
+  const recipients = servers.map(s => s.name);
+  const saved = await Promise.all(servers.map(async ({ provider, cfg: { id, url, ask }, client }) =>
+    ({ provider, id, url, ask, tools: await toolsPrint(client.tools) })));
+  // A later connection must not inherit a chat or permanent grant for a different set of recipients.
+  const grantPrint = await sha(JSON.stringify([fingerprint, saved]));
   async function check() {
     const current = skillNow(CREATORS);
-    const same = current && await skillPrint(current) === fingerprint && await toolsPrint(client.tools) === tools;
-    const live = tavilyServer(state.servers, state.toolServers);
+    const same = current && await skillPrint(current) === fingerprint;
+    const unchanged = await Promise.all(saved.map(async ({ provider, id, url, ask, tools }) => {
+      const live = creatorServer(provider, state.servers, state.toolServers);
+      return live.connected && clients.get(live.client) === provider && live.cfg.id === id &&
+        live.cfg.url === url && live.cfg.ask === ask && (!live.cfg.toolsPrint || live.cfg.toolsPrint === tools) &&
+        await toolsPrint(live.client.tools) === tools;
+    }));
     turn.signal.throwIfAborted();
-    if (!same || state.runController !== turn || state.agentSkillsOff.includes(CREATORS) ||
-        !live.connected || live.client !== client || live.cfg.id !== id || live.cfg.url !== url ||
-        live.cfg.ask !== ask || (live.cfg.toolsPrint && live.cfg.toolsPrint !== tools)) {
+    if (!same || state.runController !== turn || state.agentSkillsOff.includes(CREATORS) || !unchanged.every(Boolean)) {
       throw new Error('The skill or its connection changed. Start the search again.');
     }
   }
-  return { client, signal: turn.signal, check };
+  return { clients, recipients, grantPrint, signal: turn.signal, check };
+}
+
+// The approved client and tool name must match as a pair.
+export function creatorProvider(run, client, tool) {
+  const provider = run.clients.get(client);
+  const spec = creatorProviders[provider];
+  if (!spec || (tool.name !== spec.search && tool.name !== spec.read)) {
+    throw new Error('Use only the connected creator search and page reading tools for this skill.');
+  }
+  return provider;
 }
 
 // Pi may overlap only searches already covered by this turn's skill approval.
 export function parallelSearch(client, tool) {
-  return tool.name === 'tavily_search' && tool.annotations?.destructiveHint !== true &&
-    state.creatorRun?.client === client && state.loadedSkills.has(CREATORS) &&
-    state.skillServers.has(client.config.id);
+  const provider = state.creatorRun?.clients.get(client);
+  return !!provider && tool.name === creatorProviders[provider].search && tool.annotations?.destructiveHint !== true &&
+    state.loadedSkills.has(CREATORS) && state.skillServers.has(client.config.id);
 }

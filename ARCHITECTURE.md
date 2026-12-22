@@ -32,6 +32,12 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 **What if the button changes?** The click can fail before it reaches the page. The model can find the button again and request a new click. [Inspect the failed click and recovery →](docs/tracing.md#inspect-a-failed-step)
 
+### When the model cannot finish
+
+[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+
+If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
+
 ### What an approval covers
 
 Chat and [routine replay](#routines) share [`executeAction()`](src/panel/executor.js) for `click`, `type` and `press_key`. Before dispatch, the extension checks three things.
@@ -117,11 +123,14 @@ A cross-site click or Back action detaches the tab and withholds the new page’
 
 Each saved connection has a model list. When you switch models, the next request sends the conversation to the selected provider. Setup and Settings share [one provider form](src/panel/providers-ui.js).
 
+Chat and Settings share a [model picker](src/panel/model-picker.js). When several providers are connected, Chat folds lists of nine or more models under the provider name and keeps the current model visible. Search matches words across the provider name, model ID and display name. OpenRouter’s publisher filter uses the part of the ID before the slash. Filtering runs locally and leaves the saved catalog and active model unchanged.
+
 | Connection | How it works |
 |---|---|
 | OpenRouter | Sign in with PKCE or paste a key. Auto stays available during catalog outages. |
 | Anthropic | A Claude API key connects to the Messages API. |
 | OpenAI and compatible servers | The same Chat Completions adapter handles hosted endpoints, Ollama, LM Studio and llama.cpp. |
+| [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos) | Chrome launches a local companion for sign-in and Keychain access. Pi streams Responses directly from OpenAI using the selected plan. |
 | Google Gemini | An AI Studio key connects to the native Gemini API. Google Docs and Sheets use separate authorization. |
 
 [`providers.js`](src/panel/providers.js) loads the model list. [`engine.js`](src/panel/engine.js) loads the selected Pi adapter on demand. **Test connection** sends a fixed prompt without page content. [Provider setup →](docs/setup.md#5-connect-a-model)
@@ -130,6 +139,7 @@ Each saved connection has a model list. When you switch models, the next request
 <summary>Sign-in, model discovery and connection failures</summary>
 
 - **OpenRouter.** [PKCE](src/panel/pkce.js) ties each callback to the sign-in attempt. The panel exchanges the code directly with OpenRouter. Leaving Settings cancels the attempt. A failed reconnect preserves the saved key. A rejected new manual key removes the Auto fallback.
+- **ChatGPT subscription.** In the opt-in build, [the panel](src/panel/chatgpt-auth.js) exchanges the code, verifies the signed account identity and loads visible models. Storage keeps a host ID, account and client identifiers, and the model catalog. The panel and the [companion](scripts/bridge/chatgpt.mjs) allow ten minutes for sign-in, including passkey verification. Closing the sign-in window cancels the attempt. The companion stores tokens in macOS Keychain. Panels share a lookup ID and refresh under a Web Lock. Sign-out removes the credentials across tabs. Pi keeps developer messages and omits the reasoning effort so each plan model uses its own default. HTTP errors use known error codes and parameter names to select local messages. Raw provider error bodies stay out of chat and traces. Losing the selected plan never switches billing to a saved API key.
 - **Local servers.** The API address determines the default name and whether to show Ollama restart instructions. Changing the address clears the optional key. The picker never scans ports.
 - **Refresh.** The picker keeps the selected model if it remains available. Refreshing or changing the endpoint clears the previous test result and discards late responses.
 
@@ -156,6 +166,8 @@ A tool is a function the model can call. The panel [describes its arguments](src
 ### The page index
 
 [`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggestions use the list category and count in a prompt written by the extension.
+
+By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default.
 
 ### Frames and references
 
@@ -191,17 +203,23 @@ Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are
 
 ### Skill hooks
 
-1. **Enable.** [The editor](src/panel/skill-hooks-ui.js) shows the event, site, path, instructions and model. [Grants](src/panel/grants.js) binds them to a saved revision under `skillHooks`. Saving starts no model call.
-2. **Match.** The top document reports a load after activation or an in-page path change. Only the [panel pinned to that tab](src/panel/skill-hooks.js) listens. After 750 ms of quiet it checks the live URL, document ID, event and grant. A newer visit cancels stale work. An active chat or recording takes priority.
-3. **Run.** A fresh Pi agent receives the selected skill body and only the approved reading tools and `insert_css`. Each call targets the exact document and URL. It cannot load CSS resources, use attached tabs, access conversation history or memory, or invoke other skills or servers. The existing chat renderer and traces show results. The original conversation and unsent draft stay intact.
-4. **Stop.** Closing the panel ends the run. Stop cancels the current request. Hook, skill or provider changes cancel pending and running work. Each panel limits automatic starts to five per minute and each run to eight model replies.
+[When and Do](src/panel/hook-form.js) and the Chat command `/hook` share [one isolated model turn](src/panel/hook-chat.js). Its only tool is [draft_hook](tools/draft-hook/tool.json). It sees the request, current site origin, enabled skill names and eligibility flags. [The compiler](src/panel/hook-plan.js) accepts an exact web origin, a section, a supported event and an action. A user may name another site. The panel checks the starting tab and document again before saving a draft prepared on a web page.
 
-[Try the summary example →](docs/guide.md#run-a-skill-automatically)
+Version 2 skill rules separate the trigger from the action. [Grants](src/panel/grants.js) binds the trigger, scope, action, source and every target skill to the approved revision. Only `run` binds a model. The manual single-skill editor and existing records use the original version 1 format. The panel validates both formats locally. A `suggest` rule fills the composer on selection. Sending uses ordinary chat and approvals. A `style` proposal goes through the existing CSS grant.
+
+For `skill:complete`, Chat captures actual skill loads before clearing turn permissions. A successful final response with no failed steps produces a completion for each loaded skill. Automatic runs use the same completion check. Follow-ups recheck the exact document, source fingerprint and destination grant. The queue tracks every skill already run, including the starting skill. No answer or transcript is passed along. Follow-up shortcuts expire on a new turn, a new chat or navigation.
+
+1. **Enable.** [The editor](src/panel/skill-hooks-ui.js) shows the event, site, path, instructions and model. [Grants](src/panel/grants.js) binds them to a saved revision under `skillHooks`. Saving starts no model call.
+2. **Match.** The manifest runs [document-load.js](static/document-load.js) after the top document’s watcher is installed. A lazy injection runs only `content.js`, so attaching the panel can refresh CSS without emitting a load. A prerender waits for activation. A trusted persisted `pageshow` counts as a load. A same-document path change counts as navigation. The [panel pinned to that tab](src/panel/skill-hooks.js) waits for 750 ms of quiet and for any cancelled run to settle. It checks the live URL, document ID, event and grant. For a load followed by immediate path changes, a load rule must cover both the original and final paths. The latest visit wins. An active chat or recording takes priority.
+3. **Run.** A fresh Pi agent receives the selected skill body and only the approved reading tools and `insert_css`. Each call targets the exact document and URL. It cannot load CSS resources, use attached tabs, access conversation history or memory, or invoke other skills or servers. The existing chat renderer and traces show results. Hook reads bypass chat evidence storage. A read returns at most 6,000 characters and can use the page’s own continuation offset. The original conversation and unsent draft stay intact. CSS ownership uses panel-supplied hook and run IDs in the isolated edit journal. A valid new sheet replaces only that hook’s previous runs, preserving same-run sheets and unrelated edits.
+4. **Stop.** Closing the panel ends the run. Stop cancels the current request and ends the visit’s queue. A failed or incomplete skill emits no completion event. Independent rules remain eligible, including queued follow-ups from earlier successes. Hook, skill or provider changes cancel pending and running work. Each panel limits automatic starts to five per minute and each run to eight model replies.
+
+[Try the summary example →](docs/guide.md#run-a-skill-automatically) · [Develop and test a hook](docs/hooks.md)
 
 ### Saved styles
 
-1. **Review.** [Hooks](src/panel/styles-ui.js) opens a blank editor or a built-in example. **Keep on this site** in Chat opens the same editor with the original `insert_css` entries from the top document’s isolated journal. The page can rewrite style nodes, so the editor never reads them back. **Save and apply** checks the document and URL before saving the chosen site or section. Only the Chat shortcut replaces temporary sheets.
-2. **Match.** On load or a path change, the [page script](src/content/style-hooks.js) requests styles from the worker. A prerendered page waits for activation. The worker checks Chrome’s sender, top frame, origin and live tab URL. If Chrome still reports the previous path, it checks again after 30, 120 and 350 ms, then returns no styles if the paths still disagree. Each match includes its CSS, path and revision hash. A path matches itself and descendants at a slash boundary.
+1. **Review.** [Hooks](src/panel/styles-ui.js) opens a blank editor or a built-in example. **Keep on this site** in Chat opens the same editor with the original `insert_css` entries from the top document’s isolated journal. The page can rewrite style nodes, so the editor never reads them back. **Save and apply** checks the document and URL before saving the chosen site or section. Only the Chat shortcut replaces temporary sheets. The isolated journal identifies contributing automatic hooks by revision. The editor offers to turn them off and defaults to their narrowest matching path. The panel rechecks the CSS and source revisions. Both hook editors share one lock in `grants.js` so the new style and selected disabled revisions are written in one storage update. If a selected hook has changed, neither list is saved.
+2. **Match.** On load or a path change, the [page script](src/content/style-hooks.js) requests styles from the worker. A prerendered page waits for activation. The worker checks Chrome’s sender, top frame, origin and live tab URL. If Chrome still reports the previous path, it checks again after 30, 120 and 350 ms, then returns an unconfirmed result if the paths still disagree. The page keeps matching styles in place and retries once after a second. Each match includes its CSS, path and revision hash. A path matches itself and descendants at a slash boundary.
 3. **Apply.** While waiting, the page removes styles that no longer match and leaves matching styles in place. It checks incoming CSS again before adding it to the undo journal. A path change or Undo invalidates pending replies. Undo lasts until a different path or reload. Query and fragment changes preserve it. Storage changes refresh open tabs on affected sites.
 
 The page can appear briefly before the style takes effect at `document_idle`. No model, open panel or extra Chrome permission is required.
@@ -209,7 +227,11 @@ The page can appear briefly before the style takes effect at `document_idle`. No
 <a id="table-tools"></a>
 ### Extracting lists
 
+`find_lists` ranks repeated groups by how much text their rows contain. It returns up to 12 lists. A table row can itself look like a list of cells, so the script waits until ranking to build individual selector paths. It checks combined selectors earlier when deciding whether to merge groups.
+
 The model specifies row and column selectors. The page script copies the matching values directly into the table. The panel gets the full table. The model gets a count and the first three rows.
+
+For `img@src`, the extractor prefers a regular image URL. When it finds a placeholder such as `spacer.gif`, it checks lazy-loading attributes first, then picks the largest usable width or pixel density from the source set. Inline data URLs stay out of the table.
 
 <details>
 <summary>Scrolling, table limits and follow-up calls</summary>
@@ -251,17 +273,41 @@ An approved skill can use its declared servers for that turn. It cannot approve 
 </details>
 
 <details>
-<summary>Example · How Find creators uses Tavily</summary>
+<summary>Example · How Find creators uses Firecrawl and Tavily</summary>
 
-For a Joshua Tree rental, the audience might be weekend travelers from Los Angeles. The [skill](skills/find-creators/SKILL.md) asks the model to identify that market before it searches.
+For a Joshua Tree rental, the audience might be weekend travelers from Los Angeles. The [skill](skills/find-creators/SKILL.md) separates the target market from the creator’s location and posting language. It asks the model to search for original posts, then use the format of a strong match to find more candidates. Public posts can show coverage of a place. They cannot establish where followers live.
 
-1. [The queue](src/panel/creator-search.js) runs up to three independent searches at once. A turn allows ten search attempts and two sequential extracts. A retry consumes the same budget.
-2. [The results code](skills/find-creators/scripts/creator-results.js) merges leads and updates up to 20 creator cards. A link built from a handle lets you visit the profile. Extraction and export require a link observed during the run.
-3. A creator needs a market, a valid sample and two distinct supporting posts to qualify for export. The panel can check those links and counts. It cannot verify the model’s interpretation of the posts.
+1. [The queue](src/panel/creator-search.js) runs up to three independent searches at once. The [connection resolver](src/panel/creator-servers.js) checks endpoints and tool names. A turn needs at least one service. Both share ten searches with up to 20 results each. Tavily can extract two batches of eight observed URLs. Firecrawl can scrape four observed URLs individually. A quota or authentication error stops that service. Retries count toward the budget. The skill starts with up to six searches and reserves four for missing profiles, original posts and gaps in the market.
+2. [Discovery](skills/find-creators/scripts/discovery.js) gives each result URL a short reference for this turn. The model sees compact, quoted excerpts and can use those references in table cells. After each batch the panel points out other authors in the results using their source numbers. [The results code](skills/find-creators/scripts/creator-results.js) resolves the references, merges leads and updates up to 20 creator cards. A link built from a handle lets you visit the profile. Extraction and export require a link observed during the run.
+3. A creator needs a market, a valid sample and two distinct supporting posts to qualify for export. The panel rejects conflicting known authors and treats Instagram profiles that identify themselves as nonprofits as partners. Other classifications and the interpretation of posts depend on the model.
+4. [Profile analysis](skills/find-creators/scripts/score-creators.js) prefers the follower count in a matching Instagram profile header when available. Otherwise it uses the model’s reported count. Median views use a complete set of counts for two or three cited posts from the same platform. Neither metric changes the ranking.
 
 [Read the creator cards →](docs/workflows/find-creators.md)
 
 </details>
+
+## Local research in a chat
+
+The [evidence store](src/panel/evidence.js) keeps successful text reads from the page and results from connected tool servers in panel memory. Page snapshots carry the read tool and site. A saved result has an ID such as `E3`. Repeated complete results from the same source reuse their ID. The model gets a short preview, up to 6,000 characters for page or server results and 1,200 for structured server previews. For longer page reads, the preview names the saved ID and omitted character range. Follow the zero-based offsets from `read_evidence` to reach the page’s own continuation hint. The `max_chars` argument controls how much to collect for that read. Page actions, screenshots, approvals and diagnostics stay out of this store.
+
+[Local queries](src/panel/datasets.js) also read the chat’s live tables (`t1`, `t2` and so on). Appending rows and adding columns takes effect on the next call. The panel registers the applicable read tools between Pi steps, so the same skill can collect and query data in one turn. When a skill loads with data already in the chat, [the panel](src/panel/agentskills-ui.js) suggests `list_datasets` after the installed instructions. No saved text enters the skill body. Skill Builder teaches generated workflows to name the facts to look up and the conditions that justify another request.
+
+Find creators shows the first leads promptly. Its first batch result reminds the model to check missing facts in saved passages before spending more credits. A similar passage can suggest a lead. Only sources observed during the current run can support verification and export. The model decides whether to request more evidence.
+
+The local tools receive read functions only. They cannot call a server, read another tab or change the data. Results are untrusted text. Excerpts returned to the chat model can appear in traces.
+
+| Tool | What it returns |
+|---|---|
+| `list_datasets` | IDs and sources, plus row counts and columns for structured data |
+| `read_evidence` | A page of text by character offset or live table rows by zero-based row offset |
+| `search_evidence` | Ranked passages across E results, within one E result or in a specified table |
+| `find_similar` | Passages like an example from an E result, or similar rows in one table |
+| `query_data` | Filtered rows (a value requires a filter column), selected columns, numeric sorting within each unit, natural text sorting, counts, sums, averages, minima and maxima with optional grouping |
+| `compare_data` | Shared and unmatched nonblank keys by exact text, including duplicate counts and sample row numbers |
+
+[Ranking](src/panel/ranking.js) uses sparse term vectors built on demand. Direct matches come first. A second pass scores shared vocabulary from matching passages and marks indirect matches as related. A query needs some vocabulary in the data. No embedding model or outside search service runs during retrieval. The panel quotes excerpts with their source and position. Search hits never span two creator posts. A lookup never adds a link to the creator skill’s approved sources. The skill’s `S` references last one turn.
+
+The panel holds up to two million characters with no separate result count limit, evicting the least recently saved result first. A result gets up to 256,000 characters shared across up to 20 creator sources or 1,000 complete flat records. MCP arrays of objects can be at the top level or under `rows`, `items`, `results` or `data`. Nested documents stay searchable as text. Table similarity and keyword searches sample up to 1,000 rows, 640 characters per row and 256,000 characters in total. Local aggregations use all retained rows. The tools flag partial coverage. Starting a new chat or closing the panel clears the store and live tables.
 
 ## Tool servers
 
@@ -299,7 +345,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 
 | Grant | Boundary |
 |---|---|
-| Skill hook | A SHA-256 fingerprint binds the event, origin, path, skill content, provider, endpoint, model, enabled state and hook identity. Each run has a separate, restricted tool list. |
+| Automatic skill hook | A SHA-256 fingerprint binds the event, origin, path, action, trigger and target skill content, provider, endpoint, model, enabled state and hook identity. Each run has a separate, restricted tool list. |
 | Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
 | Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. |

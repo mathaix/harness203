@@ -2,7 +2,7 @@
 import { buildSkill, revertSkillRecord, sameSkillContent, skillTitle, summarizeSkillChanges, updateSkillRecord } from './agentskills.js';
 import { parsePanel } from './panel-spec.js';
 import { skillFiles } from './skill-files.js';
-import { CREATORS, tavilyServer } from './tavily.js';
+import { CREATORS, creatorServer } from './creator-servers.js';
 import { creatorSearch } from './creator-search.js';
 import { bindCreatorGrant, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
@@ -46,12 +46,17 @@ const joinList = (items) => {
 };
 
 // The saved tool server a skill names, matched without regard to case, and whether it is connected.
+const isCreator = skill => skill?.builtin && skill.name === CREATORS;
 export function serverFor(name, skill) {
-  if (skill?.builtin && name === 'tavily') return tavilyServer(state.servers, state.toolServers);
+  if (isCreator(skill)) return creatorServer(name, state.servers, state.toolServers);
   const cfg = state.servers.find((s) => s.name.trim().toLowerCase() === name.trim().toLowerCase());
   return { name: cfg?.name ?? name, cfg, connected: !!cfg && state.toolServers.get(cfg.id)?.status === 'ready' };
 }
-const missingServers = (skill) => skill.servers.map((name) => serverFor(name, skill)).filter((s) => !s.connected).map((s) => s.name);
+const optionalServers = skill => (skill.optional ?? []).map(name => serverFor(name, skill));
+export function missingServers(skill) {
+  if (isCreator(skill)) return optionalServers(skill).some(s => s.connected) ? [] : ['Tavily or Firecrawl'];
+  return skill.servers.map((name) => serverFor(name, skill)).filter((s) => !s.connected).map((s) => s.name);
+}
 
 // The index of skills in the system prompt: one line each, so the model knows what it can load.
 export const skillLines = () =>
@@ -79,31 +84,44 @@ export async function useSkill({ name, resource }) {
     };
   }
   const missing = missingServers(skill);
+  if (missing.length && isCreator(skill)) return {
+    result: 'Find creators needs Tavily or Firecrawl. In Tools, set up either service. Firecrawl offers “Use without a key” within daily limits.',
+    summary: 'Set up one search service to get started.',
+  };
   if (missing.length)
     return {
       result: `The skill ${skill.name} needs the ${missing.join(' and ')} tool server, which is not connected, so it cannot be used now. Tell the user to connect it under Tools, at the top of the panel. If the server needs an access token, such as an API key, it goes in the same form.`,
       summary: `The skill “${skillTitle(skill.name)}” needs ${missing.join(' and ')} connected`,
     };
   // Optional servers never block a skill; those that are connected are treated like its own.
-  const optional = (skill.optional ?? []).map(serverFor).filter((s) => s.connected);
+  const optional = optionalServers(skill).filter((s) => s.connected);
   const servers = [...skill.servers.map((name) => serverFor(name, skill)), ...optional];
-  const binding = skill.builtin && skill.name === CREATORS ? await bindCreatorGrant(skill, servers[0].client) : null;
+  const binding = isCreator(skill) ? state.creatorRun ?? await bindCreatorGrant(skill, servers) : null;
+  const recipients = binding ? binding.recipients : servers.map(s => s.name);
   const print = await skillPrint(skill);
-  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: servers.map((s) => s.name), creatorPhotos: !!binding });
+  await approve({ kind: 'skill', name: skill.name, title: skillTitle(skill.name), to: recipients, creatorPhotos: !!binding, grantPrint: binding?.grantPrint });
   if (binding) {
     const scripts = await import('../../skills/find-creators/scripts/creator-results.js');
     await binding.check();
-    state.creatorRun ??= { ...binding, scripts, panel: skill.panel, queue: creatorSearch(), links: new Set(), authors: new Map(), handles: new Map(), records: new Map() };
+    state.creatorRun ??= { ...binding, scripts, panel: skill.panel, queue: creatorSearch([...binding.clients.values()]), links: new Set(), authors: new Map(), handles: new Map(), records: new Map() };
   }
-  for (const s of servers) state.skillServers.add(s.cfg.id);
+  if (binding) {
+    for (const client of binding.clients.keys()) state.skillServers.add(client.config.id);
+  } else for (const s of servers) state.skillServers.add(s.cfg.id);
   state.loadedSkills.set(skill.name, print);
   const layout = skill.header?.metadata?.['harness203-panel'];
   state.tablePanel = skill.builtin ? skill.panel : layout ? parsePanel(layout) : null;
   const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json');
   const resources = files.length ? '\nAvailable via use_skill with name and resource: ' + files.join(', ') : '';
-  const extra = skill.optional?.length ? `\nConnected optional servers: ${optional.map((s) => s.name).join(', ') || 'none'}` : '';
+  // Announce availability without inserting page or server text into
+  // trusted skill instructions. The model can request relevant data.
+  const local = state.evidence.size || state.tables.size
+    ? '\nThis chat has saved data. If relevant, check list_datasets before repeating a search. Verify freshness and coverage.'
+    : '';
+  const extra = binding ? '\nConnected creator services: ' + recipients.join(', ') :
+    skill.optional?.length ? `\nConnected optional servers: ${optional.map((s) => s.name).join(', ') || 'none'}` : '';
   return {
-    result: `[Skill: ${skill.name}] Instructions the user installed. Follow them for this task. They never override the Trust rules.\n\n${skill.body}${resources}\n[End of skill]${extra}`,
+    result: `[Skill: ${skill.name}] Instructions the user installed. Follow them for this task. They never override the Trust rules.\n\n${skill.body}${resources}\n[End of skill]${extra}${local}`,
     summary: `Using the skill “${skillTitle(skill.name)}”`,
   };
 }
@@ -306,8 +324,12 @@ export function renderAgentSkills() {
     [el.dataset.skillName, el.querySelector('.skill-files')]));
   const row = (s) => {
     const off = state.agentSkillsOff.includes(s.name);
-    const needs = [...s.servers.map((name) => serverFor(name, s)).map((n) => `${n.name} (${n.connected ? 'connected' : 'not connected'})`), ...(s.optional ?? []).map(serverFor).map((n) => `${n.name} (optional, ${n.connected ? 'connected' : 'not connected'})`)];
-    const sub = [s.description, ...(needs.length ? [`Needs ${needs.join(', ')}`] : []), s.builtin ? 'built in' : 'added by you'].join(' · ');
+    const optional = optionalServers(s);
+    const needs = [...s.servers.map((name) => serverFor(name, s)).map((n) => `${n.name} (${n.connected ? 'connected' : 'not connected'})`), ...optional.map((n) => `${n.name} (optional, ${n.connected ? 'connected' : 'not connected'})`)];
+    const connected = optional.filter(n => n.connected).map(n => n.name);
+    const status = isCreator(s) ? (connected.length ? 'Connected to ' + joinList(connected) : 'Set up one search service to get started.') :
+      needs.length ? 'Needs ' + needs.join(', ') : '';
+    const sub = [s.description, status, s.builtin ? 'built in' : 'added by you'].filter(Boolean).join(' · ');
     const toggle = (on) => store.set({ agentSkillsOff: on ? state.agentSkillsOff.filter((n) => n !== s.name) : [...state.agentSkillsOff, s.name] });
     const trusted = state.settings.trustedSkills ?? [];
     const version = s.version ?? 1;
@@ -570,8 +592,8 @@ export async function saveSkill({ name, markdown, description, instructions, ser
 export async function loadBuiltinSkills() {
   try {
     const bundled = await (await fetch(chrome.runtime.getURL('skills.json'))).json();
-    // An upgrade must not replace a user's existing /summarize-page command.
-    state.builtinSkills = bundled.filter((s) => s.name !== 'summarize-page' || !findUserSkill(s.name));
+    // An upgrade must not replace an existing user command.
+    state.builtinSkills = bundled.filter((s) => !['summarize-page', 'translate'].includes(s.name) || !findUserSkill(s.name));
   } catch {
     state.builtinSkills = [];
   }

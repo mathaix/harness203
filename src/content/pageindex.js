@@ -14,18 +14,18 @@ const ACT =
 // a looser match (anything labelled "cookie" or "consent", any .sidebar) would drop a recipe
 // section, a consent checkbox in a form or the menu of a manual. Dialogs are left alone, since
 // the user may have opened one.
-const AROUND =
+const SKIP_LINK = '.skip-link,.skip-to-content';
+const SURROUNDINGS =
   'nav,aside,footer,[role=navigation],[role=complementary],[role=contentinfo],[role=banner],body>header,' +
   '#onetrust-banner-sdk,#CybotCookiebotDialog,.cookie-banner,.cookie-consent,.cookie-notice,' +
-  '[aria-label="breadcrumb" i],.breadcrumb,.breadcrumbs,.social-share,.share-buttons,.skip-link,.skip-to-content';
+  '[aria-label="breadcrumb" i],.breadcrumb,.breadcrumbs,.social-share,.share-buttons';
+const AROUND = SURROUNDINGS + ',' + SKIP_LINK;
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
 
-// A part we leave out counts as a block even when it is one bare link (a skip link straight in the
-// body), so that it gets an entry of its own and is not folded into the text beside it.
-// Not when it sits in running text ("You are in <span class=breadcrumb>Shoes</span> right now"): there it
-// is a word of the sentence, and stays one.
+// Keep standalone navigation separate, but leave inline words such as a
+// breadcrumb in their sentence. Skip links are handled inside the text run.
 const besideText = (el) => [...(el.parentNode?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.data.trim());
-const isBlock = (el) => el.matches(BLOCK) || (el.matches(AROUND) && !besideText(el)) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
+const isBlock = (el) => el.matches(BLOCK) || (el.matches(SURROUNDINGS) && !besideText(el)) || !!shadowOf(el) || !!frameDocOf(el) || !!queryDeep(el, BLOCK);
 
 function roleOf(el) {
   const role = el.getAttribute('role');
@@ -50,7 +50,7 @@ function nameOf(el) {
 // Build the index for `root`. Entries are in page order:
 //   { el, kind: 'heading'|'text'|'item'|'row'|'code'|'act', text, level?, role?, state?, section, around }
 // `section` is the heading the entry sits under; `around` marks menus, sidebars and footers.
-export function buildIndex(root = document.body) {
+export function buildIndex(root = document.body, { includeSkipLinks = false } = {}) {
   const entries = [];
   let section = '';
   const around = (el) => !!deepClosest(el, AROUND);
@@ -76,6 +76,8 @@ export function buildIndex(root = document.body) {
     if (node.nodeType === 3) return void parts.push(node.nodeValue);
     if (node.nodeType !== 1 || SKIP.has(node.tagName) || isOwn(node) || !shown(node)) return;
     if (node.matches(ACT)) act(node);
+    // Keep the control available without splitting a heading, item or sentence.
+    if (!includeSkipLinks && node.matches(SKIP_LINK)) return void parts.push(' ');
     if (node.tagName === 'IMG') return void (node.alt && parts.push(` [image: ${node.alt}] `));
     if (isField(node) || node.tagName === 'svg') return;
     // Words in separate blocks stay separate words.
@@ -431,7 +433,7 @@ export function findLists(root = document.body, budget = 4000) {
     }
     for (const [shape, all] of groups) {
       if (outOfTime()) break;
-      if (shape === 'p' || shape === 'br') continue; // paragraphs in a row are prose, not a list
+      if (all.length < 3 || shape === 'p' || shape === 'br') continue; // paragraphs in a row are prose, not a list
       // innerText leaves out scripts and what is hidden, which textContent would count.
       // ponytail: a row over 1,500 descendants is page layout, not a useful record. If a
       // real list reaches this size, teach the finder a cheaper way to identify its fields.
@@ -458,19 +460,31 @@ export function findLists(root = document.body, budget = 4000) {
     // columns or multiple shelves): merge them only when they sit outside page chrome
     // (never merging header/footer/sidebar menus) and share either a page-wide class or
     // the same parent container shape.
-    const every = found.flatMap((f) => f.rows);
-    const contentOnly = found.every((f) => !inAround(f.parent));
-    const sameShelf = new Set(found.map((f) => parentShape(f.parent))).size === 1;
-    const global = shape.includes('.') ? queryAllDeep(root, shape).filter((r) => rowShown(r) && rowText(r).length > 1) : [];
-    if (contentOnly && found.length > 1 && global.length === every.length) {
-      lists.push({ rows: every, selector: briefest(root, shape, every.length) });
-    } else if (contentOnly && found.length > 1 && shape.includes('.') && sameShelf) {
-      const sels = found.map((f) => containerSelector(f.parent, shape, f.rows.length));
-      const combined = sels.join(', ');
-      if (combined.length <= 500) lists.push({ rows: every, selector: combined });
-      else for (const [i, f] of found.entries()) lists.push({ rows: f.rows, selector: sels[i] });
-    } else {
-      for (const f of found) lists.push({ rows: f.rows, selector: shape.includes('.') && queryAllDeep(root, shape).length === f.rows.length ? briefest(root, shape, f.rows.length) : containerSelector(f.parent, shape, f.rows.length) });
+    const matches = shape.includes('.') ? queryAllDeep(root, shape) : [];
+    if (matches.length && found.length > 1 && found.every((f) => !inAround(f.parent))) {
+      const every = found.flatMap((f) => f.rows);
+      if (matches.filter((r) => rowShown(r) && rowText(r).length > 1).length === every.length) {
+        lists.push({ rows: every, buildSelector: () => briefest(root, shape, every.length) });
+        continue;
+      }
+      if (new Set(found.map((f) => parentShape(f.parent))).size === 1) {
+        let combined = '';
+        for (const { parent, rows } of found) {
+          if (combined) combined += ', ';
+          combined += containerSelector(parent, shape, rows.length);
+          if (combined.length > 500) break;
+        }
+        if (combined.length <= 500) {
+          lists.push({ rows: every, buildSelector: () => combined });
+          continue;
+        }
+      }
+    }
+    // A table with three cells per row has a candidate list in every row. Building
+    // every path walks earlier siblings over and over. Only the winners need paths.
+    for (const { parent, rows } of found) {
+      const buildSelector = () => matches.length === rows.length ? briefest(root, shape, rows.length) : containerSelector(parent, shape, rows.length);
+      lists.push({ rows, buildSelector });
     }
   }
   const weighted = [];
@@ -486,7 +500,7 @@ export function findLists(root = document.body, budget = 4000) {
   return weighted
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 12)
-    .map((l) => ({ ...l, fields: outOfTime() ? [] : fieldsOf(l.rows, deadline) }));
+    .map(({ buildSelector, ...list }) => ({ ...list, selector: buildSelector(), fields: outOfTime() ? [] : fieldsOf(list.rows, deadline) }));
 }
 
 // The list a given element is a row of, or sits inside a row of.

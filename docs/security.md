@@ -39,11 +39,11 @@ What someone could try, and what the code does about it:
 | What a page or a tool server could try | What Harness203 does |
 |---|---|
 | Get the model to click, type or submit | It asks you first, naming what will be clicked. Anything that looks like buying, sending or deleting asks even if you switched asking off |
-| Send what is on your page somewhere else | Going to another website asks. A page change that would load from another website always asks, and names the site |
+| Send what is on your page somewhere else | Going to another website asks unless it is covered by an approved routine. A page change that would load from another website always asks, and names the site |
 | Use a tool server you connected | By default, each call asks. Approving a skill can allow calls to named servers for that turn. You can also grant access for a chat or longer. Tools marked destructive always ask |
 | Change a tool server's tools after you trusted it | The tool list is fingerprinted. If it changes, the server goes back to asking first, and the Tools view says so |
 | Slip new instructions into a skill you trusted | Saved approval covers the skill’s name, description, instructions, server list, metadata and packaged files. Changing the layout or a bundled script invalidates that approval |
-| Plant something lasting | Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
+| Plant something lasting | A note for the current site is saved automatically. Chat shows the note and lets you undo the save. Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
 | Run its own code through the model | HTML the model writes is cleaned of scripts before it reaches a page or the chat. The extension never runs code from the network |
 | Read your key | Keys stay in the panel. Web pages, and the part of Harness203 that runs inside them, cannot read the extension's storage |
 | Hide instructions in invisible text | Text that is not showing on the page is mostly not read |
@@ -68,9 +68,12 @@ and the [privacy policy](../PRIVACY.md#skills).
 
 - **Convenience settings widen the opening.** If you switch off "Ask before
   the model clicks or types", or choose "Don't ask again" for a site, everyday
-  clicks and typing there go ahead unasked. Only what looks like buying,
-  sending or deleting still asks, and that is judged from the wording of the
-  button, which can be wrong.
+  clicks and typing there go ahead unasked. Harness203 still asks about
+  controls that look like buying, sending or deleting. It can misread a label.
+- **Web addresses can be misleading.** When the model opens a page,
+  Harness203 checks for familiar English action words in the address, even
+  on the same site. It can miss an action or flag a harmless page. Only
+  run tasks on sites you trust.
 - **"Always allow" for a tool server** lets the model call it without asking.
   If that server can send messages or change things, a page could trigger it.
 - **A wrong answer.** A page can make the model tell you something false, or

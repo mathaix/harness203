@@ -278,6 +278,8 @@ main { display: flex; flex-direction: column; }
 .tool summary { display: flex; align-items: center; gap: 7px; padding: 1px 2px; list-style: none; pointer-events: none; }
 .tool summary::-webkit-details-marker { display: none; }
 .tool .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool[data-tool="remember"] .what { white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
+.tool .undo-note { flex: none; pointer-events: auto; min-height: 32px; font-size: 14px; }
 .tool .status { display: inline-flex; margin-left: auto; padding-left: 4px; }
 .tool.done .status { color: var(--good); }
 .tool.failed, .tool.failed .status { color: var(--bad); }

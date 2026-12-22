@@ -4,6 +4,7 @@ import { creatorView } from './creator-cards.js';
 import { htmlCard } from './cards.js';
 import { $, clip, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
+import { removeNote } from './memory.js';
 import { state } from './state.js';
 import { OFF_LIMITS } from './tab.js';
 import { tableCard } from './tables.js';
@@ -146,6 +147,27 @@ export function addToolCard(ev) {
   append(card);
 }
 
+// Only a newly created site note has an Undo action. A duplicate belongs
+// to an earlier chat and must survive undoing this step.
+function offerNoteUndo(card, id) {
+  const undo = h('button', {
+    class: 'link undo-note', text: 'Undo', 'aria-label': 'Undo saved site note',
+    async onclick(event) {
+      event.preventDefault();
+      undo.disabled = true;
+      try {
+        await removeNote(id);
+        card.what.textContent = 'Removed from site memory.';
+        undo.remove();
+      } catch {
+        undo.disabled = false;
+        addNote('Could not remove the site note. Try again.', 'error');
+      }
+    },
+  });
+  card.status.before(undo);
+}
+
 export function finishToolCard(ev) {
   const c = state.cards.get(ev.toolCallId);
   if (!c) return;
@@ -157,6 +179,8 @@ export function finishToolCard(ev) {
   c.status.replaceChildren(icon(ev.isError ? 'x' : 'check', 'small'));
   if (ev.isError) c.what.textContent = failed + (/declined/i.test(output) ? ', because you declined' : output.includes(OFF_LIMITS) ? `. ${OFF_LIMITS}` : '');
   else c.what.textContent = ev.result?.details?.summary || done;
+  const id = ev.result?.details?.siteNoteId;
+  if (!ev.isError && ev.toolName === 'remember' && id) offerNoteUndo(c, id);
   c.out.textContent = clip(output, 6000);
   const { table, tableId, creatorCards } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {

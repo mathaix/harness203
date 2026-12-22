@@ -20,7 +20,30 @@
     <div class="row" id="late-row"></div>
     <div class="row"><button id="harmless">Show more</button></div>
     <div class="row" id="fake-ui"></div>
+    <label><input id="newsletter" type="checkbox" /> <span id="newsletter-label">Subscribe for $10 per month to the weekly newsletter about events around this neighbourhood</span></label>
+    <div id="photo"></div>
+    <svg width="20" height="20"><rect width="20" height="20"><animate id="mask-steps" attributeName="mask" values="none;none" dur="1s" /></rect><image width="20" height="20"><animate id="image-steps" attributeName="href" values="#a;#b" dur="1s" /></image></svg>
+    <div id="checkout"><button id="old-checkout">Buy now</button><button id="checkout-help">Help</button></div>
+    <div onclick="return false">
+      This item is available in several colours. Read about the fabric and measurements here.
+      <span id="nested-action">Buy now</span>
+    </div>
+    <form id="local-order">
+      <input id="order-field" />
+      <div id="order-actions"><button id="order-submit">Buy now</button></div>
+      <button type="button" id="order-help">Show details</button>
+    </form>
+    <form id="cart"><input /><button id="cart-update">Update quantity</button><button id="cart-buy">Buy now</button><button type="button" id="cart-help">Show details</button></form>
+    <ul id="stories"><li id="advert">Sponsored <button>Buy now</button></li></ul>
+    <button id="nested-buy"><label id="nested-words">Buy now</label></button>
+    <div id="custom-buy"><span id="custom-words">Buy now</span></div>
+    <a href="#news" id="headline">Washington Post wins a national prize for its reporting on the environment</a>
+    <a href="#sports" id="sports">The latest striker transfer news from the top clubs across the league this season</a>
     <script>
+      document.getElementById('nested-action').addEventListener('click', () => window.__nestedClick = true);
+      document.getElementById('local-order').addEventListener('submit', event => event.preventDefault());
+      document.getElementById('custom-buy').addEventListener('click', () => window.__customClick = true);
+      document.getElementById('sports').title = document.getElementById('sports').textContent;
       window.__clicks = { buy: 0, del: 0, shadow: 0, nested: 0, late: 0, harmless: 0, cover: 0 };
       window.__keys = [];
       document.getElementById('f-buy').addEventListener('click', () => __clicks.buy++);

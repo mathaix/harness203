@@ -618,40 +618,154 @@ const PRIVATE = /card|cc-|cvv|cvc|iban|ssn|passport|security.?code/i;
 const fillable = (f) => (isInput(f) ? !['hidden', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'].includes(f.type) : isTextArea(f) || isSelect(f)) && shown(f);
 const bigForm = (form) => !!form && ([...form.elements].filter(fillable).length >= 2 || !!queryDeep(form, 'input[type="password"]'));
 
+const BUTTON = 'button, [role="button"]';
+const CONTROL = BUTTON + ', a, input[type="submit"], input[type="button"], input[type="image"], summary, label';
+const submits = el => (isButton(el) && el.type === 'submit') || (isInput(el) && ['submit', 'image'].includes(el.type));
+const priorRisk = new WeakMap();
+const priorSubmit = new WeakMap();
+
+function controlOf(el) {
+  const nearest = deepClosest(el, CONTROL);
+  // A label inside a button describes the button. Changing that child
+  // must preserve the risk on the element that receives the click.
+  if (nearest?.tagName === 'LABEL') return deepClosest(nearest, BUTTON) ?? nearest;
+  return nearest;
+}
+
+// Only content we added can take over the action of a control we changed or removed.
+// The page keeps adding its own, such as stories in a feed or a menu, and that is
+// judged on its own words. Otherwise removing one advert would warn on every later story.
+const added = new WeakSet();
+export function markAdded(nodes) {
+  for (const n of nodes) added.add(n);
+}
+function isAdded(el) {
+  for (let n = el; n; n = parentAcross(n)) if (added.has(n)) return true;
+  return false;
+}
+
+const replacedRisk = new WeakMap();
+const removedRisk = new WeakMap();
+function inheritedRisk(el) {
+  let ours = false; // something below n, or el itself, was added by us
+  for (let n = el; n; n = parentAcross(n)) {
+    const risk = ((ours || n === el) && replacedRisk.get(n)) || (ours && removedRisk.get(n));
+    if (risk) return risk;
+    ours ||= added.has(n);
+  }
+  return '';
+}
+
+// Remember categories in the isolated world, never labels or field values.
+// Mark only what this edit owns, so undoing it keeps earlier edits intact.
+export function protectControl(el, op) {
+  const marks = [];
+  const mark = (map, node, risk) => {
+    if (node && risk && !map.has(node)) marks.push({ map, node, risk });
+  };
+  let removed = '';
+  const remember = node => {
+    const risk = (isField(node) && riskOf(node, { typing: true })) || riskOf(node);
+    mark(priorRisk, node, risk);
+    if (submits(node)) mark(priorSubmit, node.form, risk);
+    if (node === el && op === 'remove') removed = risk;
+  };
+
+  const control = controlOf(el);
+  if (el && (!control || isField(el))) remember(el);
+  if (control) remember(control);
+  if (!control || control.tagName === 'LABEL') {
+    // A custom click target may have no role. Keep the risk on short
+    // wrappers of this label, stopping at unrelated controls.
+    for (let parent = parentAcross(control ?? el); parent && !parent.matches('body, html, form'); parent = parentAcross(parent)) {
+      if (norm(parent.textContent).length > 60) break;
+      const other = parent.querySelector(CONTROL);
+      if (other && other !== control) break;
+      remember(parent);
+    }
+  }
+  if (op === 'set_html' || op === 'set_text' || op === 'remove') {
+    for (const old of el.querySelectorAll(CONTROL)) {
+      const risk = riskOf(old);
+      if (!risk) continue;
+      if (submits(old)) mark(priorSubmit, old.form, risk);
+      // Replacement nodes have new identities, even when their IDs match.
+      if (op === 'remove') removed ||= risk;
+      else mark(replacedRisk, el, risk);
+    }
+  }
+  // A later insertion can be a separate edit. Keep the warning with the
+  // removal, so undo restores both the original button and the old scope.
+  if (removed) mark(removedRisk, parentAcross(el), removed);
+  if (!marks.length) return entry => entry;
+  const apply = () => {
+    for (const { map, node, risk } of marks) if (!map.has(node)) map.set(node, risk);
+  };
+  return ({ undo, redo }) => {
+    apply();
+    return {
+      undo() { undo(); for (const { map, node } of marks) map.delete(node); },
+      redo() { apply(); redo(); },
+    };
+  };
+}
+
 // Somewhere text goes. An <input> that is really a button (submit, image, button, reset) is not.
 const typeable = (el) => el.isContentEditable || (isField(el) && !(isInput(el) && ['submit', 'image', 'button', 'reset'].includes(el.type)));
 // `activates`: the key being pressed is Enter or Space. On a button or link that is as good as a
 // click, so it is judged like one; in a field it is still typing.
 export function riskOf(el, { typing, press_enter, activates } = {}) {
   if (typing && !(activates && !typeable(el))) {
-    if (el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
-    if (!press_enter) return '';
-    // Enter in a field sends its form, which is a press of one of the form's buttons: judge it by their words.
-    // Every button the form owns counts, wherever it sits: one outside the form can be tied to it with a form
-    // attribute, and any of several may be the one that says "Buy now". form.elements leaves out picture
-    // buttons, so those are looked for apart.
-    const form = el.form;
-    if (!form) return '';
-    const sends = [...form.elements, ...(form.getRootNode().querySelectorAll?.('input[type="image"]') ?? [])].filter(
-      (b) => b !== el && b.form === form && ((isButton(b) && b.type === 'submit') || (isInput(b) && (b.type === 'submit' || b.type === 'image'))),
-    );
-    for (const b of sends) {
-      const risk = riskOf(b);
-      if (risk) return risk;
-    }
-    return bigForm(form) ? 'send' : '';
+    if (priorRisk.get(el) === 'private' || el.type === 'password' || PRIVATE.test(`${el.getAttribute('autocomplete') || ''} ${el.name || ''} ${el.id || ''}`)) return 'private';
+    return press_enter ? formRisk(el.form) : '';
   }
-  const top = deepClosest(el, 'button, a, [role="button"], input[type="submit"], input[type="button"], summary, label') ?? el;
+  const control = controlOf(el);
+  const top = control ?? el;
+  const risk = priorRisk.get(el) || directRisk(top);
+  if (risk) return risk;
+  // A button we added may stand in for any other in its form. The page's own buttons,
+  // such as "Update quantity" beside "Buy now", are judged on their own words.
+  if (submits(top)) return isAdded(top) ? formRisk(top.form) : bigForm(top.form) ? 'send' : '';
+  // A delegated click handler can cover an entire article. Check the
+  // clicked item's own words first, then the enclosing handler's label.
+  const handler = !control && deepClosest(el, '[onclick]');
+  return handler && handler !== el ? directRisk(handler) : '';
+}
+
+// The warning for Enter in a field, and for a submit button we added. Read each submitter
+// directly so evaluating one button never recurses through the others.
+function formRisk(form) {
+  if (!form) return '';
+  const original = priorSubmit.get(form) || inheritedRisk(form);
+  if (original) return original;
+  // form.elements includes external controls but omits image buttons.
+  const images = form.getRootNode().querySelectorAll?.('input[type="image"]') ?? [];
+  for (const button of [...form.elements, ...images]) {
+    if (button.form !== form || !submits(button)) continue;
+    const risk = directRisk(button);
+    if (risk) return risk;
+  }
+  return bigForm(form) ? 'send' : '';
+}
+
+function directRisk(top) {
+  const original = priorRisk.get(top) || inheritedRisk(top);
+  if (original) return original;
   const text = norm(deepText(top));
   // The label as drawn can glue an action to what sits beside it ("Remove" and a count read "Remove2",
   // two spans read "Buynow"), and the word would be missed. So also judge it with every element apart.
   // Known cost: a word with one part highlighted ("<b>post</b>code") is judged as "post" and gets a warning it
   // does not need. An extra question is the safer mistake; see issue #27.
-  const apart = norm(deepText(top, true));
-  const words = `${text.length <= 60 ? text : ''} ${text.length <= 60 ? apart : ''} ${top.getAttribute('aria-label') || ''} ${top.value && typeof top.value === 'string' && isInput(top) ? top.value : ''} ${top.getAttribute('title') || ''}`;
+  // Long links are often headlines. Keep the full wording for buttons and labels.
+  const full = top.matches(BUTTON + ', label');
+  const label = full || text.length <= 60 ? text + ' ' + norm(deepText(top, true)) : '';
+  const hint = name => {
+    const value = top.getAttribute(name) || '';
+    return !full && top.matches('a') && value.length > 60 ? '' : value;
+  };
+  const words = `${label} ${hint('aria-label')} ${isInput(top) ? top.value : ''} ${hint('title')}`;
   for (const [risk, pattern] of RISKS) if (pattern.test(words)) return risk;
-  const submits = (isButton(top) && top.type === 'submit') || (isInput(top) && top.type === 'submit');
-  return submits && bigForm(top.form) ? 'send' : '';
+  return '';
 }
 
 // Stable serialization for the page-controlled facts an approval card described.

@@ -1,6 +1,6 @@
 // Asking the user before the model acts. Every request has a kind:
 //   act      a click, typing or a key press on the page      { tool, params }
-//   open     going to another website                        { url }
+//   open     opening a web address                           { url }
 //   server   a call to a tool server                         { tool, params, serverId, serverName }
 //   skill    loading an agent skill                          { name, title, to }
 //   routine  running a saved routine                         { name, blanks, defaults, startUrl }
@@ -9,7 +9,7 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, trustSite } from './grants.js';
+import { allowServer, allowSkill, free, navigationRisk, trustSite } from './grants.js';
 import { state } from './state.js';
 import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
@@ -22,6 +22,7 @@ const RISK_SAYS = {
   delete: 'This looks like it deletes something.',
   send: 'This looks like it sends or submits something.',
   private: 'This is a private field.',
+  account: 'This may change an account setting or sign you out.',
 };
 export class DeclinedError extends Error {
   constructor() {
@@ -72,19 +73,22 @@ export async function approve(request, { target: destination, signal = state.run
   const acting = kind === 'act';
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
-  const tab = acting ? destination.tab : null;
+  const tab = destination?.tab;
   const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) : null;
-  const topSite = acting ? siteOf(tab?.url) : '';
+  const topSite = siteOf(tab?.url);
   const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
   const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
-  const site = acting ? (frameId ? frameSite : topSite) : '';
+  const site = frameId ? frameSite : topSite;
   const req = acting ? { ...request, params: routed.params, crossOriginFrame, frameSite, ...(destination.attached ? { tabTitle: destination.entry.title, tabSite: destination.entry.origin } : {}) } : request;
   const allowed = await free(kind, req, seen, site);
   signal?.throwIfAborted();
   // A skipped card still used the observed risk to get a decision. Keep
   // that observation bound to the element until dispatch.
   if (allowed) return seen?.binding ? { binding: seen.binding } : undefined;
-  const ask = QUESTION[kind](req, seen);
+  const address = kind === 'open' ? request.url : kind === 'routine' ? request.startUrl : '';
+  const linkRisk = address && navigationRisk(address);
+  const why = linkRisk ? RISK_SAYS[linkRisk] : '';
+  const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen);
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
   const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
   const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
@@ -104,7 +108,7 @@ export async function approve(request, { target: destination, signal = state.run
     const blanks = routine
       ? (request.blanks ?? []).map((b) => h('label', {}, b.charAt(0).toUpperCase() + b.slice(1), h('input', { 'data-blank': b, value: request.defaults?.[b] ?? '', spellcheck: 'false', autocomplete: 'off' })))
       : [];
-    const goFirst = routine && request.startUrl ? h('input', { type: 'checkbox', class: 'gofirst', checked: true }) : null;
+    const goFirst = routine && request.startUrl ? h('input', { type: 'checkbox', class: 'gofirst', checked: !linkRisk }) : null;
     const onEsc = (e) => {
       if (e.key !== 'Escape') return;
       if (document.getElementById('slash-menu') && !document.getElementById('slash-menu').hidden) return;
@@ -188,7 +192,7 @@ export async function approve(request, { target: destination, signal = state.run
         }),
       denyBtn,
     );
-    const risk = seen?.risk || request.risk || (kind === 'load' ? 'load' : '') || (request.risky ? 'risky' : '');
+    const risk = linkRisk || seen?.risk || request.risk || (kind === 'load' ? 'load' : '') || (request.risky ? 'risky' : '');
     const card = append(
       h(
         'div',
@@ -197,9 +201,10 @@ export async function approve(request, { target: destination, signal = state.run
         routine && h('div', { class: 'more', text: 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' }),
         // What leaves the browser is always shown. For a click or typing the sentence above says it all.
         kind === 'server' && h('pre', { text: JSON.stringify(request.params ?? {}, null, 2) }),
-        kind === 'open' && h('pre', { text: request.url }),
+        kind === 'open' && h('pre', { text: address }),
         blanks.length ? h('div', { class: 'blanks' }, blanks) : null,
-        goFirst && h('label', { class: 'switch' }, goFirst, h('span', {}, h('b', { text: `Open ${shortAddress(request.startUrl)} first` }), h('small', { text: 'That is the page this routine starts on.' }))),
+        goFirst && h('label', { class: 'switch' }, goFirst, h('span', {}, h('b', { text: `Open ${shortAddress(request.startUrl)} first` }), h('small', { text: why ? why + ' Leave unchecked to run on the current page.' : 'That is the page this routine starts on.' }))),
+        goFirst && linkRisk && h('pre', { text: address }),
         buttons,
       ),
       true,

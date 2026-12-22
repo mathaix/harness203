@@ -4,6 +4,7 @@
 // list it reports, fetched for the user, so nobody has to type model names.
 
 import { uid } from '../lib.js';
+import { checkModelUrl, fetchDirect } from './destinations.js';
 import { requestCode } from './pkce.js';
 
 export const GEMINI = {
@@ -31,7 +32,7 @@ export const PROVIDER_PRESETS = [
     models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', keyUrl: 'https://platform.openai.com/api-keys', models: [] },
-  ...(import.meta.chatGPT ? [CHATGPT] : []),
+  ...(import.meta.chatGPT && (!import.meta.storeBuild || navigator.userAgentData?.platform === 'macOS') ? [CHATGPT] : []),
   GEMINI,
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', keyUrl: 'https://openrouter.ai/keys', models: ['openrouter/auto'] },
   { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Optional for local servers', models: [] },
@@ -134,9 +135,10 @@ export function geminiError(status) {
 
 // Ask a provider which models it offers: { ids, sees }. `sees` lists the ones that can
 // read pictures, when the provider says; otherwise it is left out.
-export async function listModels({ api, baseUrl, apiKey, auth }, signal) {
+export async function listModels({ api, baseUrl, apiKey }, signal) {
   const base = trimUrl(baseUrl);
   if (!base) throw new Error('Enter the address first.');
+  checkModelUrl(base);
   const gemini = api === GEMINI.api;
   let url;
   let headers;
@@ -161,8 +163,8 @@ export async function listModels({ api, baseUrl, apiKey, auth }, signal) {
       const timeout = AbortSignal.timeout(15000);
       const next = new URL(url);
       if (after) next.searchParams.set(gemini ? 'pageToken' : 'after_id', after);
-      res = await fetch(next.href, {
-        headers, credentials: 'omit', redirect: gemini || auth === 'openrouter' ? 'error' : 'follow',
+      res = await fetchDirect(next.href, {
+        headers,
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
     } catch (e) {

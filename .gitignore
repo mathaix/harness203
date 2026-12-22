@@ -13,6 +13,7 @@ bench/results/
 src/generated/
 
 # Working notes and planning documents: kept on disk, not published
+store-assets/
 COORD.md
 COORD-AGENTS.md
 briefs/

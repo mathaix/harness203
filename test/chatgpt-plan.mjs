@@ -1,24 +1,47 @@
-// Build with --chatgpt. The panel, callback helper and Pi loop are real.
+// Build with --chatgpt or --store. The panel, callback helper and Pi loop are real.
 // All OpenAI traffic is intercepted locally. No account or key is used.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
 
-const ext = resolve('extension');
 const home = mkdtempSync(resolve(tmpdir(), 'h203-companion-'));
+const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'));
+const storeBuild = manifest.optional_permissions?.includes('nativeMessaging');
+const ext = storeBuild ? resolve(home, 'extension') : resolve('extension');
+if (storeBuild) {
+  // Headless Chrome cannot click Allow in its own dialog. Exercise the
+  // already-granted path in a disposable copy. onboarding.mjs tests denial
+  // on the real Store manifest. Never change the submitted package.
+  cpSync('extension', ext, { recursive: true });
+  assert.deepEqual(manifest.optional_permissions, ['nativeMessaging']);
+  delete manifest.optional_permissions;
+  manifest.permissions.push('nativeMessaging');
+  writeFileSync(resolve(ext, 'manifest.json'), JSON.stringify(manifest));
+}
 const profile = resolve(home, 'Library/Application Support/Google/Chrome');
-const install = () => execFileSync(process.execPath, ['scripts/bridge/install-chatgpt.mjs'], {
+const install = (...args) => execFileSync(process.execPath, ['scripts/bridge/install-chatgpt.mjs', ...args], {
   env: { ...process.env, HOME: home }, stdio: 'pipe',
 });
 install();
 const registration = resolve(profile, 'NativeMessagingHosts/com.claramap.harness203.json');
 const original = readFileSync(registration, 'utf8') + '\n';
 writeFileSync(registration, original);
+// A Store companion is isolated from the unpacked development host.
+const storeId = storeBuild ? createHash('sha256').update(realpathSync(ext)).digest('hex').slice(0, 32)
+  .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16))) : 'abcdefghijklmnop'.repeat(2);
+assert.throws(() => install('--store-id', '*'), /32-letter ID/);
+install('--store-id', storeId);
+const storeRegistration = resolve(profile, 'NativeMessagingHosts/com.claramap.harness203.store.json');
+const storeHost = JSON.parse(readFileSync(storeRegistration, 'utf8'));
+assert.deepEqual(storeHost.allowed_origins, ['chrome-extension://' + storeId + '/']);
+assert.equal(storeHost.name, 'com.claramap.harness203.store');
+assert.ok(storeHost.path.endsWith('/' + storeId + '/companion'));
+assert.equal(readFileSync(registration, 'utf8'), original);
 install();
 assert.equal(readFileSync(registration, 'utf8'), original, 'Reinstall leaves an existing registration intact');
 const other = JSON.stringify({ ...JSON.parse(original), path: '/another/installation' });
@@ -299,12 +322,12 @@ try {
   console.log('PASS native login, timeout and retry, access errors, Keychain, identity, plan models, simulated browser tools, decline, Stop, approval, refresh, quota, browser restart, second tab, reconnect, sign out and no billing fallback');
 } finally {
   // Clean up only the test's randomly named Keychain entry on assertion failure.
-  await ctx.serviceWorkers()[0]?.evaluate(async () => {
+  await ctx.serviceWorkers()[0]?.evaluate(async host => {
     const { providers } = await chrome.storage.local.get('providers');
     for (const p of providers ?? []) {
-      if (p.slot) await chrome.runtime.sendNativeMessage('com.claramap.harness203', { op: 'delete', slot: p.slot });
+      if (p.slot) await chrome.runtime.sendNativeMessage(host, { op: 'delete', slot: p.slot });
     }
-  }).catch(() => {});
+  }, storeBuild ? storeHost.name : 'com.claramap.harness203').catch(() => {});
   await ctx.close();
   await fake.close();
   rmSync(home, { recursive: true, force: true });

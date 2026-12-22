@@ -121,8 +121,8 @@ try {
   assert.ok(!(await panel.innerText('body')).includes(key));
   assert.ok(!(await site.innerText('body')).includes(key));
   assert.ok(await sw.evaluate(async (testKey) => {
-    const { providers, ...rest } = await chrome.storage.local.get(null);
-    return providers[0].apiKey === testKey && !JSON.stringify(rest).includes(testKey);
+    const saved = await chrome.storage.local.get(null);
+    return !!saved.providers[0].apiKey && !JSON.stringify(saved).includes(testKey);
   }, key));
   console.log('PASS Gemini discovery, selection, streaming, tools, screenshot, Stop, error recovery and key isolation');
 } finally {

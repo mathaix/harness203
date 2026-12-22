@@ -11,6 +11,8 @@
   "expand": "Evidence and next steps",
   "details": {
     "reach": "Reach",
+    "format": "Post format",
+    "language": "Language",
     "sample": "Relevant posts reviewed",
     "next": "Check next",
     "pitch": "Collaboration idea"

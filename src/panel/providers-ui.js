@@ -3,6 +3,7 @@ import { $, h, icon, plural, uid } from './dom.js';
 import { APIS, testProfile } from './engine.js';
 import { disconnect } from './chatgpt-auth.js';
 import { planForm, usageLink } from './chatgpt-ui.js';
+import { checkModelUrl } from './destinations.js';
 import { CHATGPT, LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, resolveActive } from './providers.js';
 import { SEARCH_FROM, labelFor, matchingModels, modelPicker, publisherFilter } from './model-picker.js';
 import { explain, state } from './state.js';
@@ -617,6 +618,14 @@ export function wireProviders() {
       out.className = 'test bad';
       out.textContent = 'Paste your key first. It is what lets Harness203 use this provider.';
       pfield('apiKey').focus();
+      return;
+    }
+    const address = pfield('baseUrl').value.trim();
+    try {
+      if (address) checkModelUrl(address);
+    } catch (err) {
+      out.className = 'test bad';
+      out.textContent = err.message;
       return;
     }
     const saveBtn = pf().querySelector('button[type="submit"]');

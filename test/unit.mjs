@@ -2,6 +2,7 @@
 // Run with: npm run test:unit
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import test from 'node:test';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
@@ -19,7 +20,7 @@ import { quoted } from '../src/lib.js';
 import { parseSkill, skillMarkdown } from '../src/panel/skill-file.js';
 import { parsePanel } from '../src/panel/panel-spec.js';
 import { buildSkill, MAX_SKILL_VERSIONS, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
-import { buildPayload, checkDestination, checkServerUrl } from '../src/panel/destinations.js';
+import { buildPayload, checkDestination, checkModelUrl, checkServerUrl, fetchDirect, sendTable } from '../src/panel/destinations.js';
 import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
@@ -612,6 +613,10 @@ test('a tool server allows https, localhost and local networks, with its own err
   assert.equal(checkServerUrl('http://pi.local:3000/mcp').host, 'pi.local:3000');
   assert.throws(() => checkServerUrl('http://example.com/mcp'), /A tool server must use https/);
   assert.throws(() => checkServerUrl('not a url'), /tool server address/);
+  assert.equal(checkModelUrl('https://models.example/v1').host, 'models.example');
+  assert.equal(checkModelUrl('http://192.168.1.20:11434/v1').host, '192.168.1.20:11434');
+  assert.throws(() => checkModelUrl('http://models.example/v1'), /A model server must use https/);
+  assert.throws(() => checkModelUrl('http://localhost.example/v1'), /A model server must use https/);
 });
 
 test('markdown leaves ordinary asterisks alone and keeps pipes inside code spans intact', () => {
@@ -1171,15 +1176,17 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.deepEqual([...staticManifest.permissions].sort(), ['identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  // The Mac variant alone bundles the native ChatGPT host. Check the
-  // permission list against the actual panel, independently of the manifest.
+  // The Store panel requests access at sign-in. Only the opt-in unpacked
+  // build requires it at install. Derive the variant from the panel itself.
   const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
   const companion = panel.includes('com.claramap.harness203');
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
   const permissions = ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
-  if (companion) permissions.push('nativeMessaging');
+  const storeBuild = panel.includes('chrome.permissions.request({ permissions: ["nativeMessaging"]');
+  if (storeBuild) assert.ok(companion && panel.includes('com.claramap.harness203.store'));
+  if (companion && !storeBuild) permissions.push('nativeMessaging');
   assert.deepEqual([...builtManifest.permissions].sort(), permissions.sort());
-  assert.deepEqual(builtManifest.optional_permissions ?? [], []);
+  assert.deepEqual(builtManifest.optional_permissions ?? [], storeBuild ? ['nativeMessaging'] : []);
 });
 
 test('trace view: short moments in milliseconds, cache reuse from everything sent', () => {
@@ -2486,4 +2493,31 @@ test('site memory stays inside its own context and is identified as untrusted', 
   assert.equal(block.indexOf('[End of memory]'), block.lastIndexOf('[End of memory]'));
   assert.ok(block.endsWith('[End of memory]'));
   assert.ok(!block.includes('[Page]'));
+});
+
+test('keys, webhook headers and table rows never follow a redirect to another address', async () => {
+  const { connect, testProfile } = await import('../src/panel/engine.js');
+  const { listModels } = await import('../src/panel/providers.js');
+  const seen = [];
+  const other = createServer((req, res) => { seen.push(req.headers); res.end('{"data":[{"id":"m"}]}'); });
+  const first = createServer((req, res) => { req.resume(); res.writeHead(307, { location: `http://localhost:${other.address().port}/` }); res.end(); });
+  await Promise.all([other, first].map((s) => new Promise((done) => s.listen(0, '127.0.0.1', done))));
+  const url = `http://127.0.0.1:${first.address().port}`;
+  const table = { columns: ['a'], rows: [['1']] };
+  try {
+    await assert.rejects(fetchDirect(url, { headers: { 'x-api-key': 'made-up' } }), /redirects/);
+    for (const api of ['anthropic-messages', 'openai-completions'])
+      await assert.rejects(listModels({ api, baseUrl: url, apiKey: 'made-up' }), /redirects/);
+    for (const api of ['anthropic-messages', 'openai-completions'])
+      await assert.rejects(testProfile({ api, baseUrl: url, apiKey: 'made-up', modelId: 'm' }));
+    // The rows can be private too, so an export with no headers is refused as well.
+    for (const headers of ['X-Secret: made-up', ''])
+      await assert.rejects(sendTable({ name: 'Hook', url, headers, format: 'rows' }, table), /redirects/);
+    assert.equal(seen.length, 0);
+  } finally {
+    first.close();
+    other.close();
+  }
+  await assert.rejects(listModels({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up' }), /must use https/);
+  assert.throws(() => connect({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up', modelId: 'm' }), /must use https/);
 });

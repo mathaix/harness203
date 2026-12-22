@@ -40,7 +40,7 @@ Harness203 is an **open-source agent harness** that runs locally in your browser
 
 **You control how it works.** Choose your model, connect external services through MCP, create reusable skills, record workflows or extend the harness with your own [JavaScript tools](tools/README.md). Harness203 is highly extensible through [skills](docs/skills.md), and you can fork it and customize it for your workflow.
 
-Harness203 manages permissions, approvals and execution traces, giving you visibility into what the agent does at every step. **The agent loop runs locally.** Model requests go directly to your chosen provider, or stay on your machine when using a local model. No Harness203 backend. No telemetry.
+Harness203 manages permissions, approvals and execution traces, giving you visibility into what the agent does at every step. **The agent loop runs locally.** In the current version, model requests go directly to the provider or local model you choose.
 
 <a id="how-it-works"></a>
 <a id="follow-a-chat-turn"></a>
@@ -251,7 +251,7 @@ Type `chrome://extensions` in Chrome’s address bar. Switch on **Developer mode
   </tr>
 </table>
 
-On macOS, the [optional ChatGPT build](docs/local-model-bridge.md#connect-chatgpt-on-macos) lets you use an eligible ChatGPT subscription. To switch models, select the model name in Chat or **Settings → Choose model**.
+On macOS, the Chrome Web Store build includes [ChatGPT subscription support](docs/local-model-bridge.md#connect-chatgpt-on-macos). Sign-in requires the separate Mac companion. To switch models, select the model name in Chat or **Settings → Choose model**.
 
 Choose **Skip for now** to explore Skills and Tools before connecting a model. You don’t need a Harness203 account. Hosted models may use credits.
 
@@ -269,12 +269,12 @@ A **tool** is a function the model can call, like `click` to press a button in C
   </tr>
   <tr>
     <td align="left" width="245"><a href="docs/images/connect-tool.png"><img src="docs/images/connect-tool.png" width="100%" alt="Tools lists integrations by task, with a Set up button beside Tavily"></a></td>
-    <td align="left" width="245"><a href="docs/images/use-skill.png"><img src="docs/images/use-skill.png" width="100%" alt="Skills shows Find creators enabled with Tavily connected and the built-in Skill builder"></a></td>
+    <td align="left" width="245"><a href="docs/images/use-skill.png"><img src="docs/images/use-skill.png" width="100%" alt="Skills shows Find creators connected to Tavily and Firecrawl, with Use in chat buttons for both skills"></a></td>
     <td align="left" width="245"><a href="docs/images/build-skill.png"><img src="docs/images/build-skill.png" width="100%" alt="Reviewing a recipe skill’s instructions and result cards before choosing Keep this skill"></a></td>
   </tr>
   <tr>
-    <td align="left" valign="top">Open <b>Tools</b> and <a href="docs/guide.md#connect-tavily">set up Tavily</a>. Searches use credits.</td>
-    <td align="left" valign="top">On a business page, type <code>/find</code> in Chat and select <a href="docs/guide.md#find-creators">Find creators</a>.</td>
+    <td align="left" valign="top">Open <b>Tools</b> and set up <a href="docs/guide.md#connect-firecrawl">Firecrawl</a> or <a href="docs/guide.md#connect-tavily">Tavily</a>. Daily limits or credits apply.</td>
+    <td align="left" valign="top">Open <b>Skills</b> on a business page. Under <a href="docs/guide.md#find-creators">Find creators</a>, choose <b>Use in chat</b>. Add details and press <b>Send</b>.</td>
     <td align="left" valign="top">Try the <a href="docs/skills.md">recipe example</a> in Chat. Review the draft, then select <b>Keep this skill</b>.</td>
   </tr>
 </table>
@@ -298,7 +298,7 @@ Start with a skill you can write in chat, or fork Harness203 to build your own b
 
 ## Security and privacy
 
-Harness203 operates no backend and collects no telemetry. The panel connects directly to the services you choose.
+You choose your model and the tools you connect. The current version of Harness203 collects no usage telemetry. Even with a local model, connected tools, websites and image previews can use the network.
 
 [See what data each service receives and what stays in Chrome →](docs/security.md#where-your-data-goes)
 

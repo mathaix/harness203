@@ -1,8 +1,9 @@
 // harness203 side panel: the conversation. Starts everything else.
 import { ensureAgent, refreshAgent } from './agent.js';
-import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
+import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
 import { evidenceStore } from './evidence.js';
+import { skillDraft } from './skill-draft.js';
 import { skillTitle } from './agentskills.js';
 import { approve, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
@@ -17,7 +18,7 @@ import { openSettings, renderModel, renderProviders, wireProviders } from './pro
 import { renderRecBar, renderRoutines, replayRoutine, wireRoutines } from './routines-ui.js';
 import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.js';
 import { applySettings, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
-import { connectServers, wireServers } from './servers-ui.js';
+import { connectServers, openSkillTool, wireServers } from './servers-ui.js';
 import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
 import { assertTarget, bindTarget, currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, navigateTab, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
@@ -35,10 +36,13 @@ import { renderSkillHooks, showSkillShortcuts, wireSkillHooks } from './skill-ho
 import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 
+// Choosing a skill prepares the next message. Only Send starts a turn.
+let draftSkill = null;
+
 function syncSendState() {
   const sendBtn = $('send');
   if (!sendBtn) return;
-  sendBtn.disabled = !state.busy && !$('input').value.trim() && !state.selections.length;
+  sendBtn.disabled = !state.busy && !draftSkill && !$('input').value.trim() && !state.selections.length;
 }
 
 // Stop also works while gathering the page or replaying steps before a model request.
@@ -71,7 +75,16 @@ function onTabsChanged() {
 }
 
 function renderChips() {
+  const input = $('input');
+  input.dataset.defaultPlaceholder ??= input.placeholder;
+  input.placeholder = draftSkill?.placeholder ?? input.dataset.defaultPlaceholder;
+  $('slash-btn').hidden = !!draftSkill;
+  $('skill-notice').textContent = draftSkill?.notice ?? '';
   $('chips').replaceChildren(
+    ...draftSkill ? [h('span', { class: 'chip skill-chip' }, icon('skill', 'small'),
+      h('span', { class: 'chip-label', text: draftSkill.title }),
+      h('button', { type: 'button', 'aria-label': 'Remove skill ' + draftSkill.title,
+        onclick: () => { draftSkill = null; renderChips(); if ($('empty')) renderEmpty(); input.focus(); } }, icon('x', 'small')))] : [],
     ...renderTabChips(onTabsChanged),
     ...state.selections.map((s, i) =>
       h(
@@ -98,7 +111,7 @@ function renderChips() {
   syncSendState();
 }
 
-// `picked` is an agent skill the user chose from the area's Skills menu, which counts as allowing it once.
+// Explicitly choosing a skill counts as allowing it once for this turn.
 export async function submit(text, selections = state.selections, routine = null, values = {}, picked = '') {
   text = text.trim();
   if (state.busy || (!text && !selections.length && !routine)) return;
@@ -108,6 +121,8 @@ export async function submit(text, selections = state.selections, routine = null
   const given = Object.entries(values).filter(([, v]) => v !== '');
   const extra = [...given.map(([k, v]) => `${k}: ${v}`), ...(text ? [text] : [])].join(', ');
   const shown = routine ? `Run routine: ${routine.name}${extra ? ` (${extra})` : ''}` : text;
+  // Taken before anything is awaited: the go-ahead is for the skill as the user saw it.
+  const pick = picked ? pickOf(picked) : null;
   let told = routine ? `Run the routine “${routine.name}” on this page now.${text ? ` The user adds: ${text}` : ''}` : text;
 
   let agent;
@@ -117,7 +132,9 @@ export async function submit(text, selections = state.selections, routine = null
     return addNote(String(e.message || e), 'error');
   }
 
-  addUser(shown || '(selection only)', selections);
+  // Keep the protocol marker in the model prompt and trace, outside the chat bubble.
+  addUser(picked ? shown.slice(shown.indexOf('\n') + 1) : shown || '(selection only)', selections, picked && skillTitle(picked));
+  draftSkill = null;
   state.selections = [];
   renderChips();
   $('input').value = '';
@@ -223,7 +240,7 @@ export async function submit(text, selections = state.selections, routine = null
         if (ran.done) told += ` Steps 1 to ${ran.done} are already done.`;
       }
     }
-    if (picked) state.pickedSkills.add(picked);
+    if (pick) state.pickedSkills.set(picked, await pick);
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;
       const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';
@@ -367,6 +384,12 @@ async function runRoutine(routine) {
 
 function fillCommand(name, text) {
   const input = $('input');
+  // A command goes where it says, so it takes the place of a skill chosen earlier.
+  if (draftSkill) {
+    draftSkill = null;
+    renderChips();
+    if ($('empty')) renderEmpty();
+  }
   const prefix = '/' + name;
   input.value = text === prefix || text.startsWith(prefix + ' ') ? text.trimEnd() + ' ' : prefix + ' ' + text;
   input.dispatchEvent(new Event('input'));
@@ -467,6 +490,16 @@ function renderEmpty(about) {
     );
     return;
   }
+  if (draftSkill) {
+    emptyTurn++;
+    messages().replaceChildren(draftSkill.welcome(text => {
+      const input = $('input');
+      input.setRangeText((input.value ? '\n' : '') + text, input.value.length, input.value.length, 'end');
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    }));
+    return;
+  }
   // The suggestions fit the page: a long read, a list of some size, a video.
   const { rows, kind } = about?.offer ?? {};
   const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind] ?? 'items';
@@ -508,6 +541,7 @@ function newChat() {
   state.tableSeq = 0;
   state.chatSkills = new Set();
   state.chatServers = new Set();
+  draftSkill = null;
   state.selections = [];
   clearAttachedTabs();
   closeMenus();
@@ -597,15 +631,34 @@ function wire() {
       $('input').value = cmd.rest; // what follows the name fills the routine's blank
       return runRoutine(cmd.routine);
     }
+    if (cmd.missing) {
+      $('input').value = cmd.rest;
+      syncInputSize();
+      syncSendState();
+      showView('skills');
+      document.querySelector(`[data-skill-name="${cmd.name}"] .skill-action`)?.focus();
+      return;
+    }
     // Typing a skill's name is the go-ahead to use it, as picking it from the area's Skills menu is.
     // A name that a routine shares does not say which was meant, so the skill's own card asks.
     submit(`[Use skill] ${cmd.name}\n${cmd.rest || 'Use it on this page.'}`, state.selections, null, {}, cmd.clash ? '' : cmd.name);
   };
   const send = () => {
+    if (draftSkill) {
+      if (!draftSkill.current()) {
+        draftSkill = null;
+        renderChips();
+        if ($('empty')) renderEmpty();
+        showView('skills');
+        $('agentskill-status').textContent = 'The skill or its connection changed. Choose a skill again.';
+        return;
+      }
+      return runCommand({ name: draftSkill.name, rest: $('input').value.trim() || draftSkill.fallback });
+    }
     const cmd = slashCommand($('input').value);
     return cmd ? runCommand(cmd) : submit($('input').value);
   };
-  const slashKey = wireSlash(runCommand);
+  const slashKey = wireSlash(runCommand, () => !!draftSkill);
   $('send').addEventListener('click', () => {
     if (!state.busy) return send();
     state.runController?.abort(new DOMException('Stopped.', 'AbortError'));
@@ -702,11 +755,12 @@ function wire() {
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });
-  wireAgentSkills(() => {
+  wireAgentSkills(skill => {
+    draftSkill = skillDraft(skill);
     showView('chat');
-    if (state.busy) return void addNote('Wait for this to finish, then ask to build a skill.');
-    submit('[Use skill] skill-builder\nHelp me build a new skill.', state.selections, null, {}, 'skill-builder');
-  });
+    renderChips();
+    if ($('empty')) renderEmpty();
+  }, openSkillTool);
   wireHistory();
 
   chrome.runtime.onMessage.addListener(onMessage);
@@ -732,8 +786,11 @@ async function start() {
   await refreshTab();
   connectServers();
   if (!state.settings.termsAccepted) showView('terms');
-  else if (current()) showView('chat');
-  else openSettings(true);
+  // The buttons work before this point, so leave a view the user has already opened.
+  else if (inView('chat')) {
+    if (current()) showView('chat');
+    else openSettings(true);
+  }
 }
 
 start();

@@ -11,7 +11,7 @@ const ctx = await chromium.launchPersistentContext('', { headless: true, channel
 const fake = await startFakeServer();
 try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  // This suite exercises the standard release build with no desktop companion.
+  // Standard and Store setups must both work without a desktop grant.
   assert.equal(await sw.evaluate(() => chrome.runtime.getManifest().permissions.includes('nativeMessaging')), false);
   const site = await ctx.newPage();
   await site.goto(fake.origin + '/fixture.html');
@@ -43,6 +43,25 @@ try {
   await panel.press('#terms-accept', 'Enter');
   await panel.waitForSelector('#router-login');
   assert.ok(await panel.isVisible('#provider-options input:checked:focus'));
+  if (await panel.evaluate(() => chrome.runtime.getManifest().optional_permissions?.includes('nativeMessaging'))) {
+    const option = panel.locator('#provider-options input[value=chatgpt]');
+    const mac = await panel.evaluate(() => navigator.userAgentData?.platform === 'macOS');
+    assert.equal(await option.count(), mac ? 1 : 0);
+    if (mac) {
+      await panel.evaluate(() => {
+        window.requests = [];
+        chrome.permissions.request = async request => { window.requests.push(request); return false; };
+      });
+      await option.check();
+      assert.deepEqual(await panel.evaluate(() => window.requests), []);
+      assert.match(await panel.getByText('Install the Mac companion').getAttribute('href'), /#install-for-the-chrome-web-store$/);
+      await panel.click('.chatgpt-connect .primary');
+      await panel.waitForSelector('.chatgpt-connect [role=status]:text("Chrome needs permission")');
+      assert.deepEqual(await panel.evaluate(() => window.requests), [{ permissions: ['nativeMessaging'] }]);
+      assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('chatgptHost')).chatgptHost), undefined);
+      await panel.check('#provider-options input[value=openrouter]');
+    }
+  }
   await panel.waitForFunction(() => getComputedStyle(document.querySelector('.provider-mark.openrouter')).maskImage !== 'none');
   await panel.evaluate(() => document.fonts.ready);
   if (process.env.HARNESS203_SHOTS) await panel.waitForTimeout(150);
@@ -196,8 +215,29 @@ try {
   await panel.waitForSelector('#provider-ready');
   assert.ok(await sw.evaluate(async (id) => {
     const { providers } = await chrome.storage.local.get('providers');
-    return providers.length === 1 && providers[0].id === id && providers[0].apiKey === 'offline-local';
+    return providers.length === 1 && providers[0].id === id && !!providers[0].apiKey;
   }, providerId));
+  // Credentials are encrypted in storage. Ones an earlier version saved in the clear are converted at startup.
+  const raw = () => sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
+  assert.doesNotMatch(await raw(), /offline-local/);
+  await sw.evaluate(() => chrome.storage.local.set({
+    servers: [{ id: 's', name: 'old', url: 'http://localhost:1/mcp?key=plain-address', token: 'plain-token', headers: { 'X-Key': 'plain-header' }, off: true }],
+    destinations: [{ id: 'd', name: 'Old hook', url: 'https://hooks.example/plain-hook', headers: 'X-Key: plain-hook', format: 'rows' }],
+    'mcpAuth:s': { url: 'https://old.example', access: 'plain-access', refresh: 'plain-refresh', expires: null },
+  }));
+  assert.match(await raw(), /plain-token/);
+  await sw.evaluate(() => chrome.runtime.onStartup.dispatch());
+  for (let i = 0; i < 50 && /plain-/.test(await raw()); i++) await panel.waitForTimeout(100);
+  assert.doesNotMatch(await raw(), /plain-|offline-local/);
+  const reopened = await ctx.newPage();
+  await reopened.goto(panel.url());
+  await reopened.waitForSelector('#nav-settings');
+  await reopened.click('#nav-settings');
+  await reopened.getByText('hooks.example').first().waitFor({ state: 'attached' });
+  await reopened.click('[aria-label="Edit ' + await panel.evaluate(async (id) => (await chrome.storage.local.get('providers')).providers.find((p) => p.id === id).name, providerId) + '"]');
+  assert.equal(await reopened.inputValue('#key-row input'), 'offline-local');
+  await reopened.close();
+  await sw.evaluate(() => chrome.storage.local.remove(['servers', 'destinations', 'mcpAuth:s']));
   await panel.click('#add-provider');
   await panel.check('#provider-options [value=ollama]');
   const llama = 'http://127.0.0.1:8080/v1/models';
@@ -211,6 +251,17 @@ try {
   await panel.fill('#key-row input', 'offline-local');
   await panel.press('#key-row input', 'Tab');
   await panel.waitForSelector('#provider-models input[value="protected-test"]:checked');
+  // A remote address without https is refused before the key is sent, and cannot be saved.
+  let exposed = 0;
+  await panel.route('http://models.example/**', (route) => { exposed++; return route.abort(); });
+  await panel.fill('#provider-form [name=baseUrl]', 'http://models.example/v1');
+  await panel.fill('#key-row input', 'made-up');
+  await panel.press('#key-row input', 'Tab');
+  await panel.waitForFunction(() => /must use https/.test(document.querySelector('#models-status').textContent));
+  await panel.click('#provider-form [type=submit]');
+  await panel.waitForFunction(() => /must use https/.test(document.querySelector('#provider-test').textContent));
+  assert.ok(await panel.isVisible('#provider-form'));
+  assert.equal(exposed, 0);
   await panel.fill('#provider-form [name=baseUrl]', 'http://localhost:1234/v1');
   assert.equal(await panel.inputValue('#key-row input'), '');
   await panel.selectOption('#local-server', { label: 'llama.cpp' });

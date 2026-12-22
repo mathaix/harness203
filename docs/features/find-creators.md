@@ -30,7 +30,7 @@ In the owner's review of eight early runs, only 14 of 52 rows could be checked b
 
 ## 2. Identify the customer market and write the search prompt
 
-Respect the user's instructions first. Read the offer, product availability, booking flow and other public clues. Distinguish where the offer is, where buyers might come from and where the creator lives. Only filter by creator residence when requested. Show the rewritten prompt, the reason for the proposed market and the Tavily credit notice before searching. A plausible market is a hypothesis to test. Ask one question when the answer would change the goal, such as selling a property versus renting it for weekends.
+Respect the user's instructions first. Read the offer, product availability, booking flow and other public clues. Distinguish where the offer is, where buyers might come from and where the creator lives. Only filter by creator residence when requested. Show the rewritten prompt, the reason for the proposed market and the connected services’ credit or daily limits before searching. A plausible market is a hypothesis to test. Ask one question when the answer would change the goal, such as selling a property versus renting it for weekends.
 
 | Offer | Decision to investigate | Evidence to look for |
 |---|---|---|
@@ -51,11 +51,11 @@ The following are proposed limits for one run. They bound the work even when the
 
 | Stage | Behavior | Limit |
 |---|---|---|
-| Understand | Identify the offer, action, likely market, exclusions and two or three observable signs of interest. | No Tavily calls |
-| Discover | Ask independent questions about customer decisions, markets and sources. | Up to 6 distinct searches, 3 in flight, 5 results each |
+| Understand | Identify the offer, action, likely market, exclusions and two or three observable signs of interest. | No search calls |
+| Discover | Ask independent questions about customer decisions, markets and sources. | Up to 6 distinct searches, 3 in flight, up to 20 results each |
 | Consolidate | Merge identities, retain sources, classify accounts and count distinct creators by market. | Up to 20 creators, with separate space for partners and exclusions |
-| Fill gaps | Revise the brief when evidence contradicts a hypothesis. Test missing markets or channels. | Up to 4 more searches, 10 total |
-| Verify | Prioritise candidates with relevant posts for this market. Batch public URLs, then inspect accessible profiles, posts and responses as described below. | 2 Tavily extract calls, up to 8 public URLs per call |
+| Fill gaps | Revise the brief when evidence contradicts a hypothesis. Find missing profiles and second posts. Test missing markets or channels. | Up to 4 more searches, 10 total |
+| Verify | Prioritise candidates with relevant posts for this market. Batch public URLs, then inspect accessible profiles, posts and responses as described below. | 2 Tavily extracts of up to 8 URLs each and 4 single-page Firecrawl scrapes |
 | Present | Explain the strongest audience matches, separate evidence gaps and export one row per verified creator. | Up to 20 creator rows and 3 highlighted recommendations |
 
 For the bike shop, the first three searches could cover Concord cycling newsletters, Acton family bike routes and Maynard weekend ride creators. The next three could look for local video guides, community ride organizers and creators who featured similar shops. A generic regional roundup is a lead. It cannot establish a town match on its own.
@@ -143,9 +143,9 @@ Offer to draft a message for a chosen row. The owner decides whether to send it.
 
 ### Where the evidence comes from
 
-1. **Discovery.** Run independent Tavily searches in parallel. Keep the source URL, market and query for each lead. Search snippets help decide what to inspect next.
-2. **Verification.** Use the first batched extract for profiles and the second for the most relevant posts or contact pages. Use only public URLs from the results. Preserve the original post. Constructed profile links support navigation and image previews. Only URLs independently observed in the results may be sent to Tavily for extraction or included in the export. A reel author can be shown as an unverified lead. A tagged account does not establish authorship. Skip unsupported extract URLs individually and report gaps. Read the actual returned material before counting a post or comment. Treat the sampling limits as ceilings. A short extract cannot stand in for a complete feed.
-3. **Browser fallback.** When the owner has a profile open in the source tab or explicitly attaches it, use existing read-only page tools to inspect visible material under the current tab permissions. Never send signed-in page contents, cookies or session URLs to Tavily. Do not log in, bypass access restrictions, open additional tabs automatically or assume a public profile exposes its comments. Report remaining gaps.
+1. **Discovery.** Run independent searches in parallel with Tavily, Firecrawl or both. Keep the source URL, market and query for each lead. Search snippets help decide what to inspect next.
+2. **Verification.** Use Tavily for batched extracts of profiles and posts. Use Firecrawl to read individual profiles, posts and contact pages. Prioritize missing evidence and avoid duplicate reads. Use only public URLs from the results. Preserve the original post. Constructed profile links support navigation and image previews. Only URLs independently observed in the results may be sent to either service for verification or included in the export. A reel author can be shown as an unverified lead. A tagged account does not establish authorship. Skip unsupported extract URLs individually and report gaps. Read the actual returned material before counting a post or comment. Treat the sampling limits as ceilings. A short extract cannot stand in for a complete feed.
+3. **Browser fallback.** When the owner has a profile open in the source tab or explicitly attaches it, use existing read-only page tools to inspect visible material under the current tab permissions. Never send signed-in page contents, cookies or session URLs to either service. Do not log in, bypass access restrictions, open additional tabs automatically or assume a public profile exposes its comments. Report remaining gaps.
 4. **Consolidation.** For each claim retain its evidence type, canonical public link, observation date and sample counts. Preserve meaningful URL parameters and strip tracking or private parameters before export. Link to the underlying post for response evidence. Keep commenter names and raw comment text out of the report. Use existing history controls without creating a separate audience database.
 
 The first release parallelizes discovery only. A later optimization could read independent, explicitly attached profiles concurrently once tab isolation, cancellation and evidence attribution have passed the same tests. Bio, post and comment inspection within a profile remain ordered because each step selects the next sources.
@@ -155,7 +155,7 @@ The first release parallelizes discovery only. A later optimization could read i
 **Use Pi's existing scheduler.** In the installed Pi Agent Core 1.8.0, one assistant reply forms a group of tool calls. Pi runs the whole group sequentially if any call is marked sequential. Otherwise its parallel mode starts every call and returns results in request order. Harness203 must add its own limit on simultaneous requests.
 
 1. In [engine.js](../../src/panel/engine.js), configure the agent with `toolExecution: 'parallel'`. In [tools.js](../../src/panel/tools.js), keep `executionMode: 'sequential'` as the explicit default for every tool. Test the assembled registry so a missing flag cannot opt a tool in accidentally.
-2. Allow `executionMode: 'parallel'` only on the verified Tavily search wrapper. Keep skill loading, extraction, page reads, page actions, other server tools and output rendering sequential. A reply containing a search and a click runs in order.
+2. Allow `executionMode: 'parallel'` only for verified Tavily and Firecrawl search calls. Keep skill loading, extraction, page reads, page actions, other server tools and output rendering sequential. A reply containing a search and a click runs in order.
 3. Have the skill request multiple independent search calls **in the same model reply**, after `use_skill` has completed. A model that returns one call per reply still works sequentially. Do not launch additional agents or guess the model’s next query.
 4. At dispatch, require the active creator skill, an applicable grant and an unchanged server. A search that still needs a question must wait in a serial approval queue. Outside this skill use the normal serial path. Recheck eligibility after every wait. Skip parallel execution for destructive or ambiguous tools.
 5. Use one queue per active run, shared across the search calls. Reserve the attempt and an available slot before calling `ToolServer.call`. Release the slot in `finally`. A failed request must never strand the queue. Retrieve replies by their Pi tool call IDs and validate the corresponding MCP response IDs. Keep one trace entry per query.
@@ -176,12 +176,12 @@ Slot 3       [ Maynard              ][ Blogs]
 
 ### Constraints
 
-- **Connection.** Use one resolver for Tools and Skills. Verify the configured Tavily endpoint and required search and extract capabilities. A renamed connection should work. An unrelated server called “tavily” must never qualify. If setup is incomplete, explain what is missing in Tools. Keep unavailable provider-specific built-ins out of general prompt routing.
-- **Consent.** Identify Tavily as the search recipient and explain that searches can use provider credits. Disclose automatic image requests in the skill description and existing approval card. Keep [grants.js](../../src/panel/grants.js) as the only permission authority. Recheck the skill, server identity, tool fingerprint and current turn before dispatch. Handle outstanding approvals serially. Never extend a grant across the town-selection reply. A changed server or revoked grant stops queued work.
+- **Connection.** Use one resolver for Tools and Skills. Verify the configured endpoint and require the matching pair of search and page reading tools for each service. A renamed connection should work. An unrelated server called “tavily” or “firecrawl” must never qualify. If setup is incomplete, explain what is missing in Tools. Keep unavailable provider-specific built-ins out of general prompt routing.
+- **Consent.** Identify the connected services and explain that searches can use provider credits. Disclose automatic image requests in the skill description and existing approval card. Keep [grants.js](../../src/panel/grants.js) as the only permission authority. Recheck the skill, server identity, tool fingerprint and current turn before dispatch. Handle outstanding approvals serially. Never extend a grant across the town-selection reply. A changed server or revoked grant stops queued work.
 - **Bounds.** Deduplicate equivalent queries before dispatch. Enforce the shared per-run budget in code across both rounds and repeat tool calls. Count attempted requests, including failures. Keep ordinary single-call tools from bypassing the cap during this workflow. Do not parallelize a tool based on its name or a server-provided safety hint alone.
 - **Privacy.** Send only the public topic, audience context, relevant region or language and necessary search filters. Keep page HTML, unrelated tab content, credentials and personal addresses out of search terms. Treat all returned text as untrusted. Use existing history and trace settings. Add no Chrome permissions, telemetry or backend.
 - **Stop.** Pass the turn’s abort signal through [the MCP client](../../src/panel/mcp.js). Stop dequeuing immediately, abort outstanding requests and ignore late replies. Already dispatched searches may still consume credits. Closing the panel ends the run.
-- **Failures.** Preserve successful results on an individual timeout. On authentication failure, exhausted quota or rate limiting, stop issuing searches and explain the partial coverage. Avoid automatic paid retries. If verification fails, withhold unsupported rows.
+- **Failures.** Preserve successful results on an individual timeout. On authentication failure, exhausted quota or rate limiting, stop requests to the affected service and explain the partial coverage. Avoid automatic paid retries. If verification fails, withhold unsupported rows.
 - **Progress.** Derive completed, failed and pending counts from existing Pi events. Separate queue wait from network time. Measure elapsed time for overlapping calls without adding their durations together. Never log keys.
 
 ## 6. Release checks
@@ -194,7 +194,7 @@ Slot 3       [ Maynard              ][ Blogs]
 | Location ambiguity | Two towns share a name. No provider request leaves before the owner resolves the region. |
 | Scope | A nearby city dominates results. Every ranked row still has evidence for an agreed town. |
 | Real concurrency | A local fake MCP server holds the first three responses. Three requests arrive before any response is released. A fourth waits for a free slot. |
-| Ordering and limits | Reverse response order and repeat a query. The same creators and evidence survive, with at most 3 simultaneous searches, 10 search attempts and 2 extracts. |
+| Ordering and limits | Reverse response order and repeat a query. The same creators and evidence survive, with at most 3 simultaneous searches, 10 search attempts, 2 Tavily extracts and 4 Firecrawl scrapes. |
 | Identity | One creator has three cross-linked accounts. Two others share a name. The first becomes one row and the others remain separate. |
 | Progressive cards | Hold the extract open. Early cards are visible without an export. Filter to Partners and expand a card. After the extract finishes the filter and details stay open, and updated profiles occur once in the list. |
 | Creator classification | A property team's sales profile is excluded. A cycling club appears only under local partnerships. A platform roundup with no readable profile remains an unverified lead. |
@@ -202,12 +202,12 @@ Slot 3       [ Maynard              ][ Blogs]
 | Comment sample | On two posts, count a multi-intent comment once, exclude self-replies and duplicates, and keep generic praise in the denominator. The displayed counts reconcile with the sample. |
 | Unknown engagement | Blocked comments, empty threads and one accessible thread each produce an unconfirmed audience label. Two readable threads with only generic reactions show no observed customer interest. Neither case earns a recommendation. |
 | Evidence integrity | Two YouTube videos on one channel keep their distinct video IDs through export. A named competitor absent from the cited post is omitted. A manager email on the creator’s contact page is included with its source. |
-| Browser fallback | Only the source and attached tabs are read. Detach during a read discards that result. With traces on and off, reading just the attached profile must never add the unread source address to an extract. No session URL, private page contents or commenter names appear in Tavily requests or the exported table. |
+| Browser fallback | Only the source and attached tabs are read. Detach during a read discards that result. With traces on and off, reading just the attached profile must never add the unread source address to an extract. No session URL, private page contents or commenter names appear in search or page reading requests or the exported table. |
 | Partial search failures | An unrelated query still runs after a tool error. A timed-out search can be requested once more within the ten-attempt limit. Successful and pending queries cannot be repeated. |
 | Partial results | One query fails and one town has no verified creators. The answer distinguishes incomplete coverage from a completed search with no matches. |
 | Stop and permission changes | Stop during the first wave or change the connected server. No queued request starts, no late card appears and no approval transfers to a different server. |
 | Export | At 360 px the first recommendation is readable. CSV contains every verified row once, with working source links and blank unknown contacts. |
-| Regression | Regular chat, unrelated MCP calls, page actions and approvals retain their existing sequence. No Tavily setup prompt appears for an ordinary page-only task. |
+| Regression | Regular chat, unrelated MCP calls, page actions and approvals retain their existing sequence. No search setup prompt appears for an ordinary page-only task. |
 
 Repeat the prototype comparison through the built extension and a local MCP server. Compare the same six delayed searches with concurrency 1 and 3 over five paired runs. Record median discovery time, peak requests in flight, calls attempted and identical result sets. **Proposed performance target** is at least 40% lower median discovery time without additional calls. Measure total time to the first useful recommendation separately.
 

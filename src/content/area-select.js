@@ -321,7 +321,8 @@ function openBubble(els, rect, onKey, skills) {
   };
   clampBubble();
   glow(ui());
-  setTimeout(() => input.focus(), 0);
+  // The timer can run late. Do not pull the user back out of the skills menu.
+  setTimeout(() => bubble.contains(input.getRootNode().activeElement) || input.focus(), 0);
   if (!CSS.supports('field-sizing', 'content')) {
     input.addEventListener('input', () => {
       input.style.height = 'auto';

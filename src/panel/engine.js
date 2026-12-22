@@ -9,6 +9,7 @@ import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completio
 import { googleGenerativeAIApi } from '@earendil-works/pi-ai/api/google-generative-ai.lazy';
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import { request as planRequest } from './chatgpt-auth.js';
+import { checkModelUrl, fetchDirect } from './destinations.js';
 import { CHATGPT, GEMINI, geminiError } from './providers.js';
 
 // Keep native Gemini requests on Google's API and error bodies out of traces.
@@ -22,6 +23,12 @@ async function geminiFetch(input, init) {
 }
 
 const google = googleGenerativeAIApi();
+
+// Every request made with a user's key goes through one fetch, whichever adapter sends it.
+const withFetch = (adapter, fetch) => ({
+  stream: (model, context, options) => adapter.stream(model, context, { ...options, fetch }),
+  streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, fetch }),
+});
 
 export const APIS = {
   'openai-completions': 'OpenAI-compatible (chat completions)',
@@ -38,6 +45,7 @@ export function connect(profile) {
   const api = plan || profile.api === GEMINI.api || profile.api in APIS ? profile.api : 'openai-completions';
   const baseUrl = String(profile.baseUrl || '').trim().replace(/\/+$/, '');
   if (!baseUrl) throw new Error('This provider has no address.');
+  checkModelUrl(baseUrl);
   if (!profile.modelId) throw new Error('No model is chosen.');
 
   const model = {
@@ -85,12 +93,9 @@ export function connect(profile) {
         stream: (m, context, options) => responses.stream(m, context, optionsForPlan(options)),
         streamSimple: (m, context, options) => responses.streamSimple(m, context, optionsForPlan(options)),
       } }),
-      'openai-completions': openAICompletionsApi(),
-      'anthropic-messages': anthropicMessagesApi(),
-      [GEMINI.api]: {
-        stream: (m, context, options) => google.stream(m, context, { ...options, fetch: geminiFetch }),
-        streamSimple: (m, context, options) => google.streamSimple(m, context, { ...options, fetch: geminiFetch }),
-      },
+      'openai-completions': withFetch(openAICompletionsApi(), fetchDirect),
+      'anthropic-messages': withFetch(anthropicMessagesApi(), fetchDirect),
+      [GEMINI.api]: withFetch(google, geminiFetch),
     },
   });
 

@@ -292,7 +292,7 @@ Start with a skill you can write in chat, or fork Harness203 to build your own b
 | 🔌 Connect apps | [MCP servers](docs/guide.md#connect-an-app) | Search with Tavily and save your findings to Notion. |
 | 🔁 Repeat a task | [Routines](docs/guide.md#routines-repeating-a-task) | Record an inventory check and replay it for a new part. |
 | 🛠️ Add an action | [JavaScript tools](tools/README.md) | Add a tool that reads a custom chart in your internal app. |
-| 💾 Save context | [Memory](docs/guide.md#memory) | Remember which towns your business serves. |
+| 💾 Save context | [Memory](docs/guide.md#memory) | Choose which site tips to save for future chats. |
 | 🔍 Inspect a run | [Tracing](docs/tracing.md) | Follow a failed click, its recovery and the time spent waiting for approval. |
 | 🧩 Fork the agent | [Build from source](DEVELOPMENT.md#build-from-source) | Change the side panel, access rules and agent loop. |
 

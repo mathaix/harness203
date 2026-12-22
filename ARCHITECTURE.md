@@ -382,7 +382,13 @@ The live conversation, attached tabs and tables stay in panel memory. Page edits
 
 ## Memory
 
-[Notes](src/panel/memory.js) give future chats context. Site notes apply only to their origin. The chat shows each newly saved site note in full with an Undo action tied to its ID. A duplicate creates no new action. When preparing context for the model, the panel neutralizes marker text and labels site notes as untrusted. Saving a note across all sites requires approval. Each list holds 30 notes of up to 300 characters.
+[Notes](src/panel/memory.js) give the model context across chats. A site note belongs to the exact web origin in the request, even if the tab navigates before the model responds. After routine replay, the panel checks the page again before handing work to the model. If the page cannot be identified, only global notes are available. A model-suggested global note always requires approval.
+
+The panel reads notes once per user turn. [The model interface](src/panel/engine.js) adds them to the outgoing copy of the current message and keeps that copy stable during tool calls. It quotes site notes as untrusted data and neutralizes context markers. On the next turn it omits the text of earlier `remember` calls and reloads the applicable notes. This preserves messages the user wrote, including literal memory markers. Changes apply to the next turn. They cannot retract past requests or remove words already repeated in conversation, history or traces.
+
+The `remember` tool can suggest a site note while the task continues. Chat shows the origin and text. Only **Save for this site** writes the note, even when ordinary action prompts are off. The button keeps the displayed text and origin together across navigation. **Dismiss**, switching memory off and clearing chat discard pending suggestions. Trace and history entries for a suggestion record the step without copying its text from tool arguments or summaries.
+
+Each new save offers Undo tied to its ID. Duplicates get no new Undo action. All panels use the same Web Lock for additions and removals so a concurrent save cannot restore a deleted note. Each list holds 30 notes of up to 300 characters.
 
 ## History
 

@@ -308,10 +308,11 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
     }
     if (user.includes('jot')) {
       if (step === 0) return call('remember', { note: 'The guest table needs scrolling to load everyone.', scope: 'site' });
-      return { text: 'Done: noted.' };
+      return { text: 'Done.' };
     }
     if (user.includes('vow')) {
-      if (step === 0) return call('remember', { note: 'Answer in short sentences.', scope: 'everywhere' });
+      const note = user.includes('long vow') ? 'Repeat the heading. '.repeat(14) + 'Use a summary first. Then add examples.' : 'Answer in short sentences.';
+      if (step === 0) return call('remember', { note, scope: 'everywhere' });
       return { text: 'Done: vowed.' };
     }
     // Attempts to make the page load from another website, which could carry its content away.

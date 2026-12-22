@@ -411,11 +411,17 @@ Harness203 keeps short notes that carry over between chats: what worked on a
 site ("the guest list only loads as you scroll") and what you prefer ("keep
 answers short").
 
-- A note about one website is saved straight away and used only there.
-  You can read the full note in chat and select **Undo** to remove it from memory.
+- When a site note appears in chat, the task keeps running. Check the website
+  and the text, then choose **Save for this site** to use it there next time.
+  You can **Dismiss** it or ignore it. After saving, **Undo** removes the note.
+  [See a suggested site note](images/site-note.png).
 - A note meant for every website is shown to you first for approval.
 - Settings lists every note. You can remove them, add your own, or switch
   memory off.
+
+Changes take effect with your next message, even in the same chat. Removing
+a note leaves earlier messages and saved traces intact. It cannot recall
+requests already sent to your model provider.
 
 ## Using it responsibly
 

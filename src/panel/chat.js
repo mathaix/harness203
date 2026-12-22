@@ -4,7 +4,7 @@ import { creatorView } from './creator-cards.js';
 import { htmlCard } from './cards.js';
 import { $, clip, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
-import { removeNote } from './memory.js';
+import { removeNote, saveNote } from './memory.js';
 import { state } from './state.js';
 import { OFF_LIMITS } from './tab.js';
 import { tableCard } from './tables.js';
@@ -102,7 +102,7 @@ const STEPS = {
   hover: ['cursor', 'Pointing at it', 'Pointed at it', "Couldn't point at it"],
   press_key: ['type', 'Pressing a key', 'Pressed a key', "Didn't press the key"],
   type: ['type', 'Typing', 'Typed', "Didn't type"],
-  remember: ['note', 'Saving a note', 'Saved a note', "Didn't save the note"],
+  remember: ['note', 'Preparing a note', 'Suggested a note', "Didn't save the note"],
   list_datasets: ['search', 'Listing saved data', 'Listed saved data', 'Could not list saved data'],
   read_evidence: ['search', 'Reading saved data', 'Read saved data', 'Could not read saved data'],
   find_similar: ['search', 'Finding similar passages', 'Checked for similar passages', 'Could not compare passages'],
@@ -147,6 +147,46 @@ export function addToolCard(ev) {
   append(card);
 }
 
+// Keep the reviewed text and origin together even if the tab navigates.
+function suggestSiteNote(card, { origin, text }) {
+  card.status.replaceChildren();
+  if (!state.settings.memory) {
+    card.what.textContent = 'Site note dismissed.';
+    return;
+  }
+  const dismiss = h('button', {
+    type: 'button', class: 'ghost dismiss-note', text: 'Dismiss',
+    onclick(event) {
+      event.preventDefault();
+      card.what.textContent = 'Site note dismissed.';
+    },
+  });
+  const save = h('button', {
+    type: 'button', class: 'save-note', text: 'Save for this site',
+    async onclick(event) {
+      event.preventDefault();
+      if (!state.settings.memory) return;
+      save.disabled = dismiss.disabled = true;
+      try {
+        const saved = await saveNote({ origin, text });
+        card.what.textContent = saved.created ? `Remembered for ${hostOf(origin)}: “${saved.text}”` : `Already saved for ${hostOf(origin)}.`;
+        card.status.replaceChildren(icon('check', 'small'));
+        if (saved.created) offerNoteUndo(card, saved.id);
+      } catch {
+        save.disabled = dismiss.disabled = false;
+        addNote('Could not save the site note. Try again.', 'error');
+      }
+    },
+  });
+  card.what.replaceChildren(
+    h('span', { class: 'note-offer' },
+      h('span', { class: 'note-site', text: `Suggested note for ${origin}` }),
+      h('bdi', { text }),
+      h('span', { class: 'note-actions' }, save, dismiss),
+    ),
+  );
+}
+
 // Only a newly created site note has an Undo action. A duplicate belongs
 // to an earlier chat and must survive undoing this step.
 function offerNoteUndo(card, id) {
@@ -179,8 +219,8 @@ export function finishToolCard(ev) {
   c.status.replaceChildren(icon(ev.isError ? 'x' : 'check', 'small'));
   if (ev.isError) c.what.textContent = failed + (/declined/i.test(output) ? ', because you declined' : output.includes(OFF_LIMITS) ? `. ${OFF_LIMITS}` : '');
   else c.what.textContent = ev.result?.details?.summary || done;
-  const id = ev.result?.details?.siteNoteId;
-  if (!ev.isError && ev.toolName === 'remember' && id) offerNoteUndo(c, id);
+  const suggestion = ev.result?.details?.siteNote;
+  if (!ev.isError && ev.toolName === 'remember' && suggestion) suggestSiteNote(c, suggestion);
   c.out.textContent = clip(output, 6000);
   const { table, tableId, creatorCards } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {

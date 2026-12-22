@@ -19,7 +19,7 @@ If the skill shows a table alongside the cards, filters only change which cards 
 
 ## Reuse data from the same chat
 
-Any skill can reuse page reads, connected tool results and tables. When the chat already contains data, Harness203 tells the model how to find it as the skill loads. Existing skills get this reminder automatically.
+A skill run manually in Chat can reuse page reads, connected tool results and tables. When the chat already contains data, Harness203 tells the model how to find it as the skill loads. Existing skills get this reminder automatically.
 
 Skill Builder can add steps for checking saved results. Tell it which information is safe to reuse and when to refresh it. For example, a shopping skill could use this instruction.
 
@@ -28,6 +28,12 @@ Skill Builder can add steps for checking saved results. Tell it which informatio
 Use `search_evidence` to find text in saved results or a particular table. Use `find_similar` with an example passage or row to find related material. Check the source with `read_evidence` before relying on a match. A saved page may have changed since the skill read it.
 
 These lookups run in the panel. Your model receives the selected results. Starting a new chat or closing the panel clears the data. [Local tools and limits →](../ARCHITECTURE.md#local-research-in-a-chat)
+
+## Run a skill on page visits
+
+Use [Hooks](hooks.md) to [suggest a skill in Chat](guide.md#suggest-a-skill-on-matching-pages) or run a single-file skill automatically on a trusted site. An automatic run gets a fresh conversation for each visit. It can read the current page and apply local CSS. It cannot use the chat’s evidence, other tabs or connected apps. [Try the job listing example](examples/hooks/job-brief/SKILL.md).
+
+You can also offer a skill after another skill finishes successfully. In **Hooks**, enter “Summarize page finishes on this site” under **When** and “Suggest Translate” under **Do**. Choose **Review hook**, check the site and save it. The [follow-up shortcut](images/hook-follow-up.png) appears after a successful summary. You can send it with extra instructions such as “Translate the article into Spanish”.
 
 ## Share or update a skill
 

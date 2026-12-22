@@ -7,7 +7,8 @@ import { hostOf } from './urls.js';
 
 const DEFAULTS = { autoApprove: false, dev: false, memory: true, traces: true, history: true, realInputSites: [] };
 
-export const state = {
+// The worker shares grant checks. Let esbuild drop the unused panel state there.
+export const state = /* @__PURE__ */ (() => ({
   providers: [],
   active: null, // { providerId, modelId }
   servers: [],
@@ -48,7 +49,7 @@ export const state = {
   bubble: null, // assistant bubble being streamed into
   cards: new Map(), // toolCallId -> card
   tab: null,
-};
+}))();
 
 export async function loadStore() {
   const s = await store.get(['providers', 'activeModel', 'profiles', 'activeProfileId', 'servers', 'destinations', 'settings', 'routines', 'skills', 'agentSkills', 'agentSkillsOff']);

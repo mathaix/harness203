@@ -1,0 +1,5 @@
+/* Keep article text readable without changing the site's controls. */
+article p {
+  max-inline-size: 68ch;
+  line-height: 1.7;
+}

@@ -1,5 +1,6 @@
 // Fast checks of the parts that need no browser: the parsers, and what is sent or saved.
 // Run with: npm run test:unit
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { along, move, spring } from '../src/glow.js';
@@ -7,7 +8,9 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { ATTACHED_TAB_TOOLS, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
+import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
+import { ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
@@ -23,6 +26,7 @@ import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '.
 import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
 import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
+import { pageUrl } from '../src/panel/urls.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
 
 test('approval fingerprints cover every page-controlled fact shown or acted on', () => {
@@ -683,7 +687,7 @@ test('manifest holds debugger as a required permission, keeps lazy frame injecti
   // Chrome refuses "debugger" as an optional permission and silently drops it, so it must be required.
   assert.ok(manifest.permissions.includes('debugger'), 'debugger must be in permissions');
   assert.ok(!manifest.optional_permissions?.includes('debugger'), 'Chrome drops debugger from optional_permissions');
-  assert.ok(!manifest.content_scripts[0].all_frames, 'content script should inject lazily into frames instead of all_frames on every site');
+  assert.ok(manifest.content_scripts.every(script => !script.all_frames), 'content script should inject lazily into frames instead of all_frames on every site');
   assert.ok(systemPrompt().includes('save_images'), 'system prompt steers image downloads to save_images');
   assert.ok(/\+ Tabs/.test(systemPrompt()) && /Never say a site blocks you/.test(systemPrompt()), 'system prompt points to + Tabs for a site the model cannot see');
 
@@ -2236,4 +2240,123 @@ test('MCP summary and structured data stay searchable without replaying the serv
   } finally {
     state.evidence = previous;
   }
+});
+
+test('saved styles match an exact web origin and path subtree only', () => {
+  const origin = 'https://example.org:8443';
+  const scope = { origin, path: stylePath(origin, '/feed/') };
+  for (const path of ['/feed', '/feed/', '/feed/x?a=1#here']) assert.ok(matchesStyle(scope, origin + path));
+  for (const url of [origin + '/feedback', origin + '/feed/../other', 'https://example.org/feed', 'http://example.org:8443/feed', 'https://sub.example.org:8443/feed', 'about:blank']) assert.ok(!matchesStyle(scope, url));
+  for (const path of ['*', '//other.site', 'news', '/a?b', '/a/../b', '/x#y', '/a/*']) assert.throws(() => stylePath(origin, path));
+  for (const site of ['*', 'https://*.example.org', 'file://', 'https://a:b@example.org']) assert.throws(() => stylePath(site));
+  assert.ok(!matchesStyle({ origin, path: '/' }, 'blob:' + origin + '/id'));
+});
+
+test('automatic styles reject imports, escaped URLs, relative and embedded loads', () => {
+  checkStyleCss('aside { display:none }');
+  for (const css of ['', '@import "a";', 'a{color:red;background:url(/img)}', 'a{background:u\\72l(https://example.org)}', 'a{background:url(data:image/png;base64,AA)}', 'a{background:image-set("a" 1x)}']) {
+    assert.throws(() => checkStyleCss(css));
+  }
+});
+
+test('a style grant covers its complete revision, event, payload and scope', async () => {
+  const hook = { id: 'a', name: 'Calm', version: 1, type: 'style', events: ['page:load', 'page:navigate'], origin: 'https://example.org', path: '/', css: 'aside{display:none}', enabled: true };
+  const url = hook.origin + '/news';
+  assert.equal(await styleAllowed(hook, url), false);
+  hook.sha256 = await stylePrint(hook);
+  assert.equal(await styleAllowed(hook, url), true);
+  for (const patch of [{ id: 'b' }, { name: 'Other' }, { version: 2 }, { events: ['page:load'] }, { type: 'skill' }, { enabled: false }, { path: '/news' }, { css: 'body{}' }]) {
+    assert.equal(await styleAllowed({ ...hook, ...patch }, url), false);
+  }
+  for (const patch of [{ css: 'aside{background:url(/image)}' }, { id: null }, { name: ' ' }, { events: ['page:load', 'tool:before'] }]) {
+    const bad = { ...hook, ...patch };
+    bad.sha256 = await stylePrint(bad);
+    assert.equal(await styleAllowed(bad, url), false);
+  }
+});
+
+
+test('a skill hook matches only its selected visits and offers local page tools', () => {
+  const origin = 'https://jobs.example';
+  const rule = { origin, path: '/jobs', event: 'both' };
+  for (const event of ['page:load', 'page:navigate']) {
+    assert.ok(matchesHookVisit(rule, event, origin + '/jobs/42'));
+    assert.ok(!matchesHookVisit(rule, event, origin + '/jobs-board'));
+    assert.ok(!matchesHookVisit(rule, event, 'https://other.example/jobs'));
+  }
+  assert.ok(!matchesHookVisit(rule, 'tool:after', origin + '/jobs'));
+  assert.ok(!matchesHookVisit({ ...rule, event: 'page:navigate' }, 'page:load', origin + '/jobs'));
+  for (const name of ['click', 'type', 'extract', 'open_page', 'look', 'use_skill', 'read_evidence']) assert.ok(!hookToolAllowed(name));
+  const job = parseSkill(readFileSync(new URL('../docs/examples/hooks/job-brief/SKILL.md', import.meta.url), 'utf8'));
+  assert.ok(hookSkillAvailable(job));
+  assert.ok(!hookSkillAvailable({ ...job, servers: ['crm'] }));
+  assert.ok(!hookSkillAvailable({ ...job, name: 'find-creators', builtin: true, optional: ['tavily', 'firecrawl'] }));
+});
+
+test('isolated page reads leave chat evidence untouched and only offer the top document', async () => {
+  const before = state.evidence.catalog();
+  const tools = pageTools({ isolated: true, bindTarget: async () => ({}), callPage: async () => ({ result: 'A'.repeat(9000) }) });
+  const read = tools.find(t => t.name === 'read_text');
+  assert.ok(!read.parameters.properties.frame);
+  const response = await read.execute('read', {});
+  assert.equal(response.content[0].text.length, 6000);
+  assert.deepEqual(state.evidence.catalog(), before);
+});
+
+test('the offline hook checker exercises the shipped examples without visiting a site', () => {
+  const preview = (file, event) => execFileSync(process.execPath, ['scripts/check-hook.mjs', 'docs/examples/hooks/' + file,
+    'https://jobs.example/jobs', event, 'https://jobs.example/jobs/42?draft=1', 'https://jobs.example/jobs-board'],
+    { cwd: new URL('..', import.meta.url), encoding: 'utf8', stdio: 'pipe' });
+  const output = preview('job-brief/SKILL.md', 'page:navigate');
+  assert.match(output, /no +yes +https/);
+  assert.match(output, /no +no +https/);
+  assert.ok(!output.includes('draft=1'));
+  assert.match(preview('job-brief/SKILL.md', 'suggest'), /yes +https:.*42\nno +https:/);
+  assert.match(preview('reading.css', 'both'), /yes +yes +https/);
+  assert.throws(() => preview('reading.css', 'page:load'), /both events/);
+});
+
+test('a page capability cannot expose setup tools, and setup receives only its draft tool', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('../tools/draft-hook/tool.json', import.meta.url)));
+  const { default: run } = await import('../tools/draft-hook/panel.js');
+  const entries = [{ manifest, run }, { manifest: { name: 'ordinary' } }];
+  const normal = folderTools(entries, { has: { hookSetup: true } });
+  assert.deepEqual(normal.map(t => t.name), ['ordinary']);
+  const setup = folderTools(entries, { hookSetup: { draft: fields => fields } });
+  assert.deepEqual(setup.map(t => t.name), ['draft_hook']);
+  const { details } = await setup[0].execute('1', { skills: ['job-brief'], action: 'suggest', path: '/jobs', event: 'both', enabled: true });
+  assert.deepEqual(details.hookDraft.skills, ['job-brief']);
+  assert.equal(details.hookDraft.action, 'suggest');
+  assert.ok(!('enabled' in details.hookDraft));
+});
+
+test('compiled hooks accept explicit web sites and reject unsupported grants and actions', () => {
+  const catalog = [{ name: 'translate', automatic: true }, { name: 'creators', automatic: false }];
+  const plan = fields => compilePlan({ origin: 'https://www.nytimes.com', path: '/', event: 'page:load',
+    action: 'suggest', skills: ['translate', 'creators'], ...fields }, 'https://example.org', catalog);
+  assert.equal(compilePlan({ path: '.', action: 'suggest', skills: ['translate'], event: 'both' },
+    'https://example.org/news/5?private=1#reading', catalog).path, '/news/5');
+  assert.throws(() => plan({ path: '.' }));
+  assert.ok(matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com/tech'));
+  assert.ok(!matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com.example.org/tech'));
+  for (const bad of [{ origin: 'https://*.nytimes.com' }, { origin: 'https://user@site.test' }, { path: '/?foo' },
+    { event: 'unsupported' }, { action: 'send' }, { action: 'run' }, { action: 'run', skills: ['creators'] },
+    { event: 'skill:complete', source: 'translate', action: 'run', skills: ['translate'] },
+    { source: 'translate' }, { skills: ['missing'] }, { event: 'both', action: 'style', skills: [], css: '@import "/else";' }]) {
+    assert.throws(() => plan(bad));
+  }
+});
+
+test('only an unbroken completed turn can trigger a skill follow-up', () => {
+  const trace = { outcome: 'ok', steps: [{ ok: true }, { stop: 'stop' }] };
+  assert.ok(completedTurn(trace));
+  for (const outcome of ['error', 'stopped']) assert.ok(!completedTurn({ ...trace, outcome }));
+  for (const stop of ['length', 'toolUse', 'aborted']) assert.ok(!completedTurn({ ...trace, steps: [{ stop }] }));
+  assert.ok(!completedTurn({ ...trace, steps: [{ ok: false }, { stop: 'stop' }] }));
+});
+
+test('a highlighted link counts as the page it opens, and nothing else is trimmed', () => {
+  assert.equal(pageUrl('https://a.example/b#:~:text=x'), 'https://a.example/b');
+  assert.equal(pageUrl('https://a.example/b#top:~:text=x'), 'https://a.example/b#top');
+  for (const url of ['https://a.example/b#top', 'https://a.example/b?q=:~:x', 'https://a.example/b']) assert.equal(pageUrl(url), url);
 });

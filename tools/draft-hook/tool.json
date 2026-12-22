@@ -1,0 +1,18 @@
+{
+  "sdk": 1,
+  "name": "draft_hook",
+  "label": "Draft a hook",
+  "description": "Compile one When and Do request into an editable local rule. Nothing is saved or run.",
+  "applies": "hookSetup",
+  "permission": null,
+  "parameters": {
+    "origin": { "type": "string", "description": "Exact web origin such as https://www.nytimes.com, without a trailing slash. Omit for this site." },
+    "path": { "type": "string", "description": "Default / for the whole site. Only narrow to a specified section, or . for the current page and subpages." },
+    "event": { "type": "string", "enum": ["page:load", "page:navigate", "both", "skill:complete"] },
+    "source": { "type": "string", "description": "Exact enabled skill name for skill:complete only." },
+    "action": { "type": "string", "enum": ["suggest", "run", "style"], "description": "Suggest shortcuts unless the user expressly wants an automatic skill run or local CSS." },
+    "skills": { "type": "array", "items": { "type": "string" }, "description": "Enabled skill names to suggest, or exactly one to run." },
+    "css": { "type": "string", "description": "Only for style. Local CSS without links or imports, used on both loads and path changes." }
+  },
+  "required": ["path", "event", "action"]
+}

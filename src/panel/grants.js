@@ -4,10 +4,12 @@
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
 import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
-import { saveSettings, state } from './state.js';
-import { store } from './store.js';
+import { current, saveSettings, state } from './state.js';
+import { read, store } from './store.js';
+import { compilePlan, suggests } from './hook-plan.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
+import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 
 const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -33,6 +35,191 @@ export async function skillResourceHash(skill, path) {
 
 export async function verifySkillResource(skill, path, text) {
   if (await sha(text) !== await skillResourceHash(skill, path)) throw new Error('The skill file changed. Reload the extension.');
+}
+
+// The worker imports only the checks that take their inputs as arguments.
+export const stylePrint = ({ id, name, version, type, events, origin, path, css, enabled }) =>
+  sha(JSON.stringify([id, name, version, type, events, origin, path, css, enabled]));
+
+export async function validStyle(hook) {
+  if (hook?.type !== 'style' || hook.version !== 1 || typeof hook.enabled !== 'boolean' ||
+      typeof hook.id !== 'string' || !hook.id || typeof hook.name !== 'string' || !hook.name.trim() ||
+      !hook.sha256 || !Array.isArray(hook.events) ||
+      hook.events.length !== 2 || hook.events[0] !== 'page:load' || hook.events[1] !== 'page:navigate') return false;
+  try {
+    if (stylePath(hook.origin, hook.path) !== hook.path) return false;
+    checkStyleCss(hook.css);
+    return hook.sha256 === await stylePrint(hook);
+  } catch {
+    return false;
+  }
+}
+
+export async function styleAllowed(hook, url) {
+  return hook?.enabled === true && matchesStyle(hook, url) && validStyle(hook);
+}
+
+// Both editors share this lock. Replacing a recurring run with saved CSS
+// changes both lists in one write, or leaves both alone after a stale review.
+const hookLock = 'harness203:hooks';
+
+export function changeStyle(previous, fields, turnOff = []) {
+  return navigator.locks.request(hookLock, async () => {
+    const list = await read('styleHooks', []);
+    const index = previous ? list.findIndex((r) => r?.id === previous.id && r?.sha256 === previous.sha256) : -1;
+    if (previous && index < 0) throw new Error('This style changed in another tab. Open it again.');
+    if (fields === null && previous) {
+      list.splice(index, 1);
+    } else {
+      if (previous && !(await validStyle(list[index]))) throw new Error('This style has changed. Remove it and save it again.');
+      const origin = previous?.origin ?? fields.origin;
+      const { name, path, css, enabled } = { enabled: true, ...previous, ...fields };
+      const rule = {
+        id: previous?.id ?? crypto.randomUUID(), version: 1, type: 'style', events: ['page:load', 'page:navigate'],
+        origin, path: stylePath(origin, path), name: name.trim(), css, enabled,
+      };
+      if (!rule.name) throw new Error('Give this style a name.');
+      checkStyleCss(css);
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      if (!sheet.cssRules.length) throw new Error('Enter a valid CSS rule, such as body { color: navy }');
+      rule.sha256 = await stylePrint(rule);
+      if (previous) list[index] = rule;
+      else list.push(rule);
+    }
+    const patch = { styleHooks: list };
+    if (turnOff.length) {
+      const rules = await read('skillHooks', []);
+      for (const revision of turnOff) {
+        const index = rules.findIndex(r => r?.sha256 === revision);
+        const rule = rules[index];
+        if (!rule?.enabled || suggests(rule) || rule.origin !== fields.origin || await hookPrint(rule) !== revision) {
+          throw new Error('An automatic hook changed. Cancel and open Keep on this site again.');
+        }
+        rules[index] = await disabledHook(rule);
+      }
+      patch.skillHooks = rules;
+    }
+    await store.set(patch);
+  });
+}
+
+// Automatic turns have no access to the normal agent or its approvals.
+const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
+export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
+export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
+  // Find creators needs one of two optional search connections. Hooks have neither.
+  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS));
+
+export const hookEvents = {
+  suggest: 'Show a shortcut in Chat',
+  'page:load': 'Run on page load or reload',
+  'page:navigate': 'Run when the path changes',
+  both: 'Run on page load or path change',
+};
+
+// Bind the destination without storing a second copy of a provider URL or a key.
+export async function hookBinding(skill, event) {
+  // A shortcut grants no model access. It follows the skill across model changes.
+  if (event === 'suggest') return skill?.body ? skillPrint(skill) : null;
+  const profile = current();
+  if (!profile || !hookSkillAvailable(skill)) return null;
+  return sha(JSON.stringify([await skillPrint(skill), state.active?.providerId, profile.api, profile.baseUrl, profile.modelId]));
+}
+
+// Bind every participating skill, including the trigger, to the reviewed plan.
+// Only an automatic task binds the destination model.
+export async function planBinding(plan, skills) {
+  const active = skills.filter(s => !state.agentSkillsOff.includes(s.name));
+  const catalog = active.map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
+  const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
+  if (normalized.action === 'style' || normalized.path !== plan.path) return null;
+  const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
+  const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
+    name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
+  return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
+}
+
+const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
+  r.version === 2 ? [r.source, r.action, r.skills] : r.skill, r.binding, r.enabled]));
+
+async function disabledHook(rule) {
+  const off = { ...rule, enabled: false };
+  off.sha256 = await hookPrint(off);
+  return off;
+}
+
+export async function validSkillHook(rule, skills) {
+  try {
+    if (rule?.version === 2) {
+      return rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
+        !!rule.binding && rule.binding === await planBinding(rule, skills) && rule.sha256 === await hookPrint(rule);
+    }
+    const skill = skills.find(s => s.name === rule?.skill);
+    return rule?.type === 'skill' && rule.version === 1 && typeof rule.enabled === 'boolean' &&
+      typeof rule.id === 'string' && !!rule.id && Object.hasOwn(hookEvents, rule.event) &&
+      stylePath(rule.origin, rule.path) === rule.path && skill?.name === rule.skill &&
+      !!rule.binding && rule.binding === await hookBinding(skill, rule.event) && rule.sha256 === await hookPrint(rule);
+  } catch {
+    return false;
+  }
+}
+
+// The offline checker can test routing. Only a live panel can check the grant.
+export function matchesHookVisit(rule, event, url) {
+  return (event === 'page:load' || event === 'page:navigate') &&
+    (rule.event === event || rule.event === 'both') && matchesStyle(rule, url);
+}
+
+export async function matchesHookTrigger(rule, skills, visit, url) {
+  if (!rule?.enabled || !matchesStyle(rule, url)) return false;
+  if (rule.event === 'skill:complete') {
+    if (visit.event !== rule.event || !visit.source || visit.source !== rule.source) return false;
+    const source = skills.find(s => s.name === rule.source);
+    if (!source || visit.print !== await skillPrint(source)) return false;
+  } else if (rule.event === 'page:load' && visit.event === 'page:navigate' && visit.loadPath) {
+    if (!matchesStyle(rule, rule.origin + visit.loadPath)) return false;
+  } else if (rule.event !== 'suggest' && !matchesHookVisit(rule, visit.event, url)) return false;
+  return validSkillHook(rule, skills);
+}
+
+export async function skillHookAllowed(rule, skills, visit, url) {
+  return state.settings.termsAccepted && !suggests(rule) && matchesHookTrigger(rule, skills, visit, url);
+}
+
+// Only the panel editor grants a run. Disabling and deleting remain available
+// when the skill has been removed or the model has changed.
+export function changeSkillHook(previous, fields, skill) {
+  return navigator.locks.request(hookLock, async () => {
+    const rules = await read('skillHooks', []);
+    const list = Array.isArray(rules) ? rules : [];
+    const index = previous ? list.findIndex((r) => r?.id === previous.id && r.sha256 === previous.sha256) : -1;
+    if (previous && index < 0) throw new Error('This hook changed. Open it again.');
+    if (!fields && previous) list.splice(index, 1);
+    else if (previous && fields.enabled === false) list[index] = await disabledHook(previous);
+    else {
+      let next;
+      if (fields.version === 2) {
+        const { origin, path, event, source, action, skills, binding } = fields;
+        const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
+        if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled: true,
+          origin, path, event, source, action, skills, binding };
+      } else {
+        const { origin, path, event, binding } = fields;
+        if (!binding || binding !== await hookBinding(skill, event) || state.agentSkillsOff.includes(skill.name) ||
+            !Object.hasOwn(hookEvents, event) || (previous && previous.origin !== origin)) {
+          throw new Error('The skill or model changed. Open the hook again.');
+        }
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 1, enabled: true,
+          origin, path: stylePath(origin, path), event, skill: skill.name, binding };
+      }
+      next.sha256 = await hookPrint(next);
+      if (previous) list[index] = next;
+      else list.push(next);
+    }
+    await store.set({ skillHooks: list });
+  });
 }
 
 // Everything a server tells the model about its tools, in a fixed order.

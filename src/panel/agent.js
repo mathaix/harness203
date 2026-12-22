@@ -123,7 +123,13 @@ export function onAgentEvent(ev) {
     renderAssistant(ev.message, true);
     state.bubble = null;
     const error = replyError(ev.message);
-    if (error) addNote(explain(error), 'error');
+    if (error) {
+      const reason = explain(error);
+      // A rejected automatic run can return a raw HTTP response. Keep
+      // diagnostics in the trace and give the user a next step in Chat.
+      const raw = state.trace?.kind === 'hook' && /^[45]\d{2}[: ]\s*(?:\{|\[)/.test(reason);
+      addNote(raw ? 'The model couldn’t process this hook. Check the skill and model in Hooks.' : reason, 'error');
+    }
     if (state.trace) traceStep(state.trace, { say: textOf(ev.message), stop: ev.message.stopReason, usage: ev.message.usage, error: error || undefined });
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);

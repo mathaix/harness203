@@ -27,6 +27,11 @@ import { GLOW_CSS, glow } from '../glow.js';
 import { originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
+import { wireSkillEvents } from './skill-hooks.js';
+import { reviewPlan, wireHookForm } from './hook-form.js';
+import { draftSkillHook } from './hook-chat.js';
+import { renderSkillHooks, showSkillShortcuts, wireSkillHooks } from './skill-hooks-ui.js';
+import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 
 function syncSendState() {
@@ -36,8 +41,10 @@ function syncSendState() {
 }
 
 // Stop also works while gathering the page or replaying steps before a model request.
-function setBusy(on) {
+function setBusy(on, { preparingHook = false } = {}) {
   state.busy = on;
+  $('hook-submit').disabled = on;
+  $('hook-busy').hidden = !on || preparingHook;
   state.runController = on ? new AbortController() : null;
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';
@@ -116,12 +123,13 @@ export async function submit(text, selections = state.selections, routine = null
   syncInputSize();
   // Busy from the moment of sending: gathering the page below can take seconds on a heavy
   // page, and a second Enter in that time would start a second request.
+  hookRunner.reset();
   setBusy(true);
   const { signal } = state.runController;
   showThinking();
   let where = { url: state.tab?.url ?? '', title: state.tab?.title ?? '' };
   let trace = null;
-  let crash;
+  let crash, expected;
   try {
     let context;
     try {
@@ -133,6 +141,7 @@ export async function submit(text, selections = state.selections, routine = null
         }),
       ]).finally(() => clearTimeout(timer));
       where = { url: p.url, title: p.title };
+      expected = { url: p.url, documentId: p.documentId };
       context = `[Page] ${p.title || '(untitled)'} — ${p.url}`;
       // What the page holds decides which of the optional tools are offered this turn.
       if (JSON.stringify(p.has ?? {}) !== JSON.stringify(state.pageHas)) {
@@ -228,6 +237,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.tablePanel = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
+    const loaded = new Map(state.loadedSkills);
     state.loadedSkills.clear();
     detachAfterTurn(state.tab?.id).catch(() => {});
     if (trace) {
@@ -238,6 +248,7 @@ export async function submit(text, selections = state.selections, routine = null
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }
     setBusy(false);
+    if (!signal.aborted) hookRunner.finish(expected, loaded, trace);
     clearThinking(true);
     page({ type: 'areaSelect:clear' }).catch(() => {});
     refreshTab();
@@ -246,6 +257,14 @@ export async function submit(text, selections = state.selections, routine = null
 
 const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
 function syncInputSize() {
+  const setup = $('hook-setup');
+  setup.hidden = !/^\/hook\s+$/i.test($('input').value);
+  if (!setup.hidden) {
+    $('hook-choices').replaceChildren(...skillsOn().map(skill => h('button', {
+      type: 'button', class: 'pill', text: skillTitle(skill.name),
+      onclick: () => fillCommand('hook', 'Suggest ' + skillTitle(skill.name) + ' on this site.'),
+    })));
+  }
   if (supportsFieldSizing) return;
   const el = $('input');
   el.style.height = 'auto';
@@ -283,6 +302,10 @@ function handleAreaSelect(msg) {
 function onMessage(msg, sender, respond) {
   // Every tab's panel hears every page. Each answers only for its own tab.
   if (fixedTab && sender.tab?.id !== fixedTab) return;
+  if (msg?.type === 'styles:changed' && sender.tab?.id === state.tab?.id) {
+    refreshTab();
+    return;
+  }
   if (msg?.type === 'areaSelect:done') {
     if (!sender.tab || (state.tab && sender.tab.id !== state.tab.id)) return;
     handleAreaSelect(msg);
@@ -339,6 +362,28 @@ async function runRoutine(routine) {
   }
 }
 
+function fillCommand(name, text) {
+  const input = $('input');
+  const prefix = '/' + name;
+  input.value = text === prefix || text.startsWith(prefix + ' ') ? text.trimEnd() + ' ' : prefix + ' ' + text;
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+}
+
+let hookRunner;
+function refreshShortcuts() {
+  showSkillShortcuts((name) => {
+    const command = slashCommand('/' + name);
+    if (command && !command.builtin && !command.routine) fillCommand(name, $('input').value);
+    else if (command) {
+      // A built-in or a routine with the same name wins when typed. Avoid running it.
+      $('input').value = 'Use the skill “' + name + '” on this page. ' + $('input').value;
+      $('input').dispatchEvent(new Event('input'));
+      $('input').focus();
+    }
+  }, hookRunner.events);
+}
+
 let refreshTurn = 0;
 
 async function refreshTab() {
@@ -350,6 +395,7 @@ async function refreshTab() {
   if (turn !== refreshTurn) return; // a newer look at the tab is on its way; let that one decide
   const prevUrl = state.tab?.url || '';
   state.tab = tab;
+  refreshShortcuts();
   const url = state.tab?.url || '';
   // The conversation stays with the tab wherever it goes. What was allowed "for this chat"
   // does not: it was allowed with one website in view, so it ends when the tab leaves it.
@@ -368,13 +414,15 @@ async function refreshTab() {
   if ($('empty') && url && url !== prevUrl) renderEmpty();
   renderTabInfo();
   let edits = 0;
+  let status;
   try {
-    const status = await totalEdits(state.tab.id);
+    status = await totalEdits(state.tab.id);
     edits = status.edits;
     // A recorder left running by a panel that was closed is switched off.
     if (status.recording && !state.rec) chrome.tabs.sendMessage(state.tab.id, { type: 'rec:stop' }, { frameId: 0 }).catch(() => {});
   } catch {}
-  // These two only appear once there is something to undo or compare.
+  if (turn !== refreshTurn) return;
+  showStyleActions(status);
   $('reset').hidden = !edits;
   $('peek').hidden = !edits;
   $('reset-label').textContent = `Undo ${plural(edits, 'change')}`;
@@ -447,6 +495,9 @@ function renderEmpty(about) {
 
 function newChat() {
   if (state.busy) return;
+  hookRunner.reset();
+  $('skill-hook-result').hidden = true;
+  $('skill-hook-result').replaceChildren();
   state.agent = null;
   state.memoryShown = null;
   state.carry = '';
@@ -472,6 +523,10 @@ async function onStored(changes, area) {
     if (inView('skills')) renderAgentSkills();
     refreshAgent();
   }
+  if (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff) refreshShortcuts();
+  if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
+      changes.providers || changes.activeModel)) renderSkillHooks();
+  if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
@@ -500,6 +555,13 @@ function wire() {
     model: () => $('model').click(),
     tabs: openTabsMenu,
     watch: toggleWatch,
+    hook: (text, fromDraft) => {
+      if (state.busy) return;
+      if (!text || fromDraft) return fillCommand('hook', text);
+      if (!current()) return openSettings(true);
+      if (state.rec) return addNote('Finish or cancel the recording first.');
+      return draftSkillHook(text, { setBusy, syncInputSize, review: reviewPlan });
+    },
     // Asks for a look in words; the model still decides nothing else.
     look: (text) => {
       if (state.settings.look === false) return addNote('Looking at the page is switched off. Turn it on in Settings.');
@@ -522,7 +584,7 @@ function wire() {
   const runCommand = (cmd) => {
     if (cmd.builtin) {
       // Only clear the input when the user actually typed a `/command`; keep non-slash drafts intact.
-      if (cmd.name !== 'feedback' && $('input').value.trimStart().startsWith('/')) {
+      if (cmd.name !== 'feedback' && cmd.name !== 'hook' && $('input').value.trimStart().startsWith('/')) {
         $('input').value = '';
         syncInputSize();
       }
@@ -627,6 +689,14 @@ function wire() {
 
   wireProviders();
   wireSettings();
+  wireStyles(refreshTab, addNote);
+  wireSkillHooks();
+  wireHookForm(setBusy);
+  $('hook-chat').onclick = () => {
+    showView('chat');
+    fillCommand('hook', $('input').value);
+  };
+  hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts });
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });

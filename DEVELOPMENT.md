@@ -28,12 +28,14 @@ already open keep the old page script until refreshed.
 
 ```
 src/lib.js                 helpers shared by the panel and the page script
+src/style-hooks.js         exact origin and path matching, CSS resource checks
 src/glow.js                light and specular motion shared by the panel and page layer
 src/content/               the page script, one file per job:
   index.js                   answers the panel's messages
   dom.js                     element references, describing elements, risk of a click
   tools.js                   the model's page tools, extract included
   edits.js                   sanitizing model-written HTML, the undo journal, peek
+  style-hooks.js             applies saved styles on load and URL changes
   pageindex.js               the page index, and the reading tools as queries on it
   loads.js                   finding what added HTML or CSS would fetch from other websites
   area-select.js             selecting an area: the box, the words and elements inside it
@@ -42,6 +44,13 @@ src/panel/                 the side panel:
   main.js                    the conversation: sending, one thread per tab, start-up
   agent.js                   the agent and its tools put together
   grants.js                  what runs without asking, and lasting approvals
+  hook-chat.js               compiles prompts in one isolated model turn
+  hook-plan.js               validates trigger and action fields
+  hook-form.js               renders When, Do and the local rule preview
+  skill-hooks.js             runs isolated skill turns for matching tab events
+  skill-hooks-ui.js          reviews the skill, event and model before enabling
+  hook-scope.js              shared site and section controls for both hook editors
+  styles-ui.js               creates and manages style hooks from Hooks or Chat
   approve.js                 asking before the model acts, by kind of request
   executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts
@@ -68,7 +77,8 @@ tools/<name>/              one folder per tool: tool.json, page.js, panel.js (se
 src/generated/             the tool wiring build.mjs writes from ./tools; not in git
 bench/                     the benchmark: tasks, runner, report
 skills/<name>/             SKILL.md, optional scripts, references and assets
-static/                    copied as it is: manifest, background.js, panel.html/css, icons
+static/background.js       worker bundled with the shared style grant checks
+static/                    panel.html/css and icons copied directly, manifest assembled at build time
 extension/                 what Chrome loads; all of it is built, none is in git
 build.mjs                  builds static/ and src/ into extension/
 scripts/package.mjs        builds the Chrome Web Store zip into dist/
@@ -92,6 +102,11 @@ the built extension into Chromium and drives it against a fake
 model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
+
+Run `node test/style-prerender.mjs` separately after building. It launches Chromium
+with a temporary profile and no attached DevTools session, since DevTools can
+disable prerendering. The test checks that Chrome activated the preloaded
+document and that its saved style took effect with the panel closed.
 
 `test/realistic.html` and `/strict.html` (both served by the fake
 server) behave like real sites: a clock and a countdown that change by
@@ -380,6 +395,21 @@ A routine is shared as a JSON file (`exportSkill`), without the values from
 earlier runs. `importSkill` cuts a file to size, keeps only known fields and
 web addresses, and the result is shown for review before it is saved.
 
+## Page hooks
+
+[Write a hook and test the URL scope offline](docs/hooks.md). Use a single
+`SKILL.md` or CSS file. Run `node scripts/check-hook.mjs` for usage.
+The checker reuses the extension’s routing and file checks. The browser
+tests cover Chat drafts, shortcut visibility, import, explicit activation,
+navigation, cancellation and Undo.
+After a build, run `node test/hook-lifecycle.mjs` for lazy attachment, startup
+redirects, repeated styles, slow cancellation, independent hook failures,
+conversion to saved CSS and an actual back/forward cache restore. It uses a disposable extension copy and enables the browser cache that
+Playwright normally disables. Run `node test/style-prerender.mjs` separately to
+test activation of a prerendered page. Run `node test/hook-edges.mjs` for highlighted
+links, inline redirects, cross-tab edits, scope changes, busy and paused controls,
+a rebuilt page head, recording, model errors and slash-command name clashes. Add part of a check's name to run only that one.
+
 ## Agent skills
 
 Follow the [Agent Skills specification](https://agentskills.io/specification).
@@ -427,8 +457,8 @@ The panel reads the packaged file locally. Only request it when needed, since
 another call can take another model turn. Changing any packaged file
 invalidates the skill's saved approval.
 
-The built-in skills are `skill-builder` and `find-creators`. Only the
-creator skill needs Tavily. `skill-builder` has the model ask what the task
+The built-in skills are `translate`, `summarize-page`, `skill-builder` and `find-creators`.
+The creator skill needs Tavily, Firecrawl or both. `skill-builder` has the model ask what the task
 is, write a complete SKILL.md, and call `save_skill` with `name` and
 `markdown`. The file parser and review card are shared with imports.
 Nothing is saved unless the user presses Keep this skill.

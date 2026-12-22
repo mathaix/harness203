@@ -591,7 +591,9 @@ export async function saveSkill({ name, markdown, description, instructions, ser
 // The skills that ship with the extension, bundled by the build into skills.json.
 export async function loadBuiltinSkills() {
   try {
-    state.builtinSkills = await (await fetch(chrome.runtime.getURL('skills.json'))).json();
+    const bundled = await (await fetch(chrome.runtime.getURL('skills.json'))).json();
+    // An upgrade must not replace an existing user command.
+    state.builtinSkills = bundled.filter((s) => !['summarize-page', 'translate'].includes(s.name) || !findUserSkill(s.name));
   } catch {
     state.builtinSkills = [];
   }

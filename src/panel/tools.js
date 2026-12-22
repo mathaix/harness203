@@ -32,9 +32,14 @@ const TARGET = { type: 'string', description: 'An element reference such as e12 
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
 const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to use that tab instead of the active tab.' };
 
-export function pageTools({ bindTarget, callPage, approve, settle, keepTable, tableFor, appendRows, multiTab = false }) {
+export function pageTools({ bindTarget, callPage, approve, settle, keepTable, tableFor, appendRows, multiTab = false, isolated = false }) {
   const make = (name, label, description, properties, required, gated) => {
     const props = multiTab && isAttachedTabTool(name) ? { ...properties, tab: TAB } : properties;
+    if (isolated) {
+      delete props.frame;
+      if (props.max_chars) props.max_chars = { type: 'number', description: 'Characters to read, 500 to 5000.' };
+      if (name === 'insert_css') description = 'Apply local CSS without imports or resource links.';
+    }
     return tool(name, label, description, props, required, async (params, signal) => {
       let appendTo;
       if (name === 'extract') {
@@ -63,6 +68,9 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
           summary: target.entry || target.frameId ? `${res.summary}. ${update.summary}` : update.summary,
         };
       }
+      // A hook has no access to the chat's research tools. Never append its
+      // reads to the chat's evidence or to an existing creator search.
+      if (isolated) return { result: clip(res.result, 6000), summary: res.summary };
       // A successful read belongs to the document checked by callPage.
       // Tracing can be disabled and the panel's source tab may be unrelated.
       const run = state.creatorRun;
@@ -300,13 +308,13 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}) }) {
+export function folderTools(entries, { bindTarget, callPage, approve, has = {}, hookSetup, live = () => ({}) }) {
   const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
     throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
   };
   return entries
-    .filter(({ manifest: m }) => !m.applies || has[m.applies])
+    .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup : !hookSetup && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '' } = live(target, signal);
@@ -331,6 +339,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       };
       return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
+        if (m.applies === 'hookSetup') return run(args, hookSetup);
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));
         const target = await bindTarget(m.name, args, signal);

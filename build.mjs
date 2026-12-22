@@ -4,6 +4,7 @@
 //   node build.mjs --watch  rebuild on change
 import { createHash } from 'node:crypto';
 import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import * as esbuild from 'esbuild';
 import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
@@ -13,6 +14,8 @@ const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
 const builds = [
+  // Bundle the worker with the same saved-style checks used in the panel.
+  { ...common, define: { 'import.meta.chatGPT': 'false' }, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
   // The side panel: chat UI plus Pi's model layer and agent loop. Pi loads each
   // provider's code on first use, so the panel is split into chunks; bundling
   // it into one file leaves parts of Pi uninitialised.
@@ -64,10 +67,10 @@ const buildTools = () => {
   );
 };
 
-// Everything that needs no building is copied as it is: the panel's page and styles, the
-// background worker, the icons. The manifest also gets the Chrome permissions the tools ask for.
+// Copy the panel's page, styles and icons. The manifest also gets the
+// Chrome permissions the tools ask for. The worker is bundled separately.
 const copyStatic = () => {
-  cpSync('static', 'extension', { recursive: true });
+  cpSync('static', 'extension', { recursive: true, filter: (path) => basename(path) !== 'background.js' });
   // The licence and its notices travel with every copy, as the licence requires.
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));

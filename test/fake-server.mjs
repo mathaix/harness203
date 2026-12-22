@@ -80,6 +80,30 @@ export function startFakeServer() {
       if (!step) return call('firecrawl__firecrawl_scrape', { url: 'https://example.com/', objective: 'Check a public example page for an integration test.' });
       return { text: 'Finished reading the public page.' };
     }
+    if (body.tools?.some(t => t.function?.name === 'draft_hook')) {
+      const draft = (fields) => call('draft_hook', { event: 'both', path: '/', action: 'suggest', ...fields });
+      if (user.includes('New York Times')) return draft({ event: 'page:load', origin: 'https://www.nytimes.com', skills: ['summarize-page', 'translate'] });
+      if (user.includes('Offer Job brief under /fixture.html')) return draft({ skills: ['job-brief'], path: '/fixture.html' });
+      if (user.includes('Summarize page finishes')) return draft({ event: 'skill:complete', source: 'summarize-page',
+        action: user.includes('Run Translate') ? 'run' : 'suggest', skills: ['translate'] });
+      if (user.includes('Translate finishes')) return draft({ event: 'skill:complete', source: 'translate', action: 'run', skills: ['summarize-page'] });
+      if (user.includes('larger paragraphs')) return draft({ action: 'style', css: 'p { font-size: 22px !important }' });
+      if (user.includes('this page loads')) return draft({ event: 'page:load', skills: ['summarize-page', 'translate'] });
+      return draft({ skills: ['summarize-page'] });
+    }
+    if (user.includes('[Use skill] summarize-page')) {
+      if (!step) return call('use_skill', { name: 'summarize-page' });
+      return { text: 'Summary finished.' };
+    }
+    if (user.includes('[Skill: translate]')) return { text: 'Translation finished.' };
+    if (user.includes('[Skill: summarize-page]')) {
+      if (!step) return call('read_text', {});
+      return { text: flat(msgs.at(-1)).includes('Original heading') ? 'Hook read the fixture.' : 'Missing page.' };
+    }
+    if (user.includes('[Skill: fixture-highlighter]')) {
+      if (!step) return call('insert_css', { css: 'h1 { color: rgb(2, 3, 4) !important }' });
+      return { text: 'Hook highlighted the heading.' };
+    }
 
     if (user.includes('fixture notion notes')) {
       const page_id = 'a'.repeat(32);

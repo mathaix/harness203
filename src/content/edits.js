@@ -1,4 +1,5 @@
 // Changes harness203 makes to a page: cleaning model-written HTML, and the journal that undoes them.
+import { h } from '../lib.js';
 import DOMPurify from 'dompurify';
 import { attributeAddresses, cssAddresses, leadsTo } from './loads.js';
 
@@ -118,4 +119,66 @@ export function resetEdits() {
   journal.length = 0;
   peeking = false;
   return n;
+}
+
+// Some sites rebuild their <head> as they start or change route, and our styles go with it.
+// Put them back, a few times for each path: a site that removes them every time wins.
+const RESTORES = 5;
+let restores = 0;
+let restoredOn = '';
+let watcher;
+
+function watchStyles() {
+  watcher ??= new MutationObserver(restoreStyles);
+  watcher.disconnect(); // the head may be a new one
+  for (const el of [document, document.documentElement, document.head]) if (el) watcher.observe(el, { childList: true });
+}
+
+function restoreStyles() {
+  if (!journal.some((e) => e.css)) return watcher.disconnect();
+  watchStyles();
+  if (peeking || !document.documentElement) return;
+  if (restoredOn !== location.pathname) {
+    restoredOn = location.pathname;
+    restores = 0;
+  }
+  const lost = journal.filter((e) => e.css && !e.live());
+  if (!lost.length || restores >= RESTORES) return;
+  restores++;
+  quietly(() => lost.forEach((e) => e.redo()));
+}
+
+// Keep the original text in the isolated world. A page can change a style
+// node, so neither saving nor redoing an edit should read back its contents.
+export function recordStyle(css, revision, path, hook) {
+  return quietly(() => {
+    const style = h('style', { 'data-harness203': 'css' });
+    const redo = () => {
+      style.textContent = css;
+      (document.head || document.documentElement).append(style);
+    };
+    redo();
+    let rules = 0;
+    try { rules = style.sheet?.cssRules.length ?? 0; } catch {}
+    if (!rules) {
+      style.remove();
+      throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
+    }
+    if (peeking) style.remove();
+    // Ownership comes from the panel envelope, never the model's CSS or
+    // page-visible attributes. Preserve all sheets from this run and replace
+    // older runs only after the first new sheet has parsed successfully.
+    if (hook) {
+      for (let i = journal.length - 1; i >= 0; i--) {
+        const prior = journal[i].hook;
+        if (prior && prior.id === hook.id && prior.run !== hook.run) {
+          journal[i].undo();
+          journal.splice(i, 1);
+        }
+      }
+    }
+    record({ css, revision, path, hook, live: () => style.isConnected, undo: () => style.remove(), redo });
+    watchStyles();
+    return rules;
+  });
 }

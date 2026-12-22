@@ -17,6 +17,7 @@ const BUILT_IN = [
   { name: 'select', title: 'Select area', about: 'Point at one part of the page', icon: 'select' },
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
   { name: 'tabs', title: 'Tabs', about: 'Attach other open tabs to read alongside this one', icon: 'tab' },
+  { name: 'hook', title: 'Set up a hook', about: 'Suggest or run a skill on matching pages', icon: 'hook' },
   { name: 'watch', title: 'Watch this tab for errors and requests', about: 'Record page problems while you reproduce them', icon: 'trace' },
 ];
 
@@ -25,9 +26,13 @@ const BUILT_IN = [
 const commands = () => {
   const all = [
     ...BUILT_IN.map((c) => ({ ...c, title: c.name === 'watch' && isWatchingTab(state.tab?.id) ? 'Stop watching this tab' : c.title, builtin: true, group: 'Commands' })),
-    ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', group: 'Skills' })),
+    ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', bundled: s.builtin, group: 'Skills' })),
     ...state.routines.map((r) => ({ name: slug(r.name), title: r.name, about: r.description || 'Routine', icon: 'play', routine: r, group: 'Routines' })),
   ].filter((c) => c.name);
+  // A skill that ships with the extension goes after the user's own command of that name, so
+  // an update never changes what typing it does. Enter and the menu both take the first match.
+  const yields = (c) => !!c.bundled && all.some((o) => o.name === c.name && !o.bundled);
+  all.sort((a, b) => yields(a) - yields(b));
   const builtInNames = new Set(BUILT_IN.map((c) => c.name));
   return all.map((c) => {
     const clash = all.filter((o) => o.name === c.name).length > 1;

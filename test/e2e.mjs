@@ -3393,6 +3393,14 @@ try {
     check('image sets reject dynamic candidate ' + candidate, !result.ok && result.error.includes('image-set') &&
       (await fgGet(() => getComputedStyle(document.getElementById('photo')).backgroundImage)) === 'none');
   }
+  const animate = (target, value) => fgMsg({ type: 'tool', name: 'edit', args: { target, op: 'set_attribute', name: 'values', value } });
+  const animated = (id) => fgGet((id) => document.getElementById(id).getAttribute('values'), id);
+  const held = [await animate('#mask-steps', 'none;url(https://other.example/a.svg#m)'), await animate('#image-steps', '#a;https://other.example/a.svg')];
+  const hidden = await animate('#mask-steps', '";url(https://other.example/a.svg#m);"');
+  check('an animation cannot load from another website unasked', held.every((r) => JSON.stringify(r).includes('https://other.example')) && !hidden.ok &&
+    (await animated('mask-steps')) === 'none;none' && (await animated('image-steps')) === '#a;#b', JSON.stringify({ held, hidden }));
+  check('an animation that stays on the page still changes', (await animate('#mask-steps', 'none;url(#local)')).ok && (await animated('mask-steps')) === 'none;url(#local)');
+  await fgMsg({ type: 'reset' });
   check('a short purchase label inside a long clickable area is judged on its own words', (await riskAt('#nested-action')) === 'pay');
   await rewrite('#nested-action', 'Continue', 'set_text');
   check('editing the nested purchase label keeps its warning', (await riskAt('#nested-action')) === 'pay');

@@ -540,6 +540,17 @@ test('attributes that fetch are read; a link is left alone', () => {
   }
 });
 
+test('every step of an SVG animation is checked as CSS and as an address', () => {
+  const steps = (value, name = 'values') => outside(attributeAddresses('animate', name, value));
+  for (const value of ['none;url(https://evil.example/a#m)', 'none; https://evil.example/a', 'url(own.svg#m);url("//evil.example/a")'])
+    assert.equal(steps(value).length, 1, value);
+  for (const name of ['from', 'to', 'by']) assert.equal(steps('url(https://evil.example/a)', name).length, 1, name);
+  // A quote cannot join two steps and hide the one between them.
+  assert.throws(() => steps('";url(https://evil.example/a);"'));
+  for (const value of ['0;100;0', '#fff;rgb(0, 0, 0);red', 'none;url(#mask)', '/a.svg;b.svg', 'M0,0 L10,10;M5,5 L1,1']) assert.deepEqual(steps(value), [], value);
+  assert.deepEqual(attributeAddresses('input', 'values', 'https://evil.example/a', false), []);
+});
+
 test('a stylesheet or document hidden in a data: address is never let through unasked', () => {
   const held = 'embedded content that cannot be checked';
   assert.deepEqual(outside(['data:text/css,a{background:url(https://evil.example/a)}', 'DATA:text/html,<img src=//evil.example>', 'data:,x']), [held, held, held]);

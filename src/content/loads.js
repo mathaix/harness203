@@ -19,11 +19,19 @@ const SVG_RESOURCES = new Set([
 
 const FETCHED = new Set(['src', 'srcset', 'poster', 'background', 'data', 'href', 'xlink:href']);
 
+const ANIMATION = /^(set|animate.*)$/i;
+const STEPS = new Set(['values', 'from', 'to', 'by']);
+
 // Every address an attribute could fetch once it is on the page. A link (a, area) fetches
 // nothing until the user follows it, so its href does not count.
 export function attributeAddresses(tag, name, value, svg = true) {
   const n = String(name).toLowerCase();
   const v = String(value ?? '');
+  // Chrome splits an animation's values at every semicolon, even inside quotes, and reads each
+  // step as CSS or as a plain address, depending on what is animated. Check each step both ways.
+  if (svg && ANIMATION.test(tag) && STEPS.has(n)) {
+    return (n === 'values' ? v.split(';') : [v]).flatMap((step) => [step, ...cssAddresses(step)]);
+  }
   if (!FETCHED.has(n)) return n === 'style' || (svg && SVG_RESOURCES.has(n)) ? cssAddresses(v) : [];
   if (n.endsWith('href') && ['a', 'area'].includes(String(tag).toLowerCase())) return [];
   if (n === 'srcset') return v.split(',').map((part) => part.trim().split(/\s+/)[0]).filter(Boolean);

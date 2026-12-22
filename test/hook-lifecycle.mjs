@@ -98,6 +98,7 @@ try {
   // Use the actual content handler to cover ownership of multiple styles.
   const insert = (owner, run, css, path) => worker.evaluate(([tab, id, run, css, path]) => chrome.tabs.sendMessage(tab,
     { type: 'tool', name: 'insert_css', args: { css }, hook: id ? { id, run, path } : undefined }, { frameId: 0 }), [id, owner, run, css, path]);
+  assert.equal((await insert('one', 'first', 'h1 { background-image: url("/logo.png") }')).ok, false, 'automatic styles cannot load relative images');
   await insert('', '', 'body { margin: 4px }');
   await insert('one', 'first', 'h1 { color: blue }');
   await insert('two', 'first', 'h2 { color: red }');

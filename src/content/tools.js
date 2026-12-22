@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, protectControl, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, recordStyle, sanitize, setPeek } from './edits.js';
 import { clip } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -384,12 +384,14 @@ const TOOLS = {
     const who = human(el);
     say({ set_text: `Changed the text of ${who}`, set_html: `Rewrote ${who}`, set_attribute: `Adjusted ${who}`, remove: `Removed ${who}` }[op] ?? '');
     setPeek(false);
+    const protect = protectControl(el, op);
+    const recordChange = entry => record(protect(entry));
     return quietly(() => {
       if (op === 'set_text') {
         const prev = [...el.childNodes];
         const next = String(value ?? '');
         el.textContent = next;
-        record({ undo: () => el.replaceChildren(...prev), redo: () => (el.textContent = next) });
+        recordChange({ undo: () => el.replaceChildren(...prev), redo: () => (el.textContent = next) });
         return `Set the text of ${describe(el, '')}.`;
       }
       if (op === 'set_html') {
@@ -397,7 +399,7 @@ const TOOLS = {
         const frag = html.frag;
         const next = [...frag.childNodes];
         el.replaceChildren(frag);
-        record({ undo: () => el.replaceChildren(...prev), redo: () => el.replaceChildren(...next) });
+        recordChange({ undo: () => el.replaceChildren(...prev), redo: () => el.replaceChildren(...next) });
         return `Replaced the contents of ${describe(el, '')}.`;
       }
       if (op === 'set_attribute') {
@@ -406,7 +408,7 @@ const TOOLS = {
         const prev = el.getAttribute(name);
         const apply = (v) => (v == null ? el.removeAttribute(name) : el.setAttribute(name, String(v)));
         apply(value ?? null);
-        record({ undo: () => apply(prev), redo: () => apply(value ?? null) });
+        recordChange({ undo: () => apply(prev), redo: () => apply(value ?? null) });
         return value == null ? `Removed ${name} from ${describe(el, '')}.` : `Set ${name} on ${describe(el, '')}.`;
       }
       if (op === 'remove') {
@@ -414,7 +416,7 @@ const TOOLS = {
         const next = el.nextSibling;
         const what = describe(el, clip(norm(el.textContent), 60));
         el.remove();
-        record({
+        recordChange({
           undo: () => parent?.isConnected && parent.insertBefore(el, next?.parentNode === parent ? next : null),
           redo: () => el.remove(),
         });
@@ -433,11 +435,13 @@ const TOOLS = {
     if (held) return held;
     say(`Added content ${{ before: 'before', after: 'after', inside_start: 'at the start of', inside_end: 'at the end of' }[pos]} ${human(el)}`);
     setPeek(false);
+    const protect = protectControl(pos.startsWith('inside') ? el : el.parentElement);
+    const recordChange = entry => record(protect(entry));
     return quietly(() => {
       const nodes = [...clean.frag.childNodes];
       if (!nodes.length) throw new Error('Nothing to insert: the HTML was empty after sanitizing.');
       place(el, pos, nodes);
-      record({ undo: () => nodes.forEach((n) => n.remove()), redo: () => el.isConnected && place(el, pos, nodes) });
+      recordChange({ undo: () => nodes.forEach((n) => n.remove()), redo: () => el.isConnected && place(el, pos, nodes) });
       const refs = nodes.filter((n) => n.nodeType === 1).map(ref);
       return `Inserted ${refs.length ? refs.join(', ') : 'text'} ${pos.replace('_', ' ')} ${ref(el)}.`;
     });
@@ -446,7 +450,7 @@ const TOOLS = {
   insert_css({ css } = {}, allow = [], hook) {
     const text = String(css ?? '').slice(0, 100_000);
     if (!text.trim()) throw new Error('css is empty.');
-    const held = heldBack(cssLoads(text), allow);
+    const held = heldBack(cssLoads(text, !!hook), allow);
     if (held) return held;
     setPeek(false);
     const rules = recordStyle(text, undefined, hook?.path, hook);

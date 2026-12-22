@@ -4,43 +4,27 @@
 // found here and held back until the user allows it. Kept free of the DOM so it can be
 // checked without a browser.
 
-// CSS lets any character be written as an escape (\75rl is url), so escapes are undone first.
-const unescapeCss = (s) =>
-  String(s).replace(/\\([0-9a-f]{1,6})\s?|\\([^\n])/gi, (_, hex, ch) => {
-    if (!hex) return ch;
-    const code = parseInt(hex, 16);
-    return code && code <= 0x10ffff ? String.fromCodePoint(code) : '�';
-  });
+import { cssAddresses } from './css-resources.js';
+export { cssAddresses };
 
 // Stands for embedded content that is never let through unasked.
 const UNREAD = 'data:text/css,';
 
-const quoted = (s) => [...s.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
-
-// Every address the CSS could fetch: url(…), @import, and the bare strings image-set takes.
-// It errs towards finding too much: a stray match only costs the user a question.
-export function cssAddresses(css) {
-  const text = unescapeCss(css);
-  const out = [];
-  for (const m of text.matchAll(/(?:url|src)\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))/gi)) out.push((m[1] ?? m[2] ?? m[3]).trim());
-  for (const m of text.matchAll(/@import\b([^;]*)/gi)) {
-    const address = (quoted(m[1])[0] ?? m[1].replace(/^\s*url\(\s*/i, '').replace(/\).*$/, '')).trim();
-    // A stylesheet written into a data: address would bring its own addresses in unread.
-    out.push(/data:/i.test(m[1]) ? UNREAD : address);
-  }
-  // image-set("a.png" 1x) needs no url(), and its string can arrive through a variable.
-  if (/image-set\s*\(/i.test(text)) out.push(...quoted(text));
-  return out;
-}
+// Presentation attributes that can reference an SVG resource or image.
+// Ordinary text such as alt and title is never CSS.
+const SVG_RESOURCES = new Set([
+  'clip-path', 'color-profile', 'cursor', 'fill', 'filter', 'marker', 'marker-start', 'marker-mid', 'marker-end',
+  'mask', 'mask-image', 'offset-path', 'shape-inside', 'shape-subtract', 'stroke',
+]);
 
 const FETCHED = new Set(['src', 'srcset', 'poster', 'background', 'data', 'href', 'xlink:href']);
 
 // Every address an attribute could fetch once it is on the page. A link (a, area) fetches
 // nothing until the user follows it, so its href does not count.
-export function attributeAddresses(tag, name, value) {
+export function attributeAddresses(tag, name, value, svg = true) {
   const n = String(name).toLowerCase();
   const v = String(value ?? '');
-  if (!FETCHED.has(n)) return cssAddresses(v); // style, and SVG attributes that take url(…)
+  if (!FETCHED.has(n)) return n === 'style' || (svg && SVG_RESOURCES.has(n)) ? cssAddresses(v) : [];
   if (n.endsWith('href') && ['a', 'area'].includes(String(tag).toLowerCase())) return [];
   if (n === 'srcset') return v.split(',').map((part) => part.trim().split(/\s+/)[0]).filter(Boolean);
   // An SVG picture is inert in an image, but as a document in a frame it can fetch on its own.

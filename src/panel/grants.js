@@ -249,6 +249,49 @@ export async function allowSkill(name, scope, grantPrint) {
   if (scope === 'always') await saveSettings({ trustedSkills: [...new Set([...(state.settings.trustedSkills ?? []), name])], skillPrints: { ...(state.settings.skillPrints ?? {}), [name]: print } });
 }
 
+// Match complete commands. A word in an article slug or a search term
+// is weak evidence of an action, even when it appears at the beginning.
+function commandRisk(part) {
+  const command = part.replace(/([a-z])([A-Z])/g, '$1-$2').replace(/[_+ ]/g, '-').toLowerCase();
+  if (/^(buy|pay|purchase|checkout|check-out|charge|place-order|subscribe|donate|transfer|withdraw|book-now)$/.test(command)) return 'pay';
+  if (/^(delete|del|remove|erase|discard|destroy|purge|clear|close-account)$/.test(command)) return 'delete';
+  if (/^(send|send-message|submit|publish|reply|invite|confirm|approve|share|authorize|accept)$/.test(command)) return 'send';
+  if (/^(logout|log-out|signout|sign-out|reset-password|change-password|disable|enable|revoke|unsubscribe|cancel|deactivate)$/.test(command)) return 'account';
+  return '';
+}
+
+const ACTION_PARAM = /^(act|action|do|op|operation|cmd|command|method|_method|task|intent|mode)$/i;
+
+function routeRisk(path, params) {
+  let previous = '';
+  for (const segment of path.split('/')) {
+    let part = segment;
+    try { part = decodeURIComponent(segment); } catch { /* Use the literal segment. */ }
+    if (/^orders?$/i.test(previous) && /^place$/i.test(part)) return 'pay';
+    const risk = commandRisk(part);
+    if (risk) return risk;
+    previous = part;
+  }
+  for (const [key, value] of params) {
+    // An action parameter names the operation. A bare command key must
+    // be a switch, not metadata such as a social sharing destination.
+    const risk = ACTION_PARAM.test(key) ? commandRisk(value) : /^(1|true|yes|on)?$/i.test(value) && commandRisk(key);
+    if (risk) return risk;
+  }
+  return '';
+}
+
+export function navigationRisk(address) {
+  const url = new URL(address);
+  const risk = routeRisk(url.pathname, url.searchParams);
+  if (risk || !url.hash) return risk;
+  // Single-page apps also put routes or action parameters after #.
+  const hash = url.hash.slice(1);
+  const split = hash.indexOf('?');
+  if (split < 0) return routeRisk(hash, new URLSearchParams(hash.includes('=') ? hash : ''));
+  return routeRisk(hash.slice(0, split), new URLSearchParams(hash.slice(split + 1)));
+}
+
 // A server cannot bypass the existing high-risk card by omitting its hint.
 // Account actions such as starting a campaign can send mail to a whole list.
 export function serverApproval(config, tool) {
@@ -345,18 +388,18 @@ export function mayUseAttachedTab(tool, tabId, liveUrl, attachedTabs = state.att
 const FREE = {
   // Everyday clicks and typing skip the question when the user switched asking off, trusts
   // this site, or approved a routine run. What looks like buying, sending or deleting always asks.
-  // Inside a cross-origin embedded frame, site trust and routine scope apply only to that frame's origin.
-  act: (r, seen, site) => {
+  // The destination can be the active tab, an attached tab or a frame.
+  // The same recorded origins apply when the model takes over from replay.
+  act: (_request, seen, site) => {
     if (seen?.risk) return false;
     if (state.settings.autoApprove) return true;
-    if (r?.crossOriginFrame || r?.tabSite) {
-      if (state.runApproved && !!site && state.runOrigins.has(site)) return true;
-      return !!site && (state.settings.trusted ?? []).includes(site);
-    }
-    return state.runApproved || (!!site && (state.settings.trusted ?? []).includes(site));
+    return !!site && ((state.runApproved && state.runOrigins.has(site)) || (state.settings.trusted ?? []).includes(site));
   },
-  // Going to another website asks, except origins already recorded inside an approved routine.
-  open: (r) => state.runApproved && state.runOrigins.has(siteOf(r.url)),
+  // The source is the bound tab, never a site supplied by the model.
+  open: ({ url }, _seen, site) => {
+    const to = siteOf(url);
+    return !!to && !navigationRisk(url) && (to === site || (state.runApproved && state.runOrigins.has(to)));
+  },
   server: serverAllowed,
   skill: (r) => skillAllowed(r.name, r.grantPrint),
   // A routine that needs a value, or starts on another page, always shows its card.

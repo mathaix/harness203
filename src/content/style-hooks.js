@@ -86,7 +86,7 @@ export async function refreshStyles(again) {
     for (const rule of active) {
       try {
         checkStyleCss(rule.css);
-        if (cssLoads(rule.css).length) continue;
+        cssLoads(rule.css, true);
         recordStyle(rule.css, rule.revision, rule.path);
       } catch {
         // A broken style must not prevent the other approved rules from running.

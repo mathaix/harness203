@@ -385,7 +385,7 @@ export function memoryTools({ remember }) {
         scope: { type: 'string', enum: ['site', 'everywhere'], description: 'Default "site".' },
       },
       ['note'],
-      async (params) => ({ result: 'Saved.', summary: await remember(params) }),
+      async (params) => ({ result: 'Saved.', ...await remember(params) }),
     ),
   ];
 }

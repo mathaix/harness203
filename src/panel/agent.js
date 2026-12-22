@@ -177,8 +177,8 @@ async function presentTable(args) {
   return { ...table, result: table.result + more, creatorCards: cards, summary };
 }
 
-// The model's open_page tool. Another website is only opened with the user's say-so,
-// because an address can carry information away with it.
+// Resolve the exact destination before asking. The same site can have
+// ordinary links and links that take an action.
 async function openPage({ url, tab: tabRef }, signal) {
   const target = await bindTarget('open_page', { tab: tabRef }, signal);
   const tab = target.tab;
@@ -191,7 +191,7 @@ async function openPage({ url, tab: tabRef }, signal) {
   }
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
   const changesSite = siteOf(to.href) !== siteOf(tab.url);
-  if (changesSite) await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) }, { target, signal });
+  await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) }, { target, signal });
   await assertTarget(target, signal);
   const moved = await navigateTab(tab.id, to.href, target.attached ? { attachment: target.entry, repin: changesSite } : undefined);
   if (moved.detached) throw new Error(moved.detached);
@@ -213,10 +213,10 @@ async function rememberNote({ note, scope }) {
   if (scope === 'everywhere') {
     await approve({ kind: 'note', note: clip(text, 300) });
     const saved = await saveNote({ text, origin: null });
-    return `Remembered everywhere: “${saved.text}”`;
+    return { summary: `Remembered everywhere: “${saved.text}”` };
   }
   const origin = siteOf(state.tab?.url);
   if (!origin) throw new Error('This page is not a website, so there is nothing to attach the note to.');
   const saved = await saveNote({ text, origin });
-  return `Remembered for ${hostOf(origin)}: “${saved.text}”`;
+  return { summary: `Remembered for ${hostOf(origin)}: “${saved.text}”`, siteNoteId: saved.created ? saved.id : undefined };
 }

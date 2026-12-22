@@ -75,10 +75,15 @@ It asks before it clicks or types on a page for you. Each question has three
 answers: **Allow** for this once, **Don't ask again on this site** for
 everyday clicks and typing on that one website, and **Decline**. Whatever you
 choose, it always asks before anything that looks like buying, sending or
-deleting, before typing into a password or card box, and before going to a
-different website. It recognises these by the words on the button, in English.
-Settings lists the sites you have stopped being asked on, each with an **Ask
-again** button.
+deleting, and before typing into a password or card box. Settings lists the
+sites you have stopped being asked on, each with an **Ask again** button.
+
+Ordinary links on the same site open without a question. When the model opens
+an address that looks like it could take an action, Harness203 shows you the
+address and asks first. It also asks before going to a different website
+unless you already approved that site for the routine. If a routine starts
+at an address that looks like an action, check **Open … first** only if you
+want to go there. Leave it unchecked to run on the current page.
 
 **Fewer questions.** When a skill or a tool server asks first, you can choose
 **Allow once**, **Allow for this chat** (no more questions in this website's
@@ -158,7 +163,7 @@ Open an article and select **Hooks** beside **Tools**. A style hook changes the 
 
 <img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
-**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving.
+**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
 
 **Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
 
@@ -407,6 +412,7 @@ site ("the guest list only loads as you scroll") and what you prefer ("keep
 answers short").
 
 - A note about one website is saved straight away and used only there.
+  You can read the full note in chat and select **Undo** to remove it from memory.
 - A note meant for every website is shown to you first for approval.
 - Settings lists every note. You can remove them, add your own, or switch
   memory off.

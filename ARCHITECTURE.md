@@ -197,6 +197,8 @@ Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are
 
 [`edits.js`](src/content/edits.js) sanitizes model HTML before inserting it. [`loads.js`](src/content/loads.js) checks HTML and CSS for external resources. Only the panel can authorize the named origins.
 
+The worker and content script share a [CSS resource check](src/content/css-resources.js) built on `@csstools/css-tokenizer`. It reads source tokens before Chrome can discard rules such as imports. For attributes, the CSS check covers inline styles and SVG presentation attributes that can reference resources. The content script also checks rules and declarations Chrome parsed off the page. Within an image set, every quoted string at any depth is checked as a potential address. Literal resource functions have a dedicated reader. Only reviewed gradient, color and type functions can be nested. The check rejects other functions before applying the style, including functions defined by the page. Automatic styles reject resource addresses even on the current site.
+
 ### Undo and peek
 
 **Hold to see original** temporarily reverses the page’s edit journal. **Undo changes** reverses it and clears the journal. Neither reverses a form submission.
@@ -350,9 +352,13 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
 | Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. |
 | Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |
-| Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. |
+| Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. The active tab, attached tabs and frames keep the same origin restrictions when the model continues replay. |
+
+Every model request to `open_page` goes through the navigation rule in [grants.js](src/panel/grants.js). It compares the resolved destination to the bound tab’s origin, including for attached tabs. Ordinary same-origin navigation and ordinary destinations in an approved routine’s recorded origins can proceed. Recognized commands must match a complete path segment, command value, switch or route such as `/order/place`. An article slug, search term or sharing destination alone does not count. A routine with a potentially consequential starting address shows the full address on the run card and leaves opening it unchecked. These checks are heuristic. The address alone cannot establish what a server will do.
 
 A site or routine grant never skips a suspected purchase, send or deletion. A packaged tool’s explicit approval question always appears.
+
+The content script checks the full text of buttons and labels and limits link text to 60 characters. For a custom target inside a larger click handler, it checks the target’s own words before the handler’s text. When an edit changes a recognized action, the edit journal remembers its risk category on the control, the rewritten region or the form whose submit button changed. A removal records which children of the container already existed, so a later replacement inherits the warning while existing siblings keep their own checks. Enter and submit buttons share the same form check, including buttons associated with the form from outside it. Preview and undo remove the edit’s marks. Redo restores them. This check stores no field values. Recognition still depends on the control’s semantics and wording.
 
 <a id="chat-cards"></a>
 ## Trust boundaries
@@ -376,7 +382,7 @@ The live conversation, attached tabs and tables stay in panel memory. Page edits
 
 ## Memory
 
-[Notes](src/panel/memory.js) give future chats context. Site notes apply only to their origin. Saving a note across all sites requires approval. Each list holds 30 notes of up to 300 characters.
+[Notes](src/panel/memory.js) give future chats context. Site notes apply only to their origin. The chat shows each newly saved site note in full with an Undo action tied to its ID. A duplicate creates no new action. When preparing context for the model, the panel neutralizes marker text and labels site notes as untrusted. Saving a note across all sites requires approval. Each list holds 30 notes of up to 300 characters.
 
 ## History
 

@@ -37,8 +37,27 @@ const fragmentOf = (body) => {
 // The other websites these addresses lead to. Empty when they all stay on this one.
 const outside = (addresses) => [...new Set(addresses.map((a) => leadsTo(a, document.baseURI, location.origin)).filter(Boolean))];
 
-export const cssLoads = (css) => outside(cssAddresses(css));
-export const attributeLoads = (el, name, value) => outside(attributeAddresses(el.localName, name, value));
+// Check the source first, then the rules Chrome parsed in a detached sheet.
+// The source check is required even when Chrome drops a rule such as @import.
+// Never attach this sheet or apply a declaration to a live element to parse it.
+export function cssLoads(css, localOnly = false) {
+  const addresses = cssAddresses(css);
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  for (const rule of sheet.cssRules) addresses.push(...cssAddresses(rule.cssText));
+  if (localOnly && addresses.length) throw new Error('Automatic styles cannot load other resources.');
+  return outside(addresses);
+}
+
+export function attributeLoads(el, name, value) {
+  const addresses = attributeAddresses(el.localName, name, value, el.namespaceURI === 'http://www.w3.org/2000/svg');
+  if (name.toLowerCase() === 'style') {
+    const style = document.createElement('span').style;
+    style.cssText = value;
+    addresses.push(...cssAddresses(style.cssText));
+  }
+  return outside(addresses);
+}
 
 // The other websites the cleaned HTML would fetch from. With `strip`, whatever would
 // fetch from one is taken out instead.

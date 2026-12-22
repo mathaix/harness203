@@ -632,18 +632,26 @@ function controlOf(el) {
   return nearest;
 }
 
-// Only a replaced subtree inherits the old action. Ordinary edits to one
-// control must not raise warnings on unrelated controls in the same form.
+// Only content we added can take over the action of a control we changed or removed.
+// The page keeps adding its own, such as stories in a feed or a menu, and that is
+// judged on its own words. Otherwise removing one advert would warn on every later story.
+const added = new WeakSet();
+export function markAdded(nodes) {
+  for (const n of nodes) added.add(n);
+}
+function isAdded(el) {
+  for (let n = el; n; n = parentAcross(n)) if (added.has(n)) return true;
+  return false;
+}
+
 const replacedRisk = new WeakMap();
 const removedRisk = new WeakMap();
 function inheritedRisk(el) {
-  let child = null;
-  for (let n = el; n; child = n, n = parentAcross(n)) {
-    const risk = replacedRisk.get(n);
+  let ours = false; // something below n, or el itself, was added by us
+  for (let n = el; n; n = parentAcross(n)) {
+    const risk = ((ours || n === el) && replacedRisk.get(n)) || (ours && removedRisk.get(n));
     if (risk) return risk;
-    // Only a new branch of the container can replace the removed control.
-    const removed = removedRisk.get(n);
-    if (removed && child && !removed.existing.has(child)) return removed.risk;
+    ours ||= added.has(n);
   }
   return '';
 }
@@ -688,10 +696,7 @@ export function protectControl(el, op) {
   }
   // A later insertion can be a separate edit. Keep the warning with the
   // removal, so undo restores both the original button and the old scope.
-  const parent = parentAcross(el);
-  if (removed && parent && !removedRisk.has(parent)) {
-    mark(removedRisk, parent, { risk: removed, existing: new WeakSet(parent.children) });
-  }
+  if (removed) mark(removedRisk, parentAcross(el), removed);
   if (!marks.length) return entry => entry;
   const apply = () => {
     for (const { map, node, risk } of marks) if (!map.has(node)) map.set(node, risk);
@@ -718,14 +723,16 @@ export function riskOf(el, { typing, press_enter, activates } = {}) {
   const top = control ?? el;
   const risk = priorRisk.get(el) || directRisk(top);
   if (risk) return risk;
-  if (submits(top)) return formRisk(top.form);
+  // A button we added may stand in for any other in its form. The page's own buttons,
+  // such as "Update quantity" beside "Buy now", are judged on their own words.
+  if (submits(top)) return isAdded(top) ? formRisk(top.form) : bigForm(top.form) ? 'send' : '';
   // A delegated click handler can cover an entire article. Check the
   // clicked item's own words first, then the enclosing handler's label.
   const handler = !control && deepClosest(el, '[onclick]');
   return handler && handler !== el ? directRisk(handler) : '';
 }
 
-// Enter and every submitter share the form's warning. Read each submitter
+// The warning for Enter in a field, and for a submit button we added. Read each submitter
 // directly so evaluating one button never recurses through the others.
 function formRisk(form) {
   if (!form) return '';

@@ -3412,6 +3412,20 @@ try {
   await appendButton('#local-order', 'second-submit');
   check('a second submit button inherits the form’s spending warning', (await riskAt('#second-submit')) === 'pay' && (await riskAt('#order-help')) === '');
   await fgMsg({ type: 'reset' });
+  check('a page’s own submit buttons are judged on their own words', (await riskAt('#cart-update')) === '' && (await riskAt('#cart-buy')) === 'pay');
+  await fg.act('edit', { op: 'set_attribute', target: '#cart-help', name: 'type', value: 'submit' });
+  check('a button we turn into a submit button takes the form’s warning', (await riskAt('#cart-help')) === 'pay');
+  await fgMsg({ type: 'reset' });
+  await rewrite('#advert', null, 'remove');
+  await fgGet(() => document.getElementById('stories').insertAdjacentHTML('beforeend', '<li><a id="story" href="#story">Next story</a></li>'));
+  check('what the page adds after an advert is removed gets no purchase warning', (await riskAt('#story')) === '');
+  await appendButton('#stories', 'our-story');
+  check('what we add in place of the advert keeps its warning', (await riskAt('#our-story')) === 'pay');
+  await fgMsg({ type: 'reset' });
+  await rewrite('#stories', '<li>Stories</li>');
+  await fgGet(() => document.getElementById('stories').insertAdjacentHTML('beforeend', '<li><a id="fresh" href="#fresh">Another story</a></li>'));
+  check('what the page adds to a list we rewrote gets no purchase warning', (await riskAt('#fresh')) === '');
+  await fgMsg({ type: 'reset' });
   await rewrite('#checkout', '<button id="checkout-next">Continue</button>');
   await rewrite('#order-actions', '<button id="order-next">Continue</button>');
   check('replacement buttons retain the purchase warning, including in a form',

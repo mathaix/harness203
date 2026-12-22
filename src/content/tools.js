@@ -1,5 +1,5 @@
 // The model's tools, carried out inside the page.
-import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, norm, outline, parentAcross, protectControl, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
+import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElementChildren, deepText, deepTextMap, describe, hitCheck, human, isField, isInput, isOwn, isOwnUi, isSelect, isTextArea, kindOf, markAdded, norm, outline, parentAcross, protectControl, queryAllDeep, queryDeep, ref, resolve, shadowOf, shown, viewOf, viewportRect } from './dom.js';
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, recordStyle, sanitize, setPeek } from './edits.js';
 import { clip } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
@@ -398,6 +398,7 @@ const TOOLS = {
         const prev = [...el.childNodes];
         const frag = html.frag;
         const next = [...frag.childNodes];
+        markAdded(next);
         el.replaceChildren(frag);
         recordChange({ undo: () => el.replaceChildren(...prev), redo: () => el.replaceChildren(...next) });
         return `Replaced the contents of ${describe(el, '')}.`;
@@ -408,6 +409,8 @@ const TOOLS = {
         const prev = el.getAttribute(name);
         const apply = (v) => (v == null ? el.removeAttribute(name) : el.setAttribute(name, String(v)));
         apply(value ?? null);
+        // This can turn a harmless button into one that sends the form.
+        if (/^(type|form)$/i.test(name)) markAdded([el]);
         recordChange({ undo: () => apply(prev), redo: () => apply(value ?? null) });
         return value == null ? `Removed ${name} from ${describe(el, '')}.` : `Set ${name} on ${describe(el, '')}.`;
       }
@@ -440,6 +443,7 @@ const TOOLS = {
     return quietly(() => {
       const nodes = [...clean.frag.childNodes];
       if (!nodes.length) throw new Error('Nothing to insert: the HTML was empty after sanitizing.');
+      markAdded(nodes);
       place(el, pos, nodes);
       recordChange({ undo: () => nodes.forEach((n) => n.remove()), redo: () => el.isConnected && place(el, pos, nodes) });
       const refs = nodes.filter((n) => n.nodeType === 1).map(ref);

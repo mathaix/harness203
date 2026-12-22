@@ -13,9 +13,13 @@ You need Node.js 22.19 or newer and Chrome 116 or newer.
 ```
 git clone https://github.com/mathaix/harness203.git
 cd harness203
-npm ci
-npm run build
+npm run setup
 ```
+
+`npm run setup` installs the exact packages in `package-lock.json`, downloads
+the Chromium that the browser tests use, and builds `extension/`. It replaces
+`node_modules`, so run it again only when the packages change. If you do not
+plan to run the browser tests, `npm ci` and `npm run build` are enough.
 
 Then open `chrome://extensions`, switch on **Developer mode**, choose **Load
 unpacked** and pick the `extension` folder.
@@ -81,10 +85,13 @@ connection and `pi-agent-core` for the agent loop.
 ## Test
 
 ```
-npm run build
-npx playwright install chromium   # once
+npm run setup   # once
+npm run build   # after each change
 npm test
 ```
+
+On Linux, Chromium may also need system libraries:
+`npx playwright install --with-deps chromium`.
 
 `npm test` first runs `test/unit.mjs` (the parsers and other parts that need no
 browser; `npm run test:unit` runs only those, in under a second). It then loads

@@ -5,7 +5,7 @@ import { clip } from '../lib.js';
 import { detachTabMessage, isApprovedTabLanding, isAttachableUrl, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
 import { current, state } from './state.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from './tame.js';
-import { hostOf, shortAddress, siteOf } from './urls.js';
+import { hostOf, pageUrl, shortAddress, siteOf } from './urls.js';
 
 // A panel is pinned to one tab by its address (panel.html?tab=<id>), which is how the
 // background worker opens it. Without that it follows the tab in front.
@@ -338,7 +338,7 @@ export async function bindTarget(tool, args = {}, signal) {
   }
   const { documentId, url } = await page({ type: 'ping', expectOrigin }, { tabId, frameId });
   checkAttachment(target, signal);
-  if (!documentId || (!frameId && target.tab.url !== url)) throw new StaleTargetError();
+  if (!documentId || (!frameId && pageUrl(target.tab.url) !== url)) throw new StaleTargetError();
   return { ...target, tabId, frameId, expectOrigin, expected: { documentId, url } };
 }
 

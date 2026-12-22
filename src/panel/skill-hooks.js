@@ -13,6 +13,7 @@ import { read } from './store.js';
 import { currentTab, fixedTab, page } from './tab.js';
 import { tameTabText } from './tame.js';
 import { pageTools } from './tools.js';
+import { pageUrl } from './urls.js';
 import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
 import { beginTrace, endTrace, traceStep } from './traces.js';
 import { showView } from './views.js';
@@ -130,7 +131,7 @@ export function wireSkillEvents(controls) {
         if (!await skillHookAllowed(rule, skills, visit, tab.url)) continue;
         const skill = skills.find(s => s.name === namesOf(rule)[0]);
         if (!skill || seen.has(skill.name)) continue;
-        const expected = visit.expected ?? { documentId: visit.documentId, url: tab.url };
+        const expected = visit.expected ?? { documentId: visit.documentId, url: pageUrl(tab.url) };
         const info = await page({ type: 'ping', expected }, { tabId: fixedTab }).catch(() => null);
         if (!info) return;
         if (generation !== turn || state.busy || state.rec) return;
@@ -164,8 +165,11 @@ export function wireSkillEvents(controls) {
     // A provider or a tool can still be unwinding after Stop. Wait for the
     // actual run, then recheck ownership before touching the new document.
     if (running) await running.catch(() => {});
-    if (turn !== generation || state.busy || state.rec) return;
-    pending = null;
+    if (turn !== generation) return;
+    // Its moment has passed even if the panel is busy. Left pending, a later
+    // path change in this document would count as the load.
+    if (pending === queue[0]) pending = null;
+    if (state.busy || state.rec) return;
     try {
       await dispatch(queue, turn);
     } catch (error) {

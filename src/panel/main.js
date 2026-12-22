@@ -372,9 +372,9 @@ let hookRunner;
 function refreshShortcuts() {
   showSkillShortcuts((name) => {
     const command = slashCommand('/' + name);
-    if (command && !command.builtin) fillCommand(name, $('input').value);
+    if (command && !command.builtin && !command.routine) fillCommand(name, $('input').value);
     else if (command) {
-      // A built-in with the same name wins when typed. Avoid running it.
+      // A built-in or a routine with the same name wins when typed. Avoid running it.
       $('input').value = 'Use the skill “' + name + '” on this page. ' + $('input').value;
       $('input').dispatchEvent(new Event('input'));
       $('input').focus();

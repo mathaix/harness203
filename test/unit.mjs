@@ -26,6 +26,7 @@ import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '.
 import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
 import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
+import { pageUrl } from '../src/panel/urls.js';
 import { tameTabAddress, tameTabText, tameTabTitle } from '../src/panel/tame.js';
 
 test('approval fingerprints cover every page-controlled fact shown or acted on', () => {
@@ -2352,4 +2353,10 @@ test('only an unbroken completed turn can trigger a skill follow-up', () => {
   for (const outcome of ['error', 'stopped']) assert.ok(!completedTurn({ ...trace, outcome }));
   for (const stop of ['length', 'toolUse', 'aborted']) assert.ok(!completedTurn({ ...trace, steps: [{ stop }] }));
   assert.ok(!completedTurn({ ...trace, steps: [{ ok: false }, { stop: 'stop' }] }));
+});
+
+test('a highlighted link counts as the page it opens, and nothing else is trimmed', () => {
+  assert.equal(pageUrl('https://a.example/b#:~:text=x'), 'https://a.example/b');
+  assert.equal(pageUrl('https://a.example/b#top:~:text=x'), 'https://a.example/b#top');
+  for (const url of ['https://a.example/b#top', 'https://a.example/b?q=:~:x', 'https://a.example/b']) assert.equal(pageUrl(url), url);
 });

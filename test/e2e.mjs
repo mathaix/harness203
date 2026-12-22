@@ -3992,7 +3992,7 @@ try {
     const compilation = await review('A New York Times page loads', 'Suggest Summarize page and Translate');
     const preview = await editor.innerText('#hook-preview');
     check('two prompts compile once into exact NYTimes scope and two shortcuts before saving',
-      compilation === 1 && preview.includes('https://www.nytimes.com') && preview.includes('Summarize page and Translate') &&
+      compilation === 1 && preview.split(/\s+/).includes('https://www.nytimes.com') && preview.includes('Summarize page and Translate') &&
       !(await getHooks()).length, preview);
     await editor.click('#hook-submit');
     await hookList.locator('strong').waitFor();

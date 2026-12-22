@@ -1,6 +1,6 @@
 // One instance in the top document. The worker supplies only styles for
 // this address. Never read page-provided CSS or run commands on navigation.
-import { cssLoads, journal, quietly, recordStyle, resetEdits } from './edits.js';
+import { cssLoads, journal, peeking, quietly, recordStyle, resetEdits } from './edits.js';
 import { checkStyleCss, matchesStyle } from '../style-hooks.js';
 
 let request = 0;
@@ -10,7 +10,7 @@ const temporary = (entry) => entry.css && !entry.revision;
 
 export const styleStatus = () => ({
   canKeep: /^https?:$/.test(location.protocol) && journal.some(temporary),
-  applied: journal.filter((entry) => entry.revision).map((entry) => entry.revision),
+  applied: journal.filter((entry) => entry.revision && (peeking || entry.live())).map((entry) => entry.revision),
 });
 
 // Take ownership from the isolated journal, never from DOM attributes.

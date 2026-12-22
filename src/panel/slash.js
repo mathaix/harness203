@@ -26,9 +26,13 @@ const BUILT_IN = [
 const commands = () => {
   const all = [
     ...BUILT_IN.map((c) => ({ ...c, title: c.name === 'watch' && isWatchingTab(state.tab?.id) ? 'Stop watching this tab' : c.title, builtin: true, group: 'Commands' })),
-    ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', group: 'Skills' })),
+    ...skillsOn().map((s) => ({ name: s.name, title: skillTitle(s.name), about: s.description, icon: 'skill', bundled: s.builtin, group: 'Skills' })),
     ...state.routines.map((r) => ({ name: slug(r.name), title: r.name, about: r.description || 'Routine', icon: 'play', routine: r, group: 'Routines' })),
   ].filter((c) => c.name);
+  // A skill that ships with the extension goes after the user's own command of that name, so
+  // an update never changes what typing it does. Enter and the menu both take the first match.
+  const yields = (c) => !!c.bundled && all.some((o) => o.name === c.name && !o.bundled);
+  all.sort((a, b) => yields(a) - yields(b));
   const builtInNames = new Set(BUILT_IN.map((c) => c.name));
   return all.map((c) => {
     const clash = all.filter((o) => o.name === c.name).length > 1;

@@ -8,7 +8,8 @@ import { $ } from './dom.js';
 import { createAgent, textOf } from './engine.js';
 import { hookSkillAvailable, isAttachableUrl } from './grants.js';
 import { compilePlan } from './hook-plan.js';
-import { state } from './state.js';
+import { replyError } from './model-stream.js';
+import { explain, state } from './state.js';
 import { currentTab, page } from './tab.js';
 import { tameTabAddress } from './tame.js';
 import { folderTools } from './tools.js';
@@ -36,9 +37,14 @@ export async function compileHook(request, signal, chat = false) {
   const agent = createAgent({ conn, tools: folderTools(TOOLS, { hookSetup }), singleTurn: true, systemPrompt: instructions });
   const drafts = [];
   let error = '';
+  let shown = false; // Chat has already said why the model call failed
   agent.subscribe(ev => {
     if (chat) onAgentEvent(ev);
-    if (ev.type === 'message_end' && ev.message.role === 'assistant') error = textOf(ev.message);
+    if (ev.type === 'message_end' && ev.message.role === 'assistant') {
+      const failed = replyError(ev.message);
+      error = failed ? explain(failed) : textOf(ev.message);
+      shown = chat && !!failed;
+    }
     if (ev.type === 'tool_execution_end') {
       if (ev.isError) error = textOf(ev.result);
       else if (ev.result?.details?.hookDraft) drafts.push(ev.result.details.hookDraft);
@@ -48,7 +54,10 @@ export async function compileHook(request, signal, chat = false) {
   signal.addEventListener('abort', () => agent.abort(), { once: true });
   await agent.prompt('[Page] ' + address + '\nEnabled skills ' + JSON.stringify(catalog) + '\n\n' + request);
   signal.throwIfAborted();
-  if (drafts.length !== 1) throw new Error(drafts.length ? 'Describe one hook at a time.' : error || 'No draft returned. Try naming the site and skill.');
+  if (drafts.length !== 1) {
+    throw Object.assign(new Error(drafts.length ? 'Describe one hook at a time.' : error || 'No draft returned. Try naming the site and skill.'),
+      { shown: shown && !drafts.length });
+  }
   return { plan: drafts[0], tabId: tab?.id, expected: expected && { documentId: expected.documentId, url } };
 }
 
@@ -63,7 +72,7 @@ export async function draftSkillHook(text, { setBusy, syncInputSize, review }) {
     const draft = await compileHook(text, signal, true);
     if (inView('chat')) await review(draft);
   } catch (error) {
-    if (!signal.aborted) addNote(error.message, 'error');
+    if (!signal.aborted && !error.shown) addNote(error.message, 'error');
   } finally {
     clearThinking(true);
     setBusy(false);

@@ -121,6 +121,33 @@ export function resetEdits() {
   return n;
 }
 
+// Some sites rebuild their <head> as they start or change route, and our styles go with it.
+// Put them back, a few times for each path: a site that removes them every time wins.
+const RESTORES = 5;
+let restores = 0;
+let restoredOn = '';
+let watcher;
+
+function watchStyles() {
+  watcher ??= new MutationObserver(restoreStyles);
+  watcher.disconnect(); // the head may be a new one
+  for (const el of [document, document.documentElement, document.head]) if (el) watcher.observe(el, { childList: true });
+}
+
+function restoreStyles() {
+  if (!journal.some((e) => e.css)) return watcher.disconnect();
+  watchStyles();
+  if (peeking || !document.documentElement) return;
+  if (restoredOn !== location.pathname) {
+    restoredOn = location.pathname;
+    restores = 0;
+  }
+  const lost = journal.filter((e) => e.css && !e.live());
+  if (!lost.length || restores >= RESTORES) return;
+  restores++;
+  quietly(() => lost.forEach((e) => e.redo()));
+}
+
 // Keep the original text in the isolated world. A page can change a style
 // node, so neither saving nor redoing an edit should read back its contents.
 export function recordStyle(css, revision, path, hook) {
@@ -150,7 +177,8 @@ export function recordStyle(css, revision, path, hook) {
         }
       }
     }
-    record({ css, revision, path, hook, undo: () => style.remove(), redo });
+    record({ css, revision, path, hook, live: () => style.isConnected, undo: () => style.remove(), redo });
+    watchStyles();
     return rules;
   });
 }

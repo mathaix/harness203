@@ -145,7 +145,7 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,skill-builder,summarize-page,translate' &&
+  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,security-check,skill-builder,summarize-page,translate' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 

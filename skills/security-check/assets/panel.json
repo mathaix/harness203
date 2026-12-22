@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "title": "Problems",
+  "heading": "Problem",
+  "subtitle": "Where",
+  "summary": "How to fix",
+  "badge": "Severity",
+  "groupBy": "Severity",
+  "expand": "Proof and rule",
+  "details": { "Proof": "Proof", "Rule": "Rule" }
+}

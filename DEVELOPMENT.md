@@ -483,7 +483,13 @@ The panel reads the packaged file locally. Only request it when needed, since
 another call can take another model turn. Changing any packaged file
 invalidates the skill's saved approval.
 
-The built-in skills are `translate`, `summarize-page`, `skill-builder` and `find-creators`.
+The built-in skills are `translate`, `summarize-page`, `security-check`, `skill-builder` and `find-creators`.
+`security-check` needs `/watch`. Fixed checks run in the `read_security` tool, and the skill explains
+the results using [dated OWASP rules](skills/security-check/references/rules.json). A
+[scheduled workflow](.github/workflows/security-data.yml) opens a pull request when the
+[known library flaws](src/panel/library-flaws.json) change, and an issue when OWASP publishes a new
+ASVS version. Review both by hand. To run them yourself, use
+`node scripts/update-security.mjs libraries` or `owasp`.
 The creator skill needs Tavily, Firecrawl or both. `skill-builder` has the model ask what the task
 is, write a complete SKILL.md, and call `save_skill` with `name` and
 `markdown`. The file parser and review card are shared with imports.

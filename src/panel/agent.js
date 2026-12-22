@@ -3,7 +3,7 @@ import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
-import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
+import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, readSecurity } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { replyError } from './model-stream.js';
@@ -28,6 +28,7 @@ function cdpSdk(target, signal) {
   return {
     console: async (opts) => { await assertTarget(target, signal); return readConsole(tab.id, opts, tab.url); },
     network: async (opts) => { await assertTarget(target, signal); return readNetwork(tab.id, opts, tab.url); },
+    security: async (seen) => { await assertTarget(target, signal); return readSecurity(tab.id, tab.url, seen); },
     clickAt: (x, y, opts) => clickAtVerified(x, y, opts, target, signal),
     pointInfo: (x, y) => page({ type: 'pointInfo', x, y, expected: target.expected }, { tabId: tab.id }),
     clickLocated: (opts) => clickLocatedElement(opts, target, signal),

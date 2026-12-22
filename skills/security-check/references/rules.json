@@ -1,0 +1,196 @@
+{
+  "standard": "OWASP ASVS",
+  "version": "5.0.0",
+  "reviewed": "2026-12-22",
+  "severity": {
+    "High": "on its own, it can expose a password, a secret or data, or let someone change what a visitor sees",
+    "Medium": "it can cause harm together with another flaw or a condition not tested here",
+    "Low": "a layer of protection is missing, and no harm was shown"
+  },
+  "rules": [
+    {
+      "id": "password-in-address",
+      "asvs": "14.2.1",
+      "severity": "High",
+      "rule": "Passwords and other secrets never go in the web address.",
+      "proof": "A form with a password field uses GET, or a recorded request has a password in its address.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x23-V14-Data-Protection.md"
+    },
+    {
+      "id": "html-injection",
+      "asvs": "1.2.1",
+      "severity": "High",
+      "rule": "Typed text is shown as text, never as HTML.",
+      "proof": "Searching <b>test</b> makes a new bold element, and searching plain test does not.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x10-V1-Encoding-and-Sanitization.md"
+    },
+    {
+      "id": "address-to-html",
+      "asvs": "3.2.2",
+      "severity": "High",
+      "rule": "Scripts put outside text into the page as text.",
+      "proof": "A script reads the address and the same value reaches innerHTML or similar. A read or a write alone is not proof.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "secret-in-script",
+      "asvs": "13.3.1",
+      "severity": "High",
+      "rule": "No secrets in code that visitors can download.",
+      "proof": "A value in a script is named or shaped like a private key or password. Public keys, such as a map key limited to the site, are normal.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x22-V13-Configuration.md"
+    },
+    {
+      "id": "unencrypted",
+      "asvs": "12.2.1",
+      "severity": "High",
+      "rule": "Everything travels over https.",
+      "proof": "A form or request goes to an http address that is not on this computer.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x21-V12-Secure-Communication.md"
+    },
+    {
+      "id": "cookie-httponly",
+      "asvs": "3.3.4",
+      "severity": "Medium",
+      "rule": "Scripts cannot read the session cookie.",
+      "proof": "A session cookie is set without HttpOnly.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "cookie-secure",
+      "asvs": "3.3.1",
+      "severity": "Medium",
+      "rule": "Cookies are sent over https only.",
+      "proof": "A cookie is set without Secure.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "cookie-samesite",
+      "asvs": "3.3.2",
+      "severity": "Low",
+      "rule": "Each cookie says when other sites may send it.",
+      "proof": "A cookie is set without SameSite, or with SameSite=None and no clear need.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "library-flaw",
+      "asvs": "15.2.1",
+      "severity": "Medium",
+      "rule": "No libraries with known flaws.",
+      "proof": "The library and version are in the known flaws list below. This does not show that the site uses the flawed part.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x24-V15-Secure-Coding-and-Architecture.md"
+    },
+    {
+      "id": "outside-script",
+      "asvs": "3.6.1",
+      "severity": "Medium",
+      "rule": "Scripts from other companies are fixed versions with an integrity check.",
+      "proof": "A script from another company has no integrity attribute.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "price-in-page",
+      "asvs": "2.2.2",
+      "severity": "Medium",
+      "rule": "The server decides prices, roles and ownership.",
+      "proof": "A hidden field holds a price, role or user ID. Whether the server trusts it is not known without testing.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x11-V2-Validation-and-Business-Logic.md"
+    },
+    {
+      "id": "admin-link",
+      "asvs": "8.3.1",
+      "severity": "Low",
+      "rule": "Hiding a link is not access control.",
+      "proof": "A hidden link leads to an admin or internal page. Whether that page is protected is not known.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x17-V8-Authorization.md"
+    },
+    {
+      "id": "form-token",
+      "asvs": "3.5.1",
+      "severity": "Medium",
+      "rule": "Other sites cannot submit this site’s forms for a visitor.",
+      "proof": "A form that changes something has no token, and the session cookie has no SameSite. Search and newsletter forms do not count.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "message-origin",
+      "asvs": "3.5.5",
+      "severity": "Medium",
+      "rule": "Messages from other windows are checked for their sender.",
+      "proof": "A message listener does not check origin nearby.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "open-redirect",
+      "asvs": "3.7.2",
+      "severity": "Medium",
+      "rule": "The site sends visitors only to addresses it allows.",
+      "proof": "A script sets location from text in the address, with no check.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "browser-storage",
+      "asvs": "14.3.3",
+      "severity": "Medium",
+      "rule": "No sensitive data in browser storage. Session tokens are allowed.",
+      "proof": "A script stores a password, card or personal detail.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x23-V14-Data-Protection.md"
+    },
+    {
+      "id": "websocket",
+      "asvs": "4.4.1",
+      "severity": "Medium",
+      "rule": "WebSockets use wss.",
+      "proof": "A script opens a ws:// address that is not on this computer.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x13-V4-API-and-Web-Service.md"
+    },
+    {
+      "id": "cors",
+      "asvs": "3.4.2",
+      "severity": "Medium",
+      "rule": "Only trusted sites can read signed-in answers.",
+      "proof": "An answer allows other sites to read it along with sign-in.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "csp",
+      "asvs": "3.4.3",
+      "severity": "Low",
+      "rule": "A content security policy limits which scripts can run.",
+      "proof": "The policy is not sent, or lacks a basic rule.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "framing",
+      "asvs": "3.4.6",
+      "severity": "Low",
+      "rule": "Other sites cannot put this page in a frame.",
+      "proof": "The policy has no frame-ancestors. X-Frame-Options alone is obsolete.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "hsts",
+      "asvs": "3.4.1",
+      "severity": "Low",
+      "rule": "Browsers are told to always use https.",
+      "proof": "An https page sends no Strict-Transport-Security, or one shorter than a year.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "nosniff",
+      "asvs": "3.4.4",
+      "severity": "Low",
+      "rule": "Browsers are told not to guess file types.",
+      "proof": "X-Content-Type-Options: nosniff is not sent.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    },
+    {
+      "id": "referrer",
+      "asvs": "3.4.5",
+      "severity": "Low",
+      "rule": "Page addresses are not leaked to other sites.",
+      "proof": "No Referrer-Policy is sent, or it is unsafe-url.",
+      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x12-V3-Web-Frontend-Security.md"
+    }
+  ]
+}

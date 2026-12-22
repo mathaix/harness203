@@ -13,7 +13,9 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
+import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
+import { headerGaps, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
@@ -983,6 +985,8 @@ test('reading console or network never attaches or starts recording on a tab tha
   try {
     assert.match(await readConsole(4242, {}), /not|watch/i);
     assert.match(await readNetwork(4242, {}), /not|watch/i);
+    assert.match(await readSecurity(4242), /not being watched/);
+    assert.doesNotMatch(await readSecurity(4242), /HEADERS/);
     // A watched tab that is now on another site is refused too.
     _seedWatchSession(4343, 'https://shop.example/cart', { consoleEntries: [{ level: 'error', text: 'SHOP-ERROR' }] });
     const elsewhere = await readConsole(4343, {}, 'https://bank.example/');
@@ -991,6 +995,95 @@ test('reading console or network never attaches or starts recording on a tab tha
   } finally {
     globalThis.chrome = prevChrome;
   }
+});
+
+test('the security report pairs cookies with redirects, never keeps values or keys, and leaves other sites out', () => {
+  const log = new Map();
+  const site = 'https://shop.example';
+  // Sign-in sets a cookie on its redirect; Chrome sends the cookie event first here.
+  recordCookies(log, '1', { 'Set-Cookie': 'sid=SECRETVALUE1; Path=/\nprefs=SECRETVALUE2; Secure; HttpOnly; SameSite=Lax' });
+  recordHop(log, '1', { url: `${site}/signin?token=SECRETVALUE3`, status: 302, headers: {} }, { type: 'Document' });
+  recordHop(log, '1', { url: `${site}/account`, status: 200, headers: { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "script-src 'nonce-SECRETVALUE4'" } }, { type: 'Document' });
+  recordCookies(log, '1', {});
+  recordCookies(log, '2', { 'set-cookie': 'tracker=x' });
+  recordHop(log, '2', { url: 'https://ads.example/p', status: 200, headers: {} }, { type: 'Document' });
+  const key = 'k3y' + 'A1b2C3d4'.repeat(4);
+  const out = securityLines(log, [{ name: '/shop.js', source: `var a = 1;\nconst apiKey = "${key}"; el.innerHTML = location.hash;` }, { name: '/gone.js', source: null }], site).join('\n');
+  assert.match(out, /“sid” set by \/signin: \[cookie-httponly\] no HttpOnly, \[cookie-secure\] no Secure, \[cookie-samesite\] no SameSite/);
+  assert.match(out, /“prefs” set by \/signin: no gaps/);
+  assert.match(out, /\[framing\] no frame-ancestors rule\. Only X-Frame-Options[^\n]*\n {2}\[hsts\] Strict-Transport-Security not sent/);
+  assert.match(out, /\[password-in-address\] \/signin was sent token in its address/);
+  assert.match(out, /\[address-to-html\] line 2, writes HTML into the page/);
+  assert.match(out, /\[secret-in-script\] line 2, may hold a key or password/);
+  assert.match(out, /\/gone\.js: could not be read/);
+  assert.doesNotMatch(out, /SECRETVALUE|k3yA1|C3d4|tracker|ads\.example/);
+  assert.deepEqual(scanScript('if (a.innerHTML == b) retrieval(c);'), []);
+  assert.deepEqual(scanScript('note.textContent = location.hash;'), []);
+  assert.equal(scanScript('$("#note").html(location.hash);').length, 2);
+  assert.match(securityLines(new Map(), [], site)[0], /reload the page/);
+});
+
+test('the security check judges how strong settings are, and every rule it names exists', () => {
+  const strong = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  assert.deepEqual(policyGaps([]), ['not sent']);
+  assert.deepEqual(policyGaps([strong]), []);
+  assert.deepEqual(policyGaps(["default-src 'none'; base-uri 'none'"]), []);
+  assert.match(policyGaps(["script-src * 'unsafe-inline' 'unsafe-eval'"]).join(), /unsafe-inline.*unsafe-eval.*almost anywhere.*object-src.*base-uri/);
+  assert.doesNotMatch(policyGaps(["script-src 'nonce-…' 'unsafe-inline'"]).join(), /unsafe-inline/);
+  // Every policy applies, so a strong one covers a weak one.
+  assert.deepEqual(policyGaps(["script-src *", strong]), []);
+  const good = { 'content-security-policy': strong, 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+  assert.deepEqual(headerGaps(good, { secure: true }), []);
+  assert.match(headerGaps({ ...good, 'strict-transport-security': 'max-age=300' }, { secure: true }).join(), /less than a year/);
+  assert.deepEqual(headerGaps({ ...good, 'strict-transport-security': '' }, { secure: false }), []);
+  // A policy written in the page counts, except for framing.
+  const meta = pageMeta(`<meta http-equiv="Content-Security-Policy" content="${strong}"><meta name=referrer content="no-referrer">`);
+  assert.deepEqual(headerGaps({ 'x-content-type-options': 'nosniff' }, { meta }), ['[framing] no frame-ancestors rule']);
+
+  const kinds = (code) => scanScript(code).map((h) => h.why.split(':')[0]);
+  assert.deepEqual(kinds("addEventListener('message', (e) => { run(e.data); });"), ['message-origin']);
+  assert.deepEqual(kinds("addEventListener('message', (e) => { if (e.origin !== me) return; });"), []);
+  // A password in plain letters is hidden in every line it appears on.
+  for (const h of scanScript('t.testPassword="OnlyLettersHere";el.innerHTML=x')) assert.match(h.code, /testPassword="\[hidden, 15 characters, letters only\]"/);
+  assert.deepEqual(kinds('location.href = next;'), []);
+  assert.deepEqual(kinds('const next = new URLSearchParams(location.search).get("next"); location.href = next;'), ['address-to-html', 'open-redirect']);
+  assert.deepEqual(kinds("new WebSocket('ws://live.example/feed'); new WebSocket('ws://localhost:3000');"), ['websocket']);
+
+  const { rules, version, severity } = JSON.parse(readFileSync('skills/security-check/references/rules.json', 'utf8'));
+  const ids = new Set(rules.map((r) => r.id));
+  assert.equal(ids.size, rules.length);
+  for (const r of rules) assert.ok(severity[r.severity] && /^\d+\.\d+\.\d+$/.test(r.asvs) && r.proof && r.link.includes(`v${version}_release`), r.id);
+  for (const file of ['src/panel/security-log.js', 'tools/security/page.js']) {
+    const text = readFileSync(file, 'utf8');
+    for (const [, id] of [...text.matchAll(/(?<![\w$]|const )\[([a-z]+(?:-[a-z]+)*)\] /g), ...text.matchAll(/'([a-z]+(?:-[a-z]+)+): /g)]) if (id !== 'brackets') assert.ok(ids.has(id), `${file}: ${id}`);
+  }
+});
+
+test('known library flaws are looked up by version, from the address or the code', () => {
+  assert.ok(isAtLeast('1.10.0', '1.9.1') && isAtLeast('3.0.0', '3.0.0-beta1') && !isAtLeast('3.0.0-beta1', '3.0.0') && isAtLeast('2.0', '2.0.0'));
+  const list = JSON.parse(readFileSync('src/panel/library-flaws.json', 'utf8'));
+  const look = (url, source = null, opts) => findLibraries([{ url, where: 'here', source }], list, opts);
+  const old = look('https://cdn.example/jquery-1.8.3.min.js').found[0];
+  assert.equal(`${old.name} ${old.version}`, 'jquery 1.8.3');
+  assert.ok(old.flaws.some((f) => f.id === 'CVE-2015-9251'));
+  assert.deepEqual(look('https://cdn.example/jquery-3.7.1.min.js').found[0].flaws, []);
+  assert.equal(look('https://cdn.example/lib.js', '/*! jQuery v1.8.3 jquery.com */').found[0].version, '1.8.3');
+  assert.equal(look('https://cdn.example/lib.js', 'var a = 1;').skipped, 0);
+  // A script made to match slowly ends the check instead of hanging the panel.
+  let clock = 0;
+  assert.equal(look('https://cdn.example/lib.js', 'x', { now: () => (clock += 5000) }).skipped, 1);
+});
+
+test('a new OWASP version reports the rules that changed', async () => {
+  const { compareRules, requirements } = await import('../scripts/update-security.mjs');
+  const row = (id, text) => `| **${id}** | ${text} | 1 |`;
+  const before = requirements([[row('3.3.1', 'Secure.'), row('3.4.3', 'Policy.'), row('3.4.4', 'Types.')].join('\n')]);
+  const after = requirements([[row('3.3.1', 'Secure.'), row('3.4.3', 'Stricter policy.'), row('3.9.1', 'New.')].join('\n')]);
+  const rules = [{ id: 'cookie-secure', asvs: '3.3.1' }, { id: 'csp', asvs: '3.4.3' }, { id: 'nosniff', asvs: '3.4.4' }];
+  const { changed, fresh } = compareRules(rules, before, after);
+  assert.equal(changed.length, 2);
+  assert.match(changed.join('\n'), /csp[\s\S]*Now: Stricter policy\.[\s\S]*nosniff[\s\S]*gone or renumbered/);
+  assert.deepEqual(fresh, ['- 3.9.1: New.']);
 });
 
 test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-overhead schemas (#5)', async () => {
@@ -1027,7 +1120,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(unattached.ok, false);
   assert.equal(unattached.reason, 'not-attached');
 
-  for (const bad of ['edit', 'insert_html', 'insert_css', 'upload_file', 'click_at', 'read_console', 'read_network', 'anything_else']) {
+  for (const bad of ['edit', 'insert_html', 'insert_css', 'upload_file', 'click_at', 'read_console', 'read_network', 'read_security', 'anything_else']) {
     const res = mayUseAttachedTab(bad, 42, 'https://beta.io/pricing', attached);
     assert.equal(res.ok, false, bad);
     assert.equal(res.reason, 'unsupported', bad);

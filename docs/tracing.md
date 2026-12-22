@@ -35,6 +35,8 @@ Select the **striped segment** in the expanded timeline to open the failed step.
 
 **Finished** describes how the run ended. The failed click stays visible even after recovery. If there is no later successful action, use the failed step’s **Arguments** and **Output** to work out what still needs attention.
 
+If a model reply is empty, reaches its token limit or stops streaming, the run is marked **Failed** and Chat explains why. Any partial answer stays visible. Check the trace and page before retrying: a failed reply does not undo actions already sent, and Harness203 does not replay them automatically.
+
 ## Check time and token usage
 
 - **Time** · Each step shows its start relative to the run, then its duration. Parallel tools can overlap. The [timeline calculation](../ARCHITECTURE.md#how-the-timeline-accounts-for-time) counts each moment once.

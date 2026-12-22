@@ -1,6 +1,6 @@
 # Multi-Tab Phase 2: Compare and Search Across Tabs
 
-Draft for [issue #5](https://github.com/mathaix/harness203/issues/5). [Phase 1](005-multi-tab.md) provides read-only attachments. Nothing in this spec is built yet.
+Historical proposal for [issue #5](https://github.com/mathaix/harness203/issues/5). Attached tabs now support reads and approved actions in the same chat, without the separate workers proposed below. See [the current architecture](../../ARCHITECTURE.md#attached-tabs) for supported tools and navigation rules and [the user guide](../guide.md#getting-lists-out-of-a-page) for combining rows from attached tabs.
 
 **Delivery:** One release. Phase 2 lets Harness203 read and drive tabs the user attaches to a conversation. The panel automatically chooses a read-only comparison or an isolated lookup. The user selects the tabs and asks a question in either case.
 

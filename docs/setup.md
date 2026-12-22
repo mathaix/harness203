@@ -89,6 +89,7 @@ Add a provider** or select a provider name in [Docs → Getting started](guide.m
 | <img src="../static/icons/providers/openrouter.svg" width="18" alt="OpenRouter logo"> [OpenRouter](#openrouter) | Sign in or paste an [OpenRouter key](https://openrouter.ai/keys) |
 | <img src="../static/icons/providers/claude.svg" width="18" alt="Anthropic logo"> Anthropic (Claude) | Get an [Anthropic key](https://platform.claude.com/keys/api-keys) |
 | <img src="../static/icons/providers/openai.svg" width="18" alt="OpenAI logo"> OpenAI | Get an [OpenAI key](https://platform.openai.com/api-keys) |
+| [ChatGPT subscription](#use-a-chatgpt-subscription-on-mac) | On macOS, use the opt-in build and install the companion before signing in |
 | <img src="../static/icons/providers/gemini.svg" width="18" alt="Google Gemini logo"> [Google Gemini](#google-gemini) | Get a [Gemini key](https://aistudio.google.com/apikey) |
 | <img src="../static/icons/providers/ollama.svg" width="18" alt="Ollama logo"> [Local model](#ollama-and-compatible-servers) | Start the server and load a model that supports tools |
 | 🔌 Custom endpoint | Enter its API address and optional key |

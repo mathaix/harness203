@@ -6,10 +6,14 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
+- First-time setup guides you through connecting a model or lets you skip and explore. Google Gemini uses an AI Studio key. In the opt-in macOS build, eligible ChatGPT subscribers can sign in with a local companion instead of using an OpenAI API key.
+- Settings and Chat share a searchable model picker. Tools has an app library, and Google Sheets export can compare with an existing sheet and preview new rows before appending.
+- Add rows from another page or attached tab to the same table. Earlier rows are matched once each by their original values, so repeated lines in a new batch are not silently collapsed.
+- Reuse page reads, tool results and live tables in the same chat. Skills can look up passages or query rows locally. Find creators can use Firecrawl, Tavily or both and check saved passages before making more requests.
 - Skill Builder creates downloadable SKILL.md files and can design result cards with filters and expandable details.
 - Expand a folder in Skills to read its SKILL.md, scripts, references and assets without running the skill.
 - Built-in skills can use bundled JavaScript helpers and load references and templates on demand. Imported SKILL.md files support YAML descriptions and metadata. Imported scripts never run.
-- Run `/find-creators` with Tavily connected. The skill turns the offer into a search brief, tests likely customer markets and looks for up to 20 creators. Review their posts and audience responses, filter partners and exclusions, and export qualifying rows. When a search returns a handle without its profile link, the skill can build the link on the same platform. Public previews load automatically and can be cancelled. Searches run up to three at a time.
+- Run `/find-creators` to turn an offer into a search brief, test likely customer markets and review up to 20 creators. Review their posts and audience responses, filter partners and exclusions, and export qualifying rows. When a search returns a handle without its profile link, the skill can build the link on the same platform. Public previews load automatically and can be cancelled. Searches run up to three at a time.
 - The Tools view suggests Tavily web search. Set up fills in its name and address; you paste your own key and press Connect.
 - Attach other open tabs to a chat from the Tabs button or `/tabs`. The model can read them and act on them (click, type, press keys, scroll, open an address, go back). Every action asks under the same rules as on the page you are on, and the question names the tab and its site. A tab that moves to another site is detached and can no longer be used.
 - `/watch` starts and stops watching a tab for errors and requests from the chat. A Watching chip beside the tab name shows the error count and stops it when pressed. Stopping clears what was recorded.
@@ -21,7 +25,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 **Changed**
 
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
-- Finding things by their words and reading long lists is faster on deeply nested pages.
+- Finding things by their words and ranking long lists is faster on deeply nested pages. Inline skip links no longer split surrounding text or break a heading.
 - Pressing Enter or Space on a button or link is now judged like a click on it: one that looks like buying, sending or deleting gets its warning and is always asked about.
 - Pressing Enter in a field of a form is now judged by the words on the form's own button, so Enter in a "Buy now" form gets the spending warning.
 - Reading a page's main text now also leaves out cookie banners, breadcrumbs, share bars and skip links. Ask for the whole page to get them.
@@ -29,6 +33,9 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Fixed**
 
+- Chat becomes busy as soon as you send a message, so pressing Enter again does not start a second run.
+- Stop dismisses pending approvals. Chat and routine replay check that an approved action still targets the same tab, frame, document and control before sending it.
+- Empty, truncated or stalled model replies now report a failure rather than looking finished. Partial replies remain visible, and actions are not replayed automatically.
 - The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
 - Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.

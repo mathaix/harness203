@@ -9,7 +9,7 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 <picture>
   <source media="(max-width: 740px)" srcset="docs/images/architecture-narrow.svg">
-  <img src="docs/images/architecture.svg" width="100%" alt="The background worker opens a side panel for each tab and restricts storage access. The panel runs Pi, exchanges messages with the page script and connects to the model, optional MCP servers and destinations. The script reads and edits the DOM.">
+  <img src="docs/images/architecture.svg" width="100%" alt="The background worker opens a side panel for each tab and restricts storage access. The panel runs Pi, keeps evidence and tables for the current chat, exchanges messages with the page script and connects to the model, optional MCP servers and destinations. The script reads and edits the DOM.">
 </picture>
 
 - **[Side panel](src/panel/)** owns the conversation, credentials and tool connections. The loop runs here because Chrome can stop an idle worker mid-reply.
@@ -188,7 +188,7 @@ The panel supplies enabled skill names to the picker. A selection sends `areaSel
 
 ### Real input and diagnostics
 
-Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are off by default.
+Chrome requires the `debugger` permission at installation; it cannot be optional. Two features use [Chrome DevTools Protocol access](src/panel/cdp.js). Both are off by default.
 
 - **Real mouse and keyboard** applies per site. The panel checks that the target is unobstructed before sending input. This also enables coordinate clicks and the native file picker.
 - **[Watching a tab](src/panel/watch.js)** starts with `/watch`. It records redacted console messages and network metadata. Stop, closing the panel or leaving the site ends the watch.

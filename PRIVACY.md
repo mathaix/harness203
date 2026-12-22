@@ -22,7 +22,7 @@ Harness203 keeps the following data in Chrome's extension storage (`chrome.stora
 
 The optional ChatGPT build stores plan credentials in macOS Keychain. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation.
 
-Other keys and tokens are stored locally without additional encryption by Harness203. Conversations, extracted tables, and undo journals stay in memory only and are cleared when you start a new chat or close the panel.
+Other keys and tokens are stored locally without additional encryption by Harness203. Live conversations, extracted tables and the chat’s reusable evidence are held in panel memory and cleared when you start a new chat or close the panel. History and traces can retain text from a run separately. Undo journals belong to the page document.
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
 

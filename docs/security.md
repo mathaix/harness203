@@ -24,10 +24,10 @@ extension allows, and in you reading what it asks.
 | What | Where it goes |
 |---|---|
 | Prompts, relevant notes, page excerpts and any screenshots taken with Look | To your model provider. Choose a local Ollama model to keep inference on your computer. |
-| Keys and tokens | Stored unencrypted in Chrome extension storage, inaccessible to web pages. Used to authenticate with the configured service. |
+| Keys and tokens | Usually stored unencrypted in Chrome extension storage, inaccessible to web pages. The optional [ChatGPT companion](local-model-bridge.md#connect-chatgpt-on-macos) keeps plan credentials in macOS Keychain instead. |
 | History, memory and traces | Saved locally by default. Each can be switched off in Settings. Traces can include sensitive page content. |
 | Tool calls and table exports | Connected MCP servers receive permitted tool arguments. A webhook gets table data and page details when you press **Send**. |
-| Find creators | Tavily receives search queries and public links. Automatic previews contact Instagram, TikTok, YouTube and their image hosts without cookies or referrers. Those services see your IP address and which previews you request. |
+| Find creators | Connected Firecrawl or Tavily services receive search queries and public links. Looking up saved evidence makes no new request to those services, but returned excerpts can still go to your model and appear in traces. Automatic previews contact Instagram, TikTok, YouTube and their image hosts without cookies or referrers. Those services see your IP address and which previews you request. |
 
 ## What the code does
 

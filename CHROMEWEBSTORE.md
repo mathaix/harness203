@@ -4,7 +4,7 @@
 
 [Checklist](#before-submitting) · [Listing copy](#store-listing) · [Artwork](#graphics-and-assets) · [Privacy and permissions](#privacy-practices) · [Reviewer instructions](#private-test-instructions) · [Supporting documents](#supporting-documents)
 
-**Five screenshots selected.** Review the unchanged V21 video with the gallery. Use a YouTube URL only after rights and publication approval. The public listing copy is under Store listing. Keep the checklist, reviewer instructions and test credentials out of the public description.
+**Five screenshots selected.** The [promo video](https://www.youtube.com/watch?v=ce9dpxxgzt8) is public on YouTube. Confirm its soundtrack and image rights before adding it to the Store. The public listing copy is under Store listing. Keep the checklist, reviewer instructions and test credentials out of the public description.
 
 The Store package includes **ChatGPT subscription** on macOS. Its Mac companion installs separately. OpenAI API keys work on all supported platforms. Google Gemini uses an AI Studio key. This package uses manual tokens for Google Docs and Sheets. Google sign-in needs a Chrome OAuth client at build time.
 
@@ -30,6 +30,7 @@ The Store package includes **ChatGPT subscription** on macOS. Its Mac companion 
 | Proposed distribution | Public · All regions |
 | Publisher | Claramap LLC |
 | Contact | mmathew@claramap.com |
+| Promo video | https://www.youtube.com/watch?v=ce9dpxxgzt8 |
 | Homepage | https://harness203.dev |
 | Support | https://github.com/mathaix/harness203/issues |
 | Privacy policy | https://github.com/mathaix/harness203/blob/main/PRIVACY.md |
@@ -68,11 +69,11 @@ Ask for every speaker, session and start time on a conference agenda. Check the 
 Automate repeat work
 Record a supplier search and replay it with a different part number. Harness203 can repeat unchanged steps in Chrome without another model call.
 
-Set up a page once
-Save a style for a site, or have a skill suggested when a matching page opens. You can also let a skill you choose run by itself on those pages while the panel is open. Automatic runs send page text to your model and can use credits. They are off until you turn one on, and you can stop them in Hooks.
+Set up hooks
+Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on, and only while the panel is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
 
-Troubleshoot a page
-When a form won’t save on your test site, start /watch and try again. Approve sharing redacted diagnostics, then ask which request failed.
+Troubleshoot websites
+Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookies and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
 
 Get started
 
@@ -99,7 +100,7 @@ https://github.com/mathaix/harness203
 
 ## Graphics and assets
 
-Use the five numbered 1280 × 800 PNGs in the local submission folder. The first three pair the original V21 artwork with unsent example prompts captured in Harness203. The last two show settings captured from a fresh profile of the December 21 Store build, and still match the December 22 panel. Use `video/Harness203-thumbnail.png` for the video cover. Keep the gallery, promo, video and internal notes separate from the extension ZIP.
+Use the five numbered 1280 × 800 PNGs in the local submission folder. The first three pair the original V21 artwork with unsent example prompts captured in Harness203. The last two show settings captured from a fresh profile of the December 21 Store build, and still match the December 22 panel. Set `video/Harness203-thumbnail.png` as the video’s cover on YouTube. Keep the gallery, promo, video and internal notes separate from the extension ZIP.
 
 | Filename | What the viewer sees |
 | --- | --- |
@@ -109,7 +110,7 @@ Use the five numbered 1280 × 800 PNGs in the local submission folder. The first
 | 04-skills.png | Build Custom Skills shows how to start a reusable travel checklist with Skill builder |
 | 05-connections.png | Connect Your Provider & Tools shows model choices and optional integrations for Sheets and Docs |
 
-Use the 128 × 128 icon and 440 × 280 light promo. Omit the optional marquee. Preview the unchanged 58-second V21 locally. Confirm the soundtrack and third-party visual permissions before publishing. The Store takes a YouTube link for the video. Keep the video field empty while rights are unresolved. The gallery uses the same page imagery, so review those rights separately. The gallery shows the bakery without creator profiles.
+Use the 128 × 128 icon and 440 × 280 light promo. Omit the optional marquee. The 58-second promo is on [YouTube](https://www.youtube.com/watch?v=ce9dpxxgzt8). Its length and preview frames match the local V21. Confirm the soundtrack and third-party visual permissions before pasting the link into the Store’s video field. Leave the field empty if they are unresolved. The gallery uses the same page imagery, so review those rights separately. The gallery shows the bakery without creator profiles.
 
 [Google image specifications](https://developer.chrome.com/docs/webstore/images) · [Listing fields](https://developer.chrome.com/docs/webstore/cws-dashboard-listing)
 

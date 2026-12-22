@@ -194,6 +194,12 @@ export function trimOldLooks(messages) {
   return out;
 }
 
+// Newer Claude models tie their saved reasoning to the exact instructions, tools and
+// messages before it, and refuse a request in which any of those changed. The page or the
+// user may change the tools between requests, so Claude gets no reasoning from earlier ones.
+// OpenRouter's automatic choice may be Claude, and its name does not say so.
+const tiesReasoning = (model) => model.api === 'anthropic-messages' || /\bclaude\b|^openrouter\/auto$/i.test(model.id ?? '');
+
 // Choose what to shorten from the previous turns only. Keep that choice
 // stable across tool calls, including signed reasoning in the active turn.
 export function contextForModel(messages, model) {
@@ -204,7 +210,8 @@ export function contextForModel(messages, model) {
   const previous = messages.slice(0, start);
   const pressure = previous.some(m => m.usage?.totalTokens >= model.contextWindow * 0.7);
   const saved = m => m.role === 'toolResult' && (m.details?.evidence || ['search_evidence', 'read_evidence', 'query_data', 'compare_data', 'list_datasets', 'find_similar', 'read_table'].includes(m.toolName));
-  if (!pressure && trimmed === messages && !previous.some(saved)) return messages;
+  const tied = tiesReasoning(model) && previous.some(m => m.role === 'assistant' && m.content.some(c => c.type === 'thinking'));
+  if (!pressure && !tied && trimmed === messages && !previous.some(saved)) return messages;
 
   // A usage count describes the original prefix. Reusing it after a trim
   // can leave Pi with a one-token output allowance indefinitely.
@@ -224,15 +231,9 @@ export function contextForModel(messages, model) {
   });
 }
 
-export function createAgent({ conn, tools, additionalTools, messages, singleTurn = false, systemPrompt = SYSTEM_PROMPT }) {
+export function createAgent({ conn, tools, messages, singleTurn = false, systemPrompt = SYSTEM_PROMPT }) {
   return new Agent({
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
-    prepareNextTurnWithContext: ({ context }) => {
-      if (!additionalTools) return;
-      const known = new Set(context.tools.map(t => t.name));
-      const added = additionalTools().filter(t => !known.has(t.name));
-      if (added.length) return { context: { ...context, tools: [...context.tools, ...added] } };
-    },
     transformContext: async all => contextForModel(all, conn.model),
     streamFn: (model, context, options) => {
       if (clampMaxTokensToContext(model, context, model.maxTokens) < 512)

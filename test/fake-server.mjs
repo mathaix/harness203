@@ -50,6 +50,13 @@ export function startFakeServer() {
         call('read_evidence', { id: 'E1' }),
       ][step] ?? { text: 'Done checking local data.' };
     }
+    if (user.includes('fixture old data')) {
+      return [
+        call('list_datasets', {}),
+        call('query_data', { id: 't1', op: 'count' }),
+        call('read_evidence', { id: 'E1' }),
+      ][step] ?? { text: 'Done checking old data.' };
+    }
     if (user.includes('fixture length stop')) return { text: '', finish: 'length', input: 125016 };
     if (user.includes('fixture empty stop')) return { text: '' };
     if (user.includes('fixture saved transcript')) {

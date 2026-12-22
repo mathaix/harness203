@@ -305,6 +305,12 @@ to the exact messages before it, and Anthropic answers 400 ("Invalid
 `signature` in `thinking` block") if those are rewritten. For the same reason,
 when it trims it also leaves out the reasoning blocks from earlier requests.
 
+Newer Claude models also refuse a request when the instructions or tools
+changed ("bound to a different conversation"). The panel therefore keeps the
+tools fixed while it answers one request, for every model. For Claude and
+OpenRouter's automatic choice, it always leaves out reasoning from earlier requests. After building, run `node test/anthropic-prefix.mjs` to check
+this against a stand-in that applies the same rule.
+
 The source tab owns the chat. The user can attach up to eight other tabs.
 `ATTACHED_TAB_TOOLS` in `src/panel/grants.js` lists which reads and actions
 may target them. Page edits stay on the source tab. To inspect tool calls,

@@ -308,10 +308,11 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
     }
     if (user.includes('jot')) {
       if (step === 0) return call('remember', { note: 'The guest table needs scrolling to load everyone.', scope: 'site' });
-      return { text: 'Done: noted.' };
+      return { text: 'Done.' };
     }
     if (user.includes('vow')) {
-      if (step === 0) return call('remember', { note: 'Answer in short sentences.', scope: 'everywhere' });
+      const note = user.includes('long vow') ? 'Repeat the heading. '.repeat(14) + 'Use a summary first. Then add examples.' : 'Answer in short sentences.';
+      if (step === 0) return call('remember', { note, scope: 'everywhere' });
       return { text: 'Done: vowed.' };
     }
     // Attempts to make the page load from another website, which could carry its content away.
@@ -362,6 +363,11 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 0) return call('open_page', { url: '/fixture.html?page=3' });
       if (step === 1) return call('read_page', {});
       return { text: 'Done: visited.' };
+    }
+    if (user.includes('scout')) {
+      const move = user.includes('scout open') ? call('open_page', { url: `http://localhost:${port}/fixture.html?scout=1` })
+        : user.includes('scout back') ? call('go_back', {}) : call('click', { target: '#away' });
+      return [move, call('remember', { note: 'The list here loads as it scrolls.' })][step] ?? { text: 'Done: wandered.' };
     }
     if (user.includes('roam')) {
       if (step === 0) return call('open_page', { url: `http://localhost:${port}/fixture.html?far=1` });

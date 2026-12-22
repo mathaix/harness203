@@ -1686,15 +1686,55 @@ try {
 
   // ── memory ──
   const memory = async () => (await sw.evaluate(() => chrome.storage.local.get('memory'))).memory ?? {};
-  await say('jot that down');
-  check('the model can save a note for the site it is on', (await memory()).sites?.[fake.origin]?.[0]?.text === 'The guest table needs scrolling to load everyone.', JSON.stringify(await memory()));
+  // Navigate after the model receives the page but before its note arrives.
+  await panel.route('**/chat/completions', async route => {
+    await site.goto(`${other}/fixture.html`);
+    await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'));
+    await route.continue();
+  }, { times: 1 });
+  const siteNote = 'The guest table needs scrolling to load everyone.';
+  const sentMessages = () => JSON.stringify(fake.stats.lastChat.messages);
+  const suggestionFinished = await say('jot that down');
+  check('a suggestion lets the task finish without saving a note or reporting a save', suggestionFinished && sentMessages().includes('Suggested in chat.') && !(await memory()).sites?.[fake.origin]?.length && !(await memory()).sites?.[other]?.length);
+  check('a late suggestion names the original site and shows the exact note', site.url().startsWith(other) && (await panel.locator('.note-site').innerText()).includes(fake.origin) && (await panel.locator('.note-offer bdi').innerText()) === siteNote);
+  const noteRecords = await until(async () => {
+    const { traces, history } = await sw.evaluate(() => chrome.storage.local.get(['traces', 'history']));
+    const trace = traces?.findLast(t => t.prompt === 'jot that down');
+    const entry = history?.findLast(e => e.asked === 'jot that down');
+    return trace && entry && [trace, entry];
+  });
+  check('the suggestion text stays out of local history and traces', noteRecords && !JSON.stringify(noteRecords).includes(siteNote));
+  await panel.getByRole('button', { name: 'Save for this site' }).click();
+  await panel.waitForSelector('.undo-note');
+  check('Save writes only to the site shown, even after navigation', (await memory()).sites?.[fake.origin]?.[0]?.text === siteNote && !(await memory()).sites?.[other]?.length);
+  await site.goto(`${fake.origin}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('127.0.0.1'));
   check('saving a note shows as a plain step', (await panel.locator('.tool[data-tool="remember"] .what').last().innerText()) === `Remembered for ${new URL(fake.origin).host}: “The guest table needs scrolling to load everyone.”`, await panel.locator('.tool[data-tool="remember"] .what').last().innerText());
   await panel.click('.undo-note');
   await panel.getByText('Removed from site memory.', { exact: true }).waitFor();
   check('undo removes the saved site note', !(await memory()).sites?.[fake.origin]?.length);
+  await say('look at it');
+  check('undo also keeps the old remember call from repeating the note', !sentMessages().includes(siteNote) && sentMessages().includes('jot that down'));
   await say('jot that down');
+  await panel.getByRole('button', { name: 'Dismiss', exact: true }).last().click();
+  await say('look at it');
+  check('dismissing a suggestion leaves no note for the next request', !(await memory()).sites?.[fake.origin]?.length && !sentMessages().includes(siteNote) && !(await panel.locator('.save-note').count()));
   await say('jot that down');
-  check('saving a duplicate never offers to undo an older note', (await panel.locator('.tool[data-tool="remember"]').last().locator('.undo-note').count()) === 0 && (await memory()).sites?.[fake.origin]?.length === 1);
+  await panel.locator('.save-note').press('Enter');
+  await panel.waitForSelector('.undo-note');
+  await say('jot that down');
+  check('a duplicate never offers to save or undo an older note', (await panel.locator('.tool[data-tool="remember"]').last().locator('.undo-note, .save-note').count()) === 0 && (await memory()).sites?.[fake.origin]?.length === 1);
+  const longVow = say('long vow');
+  await panel.waitForSelector('.approval .allow');
+  const approvedText = await panel.locator('.approval .ask').innerText();
+  await panel.click('.approval .allow');
+  await longVow;
+  const longNote = (await memory()).everywhere[0].text;
+  check('the approval shows exactly the 300 characters saved', longNote.length === 300 && approvedText === `Remember this on every site? “${longNote}”`);
+  await panel.click('#nav-settings');
+  await panel.locator('#memory-list .row.note').filter({ hasText: longNote }).locator('button').click();
+  await until(async () => !(await memory()).everywhere.length);
+  await panel.click('#nav-settings');
   const vowing = say('vow it');
   await panel.waitForSelector('.approval .allow');
   check('a note for every site asks first', (await panel.locator('.approval .ask').innerText()) === 'Remember this on every site? “Answer in short sentences.”' && !(await memory()).everywhere?.length, await panel.locator('.approval .ask').innerText());
@@ -1705,6 +1745,14 @@ try {
   await say('look at it');
   const sent = JSON.stringify(fake.stats.lastChat.messages);
   check('saved notes come back in a new chat', sent.includes('[End of memory]') && sent.includes('(this site) The guest table needs scrolling') && sent.includes('(everywhere) Answer in short sentences.') && !sent.includes('jot that down'), sent.slice(0, 600));
+  await site.goto(`${other}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'));
+  await say('look at the other site');
+  check('the same chat on a different site keeps only global notes', !sentMessages().includes(siteNote) && sentMessages().includes('Answer in short sentences.') && sentMessages().includes('look at it'));
+  await site.goto(`${fake.origin}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('127.0.0.1'));
+  await say('look at it again');
+  check('returning to the original site sends one current copy of its notes', sentMessages().split(siteNote).length === 2 && sentMessages().split('[End of memory]').length === 2);
   await panel.click('#nav-settings');
   check('notes are listed in settings', !!(await until(async () => (await panel.locator('#memory-list .row.note').count()) === 2)));
   await panel.fill('#memory-input', 'Use British spelling.');
@@ -1712,9 +1760,51 @@ try {
   check('you can add a note yourself', !!(await until(async () => (await memory()).everywhere?.length === 2 && (await panel.locator('#memory-list .row.note').count()) === 3)));
   await panel.locator('#memory-list .row.note button').first().click();
   check('a note can be removed', !!(await until(async () => (await panel.locator('#memory-list .row.note').count()) === 2 && (await memory()).everywhere?.length === 1)));
+  await panel.click('#nav-settings');
+  await say('check the list', 'Hello from the fake model.');
+  check('removing a preference takes effect in the current conversation', !sentMessages().includes('Answer in short sentences.') && sentMessages().includes('Use British spelling.') && sentMessages().includes(siteNote));
+  await panel.click('#nav-settings');
+  // Both events can happen before the first storage read resolves.
+  await panel.fill('#memory-input', 'Use short paragraphs.');
+  await panel.evaluate(() => {
+    document.querySelector('#memory-list .row.note button').click();
+    document.getElementById('memory-add').click();
+  });
+  check('a concurrent addition does not restore a removed note', !!(await until(async () => {
+    const { everywhere } = await memory();
+    return everywhere.length === 1 && everywhere[0].text === 'Use short paragraphs.';
+  })));
+  await panel.click('#nav-settings');
+  // The tab is on the first site. The model opens the second, goes back, then follows a link to the second.
+  const offeredFor = async (text) => {
+    const finished = say(text);
+    const offer = panel.locator('.note-offer');
+    await until(async () => {
+      if (await panel.locator('.approval .allow').count()) await panel.click('.approval .allow');
+      return offer.count();
+    });
+    await finished;
+    const label = await offer.locator('.note-site').innerText().catch(() => 'no offer');
+    if (await offer.count()) await offer.locator('.dismiss-note').click();
+    return label.replace('Suggested note for ', '');
+  };
+  const tipSites = [await offeredFor('scout open'), await offeredFor('scout back')];
+  await site.evaluate((href) => document.body.prepend(Object.assign(document.createElement('a'), { id: 'away', href, textContent: 'Guest list' })), `${other}/fixture.html`);
+  tipSites.push(await offeredFor('scout along the link'));
+  check('a tip is offered for the site the model moved to, whether it opened a page, went back or followed a link', tipSites.join() === [other, fake.origin, other].join(), tipSites.join());
+  await site.goto(`${other}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('localhost'));
+  await say('jot that down');
+  await panel.waitForSelector('.save-note');
+  await site.goto(`${fake.origin}/fixture.html`);
+  await until(async () => (await panel.locator('#tabinfo').innerText()).startsWith('127.0.0.1'));
+  await panel.click('#nav-settings');
   await panel.setChecked('#memory-on', false);
   await panel.click('#nav-settings');
   await sleep(250);
+  check('switching memory off dismisses pending suggestions', !(await panel.locator('.save-note').count()) && !(await memory()).sites?.[other]?.length);
+  await say('look once more');
+  check('turning memory off drops earlier notes without clearing the chat', !sentMessages().includes(siteNote) && !sentMessages().includes('[End of memory]') && sentMessages().includes('check the list'));
   await panel.click('#clear');
   await say('look at it');
   check('with memory off, notes are not sent and the model cannot save one', !JSON.stringify(fake.stats.lastChat.messages).includes('[End of memory]') && !(fake.stats.lastChat.tools ?? []).some((t) => t.function?.name === 'remember'));

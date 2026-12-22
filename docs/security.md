@@ -43,7 +43,7 @@ What someone could try, and what the code does about it:
 | Use a tool server you connected | By default, each call asks. Approving a skill can allow calls to named servers for that turn. You can also grant access for a chat or longer. Tools marked destructive always ask |
 | Change a tool server's tools after you trusted it | The tool list is fingerprinted. If it changes, the server goes back to asking first, and the Tools view says so |
 | Slip new instructions into a skill you trusted | Saved approval covers the skill’s name, description, instructions, server list, metadata and packaged files. Changing the layout or a bundled script invalidates that approval |
-| Plant something lasting | A note for the current site is saved automatically. Chat shows the note and lets you undo the save. Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
+| Plant something lasting | The model can only suggest a note for a site. Chat shows the site and the text, and nothing is saved until you choose **Save for this site**. Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
 | Run its own code through the model | HTML the model writes is cleaned of scripts before it reaches a page or the chat. The extension never runs code from the network |
 | Read your key | Keys stay in the panel. Web pages, and the part of Harness203 that runs inside them, cannot read the extension's storage |
 | Hide instructions in invisible text | Text that is not showing on the page is mostly not read |

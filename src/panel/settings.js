@@ -150,6 +150,9 @@ export function applySettings() {
   $('ask').checked = !state.settings.autoApprove;
   $('dev').checked = !!state.settings.dev;
   $('memory-on').checked = !!state.settings.memory;
+  if (!state.settings.memory) {
+    for (const offer of document.querySelectorAll('#messages .note-offer')) offer.replaceWith('Site note dismissed.');
+  }
   $('look-on').checked = state.settings.look !== false;
   $('adapt-on').checked = !!state.settings.adapt;
   applyTheme();

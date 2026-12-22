@@ -5,10 +5,9 @@ import { approve } from './approve.js';
 import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
-import { clip } from './dom.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
 import { replyError } from './model-stream.js';
-import { saveNote } from './memory.js';
+import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
 import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
 import { tameTabAddress, tameTabTitle } from './tame.js';
@@ -126,7 +125,9 @@ export function onAgentEvent(ev) {
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
     if (state.trace) {
-      const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: ev.args ?? {} });
+      // Unaccepted suggestions belong only in the live chat.
+      const args = ev.toolName === 'remember' ? { scope: ev.args?.scope === 'everywhere' ? 'everywhere' : 'site' } : ev.args;
+      const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: args ?? {} });
       tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
     }
   } else if (ev.type === 'tool_execution_end') {
@@ -196,19 +197,24 @@ async function openPage({ url, tab: tabRef }, signal) {
   return { result: `Opened “${title}” — ${address}. Read the page before doing anything on it.`, summary: `Opened ${short}${label}` };
 }
 
-// The model's remember tool. A note for one site is saved straight away: it can
-// only affect later chats on that same site. A note for every site crosses from
-// one site to all the others, so the user is asked first.
+// A site suggestion lets the task continue. Only the user's Save button
+// writes it. A preference for every site still waits for approval.
 async function rememberNote({ note, scope }) {
-  const text = String(note ?? '').replace(/\s+/g, ' ').trim();
+  if (!state.settings.memory) throw new Error('Memory is off.');
+  const text = noteText(note);
   if (!text) throw new Error('The note is empty.');
   if (scope === 'everywhere') {
-    await approve({ kind: 'note', note: clip(text, 300) });
+    await approve({ kind: 'note', note: text });
+    if (!state.settings.memory) throw new Error('Memory is off.');
     const saved = await saveNote({ text, origin: null });
-    return { summary: `Remembered everywhere: “${saved.text}”` };
+    return { result: 'Saved.', summary: `Remembered everywhere: “${saved.text}”` };
   }
-  const origin = siteOf(state.tab?.url);
+  const origin = state.memoryOrigin;
   if (!origin) throw new Error('This page is not a website, so there is nothing to attach the note to.');
-  const saved = await saveNote({ text, origin });
-  return { summary: `Remembered for ${hostOf(origin)}: “${saved.text}”`, siteNoteId: saved.created ? saved.id : undefined };
+  if (await hasSiteNote(origin, text)) return { result: 'Already saved.', summary: `Already saved for ${hostOf(origin)}.` };
+  return {
+    result: 'Suggested in chat. Only the user can save it. Continue the task without waiting.',
+    summary: 'Suggested a site note',
+    siteNote: { origin, text },
+  };
 }

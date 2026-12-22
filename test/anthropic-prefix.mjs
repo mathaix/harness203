@@ -51,7 +51,12 @@ try {
   const site = await ctx.newPage();
   await site.goto(fake.origin + '/fixture.html');
   const profile = { id: 'test', name: 'Test', api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', modelId: 'claude-sonnet-5-6', apiKey: 'offline-test' };
-  await worker.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { termsAccepted: '2026-01-01' } }), profile);
+  await worker.evaluate((p) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { termsAccepted: '2026-01-01', memory: true } }), profile);
+  // A saved note joins only the question being asked, so it changes what comes before later ones.
+  const note = 'The feed loads more as it scrolls.';
+  const setNotes = (list) => worker.evaluate(([origin, list]) => chrome.storage.local.set({ memory: { everywhere: [], sites: { [origin]: list } } }), [fake.origin, list]);
+  const notesIn = (body) => bare(body.messages).split(note).length - 1;
+  await setNotes([{ id: 'n1', text: note, at: 1 }]);
   const tab = await worker.evaluate(async (origin) => (await chrome.tabs.query({ url: origin + '/*' }))[0].id, fake.origin);
   const ui = await ctx.newPage();
   ui.setDefaultTimeout(15000);
@@ -103,6 +108,11 @@ try {
   console.log('ok - a question that reads the page and builds a table is answered');
   await ask('And a returning customer?', 3);
   console.log('ok - a third question is answered after earlier looks are trimmed');
+  assert.ok(requests.every((b) => notesIn(b) === 1), 'every request carries the saved note once');
+  await setNotes([]);
+  await ask('And someone in a hurry?', 4);
+  assert.equal(notesIn(requests.at(-1)), 0, 'a removed note is gone from the next request');
+  console.log('ok - saved notes come and go without a refusal');
 } finally {
   await ctx.close();
   await fake.close();

@@ -280,6 +280,14 @@ main { display: flex; flex-direction: column; }
 .tool .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool[data-tool="remember"] .what { white-space: normal; overflow-wrap: anywhere; font-size: 14px; }
 .tool .undo-note { flex: none; pointer-events: auto; min-height: 32px; font-size: 14px; }
+.tool summary:has(.note-offer) { align-items: flex-start; }
+.tool summary:has(.note-offer) > .icon { margin-top: 3px; color: var(--accent); }
+.note-offer { display: grid; gap: 5px; color: var(--text); }
+.note-site { color: var(--muted); font-size: 13px; }
+.note-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.note-actions button { pointer-events: auto; font-size: 13px; min-height: 34px; }
+.save-note { padding: 5px 10px; border-radius: 7px; background: var(--raised); color: var(--accent); font-weight: 600; }
+.save-note:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 .tool .status { display: inline-flex; margin-left: auto; padding-left: 4px; }
 .tool.done .status { color: var(--good); }
 .tool.failed, .tool.failed .status { color: var(--bad); }

@@ -1,6 +1,7 @@
 // harness203 side panel: the conversation. Starts everything else.
 import { ensureAgent, refreshAgent } from './agent.js';
 import { loadBuiltinSkills, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
+import { promptChat } from './engine.js';
 import { evidenceStore } from './evidence.js';
 import { skillTitle } from './agentskills.js';
 import { approve, DeclinedError } from './approve.js';
@@ -131,7 +132,7 @@ export async function submit(text, selections = state.selections, routine = null
   let trace = null;
   let crash, expected;
   try {
-    let context;
+    let context, memoryOrigin = '';
     try {
       let timer;
       const p = await Promise.race([
@@ -141,6 +142,7 @@ export async function submit(text, selections = state.selections, routine = null
         }),
       ]).finally(() => clearTimeout(timer));
       where = { url: p.url, title: p.title };
+      memoryOrigin = siteOf(p.url);
       expected = { url: p.url, documentId: p.documentId };
       context = `[Page] ${p.title || '(untitled)'} — ${p.url}`;
       // What the page holds decides which of the optional tools are offered this turn.
@@ -160,12 +162,6 @@ export async function submit(text, selections = state.selections, routine = null
     if (state.attachedTabs.size) {
       const tabsBlock = formatAttachedTabsBrief(state.attachedTabs);
       if (tabsBlock) context += `\n${tabsBlock}`;
-    }
-    if (state.settings.memory) {
-      // Shown at the start of a chat, and again only if the notes or the site changed.
-      const block = memoryBlock(await loadMemory(), siteOf(where.url));
-      if (block && block !== state.memoryShown) context += `\n${block}`;
-      state.memoryShown = block;
     }
     if (selections.length) {
       context += `\n[Selection] The user drew a box around ${selections.length === 1 ? 'part' : `${selections.length} parts`} of the page. Keep your work to these elements unless asked otherwise.`;
@@ -217,8 +213,10 @@ export async function submit(text, selections = state.selections, routine = null
                 : `Step ${n} did not go as recorded, so the model carries on from there.`,
         );
         // The page may have changed during the steps already done.
+        memoryOrigin = '';
         try {
           const now = await page({ type: 'ping' });
+          memoryOrigin = siteOf(now.url);
           context = context.replace(/^\[Page\][^\n]*/, `[Page] ${now.title || '(untitled)'} — ${now.url}`);
         } catch {}
         context += `\n${routineBlock(routine, { done: ran.done, values })}`;
@@ -226,11 +224,16 @@ export async function submit(text, selections = state.selections, routine = null
       }
     }
     if (picked) state.pickedSkills.add(picked);
-    if (ask && !signal.aborted) await agent.prompt(`${context}\n\n${told}`);
+    if (ask && !signal.aborted) {
+      state.memoryOrigin = memoryOrigin;
+      const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';
+      if (!signal.aborted) await promptChat(agent, context, told, memory);
+    }
   } catch (e) {
     crash = String(e?.message || e);
     addNote(crash, 'error');
   } finally {
+    state.memoryOrigin = '';
     state.trace = null;
     finishCreatorCards(state.creatorRun?.view);
     state.creatorRun = null;
@@ -499,7 +502,6 @@ function newChat() {
   $('skill-hook-result').hidden = true;
   $('skill-hook-result').replaceChildren();
   state.agent = null;
-  state.memoryShown = null;
   state.carry = '';
   state.evidence = evidenceStore();
   state.tables = new Map();

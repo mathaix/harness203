@@ -805,8 +805,17 @@ function wire() {
 }
 
 async function start() {
+  // The message box shows before the panel can send. Keep an early Enter or Send until it can.
+  let early = '';
+  const hold = (e) => {
+    if (e.type === 'click' ? !e.target.closest('#send') : e.target !== $('input') || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    early = $('input').value;
+  };
+  for (const type of ['keydown', 'click']) $('composer').addEventListener(type, hold);
   await loadStore();
   await loadBuiltinSkills();
+  for (const type of ['keydown', 'click']) $('composer').removeEventListener(type, hold);
   wire();
   renderEmpty();
   renderModel();
@@ -821,8 +830,11 @@ async function start() {
   if (!state.settings.termsAccepted) showView('terms');
   // The buttons work before this point, so leave a view the user has already opened.
   else if (inView('chat')) {
-    if (current()) showView('chat');
-    else openSettings(true);
+    if (current()) {
+      showView('chat');
+      // Changed since: it was sent already, or is still being written.
+      if (early.trim() && early === $('input').value && !state.busy) $('send').click();
+    } else openSettings(true);
   }
 }
 

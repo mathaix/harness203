@@ -168,6 +168,31 @@ try {
   await panel.reload();
   await panel.waitForSelector('#chat-view');
   assert.equal(await panel.innerText('#model-name'), 'studio-test');
+  // The message box shows before saved settings have loaded. Hold them back and send at once.
+  const slow = await ctx.newPage();
+  slow.setDefaultTimeout(5000);
+  await slow.addInitScript(() => {
+    const { local } = chrome.storage;
+    const get = local.get.bind(local);
+    const ready = new Promise((resolve) => { window.ready = resolve; });
+    local.get = async (keys) => { await ready; return get(keys); };
+  });
+  for (const [how, after, sends] of [['Enter', '', 1], ['click', '', 1], ['Enter', ' and more', 0]]) {
+    const before = fake.stats.chat;
+    await slow.goto(panel.url());
+    await slow.fill('#input', 'Just say hello');
+    if (how === 'click') await slow.click('#send');
+    else await slow.press('#input', 'Enter');
+    // Text changed after Enter is still being written, so it must wait for another Enter.
+    if (after) await slow.locator('#input').pressSequentially(after);
+    await slow.evaluate(() => window.ready());
+    if (sends) await slow.getByText('Hello from the fake model.').waitFor();
+    else await slow.waitForTimeout(1000);
+    await slow.waitForSelector('body:not(.busy)');
+    assert.equal(fake.stats.chat - before, sends, how + after);
+    assert.equal(await slow.inputValue('#input'), sends ? '' : 'Just say hello' + after);
+  }
+  await slow.close();
   // The local adapter must use the same Pi approval flow as a hosted model.
   for (const action of ['.deny', '#send', '.allow']) {
     await panel.fill('#input', 'press the button');

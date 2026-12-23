@@ -2,7 +2,6 @@
 // response, and where the site's own scripts are worth a look. A name in [brackets] is a rule in
 // skills/security-check/references/rules.json.
 // Cookie values are dropped as they arrive and are never kept.
-const WANTED = ['content-security-policy', 'content-security-policy-report-only', 'strict-transport-security', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'access-control-allow-origin', 'access-control-allow-credentials', 'server', 'x-powered-by'];
 const MAX_REQUESTS = 200;
 const LINES_PER_KIND = 5;
 
@@ -53,15 +52,50 @@ const requestIn = (log, id) => {
   return log.get(id);
 };
 
-// A redirect reuses its request's id, so one request can have several responses, or hops.
-export function recordHop(log, id, response, { type = '', hasExtra = true } = {}) {
-  if (!response?.url) return;
-  const headers = {};
-  for (const name of WANTED) {
-    const value = header(response.headers, name);
-    if (value) headers[name] = String(value).replace(/'nonce-[^']*'/g, "'nonce-…'");
+// Keep only the facts used by the report. A policy may contain private report
+// URLs, source paths and nonces. Never put the raw policy in the watch buffer.
+function headerFacts(raw) {
+  const facts = {};
+  const csp = header(raw, 'content-security-policy');
+  if (csp) {
+    facts['content-security-policy'] = String(csp).split(',').map(policy => policy.split(';').map(part => {
+      const [name, ...sources] = part.trim().toLowerCase().split(/\s+/);
+      if (!['script-src', 'default-src', 'frame-ancestors', 'object-src', 'base-uri'].includes(name)) return '';
+      return [name, ...sources.map(value => {
+        if (/^'(nonce|sha\d+)-/.test(value)) return "'nonce-hidden'";
+        return ["'none'", "'unsafe-inline'", "'unsafe-eval'", "'strict-dynamic'", '*', 'https:', 'http:', 'data:'].includes(value) ? value : 'source';
+      })].join(' ');
+    }).filter(Boolean).join('; ') || 'other').join(',');
   }
-  requestIn(log, id).hops.push({ url: response.url, status: response.status, type, headers, hasExtra });
+  for (const name of ['x-frame-options', 'content-security-policy-report-only']) {
+    if (header(raw, name)) facts[name] = true;
+  }
+  const hsts = header(raw, 'strict-transport-security');
+  if (hsts) facts['strict-transport-security'] = /max-age\s*=\s*"?(\d+)/i.exec(hsts)?.[0] || 'other';
+  const referrer = header(raw, 'referrer-policy');
+  if (referrer) facts['referrer-policy'] = /unsafe-url|no-referrer-when-downgrade/i.exec(referrer)?.[0] || 'other';
+  if (String(header(raw, 'x-content-type-options')).toLowerCase() === 'nosniff') facts['x-content-type-options'] = 'nosniff';
+  const allow = header(raw, 'access-control-allow-origin');
+  if (allow === '*' || allow === 'null') facts['access-control-allow-origin'] = allow;
+  else if (allow) {
+    try {
+      if (new URL(allow).origin === allow) facts['access-control-allow-origin'] = allow;
+    } catch { /* Ignore invalid origins. */ }
+  }
+  if (header(raw, 'access-control-allow-credentials') === 'true') facts['access-control-allow-credentials'] = true;
+  return facts;
+}
+
+// A redirect reuses its request's id, so one request can have several responses, or hops.
+export function recordHop(log, id, response, { type = '', hasExtra = true, frameId, loaderId } = {}) {
+  let url;
+  try { url = new URL(response?.url); } catch { return; }
+  if (!/^https?:$/.test(url.protocol)) return;
+  const secrets = [...url.searchParams.keys()].filter(k => PRIVATE.test(k) && !HARMLESS.test(k)).map(hideKeys);
+  requestIn(log, id).hops.push({
+    frameId, loaderId, origin: url.origin, path: hideKeys(url.pathname), secrets,
+    status: response.status, type, headers: headerFacts(response.headers), hasExtra,
+  });
 }
 
 // Chrome reports Set-Cookie in a separate event with no address, before or after its response.
@@ -184,15 +218,14 @@ const HARMLESS = /csrf|xsrf|authenticity/i;
 
 // scripts: [{ name, source }], where a null source means Chrome could not give it.
 // libraries: { updated, found, skipped } from library-check.js.
-export function securityLines(log, scripts, origin, { page = [], meta = {}, path = '', libraries } = {}) {
+export function securityLines(log, scripts, origin, { page = [], meta = {}, path = '', libraries, frame } = {}) {
   const own = [];
   for (const { hops, cookies } of log.values()) {
     let next = 0;
     for (const hop of hops) {
       const set = hop.hasExtra ? (cookies[next++] ?? []) : [];
-      let url;
-      try { url = new URL(hop.url); } catch { continue; }
-      if (url.origin === origin) own.push({ ...hop, path: hideKeys(url.pathname), secrets: [...url.searchParams.keys()].filter((k) => PRIVATE.test(k) && !HARMLESS.test(k)), set });
+      if (frame && (hop.frameId !== frame.id || hop.loaderId !== frame.loaderId)) continue;
+      if (hop.origin === origin) own.push({ ...hop, set });
     }
   }
   const pages = [...new Map(own.filter((r) => r.type === 'Document').map((r) => [`${r.status} ${r.path}`, r])).values()];
@@ -205,8 +238,7 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
   for (const r of shown.slice(-5)) {
     const gaps = headerGaps(r.headers, { secure, meta: r.path === hideKeys(path) ? meta : {} });
     lines.push(`Page ${r.path} (${r.status}): ${gaps.length ? '' : 'no gaps'}`.trimEnd(), ...gaps.map((g) => `  ${g}`));
-    if (r.headers['content-security-policy']) lines.push(`  The policy: ${r.headers['content-security-policy']}`);
-    else if (r.headers['content-security-policy-report-only']) lines.push('  A report-only policy is sent, which blocks nothing');
+    if (!r.headers['content-security-policy'] && r.headers['content-security-policy-report-only']) lines.push('  A report-only policy is sent, which blocks nothing');
   }
   if (shown.length > 5) lines.push(`  ${shown.length - 5} earlier pages not shown`);
   if (!secure) lines.push(isLocal(site.hostname) ? 'This is a local http address, so [hsts] was not checked.' : '[unencrypted] The site itself is on http.');
@@ -218,7 +250,7 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
     return `  ${signedIn ? '[cors] ' : ''}${r.path} allows reads from ${allow}${signedIn ? ', with sign-in' : ', without sign-in'}`;
   }))];
   if (shared.length) lines.push('ANSWERS OTHER SITES MAY READ (a problem only if the answer is private)', ...shared.sort((a, b) => b.includes('[cors]') - a.includes('[cors]')).slice(0, 10));
-  lines.push('COOKIES SET WHILE WATCHING (values never read)');
+  lines.push('COOKIES SET FOR THIS DOCUMENT (values omitted)');
   const cookies = [...new Set(own.flatMap((r) => r.set.map((c) => {
     const gaps = [!c.httpOnly && '[cookie-httponly] no HttpOnly', !c.secure && '[cookie-secure] no Secure', !c.sameSite && '[cookie-samesite] no SameSite', c.sameSite.toLowerCase() === 'none' && '[cookie-samesite] SameSite=None'].filter(Boolean);
     return `  “${c.name}” set by ${r.path}: ${gaps.join(', ') || 'no gaps'}`;

@@ -12,10 +12,10 @@ import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
-import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
+import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
@@ -992,6 +992,93 @@ test('reading console or network never attaches or starts recording on a tab tha
     const elsewhere = await readConsole(4343, {}, 'https://bank.example/');
     assert.ok(!elsewhere.includes('SHOP-ERROR'), elsewhere);
     assert.deepEqual(attached, []);
+  } finally {
+    globalThis.chrome = prevChrome;
+  }
+});
+
+test('security review stays read-only even before loading the selected skill and on trusted sites', () => {
+  const settings = state.settings;
+  try {
+    state.settings = { ...settings, autoApprove: true, trusted: ['https://shop.example'] };
+    for (const active of [state.pickedSkills, state.loadedSkills]) {
+      active.set('security-check', 'test');
+      for (const tool of ['type', 'press_key', 'click', 'insert_css', 'open_page', 'read_network', 'server__write']) {
+        assert.equal(securityToolAllowed(tool), false);
+      }
+      assert.equal(securityToolAllowed('use_skill', { name: 'other' }), false);
+      assert.equal(securityToolAllowed('use_skill', { name: 'security-check' }), true);
+      assert.equal(securityToolAllowed('read_security'), true);
+      assert.equal(securityToolAllowed('make_table'), true);
+      active.delete('security-check');
+    }
+    assert.equal(hookSkillAvailable({ name: 'security-check', builtin: true, body: 'Review' }), false);
+    assert.equal(securityToolAllowed('type'), true);
+  } finally {
+    state.pickedSkills.delete('security-check');
+    state.loadedSkills.delete('security-check');
+    state.settings = settings;
+  }
+});
+
+test('a Watch record drops URL values and policy endpoints before storage and before sharing', () => {
+  const log = new Map();
+  const origin = 'https://shop.example';
+  recordHop(log, 'doc', {
+    url: origin + '/account?token=QUERY_MARKER#FRAGMENT_MARKER', status: 200,
+    headers: { 'Content-Security-Policy': "default-src 'self'; report-uri https://reports.example/log?token=POLICY_MARKER" },
+  }, { type: 'Document' });
+  const out = securityLines(log, [], origin).map(line => redactText(line, 700)).join('\n');
+  assert.doesNotMatch(out, /_MARKER/);
+  assert.doesNotMatch(JSON.stringify([...log.values()]), /_MARKER/);
+  assert.match(out, /was sent token in its address/);
+});
+
+test('a report excludes the previous load, subframes and their cookies, even on the same site', () => {
+  const origin = 'https://shop.example';
+  const log = new Map();
+  const frame = { id: 'top', loaderId: 'current' };
+  for (const [id, frameId, loaderId] of [['old', 'top', 'old'], ['child', 'embedded', 'current']]) {
+    recordCookies(log, id, { 'Set-Cookie': id + '=unused' });
+    recordHop(log, id, { url: origin + '/' + id, status: 200 }, { type: 'Document', frameId, loaderId });
+  }
+  const report = () => securityLines(log, [], origin, { frame, path: '/now' }).join('\n');
+  assert.match(report(), /reload the page/);
+  recordHop(log, 'now', { url: origin + '/now', status: 200 }, { type: 'Document', frameId: 'top', loaderId: 'current' });
+  assert.match(report(), /Page \/now/);
+  assert.doesNotMatch(report(), /\/old|\/child|“old”|“child”/);
+});
+
+test('stopping Watch during a read prevents reattachment and further resource reads, even after restarting', async () => {
+  const prevChrome = globalThis.chrome;
+  const origin = 'https://shop.example';
+  const frame = { id: 'top', loaderId: 'current', url: origin + '/' };
+  const calls = [];
+  const stub = { addListener() {} };
+  try {
+    globalThis.chrome = { permissions: { contains: async () => true }, debugger: {
+      onEvent: stub, onDetach: stub, attach: async () => calls.push('attach'), detach: async () => calls.push('detach'),
+      sendCommand: async ({ tabId }, method) => {
+        calls.push(method);
+        if (method === 'Page.getResourceTree') return { frameTree: { frame, resources: [{ type: 'Script', url: origin + '/app.js' }] } };
+        if (method === 'Page.getResourceContent') {
+          await stopWatchingTab(tabId);
+          if (tabId === 702) await startWatchingTab(tabId, origin);
+          return { content: '' };
+        }
+        return {};
+      },
+    } };
+    for (const id of [701, 702]) {
+      const s = _seedWatchSession(id, origin);
+      s.attached = true;
+      recordHop(s.security, 'doc', { url: frame.url, status: 200 }, { type: 'Document', frameId: frame.id, loaderId: frame.loaderId });
+      calls.length = 0;
+      await assert.rejects(readSecurity(id, frame.url), /Watching stopped/);
+      assert.equal(calls.filter(m => m === 'Page.getResourceContent').length, 1);
+      assert.equal(calls.filter(m => m === 'attach').length, id === 702 ? 1 : 0);
+      await stopWatchingTab(id);
+    }
   } finally {
     globalThis.chrome = prevChrome;
   }

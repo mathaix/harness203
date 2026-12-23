@@ -109,12 +109,21 @@ export function changeStyle(previous, fields, turnOff = []) {
   });
 }
 
+// A security review authorizes reading a report and displaying it. Site trust
+// and automatic approvals must never turn that into permission to act.
+const SECURITY_CHECK = 'security-check';
+export function securityToolAllowed(name, params) {
+  if (!state.securityReview && !state.pickedSkills.has(SECURITY_CHECK) && !state.loadedSkills.has(SECURITY_CHECK)) return true;
+  return name === 'read_security' || name === 'make_table' ||
+    (name === 'use_skill' && params?.name === SECURITY_CHECK);
+}
+
 // Automatic turns have no access to the normal agent or its approvals.
 const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
 export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
 export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
-  // Find creators needs one of two optional search connections. Hooks have neither.
-  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS));
+  // Hooks have neither a Watch approval nor a search connection.
+  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 
 export const hookEvents = {
   suggest: 'Show a shortcut in Chat',

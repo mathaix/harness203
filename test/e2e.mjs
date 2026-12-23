@@ -2577,7 +2577,9 @@ try {
   check('the security check works on a busy page and sends no cookie value or script code',
     /the code itself are left out/.test(securityAsked) && /Page \/busy-shop \(200\)/.test(securityReply) && /shopsid/.test(securityReply) &&
     /\/busy-shop\.js, writes HTML into the page: line 3/.test(securityReply) && /\/join\/\[hidden\]/.test(securityReply) &&
-    !/COOKIE-VALUE-1|SCRIPT-SECRET-2|querySelector|9f8e7d/.test(securityReply), JSON.stringify({ securityAsked, securityReply: securityReply.slice(0, 1800) }));
+    securityReply.includes('/admin') && !/FRAGMENT_MARKER|embedded-only|frame-only|COOKIE-VALUE-1|SCRIPT-SECRET-2|querySelector|9f8e7d/.test(securityReply), JSON.stringify({ securityAsked, securityReply: securityReply.slice(0, 1800) }));
+  check('a security read cannot be followed by typing in the same turn', securityReply.includes('Security check is read-only') &&
+    (await adv.locator('#join input').inputValue()) === '');
   await adv.goto(beforeShop);
   await advPanel.evaluate(() => document.getElementById('watch-tab').click());
 

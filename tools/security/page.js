@@ -5,9 +5,10 @@ const local = (host) => /^(?:localhost|127(?:\.\d+){3}|\[::1\]|.+\.localhost)$/.
 const owner = (host) => host.split('.').slice(-2).join('.');
 
 export default function (_args, { shown, isOwn, clip, queryAllDeep }) {
-  // Addresses are returned whole. The panel hides keys in them and then shortens them: a key cut in half would not be recognised.
+  // Keep complete paths for the panel to redact before shortening. Fragments
+  // and query values can carry credentials and must stay on the page.
   const lines = [];
-  const all = (selector) => queryAllDeep(document, selector).filter((el) => !isOwn(el));
+  const all = (selector) => queryAllDeep(document, selector).filter((el) => el.ownerDocument === document && !isOwn(el));
   const address = (el, name) => { try { return new URL(el.getAttribute(name) || location.href, document.baseURI); } catch { return null; } };
   const add = (list, title, max = 10) => { if (list.length) lines.push(...[...new Set(list)].slice(0, max).map((l) => title + l)); if (list.length > max) lines.push(`${list.length - max} more of these were left out`); };
 
@@ -29,7 +30,7 @@ export default function (_args, { shown, isOwn, clip, queryAllDeep }) {
 
   // Names only. A hidden value can be a token.
   add(all('input[type=hidden]').filter((i) => /price|amount|total|cost|discount|role|is_?admin|user_?id/i.test(i.name)).map((i) => `“${clip(i.name, 60)}”`), '[price-in-page] hidden field ');
-  add(all('a[href]').filter((a) => !shown(a)).map((a) => address(a, 'href')).filter((u) => u?.origin === location.origin && /\b(?:admin|internal|debug|staff|backoffice)\b/i.test(u.pathname + u.hash)).map((u) => u.pathname + u.hash), '[admin-link] hidden link to ');
+  add(all('a[href]').filter((a) => !shown(a)).map((a) => address(a, 'href')).filter((u) => u?.origin === location.origin && /\b(?:admin|internal|debug|staff|backoffice)\b/i.test(u.pathname + u.hash)).map((u) => u.pathname), '[admin-link] hidden link to ');
   add(all('script[src]').filter((s) => !s.integrity).map((s) => address(s, 'src')).filter((u) => /^https?:$/.test(u?.protocol) && owner(u.hostname) !== owner(location.hostname)).map((u) => u.host + u.pathname), '[outside-script] no integrity check on ');
   add(all('script[src]').map((s) => address(s, 'src')).filter((u) => u?.protocol === 'http:' && !local(u.hostname)).map((u) => u.host), '[unencrypted] script loaded over http from ');
   if (!lines.length) lines.push('Forms, hidden fields, hidden links and outside scripts were checked, and nothing matched a rule.');

@@ -26,6 +26,7 @@ export const state = /* @__PURE__ */ (() => ({
   chatServers: new Set(), // ids of tool servers allowed for this chat, while the tab stays on this website
   lastTrace: '', // id of the latest run's trace, which feedback is tied to
   pageHas: {}, // what the page holds right now (a video, …), for tools offered only then
+  securityReview: false, // read-only until this turn ends
   loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
   pickedSkills: new Map(), // skills the user picked: name -> what was picked. Allowed once, for this turn
   evidence: evidenceStore(),

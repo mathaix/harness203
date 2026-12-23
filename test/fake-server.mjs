@@ -561,7 +561,8 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
     }
     if (user.includes('cdp-read-security')) {
       if (step === 0) return call('read_security', {});
-      return { text: `Done: security -> ${lastResult}` };
+      if (step === 1) return call('type', { target: '#join input', text: 'unused' });
+      return { text: `Done: security -> ${msgs.filter(m => m.role === 'tool').slice(-2).map(flat).join(' ')}` };
     }
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
@@ -729,6 +730,8 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
         ? 'const a = 1;\nconst api = "https://api.shop.example/v1?token=SCRIPT-SECRET-2";\ndocument.querySelector("#out").innerHTML = location.hash;\n'
         : `<!doctype html><title>Busy shop</title><h1>Shop</h1><p id="out"></p>
           <form id="join" method="post" action="/join/9f8e7d6c5b4a39281706"><input name="email"><button>Join</button></form>
+          <iframe srcdoc='<form id="embedded-only" method="post" action="/frame-only"></form>'></iframe>
+          <a hidden href="/admin#token=FRAGMENT_MARKER">Settings</a>
           <script src="/busy-shop.js"></script>
           <script>Promise.all(Array.from({ length: 230 }, (_, i) => fetch('/busy-shop.js?' + i).catch(() => {}))).then(() => { document.title = 'Busy shop loaded'; });</script>`);
     }

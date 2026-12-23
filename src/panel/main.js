@@ -257,6 +257,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.tablePanel = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
+    state.securityReview = false;
     const loaded = new Map(state.loadedSkills);
     state.loadedSkills.clear();
     detachAfterTurn(state.tab?.id).catch(() => {});

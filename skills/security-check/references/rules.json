@@ -17,14 +17,6 @@
       "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x23-V14-Data-Protection.md"
     },
     {
-      "id": "html-injection",
-      "asvs": "1.2.1",
-      "severity": "High",
-      "rule": "Typed text is shown as text, never as HTML.",
-      "proof": "Searching <b>test</b> makes a new bold element, and searching plain test does not.",
-      "link": "https://github.com/OWASP/ASVS/blob/v5.0.0_release/5.0/en/0x10-V1-Encoding-and-Sanitization.md"
-    },
-    {
       "id": "address-to-html",
       "asvs": "3.2.2",
       "severity": "High",

@@ -4451,7 +4451,7 @@ try {
     await editor.click('#nav-hooks');
     const [ran] = (await activity())[approved.id];
     check('the hook says it ran, with no address, title or page text kept', (await editor.innerText('#hook-home')).includes('Ran just now') &&
-      Object.keys(ran).sort().join() === 'at,outcome,requests,seconds,tokens' && ran.outcome === 'ok' && ran.requests === 2);
+      Object.keys(ran).sort().join() === 'at,outcome,requests,run,seconds,tokens' && /^[0-9a-f-]{36}$/.test(ran.run) && ran.outcome === 'ok' && ran.requests === 2);
     await hookList.getByRole('button', { name: 'View result' }).click();
     check('Hooks links to the run in Chat', await editor.isVisible('#chat-view .hook-run'));
     await editor.click('#nav-hooks');
@@ -4499,6 +4499,9 @@ try {
     await hookList.getByText('Off', { exact: true }).waitFor();
     await skillAction('Edit');
     await saveHook();
+    await hookList.getByText('Off', { exact: true }).waitFor();
+    check('editing a hook that is off does not turn it on', (await getHooks())[0].enabled === false);
+    await flip(hookList);
     await hookList.getByText(/^Ran /).waitFor();
     await flip(hookList);
     await hookList.getByText('Off', { exact: true }).waitFor();

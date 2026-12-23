@@ -1,5 +1,6 @@
 // The worker never needs a model, provider settings or an open side panel.
 import { styleAllowed } from '../src/panel/grants.js';
+import { onHookAlarm, showBadge, syncAlarms } from '../src/panel/schedule.js';
 import { read, sealSaved } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
@@ -59,6 +60,17 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     }
   }
 });
+
+// Scheduled hooks. Chrome may drop alarms when it restarts or the extension updates, so set them again then.
+chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.skillHooks) syncAlarms().catch(() => {});
+  if (changes.hookRuns) showBadge().catch(() => {});
+});
+for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {
+  event.addListener(() => Promise.all([syncAlarms(), showBadge()]).catch(() => {}));
+}
 
 // Startup is the second chance, should the update have been cut short.
 for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) event.addListener(() => sealSaved().catch(() => {}));

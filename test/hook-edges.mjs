@@ -50,6 +50,100 @@ async function start() {
 }
 
 const cases = {
+  async 'a scheduled hook runs with no panel open, keeps its result and shows a number until it is seen'({ ctx, site, url, worker, panel, runOnLoad, fake }) {
+    const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat());
+    const alarms = () => worker.evaluate(() => chrome.alarms.getAll());
+    const badge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
+    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+    // The alarm Chrome holds, brought forward.
+    const ring = async () => {
+      const [{ name }] = await alarms();
+      await worker.evaluate((n) => chrome.alarms.create(n, { when: Date.now() }), name);
+    };
+    let ui = await panel();
+    await runOnLoad(ui); // this one must not run in the page the schedule opens
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-when', 'schedule');
+    assert.equal(await ui.inputValue('#hook-page'), url);
+    await ui.fill('#hook-do', 'Tell me when the heading changes.');
+    await ui.fill('#hook-page', 'not a page');
+    assert.ok(await ui.isDisabled('#hook-create'));
+    await ui.fill('#hook-page', url);
+    await ui.locator('#hook-facts').getByText('Uses your model up to 24 times a day.').waitFor();
+    await ui.click('#hook-test');
+    await ui.locator('#hook-result').getByText('The heading is Original heading.').waitFor();
+    assert.equal((await runs()).length, 0, 'a test keeps nothing');
+    await ui.click('#hook-create');
+    await ui.locator('#skill-hook-list').getByText('Every hour · /fixture.html · Uses your model').waitFor();
+    await settle(async () => (await alarms()).length === 1);
+    const wait = (await alarms())[0].scheduledTime - Date.now();
+    assert.ok(wait > 0 && wait <= 30_000, 'the first check is soon');
+    await ui.close();
+
+    const pages = ctx.pages().length;
+    const before = fake.stats.chat;
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    await settle(async () => ctx.pages().length === pages);
+    assert.equal(fake.stats.chat, before + 2, 'one read and one result, and nothing for the hook on page loads');
+    const [first] = await runs();
+    assert.deepEqual([first.outcome, first.value, first.said, first.unread], ['ok', 'Original heading', 'The heading is Original heading.', true]);
+    const tools = fake.stats.lastChat.tools.map((t) => t.function.name);
+    assert.ok(tools.includes('report_result') && !tools.some((name) => ['insert_css', 'click', 'type', 'navigate', 'use_skill'].includes(name)), tools.join());
+    await settle(async () => await badge() === '1');
+    const next = (await alarms())[0].scheduledTime - Date.now();
+    assert.ok(next > 59 * 60_000 - 60_000 && next <= 60 * 60_000, 'and again in an hour');
+
+    // Nothing new: kept, but no news. The news before it still shows.
+    await ring();
+    await settle(async () => (await runs()).length === 2);
+    assert.ok(!(await runs())[0].unread);
+    assert.match(JSON.stringify(fake.stats.lastChat), /Earlier results.*The heading is Original heading/);
+    ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.getByText('New: The heading is Original heading.').waitFor();
+    await settle(async () => await badge() === '');
+    await ui.getByText('New: The heading is Original heading.').waitFor();
+
+    // Off means the alarm goes too.
+    await ui.getByRole('switch', { name: /Tell me when/ }).click();
+    await settle(async () => (await alarms()).length === 0);
+  },
+
+  async 'a scheduled hook stops at another site, and after a change of model, and says so once'({ ctx, site, fake, worker, panel, save, describe }) {
+    const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat());
+    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+    const ring = () => worker.evaluate(async () => {
+      const [{ name }] = await chrome.alarms.getAll();
+      await chrome.alarms.create(name, { when: Date.now() });
+    });
+    const ui = await panel();
+    const page = fake.origin + '/account';
+    await describe(ui, { event: 'schedule', page, at: '09:00', days: [1, 2, 3, 4, 5], action: 'run', name: 'Check it', instructions: 'Check it' }, false);
+    assert.deepEqual([await ui.inputValue('#hook-page'), await ui.inputValue('#hook-often'), await ui.inputValue('#hook-at')], [page, 'weekdays', '09:00']);
+    assert.deepEqual(await ui.locator('#hook-when option').evaluateAll((o) => o.map((x) => x.value)), ['schedule']);
+    await ui.click('#hook-create');
+    await ui.locator('#skill-hook-list').getByText('Weekdays at 09:00 · /account · Uses your model').waitFor();
+    await settle(() => worker.evaluate(async () => (await chrome.alarms.getAll()).length === 1));
+    const before = fake.stats.chat;
+    const pages = ctx.pages().length;
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    assert.deepEqual([(await runs())[0].reason, fake.stats.chat], ['moved', before], 'the model never sees the other site');
+    // Hooks is open, so it appears there by itself.
+    await ui.getByText(/^New: The page sent Harness203 to another site/).waitFor();
+    await settle(async () => ctx.pages().length === pages);
+
+    const { activeModel, providers } = await ui.evaluate(() => chrome.storage.local.get(['activeModel', 'providers']));
+    await save({ providers: providers.map((p) => ({ ...p, models: [...p.models, 'other-model'] })), activeModel: { ...activeModel, modelId: 'other-model' } });
+    const opened = [];
+    ctx.on('request', (r) => r.url() === page && opened.push(r));
+    await ring();
+    await settle(async () => (await runs())[0].reason === 'paused');
+    assert.deepEqual([opened.length, fake.stats.chat], [0, before]);
+  },
+
   async 'an inline route change checks the opening path before starting a load hook'({ site, fake, panel, runOnLoad }) {
     const ui = await panel();
     await runOnLoad(ui, { path: '/fixture.html' });

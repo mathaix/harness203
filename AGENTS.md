@@ -52,7 +52,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/panel/hook-chat.js` | Compiles a request in one separate turn with only the draft tool. A shortcut prepares a Chat message and grants no automatic action. |
-| `src/panel/skill-hooks.js` | Starts an approved hook on a matching visit or skill completion. |
+| `src/panel/skill-hooks.js` | Starts an approved hook on a visit or skill completion. `scheduled-run.js` does on an alarm. |
 | `src/panel/hook-run.js` | Runs a hook or its test in a fresh agent bound to one document, with only the tools `grants.js` allows. Never the chat agent. |
 | `src/content/style-hooks.js` | Watches top-level visits and journals approved styles. Only the manifest captures the opening path at document start and signals a load at idle. Lazy attachment must never start a skill. |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
@@ -147,7 +147,7 @@ Commit, push, merge or release; making the repository public; publishing to the 
 
 - Closed shadow roots outside `chrome.dom` and sandboxed cross-origin frames that block scripting are not read or changed.
 - Jumping to a moment in a YouTube video fails when an advert plays.
-- A long task stops if the panel closes: the model loop runs in the panel.
+- A long chat task stops if the panel closes.
 - About thirty older tools still live in `src/panel/tools.js` and `src/content/tools.js`. Move one into a folder when you have reason to touch it; do not add to them.
 - An approval applies to the control as it was described. A button whose own words change between the question and the answer (a countdown, a cart count) is refused and the model asks again. This is deliberate; do not relax it.
 - The browser tests stall when the computer is heavily loaded. Rerun before believing a failed click.

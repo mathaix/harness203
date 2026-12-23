@@ -10,7 +10,8 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { compilePlan, completedTurn, hookName } from '../src/panel/hook-plan.js';
+import { compilePlan, completedTurn, describeRule, hookName } from '../src/panel/hook-plan.js';
+import { checkSchedule, nextRun } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { changeSkillHook, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
@@ -1400,7 +1401,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
 
   // Manifest adds zero new permissions for multi-tab (static source and built extension manifest).
   const staticManifest = JSON.parse(readFileSync(new URL('../static/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...staticManifest.permissions].sort(), ['identity', 'scripting', 'sidePanel', 'storage']);
+  assert.deepEqual([...staticManifest.permissions].sort(), ['alarms', 'identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
   // The Store panel requests access at sign-in. Only the opt-in unpacked
@@ -1408,7 +1409,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
   const companion = panel.includes('com.claramap.harness203');
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
-  const permissions = ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
+  const permissions = ['alarms', 'debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
   const storeBuild = panel.includes('chrome.permissions.request({ permissions: ["nativeMessaging"]');
   if (storeBuild) assert.ok(companion && panel.includes('com.claramap.harness203.store'));
   if (companion && !storeBuild) permissions.push('nativeMessaging');
@@ -2780,4 +2781,21 @@ test('keys, webhook headers and table rows never follow a redirect to another ad
   }
   await assert.rejects(listModels({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up' }), /must use https/);
   assert.throws(() => connect({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up', modelId: 'm' }), /must use https/);
+});
+
+test('a schedule finds its next time, and refuses what the editor could not show', () => {
+  const at = (...parts) => new Date(...parts).getTime();
+  const wednesday = at(2026, 11, 23, 9, 0);
+  assert.equal(nextRun({ every: 60 }, wednesday), wednesday + 3_600_000);
+  const daily = { at: '09:00', days: [0, 1, 2, 3, 4, 5, 6] };
+  assert.equal(nextRun(daily, wednesday - 1), wednesday);
+  assert.equal(nextRun(daily, wednesday), at(2026, 11, 24, 9, 0), 'never the same moment twice');
+  assert.equal(nextRun({ at: '09:00', days: [1, 2, 3, 4, 5] }, at(2026, 11, 25, 10, 0)), at(2026, 11, 28, 9, 0), 'Friday to Monday');
+  assert.equal(nextRun({ at: '09:00', days: [3] }, wednesday), at(2026, 11, 30, 9, 0));
+  for (const wrong of [{}, { every: 1 }, { every: 60, at: '09:00' }, { at: '24:00', days: [1] }, { at: '9:00', days: [1] }, { at: '09:00' }, { at: '09:00', days: [] }, { at: '09:00', days: [1, 3] }]) assert.throws(() => checkSchedule(wrong));
+
+  const plan = (fields) => compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60, ...fields }, 'https://shop.example/kettle?size=2#top', []);
+  assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2']);
+  assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle · Uses your model');
+  for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 5 }]) assert.throws(() => plan(wrong));
 });

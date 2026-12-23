@@ -4348,7 +4348,7 @@ try {
     check('a new hook starts as an empty message, and says when it runs and which model it uses',
       await editor.inputValue('#hook-when') === 'both' && await editor.inputValue('#hook-do') === '' && await editor.isDisabled('#hook-create') &&
       await editor.isDisabled('#hook-test') && /Every page on .*Runs while Harness203 is open in this tab.*Uses your model when it runs\. Page text goes to 127\.0\.0\.1:\d+ \(\w+-model\)/s.test(await editor.innerText('#hook-facts')) &&
-      (await editor.locator('#hook-when option').allTextContents()).join() === 'A page opens,The address changes,A skill finishes',
+      (await editor.locator('#hook-when option').allTextContents()).join() === 'A page opens,The address changes,A skill finishes,On a schedule',
       await editor.innerText('#hook-edit'));
     const choices = await editor.locator('#hook-skill option').allTextContents();
     check('automatic skills exclude connected apps and the skill builder',

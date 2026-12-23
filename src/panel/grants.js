@@ -7,6 +7,7 @@ import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js'
 import { current, saveSettings, state } from './state.js';
 import { read, store } from './store.js';
 import { compilePlan, isOwn, ownSkill, sources, suggests, triggers } from './hook-plan.js';
+import { isScheduled } from './schedule.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
@@ -145,7 +146,7 @@ export async function planBinding(plan, skills) {
   const active = skills.filter(s => !state.agentSkillsOff.includes(s.name));
   const catalog = active.map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
   const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
-  if (normalized.action === 'style' || normalized.path !== plan.path) return null;
+  if (normalized.action === 'style' || normalized.path !== plan.path || normalized.origin !== plan.origin || normalized.page !== plan.page) return null;
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
     name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
@@ -154,7 +155,8 @@ export async function planBinding(plan, skills) {
 }
 
 const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
-  r.version === 2 ? [r.source, r.action, r.skills, ...(r.instructions ? [r.name, r.instructions] : [])] : r.skill, r.binding, r.enabled]));
+  r.version === 2 ? [r.source, r.action, r.skills, ...(r.instructions ? [r.name, r.instructions] : []),
+    ...(isScheduled(r) ? [{ page: r.page, every: r.every, at: r.at, days: r.days }] : [])] : r.skill, r.binding, r.enabled]));
 
 async function disabledHook(rule) {
   const off = { ...rule, enabled: false };
@@ -196,6 +198,10 @@ export async function matchesHookTrigger(rule, skills, visit, url) {
   return validSkillHook(rule, skills);
 }
 
+// The runner checks the site again once the page has opened.
+export const scheduledHookAllowed = async (rule, skills) => !!state.settings.termsAccepted && rule?.enabled === true &&
+  isScheduled(rule) && validSkillHook(rule, skills);
+
 export async function skillHookAllowed(rule, skills, visit, url) {
   return state.settings.termsAccepted && !suggests(rule) && matchesHookTrigger(rule, skills, visit, url);
 }
@@ -213,6 +219,7 @@ export function changeSkillHook(previous, fields, skill) {
     else {
       // An edit never widens where a hook applies, and never turns a button into something
       // that runs by itself. Both would ride on a yes given to something smaller.
+      if (previous && isScheduled(previous) !== isScheduled(fields)) throw new Error('To change between a schedule and a visit, make a new hook.');
       if (previous && (fields.origin !== previous.origin || !matchesStyle(previous, fields.origin + fields.path))) {
         throw new Error('To use this on more of the site, make a new hook.');
       }
@@ -223,11 +230,12 @@ export function changeSkillHook(previous, fields, skill) {
       const enabled = !previous || previous.enabled || fields.enabled === true;
       let next;
       if (fields.version === 2) {
-        const { origin, path, event, source, action, skills, binding, name, instructions } = fields;
+        const { origin, path, event, source, action, skills, binding, name, instructions, page, every, at, days } = fields;
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
         next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled,
-          origin, path, event, source, action, skills, binding, ...(instructions ? { name, instructions } : {}) };
+          origin, path, event, source, action, skills, binding, ...(instructions ? { name, instructions } : {}),
+          ...(isScheduled(fields) ? { page, ...(every ? { every } : { at, days }) } : {}) };
       } else {
         const { origin, path, event, binding } = fields;
         if (!binding || binding !== await hookBinding(skill, event) || state.agentSkillsOff.includes(skill.name) ||

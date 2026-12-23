@@ -4,10 +4,11 @@ import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { $, h, icon, markdown } from './dom.js';
 import { changeSkillHook, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
-import { ago, clearRuns, hookRuns, outcomeText, spentText, whyText } from './hook-activity.js';
-import { hookName, isOwn, namesOf, ownSkill, sources, suggests, triggers } from './hook-plan.js';
+import { ago, clearRuns, hookRuns, outcomeText, resultText, spentText, whyText } from './hook-activity.js';
+import { hookName, isOwn, namesOf, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
 import { sayHookSaved } from './hook-row.js';
+import { isScheduled, nextRun, OFTEN, oftenKey, oftenText, runsPerDay, scheduleText } from './schedule.js';
 import { current, state } from './state.js';
 import { currentTab, page } from './tab.js';
 import { hostOf } from './urls.js';
@@ -26,9 +27,19 @@ let tested; // what a test left on the page, to take away again
 let setBusy;
 
 const button = () => base.action === 'suggest';
-const site = () => base.origin.startsWith('https:') ? hostOf(base.origin) : base.origin;
+const scheduled = () => isScheduled({ event: field('when').value });
+// A new scheduled hook belongs to the site of the page it opens.
+const origin = () => {
+  if (!scheduled()) return base.origin;
+  try {
+    return pageAddress(field('page').value.trim()).origin;
+  } catch {
+    return '';
+  }
+};
+const site = () => origin().startsWith('https:') ? hostOf(origin()) : origin();
 
-const upgraded = (rule) => ({ origin: rule.origin, path: rule.path, event: rule.event === 'suggest' ? 'both' : rule.event,
+const upgraded = (rule) => ({ origin: rule.origin, path: rule.path, page: rule.page, every: rule.every, at: rule.at, days: rule.days, event: rule.event === 'suggest' ? 'both' : rule.event,
   source: rule.source ?? '', action: suggests(rule) ? 'suggest' : 'run', skills: [...namesOf(rule)], name: rule.name, instructions: rule.instructions });
 
 // What takes part must still be what was shown when the editor opened.
@@ -45,23 +56,26 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   if (!start) {
     const tab = await currentTab();
     if (!isAttachableUrl(tab?.url)) throw new Error('Open a web page to make a hook for it.');
-    start = { origin: new URL(tab.url).origin, path: '/', event: 'both', source: '', action: 'run', skills: [] };
+    start = { origin: new URL(tab.url).origin, path: '/', event: 'both', source: '', action: 'run', skills: [], page: pageAddress(tab.url).href };
   }
   prints = await printsNow();
   base = start;
   saved = rule;
   live = !rule || rule.enabled || turnOn;
-  guard = expected && { expected, tabId };
+  guard = expected && !isScheduled(start) && { expected, tabId };
   chips = [...(start.skills ?? [])];
   showView('hooks');
   const title = rule ? 'Edit hook' : 'Create a hook';
   field('edit').dataset.title = title;
   field('edit').setAttribute('aria-label', title);
-  field('site').textContent = site();
-  // Only a saved or requested hook can already be limited to loads.
-  field('when').replaceChildren(...Object.entries(sources).map(([label, events]) => h('optgroup', { label },
+  // Only a saved or requested hook can already be limited to loads. Only a new one can still move to or from a schedule.
+  const either = !rule && !plan;
+  field('when').replaceChildren(...Object.entries(sources).filter(([, events]) => either || events.some((event) => isScheduled({ event })) === isScheduled(start)).map(([label, events]) => h('optgroup', { label },
     ...events.filter((value) => value !== 'page:load' || start.event === value).map((value) => h('option', { value, text: triggers[value] })))));
   field('when').value = start.event;
+  field('page').value = start.page ?? '';
+  field('often').value = isScheduled(start) ? oftenKey(start) : '60';
+  field('at').value = start.at ?? '09:00';
   drawSources();
   if (start.source) field('source').value = start.source;
   field('do').value = start.instructions ?? '';
@@ -89,9 +103,13 @@ export function closeHook() {
 function written() {
   const text = button() ? '' : field('do').value.trim();
   const event = field('when').value;
-  const rule = { version: 2, origin: base.origin, path: base.path, event, source: event === 'skill:complete' ? field('source').value : '',
+  const rule = { version: 2, origin: origin(), path: scheduled() ? '/' : base.path, event, source: event === 'skill:complete' ? field('source').value : '',
     action: button() ? 'suggest' : 'run', skills: [...chips] };
   if (text) rule.instructions = text;
+  if (scheduled()) {
+    const often = OFTEN.get(field('often').value);
+    Object.assign(rule, { page: rule.origin && pageAddress(field('page').value.trim()).href }, often, often.days && { at: field('at').value });
+  }
   if (text && !chips.length) rule.name = text === base.instructions && base.name ? base.name : hookName(text.split('\n')[0]);
   return rule;
 }
@@ -103,13 +121,20 @@ function problem(rule) {
   if (gone) return skillTitle(gone) + ' is not available. Turn it on in Skills, or remove it here.';
   if (rule.source && rule.skills.includes(rule.source)) return 'Choose a different skill to run after ' + skillTitle(rule.source) + '.';
   if (rule.event === 'skill:complete' && !rule.source) return 'Choose the skill to wait for.';
+  if (isScheduled(rule) && !rule.origin) return 'Enter the address of a web page, starting with https://.';
+  if (isScheduled(rule) && saved && rule.origin !== saved.origin) return 'To check another site, make a new hook.';
+  if (isScheduled(rule) && rule.days && !rule.at) return 'Choose a time.';
   return '';
 }
 
 function draw() {
   const rule = written();
   const on = skillsOn();
+  const timed = isScheduled(rule);
+  field('site').textContent = site();
   field('source-row').hidden = rule.event !== 'skill:complete';
+  field('schedule-row').hidden = !timed;
+  field('at-row').hidden = !rule.days;
   field('chips').replaceChildren(...chips.map((name) => h('span', { class: 'chip skill-chip' }, icon('skill', 'small'),
     h('span', { class: 'chip-label', text: skillTitle(name) }),
     h('button', { type: 'button', 'aria-label': 'Remove skill ' + skillTitle(name), onclick: () => {
@@ -118,7 +143,7 @@ function draw() {
       field('do').focus();
     } }, icon('x', 'small')))));
   field('do').hidden = button();
-  field('do').placeholder = chips.length ? 'Additional instructions (optional)' : 'Summarize the article in three bullet points.';
+  field('do').placeholder = chips.length ? 'Additional instructions (optional)' : timed ? 'Tell me when there is a new notice.' : 'Summarize the article in three bullet points.';
   const add = field('skill');
   const free = on.filter((s) => !chips.includes(s.name) && s.name !== rule.source && (button() || hookSkillAvailable(s)));
   add.hidden = !button() && chips.length > 0; // one skill runs by itself
@@ -130,10 +155,15 @@ function draw() {
 
   const model = current();
   const where = rule.path === '/' ? site() : site() + rule.path + ' and its subpages';
-  const facts = [rule.source ? 'Each time ' + skillTitle(rule.source) + ' finishes on ' + where : rule.path === '/' ? 'Every page on ' + where : 'Only ' + where];
+  const facts = timed ? [!problem(rule) ? scheduleText(rule) + '. ' + firstTime(rule) : 'On a schedule'] : [rule.source ? 'Each time ' + skillTitle(rule.source) + ' finishes on ' + where : rule.path === '/' ? 'Every page on ' + where : 'Only ' + where];
   if (!live) facts.unshift('This hook is off. Saving keeps it off.');
   if (button()) facts.push('Shows a button in Chat. It runs only when you press it and send.', 'Showing it uses no model.');
-  else {
+  else if (timed) {
+    facts.push('Opens the page in a background tab, reads it and closes the tab. The panel can be closed. Chrome must be open and the computer awake.',
+      'The page opens with your own sign-in to that site.');
+    if (model) facts.push('Uses your model ' + (rule.every ? 'up to ' + runsPerDay(rule) + ' times a day' : 'once each time') + '. Page text goes to ' + hostOf(model.baseUrl) + ' (' + model.modelId + ').');
+    facts.push('It can only read the page. The last ten results stay in Hooks, and the toolbar button shows a number when there is news.');
+  } else {
     facts.push('Runs while Harness203 is open in this tab.');
     if (model) facts.push('Uses your model when it runs. Page text goes to ' + hostOf(model.baseUrl) + ' (' + model.modelId + ').');
     facts.push('It can read the page and change its look, nothing else. The answer appears in Chat.');
@@ -146,6 +176,9 @@ function draw() {
   field('test-row').hidden = button();
   drawTest(!!wrong || empty);
 }
+
+const firstTime = (rule) => rule.every ? 'The first check starts within a minute of saving.' :
+  'Next on ' + new Date(nextRun(rule, Date.now())).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }) + '.';
 
 // Any change makes an earlier test say something about a hook that is no longer there.
 function edited() {
@@ -206,14 +239,19 @@ async function test(anyway = false) {
       }
     }
     const skill = hookSkill(rule, skillsOn());
-    const result = await runHook({ rule: { ...rule, id: 'test' }, skill, expected, tabId: tab.id, signal });
+    const timed = isScheduled(rule);
+    if (timed && url !== rule.page) checks.append(line(true, 'Used the page you have open, not the address above'));
+    const result = await runHook({ rule: { ...rule, id: 'test' }, skill, expected, tabId: tab.id, signal, ...(timed && { earlier: [] }) });
     mine.run = result.run;
     if (tested !== mine) return undo(mine); // closed or changed while it ran
     if (result.outcome !== 'ok') undo(mine); // half a change shows nothing useful
     const did = isOwn(rule) ? 'your prompt' : skillTitle(skill.name);
     checks.append(line(result.outcome === 'ok', { ok: 'Ran ' + did, stopped: 'Stopped' }[result.outcome] ?? whyText(result)));
     if (result.failure && result.reason === 'work') field('result').append(h('p', { class: 'hint', text: result.failure }));
-    if (result.text) {
+    if (result.report) {
+      field('result').append(h('div', { class: 'hook-answer', text: resultText({ value: result.report.value, said: result.report.message }) }),
+        h('p', { class: 'hint', text: result.report.alert ? 'This would show as news.' : 'This would be kept without a number on the toolbar button.' }));
+    } else if (result.text) {
       const answer = h('div', { class: 'hook-answer' });
       markdown(result.text, answer);
       field('result').append(answer);
@@ -238,8 +276,10 @@ export async function drawActivity() {
   if (saved !== rule) return;
   field('runs').replaceChildren(...runs.map((entry) => h('li', {},
     h('strong', { text: outcomeText(entry) + ' ' + ago(entry.at) }),
+    entry.said && h('span', { class: 'hook-news', text: resultText(entry) }),
     whyText(entry) && h('span', { text: whyText(entry) }),
     entry.outcome !== 'skipped' && h('span', { text: spentText(entry) }))));
+  field('kept').textContent = isScheduled(rule) ? 'The last ten checks and what they found, kept on this device.' : 'The last ten runs, kept on this device. No addresses or page text.';
   field('no-runs').hidden = runs.length > 0;
   field('clear').hidden = !runs.length;
 }
@@ -257,7 +297,7 @@ async function save() {
     rule.binding = await planBinding(rule, skillsOn());
     await changeSkillHook(saved, live ? { ...rule, enabled: true } : rule);
     closeHook();
-    sayHookSaved(!live ? 'off' : rule.source ? 'after' : rule.action);
+    sayHookSaved(!live ? 'off' : isScheduled(rule) ? 'schedule' : rule.source ? 'after' : rule.action);
   } catch (error) {
     field('error').textContent = error.message;
     field('create').disabled = false;
@@ -266,7 +306,9 @@ async function save() {
 
 export function wireHookEditor(busy) {
   setBusy = busy;
-  field('when').onchange = field('source').onchange = field('do').oninput = edited;
+  field('often').replaceChildren(...[['Repeat', (o) => o.every], ['At a time', (o) => o.days]].map(([label, fits]) => h('optgroup', { label },
+    ...[...OFTEN].filter(([, o]) => fits(o)).map(([value, o]) => h('option', { value, text: oftenText(o) })))));
+  field('when').onchange = field('source').onchange = field('do').oninput = field('page').oninput = field('often').onchange = field('at').oninput = edited;
   field('skill').onchange = () => {
     const { value } = field('skill');
     if (value === IMPORT) {

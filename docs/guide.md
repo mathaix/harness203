@@ -130,6 +130,7 @@ A hook is a message that remembers when to run. Open **Hooks** on a site and cho
 | **A page opens** | You open or reload a page, or move to another one inside a web app |
 | **The address changes** | Only when the site switches views without reloading |
 | **A skill finishes** | A skill you choose completes its work |
+| **On a schedule** | At the times you choose, with the panel closed too |
 
 **Do** is a message, as in Chat. Type what you want, such as “If this is a job listing, tell me the pay and the deadline”. Or choose **+ Skill** and add your own words to it if you like. No model is needed to set up a hook this way.
 
@@ -139,7 +140,7 @@ A hook is a message that remembers when to run. Open **Hooks** on a site and cho
 
 **Create hook** turns it on for the whole site. Your prompt can depend on what a page says. The hook still runs on each matching page, and each check uses your model.
 
-A hook can read the page and change its appearance. It cannot click, type, open other pages, send anything, run on a schedule, or notice a change while a page stays open.
+A hook can read the page and change its appearance. It cannot click, type, open other pages, send anything, or notice a change while a page stays open.
 
 **From Chat**, type `/hook` to open Hooks, or send a request with it, such as `/hook Summarize page on pages under /news`. Your model turns the request into a hook once, and the same editor opens filled in for you to check. This sends the request, the current site origin, and enabled skill names and eligibility to your model. Use this for one section of a site, or for a button. Nothing is on until you choose **Create hook**.
 
@@ -150,6 +151,18 @@ A hook can read the page and change its appearance. It cannot click, type, open 
 <img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
+
+**To check a page on a schedule**, choose **On a schedule**. Give the page to open and how often: from every 30 minutes to every 12 hours, or at a time every day, on weekdays or on one day. Write what to look for, or add a skill, such as “Find the price. Tell me when it drops.”
+
+<img src="images/hook-schedule.png" width="300" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
+
+- The panel can be closed. Harness203 opens the page in a background tab, reads it and closes the tab. A second tab of its own shows while it works.
+- Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes.
+- The page opens with your own sign-in to that site. If the site sends it to another site, such as a sign-in page, the check stops and says so.
+- It can only read. Each check uses your model, and the skill gets the results of up to five earlier checks to compare with.
+- News shows as a number on the toolbar button until you open **Hooks**. A check that stops working counts as news once. The last ten results stay on your device. **Check now** runs it at once.
+
+In Chat, ask for it in your own words: `/hook Every morning at nine, check this page and tell me about new notices`.
 
 **Bring your own skill** with **+ Skill**, then **Add a skill from a file**. Review it in Skills and choose **Keep this skill**. Your draft hook is still there when you go back to Hooks. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 

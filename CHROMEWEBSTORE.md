@@ -70,7 +70,7 @@ Automate repeat work
 Record a supplier search and replay it with a different part number. Harness203 can repeat unchanged steps in Chrome without another model call.
 
 Set up hooks
-Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on, and only while the panel is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
+Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on. On a page visit they need the panel open. On a schedule they open the page you chose in a background tab while Chrome is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
 
 Troubleshoot websites
 Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookie values and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
@@ -127,6 +127,7 @@ Use the generated ZIP manifest. Tool declarations add two permissions during the
 | Permission | Why the Store build uses it |
 | --- | --- |
 | `sidePanel` | Shows the conversation, results and action approvals beside the tab the user opened it for. |
+| `alarms` | Starts the hooks the user has put on a schedule, at the times the user chose. |
 | `storage` | Keeps model connections, credentials, permissions, preferences, notes, skills, saved styles, hooks and their recent results, routines, history and traces on the device across sessions. |
 | `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
 | `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |

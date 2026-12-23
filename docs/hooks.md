@@ -46,6 +46,20 @@ For “After Summarize page finishes on this site, suggest Translate” the acti
 }
 ```
 
+A schedule names the page to open. Use `every` with 30, 60, 180, 360 or 720 minutes, or `at` with `days`, where 0 is Sunday.
+
+```json
+{
+  "event": "schedule",
+  "page": "https://shop.example/kettle",
+  "every": 60,
+  "action": "run",
+  "skills": ["my-price-skill"]
+}
+```
+
+A scheduled skill gets the page-reading tools, up to five earlier results, and [report_result](../tools/report-result/tool.json). It ends by calling that with a short message, the value it saw and whether it is news. So a skill that watches a price says how to find it and what counts as news: “Tell the user when the price is lower than in the newest earlier result”.
+
 When no skill covers the request, `run` carries its own instructions. For “When a job listing opens, tell me the pay and the deadline” the proposal looks like this.
 
 ```json

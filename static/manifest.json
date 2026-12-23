@@ -5,7 +5,7 @@
   "version": "0.2.1",
   "description": "Chat with web pages, compare tabs and automate browser tasks with Claude, OpenAI, Gemini or a local model you run yourself.",
   "minimum_chrome_version": "116",
-  "permissions": ["sidePanel", "storage", "scripting", "identity"],
+  "permissions": ["sidePanel", "storage", "scripting", "identity", "alarms"],
   "host_permissions": ["<all_urls>"],
   "action": {
     "default_title": "Open Harness203, your browser assistant",

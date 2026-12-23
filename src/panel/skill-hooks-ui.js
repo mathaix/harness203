@@ -3,17 +3,19 @@ import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { $, h } from './dom.js';
 import { changeSkillHook, isAttachableUrl, matchesHookTrigger, validSkillHook } from './grants.js';
-import { hookRuns, lastText } from './hook-activity.js';
+import { hookRuns, lastText, markRead, resultText } from './hook-activity.js';
 import { drawActivity, openHook, wireHookEditor } from './hook-editor.js';
 import { describeRule, namesOf, suggests } from './hook-plan.js';
 import { hookRow, placeRows } from './hook-row.js';
+import { openRun, isScheduled } from './schedule.js';
 import { hookAnswer, hookRunning } from './skill-hooks.js';
 import { state } from './state.js';
 import { read } from './store.js';
 import { hostOf } from './urls.js';
-import { onView, showView } from './views.js';
+import { inView, onView, showView } from './views.js';
 
 let draw = 0;
+const fresh = new Set(); // results first seen since Hooks was opened
 
 async function attempt(job) {
   $('skill-hooks-error').textContent = $('hook-saved').textContent = '';
@@ -46,14 +48,19 @@ export async function renderSkillHooks() {
   $('hooks-here').querySelector('.none').textContent = open ? 'Nothing set up here yet.' : 'Open a web page to set up hooks for it.';
   $('new-hook').disabled = !open;
   placeRows('skill', rules, rules.map((rule, i) => {
-    const last = Array.isArray(runs[rule.id]) ? runs[rule.id][0] : undefined;
+    const list = Array.isArray(runs[rule.id]) ? runs[rule.id] : [];
+    const [last] = list;
+    // A later check with nothing to tell must not hide the news before it.
+    const news = list.find((entry) => entry.unread) ?? list.find((entry) => fresh.has(entry.run)) ?? list.find((entry) => entry.said);
+    if (news?.unread) fresh.add(news.run);
     const on = ready[i] && rule.enabled;
     const answer = hookAnswer(rule.id, last);
     const running = hookRunning(rule.id);
     return hookRow(rule, { ...describeRule(rule), on: rule.enabled, good: on && last?.outcome === 'ok',
       status: !rule.enabled ? 'Off' : !on ? 'Paused: ' + (suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
         running ? 'Running now' : suggests(rule) ? 'On' : lastText(last),
-      link: answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
+      news: news && resultText(news), isNew: fresh.has(news?.run),
+      link: on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule.id) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
         showView('chat');
         answer.scrollIntoView({ block: 'start' });
       } }),
@@ -61,6 +68,7 @@ export async function renderSkillHooks() {
       open: () => attempt(() => openHook({ rule })) });
   }), $('skill-hook-list'));
   drawActivity();
+  if (inView('hooks') && Object.values(runs).flat().some((entry) => entry?.unread)) markRead();
 }
 
 // Matching is local, even when a skill needs a connected service. Selecting
@@ -98,6 +106,6 @@ export function wireSkillHooks(setBusy) {
   onView('hooks', renderSkillHooks);
   $('new-hook').onclick = () => attempt(() => openHook());
   $('doc-skill-hooks-open').onclick = () => showView('hooks');
-  $('hooks-view').addEventListener('viewleave', () => { $('hook-saved').textContent = ''; });
+  $('hooks-view').addEventListener('viewleave', () => { $('hook-saved').textContent = ''; fresh.clear(); });
   wireHookEditor(setBusy);
 }

@@ -314,6 +314,8 @@ What Chrome gives us, from its documentation:
 
 ### Phase 5: Schedule
 
+**First part built on 2026-12-23.** The trigger, the runner without a panel, results with earlier ones passed to the skill, and the count on the toolbar button. It uses a background tab of the extension as the runner, so no `offscreen` permission. The owner asked for the scheduler only: a price monitor is a skill someone schedules. Not built: keeping the computer awake, notifications, several chosen days, and a way to compare a value without the model.
+
 - **When:** at a time, or repeating (every day, chosen days, every so many minutes, 30 at the least).
 - **Open this page:** a schedule has no page of its own, so it asks for one. The hook opens it in a background tab, reads it and closes the tab. It uses the site as the person is signed in, so the editor says so. It gets the same tools as every hook: read one page, nothing else.
 - **A runner without the panel.** The model loop lives in the panel today. Chrome stops a service worker when a reply takes over 30 seconds to begin, and a model can. An offscreen document has only the `runtime` API, so storage and tabs would need passing through the worker. An ordinary extension page in a background tab can reuse the panel's code. Both get a small trial first, because this is the largest risk in the phase.

@@ -106,6 +106,12 @@ export function startFakeServer() {
       if (!step) return call('use_skill', { name: 'summarize-page' });
       return { text: 'Summary finished.' };
     }
+    // A scheduled check reads the page and reports, with what it found before.
+    if (body.tools?.some((t) => t.function?.name === 'report_result')) {
+      if (!step) return call('read_text', {});
+      const heading = flat(msgs.at(-1)).match(/(Original|New) heading/)?.[0];
+      return call('report_result', { value: heading, message: 'The heading is ' + heading + '.', alert: !user.includes('[Earlier results]') || !user.includes(heading) });
+    }
     if (user.includes('[Skill: Show pay and deadline]')) {
       if (!step) return call('read_text', {});
       return { text: 'Followed the instructions.' };
@@ -733,6 +739,11 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       return res.end(fixture);
     }
     // A page with planted flaws that then makes more requests than the watcher keeps.
+    if (req.method === 'GET' && req.url === '/account') {
+      // Signed out: the site sends the visitor to another one.
+      res.writeHead(302, { location: 'http://localhost:' + server.address().port + '/fixture.html' });
+      return res.end();
+    }
     if (req.method === 'GET' && req.url.startsWith('/busy-shop')) {
       const js = req.url.startsWith('/busy-shop.js');
       res.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(js ? {} : { 'set-cookie': 'shopsid=COOKIE-VALUE-1; Path=/' }) });

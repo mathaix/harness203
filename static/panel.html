@@ -173,6 +173,13 @@
         <p id="hook-site"></p>
         <label>When<select id="hook-when"></select></label>
         <label id="hook-source-row" hidden>Which skill<select id="hook-source"></select></label>
+        <div id="hook-schedule-row" hidden>
+          <label>Page to open<input type="url" id="hook-page" maxlength="2000" /></label>
+          <div class="hook-times">
+            <label>How often<select id="hook-often"></select></label>
+            <label id="hook-at-row" hidden>At<input type="time" id="hook-at" value="09:00" required /></label>
+          </div>
+        </div>
         <label for="hook-do">Do</label>
         <div class="hook-box">
           <div id="hook-chips"></div>
@@ -198,7 +205,7 @@
           <p class="hint" id="hook-no-runs">Has not run yet.</p>
           <ul id="hook-runs"></ul>
           <button type="button" class="link" id="hook-clear">Clear activity</button>
-          <p class="hint">The last ten runs, kept on this device. No addresses or page text.</p>
+          <p class="hint" id="hook-kept"></p>
         </div>
       </form>
     </section>

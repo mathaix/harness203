@@ -26,7 +26,10 @@ and a name: short numbered steps that use only page_map, read_text, read_page, s
 insert_css, then say what to answer in Chat. If the request depends on what the page is or says, step 1 checks that and
 otherwise replies "Nothing to do here." Keep the user's own wording for what to look for. Add nothing they did not ask for.
 Use style for fixed local CSS on both events.
-Hooks cannot click, type, open other tabs or sites, save, send, notify, run on a schedule, or notice a change while a page
+To check a page by itself at times (every hour, each morning, weekdays at nine) use schedule with run. Give every in minutes,
+or at as 24-hour HH:MM with days, 0 for Sunday. Omit page for the page the user has open, or give its full address. Its
+instructions also get the results of earlier checks and end by calling report_result, so say what counts as news.
+Hooks cannot click, type, open other tabs or sites, save, send, or notice a change while a page
 stays open. If the request needs one of these, or is unclear, do not draft it: say briefly what a hook could do instead.
 Do not claim the hook is enabled.`;
 

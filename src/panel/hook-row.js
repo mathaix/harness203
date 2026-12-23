@@ -17,19 +17,21 @@ export function sayHookSaved(kind) {
   $('hook-saved').textContent = 'Saved. ' + {
     suggest: 'The button appears above the message box in Chat on that site.',
     run: 'It runs the next time that happens, while Harness203 is open in the tab.',
+    schedule: 'It runs by itself while Chrome is open. Results appear here.',
     after: 'It happens the next time that skill finishes.',
     style: 'It applies now and on every visit.',
     off: 'It is still off. Turn it on with its switch.',
   }[kind];
 }
 
-export function hookRow(rule, { title, detail, status, good, on, toggle, open, remove, link }) {
+export function hookRow(rule, { title, detail, status, good, on, toggle, open, remove, link, news, isNew }) {
   const section = rule.path === '/' ? '' : 'Under ' + rule.path + ' · ';
   return h('div', { class: 'saved-style' },
     h('div', { class: 'hook-top' },
       open ? h('button', { type: 'button', class: 'hook-open', onclick: open }, h('strong', { text: title })) : h('strong', { text: title }),
       h('input', { type: 'checkbox', role: 'switch', checked: on, 'aria-label': title, onchange: toggle })),
     h('span', { text: section + detail }),
+    news && h('span', { class: 'hook-news' + (isNew ? ' new' : ''), text: (isNew ? 'New: ' : '') + news }),
     h('div', { class: 'hook-status' },
       h('span', { class: good ? 'good' : '', text: status }), link,
       remove && h('button', { type: 'button', class: 'link', text: 'Delete', onclick: remove })));

@@ -14,7 +14,7 @@ import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
-import { headerGaps, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
+import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
@@ -1040,6 +1040,8 @@ test('the security check keeps the page on a busy site, hides keys in addresses 
   assert.match(out, /posts to \/invite\/\[hidden\] with/);
   assert.doesNotMatch(out, /9f8e7d/);
   for (const plain of ['/products/how-to-cook-rice-in-2024', '/orders/20261222', '/introduction2.html']) assert.equal(hideKeys(plain), plain);
+  for (const key of ['/reset/ab12cd', '/invite/xK9-2f']) assert.match(hideKeys(key), /^\/\w+\/\[hidden\]$/);
+  assert.equal(hideFolders('/u/9f8e7d6c5b4a39281706/app-4f3a9c2b1d8e7a6b5c.js'), '/u/[hidden]/app-4f3a9c2b1d8e7a6b5c.js');
   for (const key of ['/r/123e4567-e89b-12d3-a456-426614174000', '/r/aB3-xY9_kL2-mN8_pQ4-rS7_tU6-vW1_zC5-dE0']) assert.equal(hideKeys(key), '/r/[hidden]');
 
   // One long line with thousands of matches. This took minutes and then ran out of memory once.

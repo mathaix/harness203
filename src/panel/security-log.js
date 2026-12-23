@@ -171,8 +171,13 @@ const metaTag = (html, name) => {
 export const pageMeta = (html) => ({ csp: metaTag(html, 'content-security-policy'), referrer: metaTag(html, 'referrer') });
 
 // A long mix of letters and digits in an address, such as a password reset link, works like a key.
-const likeKey = (s) => /\d/.test(s) && /[a-z]/i.test(s) && (/[a-z\d]{16,}|[\da-f]{8}-[\da-f]{4}-/i.test(s) || (s.length >= 24 && /[a-z]/.test(s) && /[A-Z]/.test(s)));
-export const hideKeys = (text) => String(text).replace(/[\w~%-]{16,}/g, (s) => (likeKey(s) ? '[hidden]' : s));
+const likeKey = (s) => /\d/.test(s) && /[a-z]/i.test(s) && (/[a-z\d]{16,}|[\da-f]{8}-[\da-f]{4}-/i.test(s) || (s.length >= 20 && /[a-z]/.test(s) && /[A-Z]/.test(s)));
+// After a word such as "reset" or "invite", even a short code is one.
+export const hideKeys = (text) => String(text)
+  .replace(/(\/(?:reset|invite|verify|confirm|token|join|magic|activate|unsubscribe)[\w-]*\/)(?=[^/\s?#]*\d)[^/\s?#]+/gi, '$1[hidden]')
+  .replace(/[\w~%-]{16,}/g, (s) => (likeKey(s) ? '[hidden]' : s));
+// A script's own file name often holds a build number that looks like a key, and is needed to find the file.
+export const hideFolders = (text) => String(text).replace(/^(.*\/)([^/]*)$/s, (_, folders, file) => hideKeys(folders) + file);
 
 const PRIVATE = /passw|pwd|secret|token|card|cvv|cvc|api_?key/i;
 const HARMLESS = /csrf|xsrf|authenticity/i;
@@ -221,13 +226,14 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
   lines.push(...(cookies.length ? cookies.slice(0, 30) : ['  None. Sign-in cookies are seen only if the user signs in while watching']));
   if (libraries) {
     lines.push(`LIBRARIES (known flaws list from Retire.js, ${libraries.updated})`);
-    for (const l of libraries.found) lines.push(`  ${l.flaws.length ? '[library-flaw] ' : ''}${l.name} ${l.version} in ${l.where}: ${l.flaws.length ? `${l.flaws.length} known, worst first: ${l.flaws.slice(0, 3).map((f) => `${f.id || 'no number'} (${f.severity}${f.about ? `, ${f.about}` : ''})`).join('; ')}` : 'none known'}`);
+    for (const l of libraries.found) lines.push(`  ${l.flaws.length ? '[library-flaw] ' : ''}${l.name} ${l.version} in ${hideFolders(l.where)}: ${l.flaws.length ? `${l.flaws.length} known, worst first: ${l.flaws.slice(0, 3).map((f) => `${f.id || 'no number'} (${f.severity}${f.about ? `, ${f.about}` : ''})`).join('; ')}` : 'none known'}`);
     if (!libraries.found.length) lines.push('  No version was recognised, which does not mean there are no libraries');
     if (libraries.skipped) lines.push(`  ${libraries.skipped} scripts were checked by name only or not fully`);
   }
-  if (page.length) lines.push('THE PAGE AS IT IS NOW', ...page.map((l) => `  ${l.startsWith('[outside-script]') ? l : hideKeys(l)}`));
+  if (page.length) lines.push('THE PAGE AS IT IS NOW', ...page.map((l) => `  ${l.startsWith('[outside-script]') ? hideFolders(l) : hideKeys(l)}`));
   lines.push('THE SITE’S OWN SCRIPTS (line numbers only, the code was not sent; a match is a place for a person to look, not proof)');
-  for (const { name, source } of scripts) {
+  for (const { name: file, source } of scripts) {
+    const name = hideFolders(file);
     if (source == null) { lines.push(`  ${name}: could not be read`); continue; }
     const kinds = new Map();
     for (const h of scanScript(source)) kinds.set(h.why, [...(kinds.get(h.why) ?? []), h.line]);

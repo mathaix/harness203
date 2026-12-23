@@ -14,16 +14,13 @@ concurrency:
   group: security-data
 
 jobs:
-  # Opens or updates one pull request with the changes to the known flaws list.
-  libraries:
+  # Builds and tests the new list with no write access.
+  test-libraries:
     if: github.event.schedule != '17 7 1 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      BRANCH: automated/library-flaws
+    outputs:
+      libraries: ${{ steps.list.outputs.libraries }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,21 +28,45 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node scripts/update-security.mjs libraries > "$RUNNER_TEMP/report.md"
-      # A pull request opened by a workflow does not start CI, so the checks run here first.
-      - name: Test the new list
+      # The fingerprint is taken before any npm code runs. It is empty when nothing changed.
+      - id: list
         run: |
-          if [ -s "$RUNNER_TEMP/report.md" ]; then
-            npm ci --ignore-scripts
-            npm run build
-            npm run test:unit
-          fi
-      # Only this step gets the write token, so nothing npm installs or builds can use it.
+          node scripts/update-security.mjs libraries > "$RUNNER_TEMP/report.md"
+          if [ -s "$RUNNER_TEMP/report.md" ]; then echo "libraries=$(sha256sum < src/panel/library-flaws.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"; fi
+      # A pull request opened by a workflow does not start CI, so the checks run here first.
+      - if: steps.list.outputs.libraries
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run test:unit
+
+  # Opens or updates one pull request. This job can write, so it runs on a fresh machine with no npm
+  # code: it makes the list again and stops unless it is the one that was tested.
+  libraries:
+    needs: test-libraries
+    if: needs.test-libraries.outputs.libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: automated/library-flaws
+      TESTED: ${{ needs.test-libraries.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: |
+          node scripts/update-security.mjs libraries > "$RUNNER_TEMP/report.md"
+          echo "$TESTED  src/panel/library-flaws.json" | sha256sum --check
       - name: Propose it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -s "$RUNNER_TEMP/report.md" ] || { echo "No change."; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"

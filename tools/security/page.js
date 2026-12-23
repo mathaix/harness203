@@ -5,6 +5,7 @@ const local = (host) => /^(?:localhost|127(?:\.\d+){3}|\[::1\]|.+\.localhost)$/.
 const owner = (host) => host.split('.').slice(-2).join('.');
 
 export default function (_args, { shown, isOwn, clip, queryAllDeep }) {
+  // Addresses are returned whole. The panel hides keys in them and then shortens them: a key cut in half would not be recognised.
   const lines = [];
   const all = (selector) => queryAllDeep(document, selector).filter((el) => !isOwn(el));
   const address = (el, name) => { try { return new URL(el.getAttribute(name) || location.href, document.baseURI); } catch { return null; } };
@@ -22,14 +23,14 @@ export default function (_args, { shown, isOwn, clip, queryAllDeep }) {
     if (form.querySelector('input[type=password]') && method === 'get') forms.push(`[password-in-address] ${where} has a password and uses GET${plain ? '. It names no method or address, so a script may be sending it another way: confirm before reporting' : ''}`);
     if (to?.protocol === 'http:' && !local(to.hostname)) forms.push(`[unencrypted] ${where} sends to ${to.host} over http`);
     const token = [...form.querySelectorAll('input[type=hidden]')].some((i) => /csrf|xsrf|token|nonce|authenticity/i.test(i.name));
-    if (method === 'post' && !token && to?.origin === location.origin) forms.push(`[form-token] ${where} posts to ${clip(to.pathname, 80)} with no token field`);
+    if (method === 'post' && !token && to?.origin === location.origin) forms.push(`[form-token] ${where} posts to ${to.pathname} with no token field`);
   }
   add(forms, '');
 
   // Names only. A hidden value can be a token.
   add(all('input[type=hidden]').filter((i) => /price|amount|total|cost|discount|role|is_?admin|user_?id/i.test(i.name)).map((i) => `“${clip(i.name, 60)}”`), '[price-in-page] hidden field ');
-  add(all('a[href]').filter((a) => !shown(a)).map((a) => address(a, 'href')).filter((u) => u?.origin === location.origin && /\b(?:admin|internal|debug|staff|backoffice)\b/i.test(u.pathname + u.hash)).map((u) => clip(u.pathname + u.hash, 100)), '[admin-link] hidden link to ');
-  add(all('script[src]').filter((s) => !s.integrity).map((s) => address(s, 'src')).filter((u) => /^https?:$/.test(u?.protocol) && owner(u.hostname) !== owner(location.hostname)).map((u) => `${u.host}${clip(u.pathname, 100)}`), '[outside-script] no integrity check on ');
+  add(all('a[href]').filter((a) => !shown(a)).map((a) => address(a, 'href')).filter((u) => u?.origin === location.origin && /\b(?:admin|internal|debug|staff|backoffice)\b/i.test(u.pathname + u.hash)).map((u) => u.pathname + u.hash), '[admin-link] hidden link to ');
+  add(all('script[src]').filter((s) => !s.integrity).map((s) => address(s, 'src')).filter((u) => /^https?:$/.test(u?.protocol) && owner(u.hostname) !== owner(location.hostname)).map((u) => u.host + u.pathname), '[outside-script] no integrity check on ');
   add(all('script[src]').map((s) => address(s, 'src')).filter((u) => u?.protocol === 'http:' && !local(u.hostname)).map((u) => u.host), '[unencrypted] script loaded over http from ');
   if (!lines.length) lines.push('Forms, hidden fields, hidden links and outside scripts were checked, and nothing matched a rule.');
   return { result: 'Checked the page.', lines };

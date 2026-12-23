@@ -59,7 +59,8 @@ src/content/               the page script, one file per job:
   pageindex.js               the page index, and the reading tools as queries on it
   css-resources.js           finding addresses in CSS, shared with the worker
   loads.js                   finding what added HTML or CSS would fetch from other websites
-  area-select.js             selecting an area: the box, the words and elements inside it
+  area-picker.js             previews one item under the pointer and handles click or drag
+  area-select.js             captures the selection and shows the inline question box
   recorder.js, ui.js
 src/panel/                 the side panel:
   main.js                    the conversation: sending, one thread per tab, start-up

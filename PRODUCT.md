@@ -40,7 +40,7 @@ Harness203 lets people choose their model, extend the assistant with skills and 
 - **Environment:** Runs inside Chrome's narrow **Side Panel** (`sidePanel` API, independent conversation per tab) beside any standard web page, persisting across navigations within that tab while the panel stays open.
 - **Core workflows:**
   - **Chat & Page Q&A:** Type plain-language requests in the composer, switch models inline from the composer, or invoke `/commands`, skills, and routines via the `/` menu.
-  - **Select area:** Drag a selection box directly over one section of a page to ask about or run a skill on just that region.
+  - **Select area:** Hover to highlight an item, then click to select it. Drag across several items to select them together. Ask a question or run a skill on the selection.
   - **Table extraction:** Ask for a list/table, inspect the extracted table card beside the page, and **Copy** (spreadsheet-ready), download **CSV**, or click **Send** to a configured webhook destination.
   - **Reversible page edits:** Ask to restyle or hide parts of a page, preview with **Hold to see original**, and revert with **Undo changes**.
   - **Routines:** Record clicks/typing/selections (excluding password and payment fields), review/edit plain-language steps, replay with remembered parameter blanks, and share/import routine files.

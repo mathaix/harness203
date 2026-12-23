@@ -1,6 +1,7 @@
-// Selecting an area: drag a box around part of the page, then ask about it or use a skill.
-import { SKIP, deepElementChildren, frameDocOf, isOwn, kindOf, outline, ref, sayingOf, send, shadowOf, shown, viewportRect } from './dom.js';
+// Selecting an area: click an item or drag across several, then ask about it or use a skill.
+import { SKIP, deepElementChildren, deepElementFromPoint, frameDocOf, isOwn, kindOf, outline, ref, sayingOf, send, shadowOf, shown, viewportRect } from './dom.js';
 import { inLiveUi, layer, ui, whenUiGone } from './ui.js';
+import { pickArea } from './area-picker.js';
 import { glow } from '../glow.js';
 import { h } from '../lib.js';
 
@@ -10,37 +11,6 @@ whenUiGone(() => {
   areaSelect?.cleanup();
   areaSelect = null;
 });
-
-function deepElementFromPoint(x, y) {
-  let doc = document;
-  let cx = x;
-  let cy = y;
-  let el = doc.elementFromPoint(cx, cy);
-  for (let depth = 0; el && depth < 12; depth++) {
-    const sh = shadowOf(el);
-    if (sh?.elementFromPoint) {
-      const inner = sh.elementFromPoint(cx, cy);
-      if (inner && inner !== el) {
-        el = inner;
-        continue;
-      }
-    }
-    const fd = frameDocOf(el);
-    if (fd?.elementFromPoint) {
-      const fr = el.getBoundingClientRect();
-      cx -= fr.left;
-      cy -= fr.top;
-      const inner = fd.elementFromPoint(cx, cy);
-      if (inner && inner !== el) {
-        doc = fd;
-        el = inner;
-        continue;
-      }
-    }
-    break;
-  }
-  return el;
-}
 
 function pick(rect) {
   const out = [];
@@ -69,7 +39,7 @@ function pick(rect) {
 
 // The words inside the box itself, line by line. The elements picked above are whole parts of
 // the page and often reach well outside what was drawn; this is what the user actually circled.
-export function wordsIn(rect, limit = 3000) {
+export function wordsIn(rect, limit = 3000, root = document.body) {
   const lines = [];
   let size = 0;
   const walkScope = (root, dx, dy) => {
@@ -118,7 +88,9 @@ export function wordsIn(rect, limit = 3000) {
     };
     visit(root);
   };
-  walkScope(document.body, 0, 0);
+  const local = root.getBoundingClientRect();
+  const view = viewportRect(root);
+  walkScope(root, view.left - local.left, view.top - local.top);
   return lines.join('\n').slice(0, limit);
 }
 
@@ -189,40 +161,6 @@ export function mark(els) {
 // `skills` are the switched-on agent skills, handed over by the panel: [{ name, title, servers }].
 export function startAreaSelect(skills = []) {
   clearAreaSelect();
-  const box = h('div', { class: 'box', hidden: '' });
-  const veil = h(
-    'div',
-    { class: 'veil' },
-    h('div', { class: 'hint', role: 'status', 'aria-live': 'polite' }, h('b', { text: 'Drag a box' }), ' around the part you mean', h('span', { text: 'Esc to cancel' })),
-    box,
-  );
-  layer().append(veil);
-
-  let start = null;
-  let dragRaf = 0;
-  let pendingRect = null;
-  const flushDrag = () => {
-    dragRaf = 0;
-    if (!pendingRect) return;
-    const r = pendingRect;
-    pendingRect = null;
-    box.hidden = false;
-    Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-  };
-  const cancelDrag = () => {
-    if (dragRaf) {
-      cancelAnimationFrame(dragRaf);
-      dragRaf = 0;
-    }
-    pendingRect = null;
-    start = null;
-    box.hidden = true;
-  };
-  const rectOf = (e) => {
-    const x1 = Math.min(start.x, e.clientX), y1 = Math.min(start.y, e.clientY);
-    const x2 = Math.max(start.x, e.clientX), y2 = Math.max(start.y, e.clientY);
-    return { left: x1, top: y1, right: x2, bottom: y2, width: x2 - x1, height: y2 - y1 };
-  };
   const onKey = (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
@@ -231,45 +169,24 @@ export function startAreaSelect(skills = []) {
     }
   };
   addEventListener('keydown', onKey, true);
+  const stop = pickArea((drag, items) => {
+    const els = drag ? pick(drag) : items;
+    if (!els.length) return clearAreaSelect();
+    // Freeze the same words and references the user saw, even if the page
+    // scrolls or redraws while they are typing. Without a box, only the items themselves are read.
+    const selection = {
+      label: labelFor(els),
+      words: drag ? wordsIn(drag) : els.map((el) => wordsIn(viewportRect(el), 3000, el)).filter(Boolean).join('\n').slice(0, 3000),
+      items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
+    };
+    openBubble(els, selection, onKey, Array.isArray(skills) ? skills : []);
+  }, clearAreaSelect);
   areaSelect = {
     cleanup: () => {
-      cancelDrag();
+      stop();
       removeEventListener('keydown', onKey, true);
     },
   };
-
-  veil.addEventListener('pointerdown', (e) => {
-    if (start) return;
-    e.preventDefault();
-    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    try { veil.setPointerCapture(e.pointerId); } catch {}
-  });
-  veil.addEventListener('pointermove', (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    pendingRect = rectOf(e);
-    if (!dragRaf) dragRaf = requestAnimationFrame(flushDrag);
-  });
-  veil.addEventListener('pointercancel', (e) => {
-    if (start && e.pointerId === start.id) cancelDrag();
-  });
-  veil.addEventListener('lostpointercapture', () => {
-    if (start) cancelDrag();
-  });
-  veil.addEventListener('pointerup', (e) => {
-    if (!start || e.pointerId !== start.id) return;
-    if (dragRaf) {
-      cancelAnimationFrame(dragRaf);
-      dragRaf = 0;
-    }
-    pendingRect = null;
-    let r = rectOf(e);
-    if (r.width < 8 || r.height < 8) r = { left: e.clientX - 1, top: e.clientY - 1, right: e.clientX + 1, bottom: e.clientY + 1, width: 2, height: 2 };
-    start = null;
-    veil.remove();
-    const els = pick(r);
-    if (!els.length) return clearAreaSelect();
-    openBubble(els, r, onKey, Array.isArray(skills) ? skills : []);
-  });
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -284,17 +201,18 @@ function svgIcon(d) {
   return svg;
 }
 
-function openBubble(els, rect, onKey, skills) {
+function openBubble(els, selection, onKey, skills) {
   const stopMarks = mark(els);
   areaSelect = {
     cleanup: () => {
       stopMarks();
+      closeBubble();
       removeEventListener('keydown', onKey, true);
     },
   };
 
   const input = h('textarea', { rows: 2, 'aria-label': 'Ask about this area', placeholder: 'Ask about this area…' });
-  const askBtn = h('button', { type: 'button', class: 'ask', 'aria-label': 'Send', title: 'Send (Enter)' }, svgIcon('M12 19V5M5.5 11.5L12 5l6.5 6.5'));
+  const askBtn = h('button', { type: 'button', class: 'ask', disabled: true, 'aria-label': 'Send', title: 'Send (Enter)' }, svgIcon('M12 19V5M5.5 11.5L12 5l6.5 6.5'));
   const attachBtn = h('button', { type: 'button', class: 'attach', title: 'Attach this selection to the chat so you can pick more' }, svgIcon('M12 5v14M5 12h14'), 'Add to chat');
   const cancelBtn = h('button', { type: 'button', class: 'x', 'aria-label': 'Cancel', title: 'Cancel (Esc)' }, svgIcon('M6 6l12 12M18 6L6 18'));
   // Skills ▾ runs one of the user's agent skills on the selection. No skills, no button.
@@ -303,23 +221,45 @@ function openBubble(els, rect, onKey, skills) {
     h('button', { type: 'button', role: 'menuitem', 'data-skill': String(s.name) }, String(s.title), s.servers?.length ? h('small', { text: ` → ${s.servers.join(', ')}` }) : null),
   );
   const menu = h('div', { class: 'menu', role: 'menu', hidden: '' }, ...items);
-  const head = h('div', { class: 'head' }, h('div', { class: 'what', text: labelFor(els) }), cancelBtn);
+  const head = h('div', { class: 'head' }, h('div', { class: 'what', text: selection.label }), cancelBtn);
   const row = h('div', { class: 'row' }, skillsBtn, attachBtn, h('span', { class: 'grow' }), askBtn);
-  const bubble = h('div', { class: 'bubble glow sheen' }, head, input, row, menu);
-
-  const left = Math.min(Math.max(rect.left, 10), Math.max(innerWidth - 350, 10));
-  const below = rect.bottom + 12;
-  const top = below + 170 < innerHeight ? below : Math.max(rect.top - 170, 10);
-  Object.assign(bubble.style, { left: left + 'px', top: top + 'px' });
+  const prompts = [
+    ['Translate', 'Translate the selected text into English.'],
+    ['Summarize', 'Summarize the selection in a few sentences.'],
+    ['Explain', 'Explain the selection in plain language.'],
+  ];
+  const actions = selection.words ? prompts.map(([text]) => h('button', { type: 'button', text })) : [];
+  const quick = actions.length ? h('div', { class: 'quick' }, ...actions) : null;
+  const bubble = h('div', { class: 'bubble glow sheen' }, head, quick, input, row, menu);
   layer().append(bubble);
-  const clampBubble = () => {
-    const r = bubble.getBoundingClientRect();
-    const maxTop = Math.max(10, innerHeight - r.height - 10);
-    const maxLeft = Math.max(10, innerWidth - r.width - 10);
-    if (r.bottom > innerHeight - 10) bubble.style.top = maxTop + 'px';
-    if (r.right > innerWidth - 10) bubble.style.left = maxLeft + 'px';
+
+  // Prefer open space beside the actual highlights, even when the user
+  // clicked near the middle or the box expanded to fit several items.
+  const place = () => {
+    const { left: x0, top: y0, width, height } = bubble.getBoundingClientRect();
+    const maxX = innerWidth - width - 10, maxY = innerHeight - height - 10;
+    const fit = (n, max) => Math.max(10, Math.min(n, max));
+    const move = (x, y) => Object.assign(bubble.style, { left: fit(x, maxX) + 'px', top: fit(y, maxY) + 'px' });
+    // The page can redraw and drop the items while the user types. Stay put then.
+    const rects = els.map(viewportRect).filter((r) => r.width || r.height);
+    if (!rects.length) return move(x0, y0);
+    const left = Math.min(...rects.map(r => r.left)), right = Math.max(...rects.map(r => r.right));
+    const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
+    let x = left, y = bottom + 14;
+    if (y > maxY) {
+      if (top - height >= 24) y = top - height - 14;
+      else if (right + 14 <= maxX || left - width >= 24) {
+        x = right + 14 <= maxX ? right + 14 : left - width - 14;
+        y = top;
+      } else y = top > innerHeight - bottom ? 10 : maxY;
+    }
+    move(x, y);
   };
-  clampBubble();
+  const observer = new ResizeObserver(place);
+  observer.observe(bubble);
+  addEventListener('resize', place);
+  addEventListener('scroll', place, { capture: true, passive: true });
+  place();
   glow(ui());
   // The timer can run late. Do not pull the user back out of the skills menu.
   setTimeout(() => bubble.contains(input.getRootNode().activeElement) || input.focus(), 0);
@@ -330,23 +270,33 @@ function openBubble(els, rect, onKey, skills) {
     });
   }
 
-  const selection = () => ({
-    label: labelFor(els),
-    words: wordsIn(rect),
-    items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
-  });
+  const update = () => {
+    askBtn.disabled = !input.value.trim();
+    // Never overwrite a question the user has written or edited.
+    const custom = !askBtn.disabled && !prompts.some(([, text]) => text === input.value);
+    for (const action of actions) action.disabled = custom;
+  };
+  input.addEventListener('input', update);
+
+  const closeBubble = () => {
+    observer.disconnect();
+    removeEventListener('resize', place);
+    removeEventListener('scroll', place, true);
+    bubble.remove();
+  };
 
   const ask = () => {
     const prompt = input.value.trim();
-    bubble.remove();
-    send({ type: 'areaSelect:done', action: prompt ? 'ask' : 'attach', prompt, selection: selection() });
+    if (!prompt) return;
+    closeBubble();
+    send({ type: 'areaSelect:done', action: 'ask', prompt, selection });
   };
 
   const openMenu = (open) => {
     menu.hidden = !open;
     skillsBtn?.setAttribute('aria-expanded', String(open));
     if (open) {
-      clampBubble();
+      place();
       items[0]?.focus();
     }
   };
@@ -360,6 +310,12 @@ function openBubble(els, rect, onKey, skills) {
   // Only a real click or key press from the user may act; isTrusted is false for script-made events.
   // And only while the box is in our live interface, not in a host the page took away and put back.
   const real = (fn) => (e) => e.isTrusted && inLiveUi(bubble) && fn(e);
+  actions.forEach((button, i) => button.addEventListener('click', real(() => {
+    input.value = prompts[i][1];
+    update();
+    input.focus();
+    input.select();
+  })));
   skillsBtn?.addEventListener('click', real(() => openMenu(menu.hidden)));
   menu.addEventListener('keydown', (e) => {
     const at = items.indexOf(e.target);
@@ -371,15 +327,15 @@ function openBubble(els, rect, onKey, skills) {
   items.forEach((item, i) =>
     item.addEventListener('click', real(() => {
       const prompt = input.value.trim();
-      bubble.remove();
-      send({ type: 'areaSelect:done', action: 'skill', skill: skills[i].name, prompt, selection: selection() });
+      closeBubble();
+      send({ type: 'areaSelect:done', action: 'skill', skill: skills[i].name, prompt, selection });
     })),
   );
 
   const attach = () => {
     const prompt = input.value.trim();
-    bubble.remove();
-    send({ type: 'areaSelect:done', action: 'attach', prompt, selection: selection() });
+    closeBubble();
+    send({ type: 'areaSelect:done', action: 'attach', prompt, selection });
   };
 
   askBtn.addEventListener('click', real(ask));

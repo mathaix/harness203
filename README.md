@@ -192,7 +192,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
     <td width="50%" valign="top"><a href="docs/images/demo-events.gif"><img src="docs/images/demo-events.gif" width="100%" alt="Harness203 opens the OC Parks calendar and lists weekend hiking events with links."></a></td>
   </tr>
   <tr>
-    <td valign="top">Choose <b>Select area</b>, draw a box around a paragraph and ask for an English translation.</td>
+    <td valign="top">Choose <b>Select area</b>, click a highlighted paragraph and choose <b>Translate</b>. Edit the question or press Enter to send it.</td>
     <td valign="top">On OC Parks, ask “Which hikes are happening this weekend? Include start times and event links.”</td>
   </tr>
 </table>

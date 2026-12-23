@@ -34,6 +34,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Fixed**
 
+- A message sent the moment the panel opens is no longer lost. It goes as soon as your settings have loaded.
 - While saving pictures or using a video, Chat now says so. It used to say it was asking a tool server.
 - The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.

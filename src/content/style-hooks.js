@@ -1,5 +1,6 @@
 // One instance in the top document. The worker supplies only styles for
 // this address. Never read page-provided CSS or run commands on navigation.
+import { send } from './dom.js';
 import { cssLoads, journal, peeking, quietly, recordStyle, resetEdits } from './edits.js';
 import { checkStyleCss, matchesStyle } from '../style-hooks.js';
 
@@ -101,7 +102,7 @@ export async function refreshStyles(again) {
   const appliedKey = styleStatus().applied.join(',');
   if (reported !== appliedKey) {
     reported = appliedKey;
-    chrome.runtime.sendMessage({ type: 'styles:changed' }).catch(() => {});
+    send({ type: 'styles:changed' });
   }
 }
 
@@ -109,7 +110,7 @@ export function watchPageHooks(documentId) {
   let lastPath = location.pathname;
   const report = (event, loadPath) => {
     // Only an open panel can start a skill. Never send page content here.
-    chrome.runtime.sendMessage({ type: 'hook:visit', event, documentId, path: lastPath, loadPath }).catch(() => {});
+    send({ type: 'hook:visit', event, documentId, path: lastPath, loadPath });
   };
   const visit = event => {
     if (document.prerendering) return;

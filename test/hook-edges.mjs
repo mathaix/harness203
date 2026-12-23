@@ -541,6 +541,19 @@ const cases = {
     await ui.locator('.approval').filter({ hasText: /Use the skill/ }).last().locator('.allow').waitFor();
   },
 
+  async 'a page left open while the extension reloads throws no errors'({ ctx, site, worker }) {
+    const cdp = await ctx.newCDPSession(site);
+    const thrown = [];
+    cdp.on('Runtime.exceptionThrown', (e) => thrown.push(e.exceptionDetails.exception?.description));
+    await cdp.send('Runtime.enable');
+    await worker.evaluate(() => { setTimeout(() => chrome.runtime.reload(), 50); });
+    await site.waitForTimeout(1500);
+    // The old page script is still listening, with no extension left to tell.
+    await site.evaluate(() => history.pushState({}, '', '/fixture.html/next'));
+    await site.waitForTimeout(500);
+    assert.deepEqual(thrown, []);
+  },
+
   async 'a view opened while the panel is still starting stays open'({ ctx, worker, url }) {
     const ui = await ctx.newPage();
     ui.setDefaultTimeout(8000);

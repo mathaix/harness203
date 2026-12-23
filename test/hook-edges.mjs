@@ -186,6 +186,113 @@ const cases = {
     await ui.evaluate(() => window.free());
     await site.waitForTimeout(SETTLED);
     assert.equal(fake.stats.chat, 0);
+    assert.deepEqual((await ui.evaluate(() => chrome.storage.local.get('hookStarts'))).hookStarts ?? [], [], 'it leaves its place to another hook');
+  },
+
+  async 'editing a hook that is off leaves it off until it is turned on'({ site, panel, save, runOnLoad, fake }) {
+    const skill = { name: 'fixture-highlighter', description: 'Highlight headings', body: 'Highlight the heading', servers: [] };
+    await save({ agentSkills: [skill] });
+    const ui = await panel();
+    await runOnLoad(ui, { name: skill.name });
+    await ui.click('#nav-hooks');
+    const row = ui.locator('#skill-hook-list');
+    await row.getByRole('switch').click();
+    await row.getByText('Off', { exact: true }).waitFor();
+    await row.locator('.hook-open').click();
+    await ui.fill('#hook-do', 'List the prices.');
+    assert.match(await ui.innerText('#hook-facts'), /This hook is off\. Saving keeps it off\./);
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    assert.match(await ui.innerText('#hook-saved'), /still off/);
+    await row.getByText('Off', { exact: true }).waitFor();
+    await site.reload();
+    await site.waitForTimeout(SETTLED);
+    assert.equal(fake.stats.chat, 0);
+    // Its skill changed while it was off, so the switch asks for a look first. Saving that turns it on.
+    await save({ agentSkills: [{ ...skill, body: 'Highlight the heading now' }] });
+    await ui.waitForTimeout(300);
+    await row.getByRole('switch').click();
+    await ui.getByRole('button', { name: 'Save and turn on' }).click();
+    await ui.waitForSelector('#hook-home:visible');
+    await site.reload();
+    await row.getByText('Ran just now').waitFor();
+    assert.equal(fake.stats.chat, 2);
+  },
+
+  async 'two hooks with the same skill and different words both run'({ site, panel, fake }) {
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    for (const words of ['List the prices.', 'List the dates.']) {
+      await ui.click('#new-hook');
+      await ui.selectOption('#hook-skill', 'summarize-page');
+      await ui.fill('#hook-do', words);
+      await ui.click('#hook-create');
+      await ui.waitForSelector('#hook-home:visible');
+    }
+    await site.reload();
+    const ran = ui.locator('#skill-hook-list').getByText('Ran just now');
+    await ran.nth(1).waitFor();
+    await site.waitForTimeout(SETTLED);
+    assert.equal(fake.stats.chat, 4, 'two runs of two requests');
+  },
+
+  async 'a stopped test, or leaving the editor, takes the test’s style off the page'({ site, save, panel }) {
+    await save({ agentSkills: [{ name: 'fixture-highlighter', description: 'Highlight headings', body: 'Highlight the heading', servers: [] }] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', 'fixture-highlighter');
+    // Let it restyle the page, then hold the second request.
+    let asked = 0;
+    await ui.route('**/v1/chat/completions', (r) => (asked++ ? undefined : r.continue()));
+    await ui.click('#hook-test');
+    await site.waitForSelector(css, { state: 'attached' });
+    for (let i = 0; i < 50 && asked < 2; i++) await site.waitForTimeout(100);
+    assert.equal(asked, 2);
+    await ui.click('#hook-test');
+    await ui.locator('#hook-result').getByText('Stopped').waitFor();
+    await site.waitForSelector(css, { state: 'detached', timeout: 3000 });
+    // One that finished stays to be looked at, until the person leaves.
+    await ui.unroute('**/v1/chat/completions');
+    await ui.click('#hook-test');
+    await ui.locator('#hook-result').getByText('Ran').waitFor();
+    assert.equal(await site.locator(css).count(), 1);
+    await ui.click('#nav-chat');
+    await site.waitForSelector(css, { state: 'detached', timeout: 3000 });
+    // Closing the panel in the middle of a test must not leave it behind either.
+    asked = 0;
+    await ui.route('**/v1/chat/completions', (r) => (asked++ ? undefined : r.continue()));
+    await ui.click('#nav-hooks');
+    await ui.click('#hook-test');
+    await site.waitForSelector(css, { state: 'attached' });
+    await ui.goto('about:blank');
+    await site.waitForSelector(css, { state: 'detached', timeout: 3000 });
+  },
+
+  async 'View result shows only the answer of the run it stands beside'({ site, url, ctx, worker, panel, runOnLoad }) {
+    const ui = await panel();
+    await runOnLoad(ui);
+    const second = await ctx.newPage();
+    await second.goto(url + '?other');
+    const id = await worker.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, second.url());
+    const other = await panel(id);
+    await site.reload();
+    await ui.click('#nav-hooks');
+    await other.click('#nav-hooks');
+    const link = (p) => p.locator('#skill-hook-list').getByRole('button', { name: 'View result' });
+    await ui.locator('#skill-hook-list').getByText('Ran just now').waitFor();
+    await link(ui).waitFor();
+    assert.equal(await link(other).count(), 0, 'the answer is in the other tab’s Chat');
+    await other.route('**/v1/chat/completions', (r) => r.fulfill({ status: 401, json: { error: { message: 'no' } } }));
+    await second.reload();
+    for (const p of [ui, other]) await p.locator('#skill-hook-list').getByText('Could not finish just now').waitFor();
+    assert.equal(await link(ui).count(), 0, 'its own answer belongs to an earlier run');
+    await link(other).waitFor();
+    await other.click('#skill-hook-list .hook-open');
+    await other.click('#hook-clear');
+    await other.click('#hook-cancel');
+    await other.locator('#skill-hook-list').getByText('Has not run yet').waitFor();
+    assert.equal(await link(other).count(), 0);
   },
 
   async 'a visit missed while Chat is busy, and a model that fails, say so on the hook'({ site, panel, say, runOnLoad }) {

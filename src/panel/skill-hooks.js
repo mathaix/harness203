@@ -20,7 +20,11 @@ import { showView } from './views.js';
 // Where each hook last wrote in this panel's Chat, to go back to from Hooks.
 const answers = new Map();
 let runningId;
-export const hookAnswer = (id) => answers.get(id)?.isConnected ? answers.get(id) : null;
+// Only the answer of the run in question: another tab may have run the same hook since.
+export const hookAnswer = (id, last) => {
+  const { run, marker } = answers.get(id) ?? {};
+  return marker?.isConnected && (runningId === id || (run && run === last?.run)) ? marker : null;
+};
 export const hookRunning = (id) => runningId === id;
 
 async function runSkill({ rule, skill, expected, title, event }, { setBusy, refreshTab, refreshHooks }) {
@@ -31,7 +35,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
   const note = h('span', { text: 'Running ' + label });
   const marker = append(h('div', { class: 'note hook-run', role: 'status' }, note,
     h('button', { type: 'button', class: 'link', text: 'Manage hooks', onclick: () => showView('hooks') })), true);
-  answers.set(rule.id, marker);
+  answers.set(rule.id, { marker });
   runningId = rule.id;
   refreshHooks();
   showThinking();
@@ -42,7 +46,8 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
   try {
     result = await runHook({ rule, skill, expected, tabId: fixedTab, signal, onEvent: onAgentEvent });
   } finally {
-    const { outcome, failure } = result;
+    const { run, outcome, failure } = result;
+    answers.set(rule.id, { run, marker });
     if (signal.aborted && !trace.steps.some((s) => s.stop === 'aborted')) traceStep(trace, { stop: 'aborted' });
     state.trace = null;
     runningId = null;
@@ -84,8 +89,8 @@ export function wireSkillEvents(controls) {
   async function dispatch(queue, turn) {
     const rules = await read('skillHooks', []);
     if (!Array.isArray(rules) || !rules.length) return;
-    // A chain may visit each skill only once, including the original skill.
-    const seen = new Set(queue.map(v => v.source));
+    // Each hook runs once for a visit, however many completions follow.
+    const ran = new Set();
     // New successful completions append to the queue during iteration.
     for (const visit of queue) {
       if (generation !== turn || state.busy || state.rec) return;
@@ -103,14 +108,17 @@ export function wireSkillEvents(controls) {
         if (!await skillHookAllowed(rule, skills, visit, tab.url)) continue;
         const own = isOwn(rule);
         const skill = hookSkill(rule, skills);
-        // A hook's own instructions may share a skill's name, so they are counted by the rule.
-        const key = own ? 'hook ' + rule.id : skill?.name;
-        if (!skill || seen.has(key)) continue;
+        // A chain may visit each skill only once, including the skill that started it.
+        const chain = visit.source ? [...visit.chain ?? [], visit.source] : [];
+        if (!skill || ran.has(rule.id) || (!own && chain.includes(skill.name))) continue;
         const expected = visit.expected ?? { documentId: visit.documentId, url: pageUrl(tab.url) };
         const info = await page({ type: 'ping', expected }, { tabId: fixedTab }).catch(() => null);
         if (!info) return;
         if (generation !== turn || state.busy || state.rec) return;
-        if (!await takeTurn()) {
+        // It may have been turned off a moment ago.
+        const wanted = () => generation === turn && !state.busy && !state.rec && !changed.has(rule.id);
+        const place = await takeTurn(wanted);
+        if (place === 'limit') {
           if (!paused) addNote('Hooks paused after five runs in a minute.');
           paused = true;
           await recordRun(rule.id, { outcome: 'skipped', reason: 'limit' });
@@ -118,9 +126,9 @@ export function wireSkillEvents(controls) {
         }
         paused = false;
         if (generation !== turn || state.busy || state.rec) return;
-        // Last, with nothing awaited before the run: it may have been turned off a moment ago.
-        if (changed.has(rule.id)) continue;
-        seen.add(key);
+        // Asked again last, with nothing awaited before the run.
+        if (place === 'gone' || !wanted()) continue;
+        ran.add(rule.id);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
         activeRule = rule;
         revoked = false;
@@ -140,7 +148,7 @@ export function wireSkillEvents(controls) {
           running = null;
         }
         // Only a real skill can be what another hook waits for.
-        if (!own) queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected });
+        if (!own) queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected, chain });
       }
     }
   }

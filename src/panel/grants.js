@@ -219,12 +219,14 @@ export function changeSkillHook(previous, fields, skill) {
       if (previous && suggests(previous) !== (fields.version === 2 ? fields.action === 'suggest' : fields.event === 'suggest')) {
         throw new Error('To change between a button and a hook that runs by itself, make a new hook.');
       }
+      // Changing a hook that is off is not a yes to running it.
+      const enabled = !previous || previous.enabled || fields.enabled === true;
       let next;
       if (fields.version === 2) {
         const { origin, path, event, source, action, skills, binding, name, instructions } = fields;
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
-        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled: true,
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled,
           origin, path, event, source, action, skills, binding, ...(instructions ? { name, instructions } : {}) };
       } else {
         const { origin, path, event, binding } = fields;
@@ -232,7 +234,7 @@ export function changeSkillHook(previous, fields, skill) {
             !Object.hasOwn(hookEvents, event) || (previous && previous.origin !== origin)) {
           throw new Error('The skill or model changed. Open the hook again.');
         }
-        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 1, enabled: true,
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 1, enabled,
           origin, path: stylePath(origin, path), event, skill: skill.name, binding };
       }
       next.sha256 = await hookPrint(next);

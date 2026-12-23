@@ -19,6 +19,7 @@ export function sayHookSaved(kind) {
     run: 'It runs the next time that happens, while Harness203 is open in the tab.',
     after: 'It happens the next time that skill finishes.',
     style: 'It applies now and on every visit.',
+    off: 'It is still off. Turn it on with its switch.',
   }[kind];
 }
 

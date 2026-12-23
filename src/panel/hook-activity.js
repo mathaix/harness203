@@ -38,9 +38,10 @@ const change = (job) => navigator.locks.request('harness203:' + RUNS, async () =
   await store.set({ [RUNS]: runs });
 });
 
-export const recordRun = (id, { outcome, reason, requests = 0, tokens = 0, seconds = 0 }) => change((runs, live) => {
+export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0 }) => change((runs, live) => {
   if (!live.has(id)) return;
-  const entry = { at: Date.now(), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds };
+  // The run's random ID only ties this line to its answer in Chat.
+  const entry = { at: Date.now(), ...(run ? { run } : {}), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds };
   const before = Array.isArray(runs[id]) ? runs[id] : [];
   // Skipping again for the same reason must not push the real runs out of the list.
   if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
@@ -49,13 +50,17 @@ export const recordRun = (id, { outcome, reason, requests = 0, tokens = 0, secon
 export const clearRuns = (id) => change((runs) => { delete runs[id]; });
 
 // A redirect loop or many open tabs must not create an unlimited stream of model calls.
-export const takeTurn = () => navigator.locks.request('harness203:' + STARTS, async () => {
+// `wanted` says whether the hook may still run, so one turned off while it waited here uses no place.
+export const takeTurn = (wanted) => navigator.locks.request('harness203:' + STARTS, async () => {
   const now = Date.now();
   const saved = await read(STARTS, []);
   const recent = (Array.isArray(saved) ? saved : []).filter((at) => at > now - 60_000 && at <= now);
-  if (recent.length >= PER_MINUTE) return false;
+  if (!wanted()) return 'gone';
+  if (recent.length >= PER_MINUTE) return 'limit';
   await store.set({ [STARTS]: [...recent, now] });
-  return true;
+  if (wanted()) return 'ok';
+  await store.set({ [STARTS]: recent });
+  return 'gone';
 });
 
 export function ago(at, now = Date.now()) {

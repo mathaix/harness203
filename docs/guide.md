@@ -135,7 +135,7 @@ A hook is a message that remembers when to run. Open **Hooks** on a site and cho
 
 <img src="images/hook-new.png" width="300" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
 
-**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It saves no hook, and anything it changed about the look of the page is put back when you change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used.
+**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It saves no hook, and anything it changed about the look of the page is put back when you stop the test, change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used.
 
 **Create hook** turns it on for the whole site. Your prompt can depend on what a page says. The hook still runs on each matching page, and each check uses your model.
 
@@ -165,7 +165,7 @@ Opening the panel on an existing tab does not start a load hook. Returning to a 
 
 **Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
 
-**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook pauses. Open it and save it to approve the new combination. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook pauses. Open it and save it to approve the new combination. Editing a hook that is off leaves it off. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 

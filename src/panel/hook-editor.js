@@ -18,6 +18,7 @@ const IMPORT = ':file'; // no skill name has a colon
 
 let base; // the rule being edited, the request being reviewed, or an empty one
 let saved; // the stored rule when editing
+let live; // whether it can run once saved
 let guard; // the page a Chat request was made on
 let chips = [];
 let prints = new Map();
@@ -38,7 +39,7 @@ const printsNow = async () => new Map(await Promise.all([PROMPT, ...skillsOn()].
 const parts = (rule) => [...rule.skills.map((name) => [name, rule.action]), ...(rule.source ? [[rule.source, 'suggest']] : []),
   ...(isOwn(rule) ? [['', 'run']] : [])];
 
-export async function openHook({ rule, plan, expected, tabId } = {}) {
+export async function openHook({ rule, plan, expected, tabId, turnOn = false } = {}) {
   dropTest();
   let start = rule ? upgraded(rule) : plan;
   if (!start) {
@@ -49,6 +50,7 @@ export async function openHook({ rule, plan, expected, tabId } = {}) {
   prints = await printsNow();
   base = start;
   saved = rule;
+  live = !rule || rule.enabled || turnOn;
   guard = expected && { expected, tabId };
   chips = [...(start.skills ?? [])];
   showView('hooks');
@@ -63,7 +65,7 @@ export async function openHook({ rule, plan, expected, tabId } = {}) {
   field('source').replaceChildren(...skillsOn().map((s) => h('option', { value: s.name, text: skillTitle(s.name) })));
   if (start.source) field('source').value = start.source;
   field('do').value = start.instructions ?? '';
-  field('create').textContent = rule ? 'Save changes' : 'Create hook';
+  field('create').textContent = !rule ? 'Create hook' : live && !rule.enabled ? 'Save and turn on' : 'Save changes';
   field('delete').hidden = !rule;
   field('error').textContent = '';
   draw();
@@ -127,6 +129,7 @@ function draw() {
   const model = current();
   const where = rule.path === '/' ? site() : site() + rule.path + ' and its subpages';
   const facts = [rule.source ? 'Each time ' + skillTitle(rule.source) + ' finishes on ' + where : rule.path === '/' ? 'Every page on ' + where : 'Only ' + where];
+  if (!live) facts.unshift('This hook is off. Saving keeps it off.');
   if (button()) facts.push('Shows a button in Chat. It runs only when you press it and send.', 'Showing it uses no model.');
   else {
     facts.push('Runs while Harness203 is open in this tab.');
@@ -204,6 +207,7 @@ async function test(anyway = false) {
     const result = await runHook({ rule: { ...rule, id: 'test' }, skill, expected, tabId: tab.id, signal });
     mine.run = result.run;
     if (tested !== mine) return undo(mine); // closed or changed while it ran
+    if (result.outcome !== 'ok') undo(mine); // half a change shows nothing useful
     const did = isOwn(rule) ? 'your prompt' : skillTitle(skill.name);
     checks.append(line(result.outcome === 'ok', { ok: 'Ran ' + did, stopped: 'Stopped' }[result.outcome] ?? whyText(result)));
     if (result.failure && result.reason === 'work') field('result').append(h('p', { class: 'hint', text: result.failure }));
@@ -249,9 +253,9 @@ async function save() {
     const now = await printsNow();
     if (parts(rule).some(([name, as]) => prints.get(name)?.[as] !== now.get(name)?.[as])) throw new Error('The skill or model changed. Open the hook again.');
     rule.binding = await planBinding(rule, skillsOn());
-    await changeSkillHook(saved, rule);
+    await changeSkillHook(saved, live ? { ...rule, enabled: true } : rule);
     closeHook();
-    sayHookSaved(rule.source ? 'after' : rule.action);
+    sayHookSaved(!live ? 'off' : rule.source ? 'after' : rule.action);
   } catch (error) {
     field('error').textContent = error.message;
     field('create').disabled = false;
@@ -290,8 +294,8 @@ export function wireHookEditor(busy) {
     event.preventDefault();
     if (!field('create').disabled) save();
   };
-  // A draft waits while the person looks elsewhere. A running test does not.
-  $('hooks-view').addEventListener('viewleave', () => { if (tested?.running) tested.stop.abort(); });
+  // A draft waits while the person looks elsewhere. A test and what it did to the page do not.
+  $('hooks-view').addEventListener('viewleave', dropTest);
   window.addEventListener('pagehide', dropTest);
 }
 

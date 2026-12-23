@@ -29,10 +29,9 @@ async function attempt(job) {
 async function turnOn(rule, ready) {
   if (!ready) {
     renderSkillHooks(); // the switch stays as it was until the review is saved
-    return openHook({ rule });
+    return openHook({ rule, turnOn: true });
   }
-  const { enabled, ...fields } = rule;
-  return changeSkillHook(rule, fields, skillsOn().find((s) => s.name === rule.skill));
+  return changeSkillHook(rule, { ...rule, enabled: true }, skillsOn().find((s) => s.name === rule.skill));
 }
 
 export async function renderSkillHooks() {
@@ -49,7 +48,7 @@ export async function renderSkillHooks() {
   placeRows('skill', rules, rules.map((rule, i) => {
     const last = Array.isArray(runs[rule.id]) ? runs[rule.id][0] : undefined;
     const on = ready[i] && rule.enabled;
-    const answer = hookAnswer(rule.id);
+    const answer = hookAnswer(rule.id, last);
     const running = hookRunning(rule.id);
     return hookRow(rule, { ...describeRule(rule), on: rule.enabled, good: on && last?.outcome === 'ok',
       status: !rule.enabled ? 'Off' : !on ? 'Paused: ' + (suggests(rule) ? 'the skill changed' : 'the skill or model changed') :

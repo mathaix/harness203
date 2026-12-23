@@ -62,7 +62,7 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   field('when').replaceChildren(...Object.entries(sources).map(([label, events]) => h('optgroup', { label },
     ...events.filter((value) => value !== 'page:load' || start.event === value).map((value) => h('option', { value, text: triggers[value] })))));
   field('when').value = start.event;
-  field('source').replaceChildren(...skillsOn().map((s) => h('option', { value: s.name, text: skillTitle(s.name) })));
+  drawSources();
   if (start.source) field('source').value = start.source;
   field('do').value = start.instructions ?? '';
   field('create').textContent = !rule ? 'Create hook' : live && !rule.enabled ? 'Save and turn on' : 'Save changes';
@@ -75,6 +75,8 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   $('hooks-view').scrollTop = 0;
   (rule || plan ? field('when') : field('do')).focus({ preventScroll: true });
 }
+
+const drawSources = () => field('source').replaceChildren(...skillsOn().map((s) => h('option', { value: s.name, text: skillTitle(s.name) })));
 
 export function closeHook() {
   dropTest();
@@ -250,8 +252,8 @@ async function save() {
       if ((await currentTab()).id !== guard.tabId) throw new Error('Return to the tab where you asked for this hook.');
       await page({ type: 'ping', expected: guard.expected }, { tabId: guard.tabId });
     }
-    const now = await printsNow();
-    if (parts(rule).some(([name, as]) => prints.get(name)?.[as] !== now.get(name)?.[as])) throw new Error('The skill or model changed. Open the hook again.');
+    const news = lookAgain(await printsNow());
+    if (news) throw new Error(news);
     rule.binding = await planBinding(rule, skillsOn());
     await changeSkillHook(saved, live ? { ...rule, enabled: true } : rule);
     closeHook();
@@ -304,8 +306,22 @@ export async function hookPartsChanged() {
   if (!base) return;
   const now = await printsNow();
   if (!base) return;
-  // One just added can be picked. One already in this hook must be looked at again.
-  const used = new Set(parts(written()).map(([name]) => name));
-  for (const [name, print] of now) if (!used.has(name)) prints.set(name, print);
+  // Keep the skill waited for. If it is gone, ask again and never fall back to another.
+  const { value } = field('source');
+  drawSources();
+  field('source').value = value;
+  const news = lookAgain(now);
+  if (news) field('error').textContent = news;
+}
+
+// Show the hook as it would run now, and say what is new in it. The next save is for what is on screen.
+function lookAgain(now) {
+  const differs = ([name, as]) => prints.get(name)?.[as] !== now.get(name)?.[as];
+  const [first] = parts(written()).filter(differs);
+  const model = differs(['', 'run']);
+  prints = now;
   edited();
+  if (!first || field('problem').textContent) return '';
+  return model ? 'The model is now ' + current()?.modelId + '. Check this hook, then save it.' :
+    skillTitle(first[0]) + ' has changed. Read what it does, then save.';
 }

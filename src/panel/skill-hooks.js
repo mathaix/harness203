@@ -64,26 +64,30 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
 }
 
 export function wireSkillEvents(controls) {
-  let timer, pending, running, generation = 0, paused = false;
-  let why = 'you';
+  let timer, pending, generation = 0, paused = false;
+  // The run in progress. It owns its Stop signal and the reason it ended, so an earlier run
+  // that is still being recorded can never clear or stop a later one.
+  let active;
   // Changes during a visit must neither start newly saved hooks on an old
   // event nor cancel other tabs' unrelated work.
   const changed = new Set();
-  let activeRule;
-  let revoked = false;
   const events = { page: { event: 'page:load' }, completed: new Map() };
   function clear() {
     events.completed.clear();
     controls.refreshShortcuts();
   }
   // Say why a run ended, for the hook's own activity.
+  function stop(reason) {
+    if (!active || active.controller.signal.aborted) return;
+    active.why = reason;
+    active.controller.abort();
+  }
   function cancel(reason = 'you') {
-    why = reason;
     clearTimeout(timer);
     pending = null;
     generation++;
     changed.clear();
-    if (running) state.runController?.abort();
+    stop(reason);
   }
 
   async function dispatch(queue, turn) {
@@ -130,23 +134,21 @@ export function wireSkillEvents(controls) {
         if (place === 'gone' || !wanted()) continue;
         ran.add(rule.id);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
-        activeRule = rule;
-        revoked = false;
-        running = runSkill({ rule, skill, expected, title: info.title, event }, controls);
+        const mine = active = { rule, why: 'you', done: runSkill({ rule, skill, expected, title: info.title, event }, controls) };
+        mine.controller = state.runController; // made as the run began
+        let result;
         try {
-          // Stop ends the visit. A failed skill loses only its own follow-ups.
-          why = 'you';
-          const result = await running;
-          const { outcome } = result;
-          await recordRun(rule.id, { ...result, reason: outcome === 'stopped' ? (revoked ? 'changed' : why) : result.reason });
-          if (turn !== generation) return;
-          if (revoked) continue;
-          if (outcome === 'stopped') return;
-          if (outcome === 'failed') continue;
+          result = await mine.done;
         } finally {
-          activeRule = null;
-          running = null;
+          if (active === mine) active = null;
         }
+        const { outcome } = result;
+        await recordRun(rule.id, { ...result, reason: outcome === 'stopped' ? mine.why : result.reason });
+        // Stop ends the visit. A failed or changed hook loses only its own follow-ups.
+        if (turn !== generation) return;
+        if (mine.revoked) continue;
+        if (outcome === 'stopped') return;
+        if (outcome === 'failed') continue;
         // Only a real skill can be what another hook waits for.
         if (!own) queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected, chain });
       }
@@ -165,7 +167,7 @@ export function wireSkillEvents(controls) {
   async function start(queue, turn) {
     // A provider or a tool can still be unwinding after Stop. Wait for the
     // actual run, then recheck ownership before touching the new document.
-    if (running) await running.catch(() => {});
+    if (active) await active.done.catch(() => {});
     if (turn !== generation) return;
     // Its moment has passed even if the panel is busy. Left pending, a later
     // path change in this document would count as the load.
@@ -190,7 +192,7 @@ export function wireSkillEvents(controls) {
     const visit = { event: msg.event, path: msg.path, documentId: msg.documentId, loadPath };
     events.page = visit;
     clear();
-    if (state.rec || (state.busy && !running)) return void missed(visit);
+    if (state.rec || (state.busy && !active)) return void missed(visit);
     pending = visit;
     const turn = generation;
     // Wait out bursts of client-side redirects. A stale document simply drops out.
@@ -207,9 +209,9 @@ export function wireSkillEvents(controls) {
       before.delete(rule?.id);
     }
     for (const id of before.keys()) changed.add(id);
-    if (activeRule && changed.has(activeRule.id) && !state.runController?.signal.aborted) {
-      revoked = true;
-      state.runController?.abort();
+    if (active && changed.has(active.rule.id) && !active.controller.signal.aborted) {
+      active.revoked = true;
+      stop('changed');
     }
   });
   window.addEventListener('pagehide', () => cancel('left'));

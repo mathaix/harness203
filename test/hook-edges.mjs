@@ -269,6 +269,69 @@ const cases = {
     await site.waitForSelector(css, { state: 'detached', timeout: 3000 });
   },
 
+  async 'turning a hook off stops its run while the last one is still being recorded'({ site, panel, runOnLoad }) {
+    const ui = await panel();
+    await runOnLoad(ui);
+    await ui.evaluate(() => new Promise((held) => {
+      navigator.locks.request('harness203:hookRuns', () => new Promise((free) => { window.free = free; held(); }));
+    }));
+    await site.reload();
+    await ui.getByText('Hook read the fixture.', { exact: true }).waitFor();
+    await ui.waitForSelector('body:not(.busy)');
+    // The first run is over but not recorded. A second one starts and waits for the model.
+    const asked = ui.waitForRequest('**/v1/chat/completions');
+    await ui.route('**/v1/chat/completions', () => {});
+    await site.reload();
+    await asked;
+    await ui.evaluate(() => window.free());
+    await ui.click('#nav-hooks');
+    const row = ui.locator('#skill-hook-list');
+    await ui.waitForFunction(() => chrome.storage.local.get('hookRuns').then(({ hookRuns }) => { window.kept = Object.values(hookRuns ?? {})[0]?.length; }) && window.kept === 1);
+    assert.ok(await ui.isVisible('body.busy'));
+    await row.getByRole('switch').click();
+    await row.getByText('Off', { exact: true }).waitFor();
+    await ui.waitForSelector('body:not(.busy)', { timeout: 3000 });
+    await row.locator('.hook-open').click();
+    await ui.locator('#hook-runs').getByText('The hook or the model was changed while it ran.').waitFor();
+  },
+
+  async 'a draft survives a change of model or skill, and is saved after another look'({ save, panel }) {
+    const skill = { name: 'price-list', description: 'Lists prices', body: 'List prices', servers: [] };
+    await save({ agentSkills: [skill] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', 'price-list');
+    await ui.fill('#hook-do', 'Only the first five.');
+    const { activeModel, providers } = await ui.evaluate(() => chrome.storage.local.get(['activeModel', 'providers']));
+    await save({ providers: providers.map((p) => ({ ...p, models: [...p.models, 'other-model'] })), activeModel: { ...activeModel, modelId: 'other-model' } });
+    await ui.locator('#hook-facts').getByText('other-model').waitFor();
+    await ui.locator('#hook-error').getByText('The model is now other-model. Check this hook, then save it.').waitFor();
+    await save({ agentSkills: [{ ...skill, body: 'List every price' }] });
+    await ui.locator('#hook-error').getByText('Price list has changed. Read what it does, then save.').waitFor();
+    assert.equal(await ui.locator('#hook-skill-body').textContent(), 'List every price');
+    assert.equal(await ui.inputValue('#hook-do'), 'Only the first five.');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await ui.locator('#skill-hook-list').getByText('Has not run yet').waitFor();
+  },
+
+  async 'a skill imported while the editor is open can be waited for'({ save, panel }) {
+    const skill = (name) => ({ name, description: name, body: 'Do it', servers: [] });
+    await save({ agentSkills: [skill('price-list')] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-when', 'skill:complete');
+    await ui.selectOption('#hook-source', 'price-list');
+    await save({ agentSkills: [skill('job-brief'), skill('price-list')] });
+    await ui.locator('#hook-source option[value=job-brief]').waitFor({ state: 'attached' });
+    assert.equal(await ui.inputValue('#hook-source'), 'price-list', 'the choice already made stays');
+    // One that goes away is asked for again, never swapped for another.
+    await save({ agentSkills: [skill('job-brief')] });
+    await ui.locator('#hook-problem').getByText('Choose the skill to wait for.').waitFor();
+  },
+
   async 'View result shows only the answer of the run it stands beside'({ site, url, ctx, worker, panel, runOnLoad }) {
     const ui = await panel();
     await runOnLoad(ui);

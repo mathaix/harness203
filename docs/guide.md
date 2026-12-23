@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-Everything the panel does, feature by feature.
+What you can do in the side panel, and where to find it.
 
 **Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Skills](#skills-know-how-for-one-kind-of-task) · [Hooks](hooks.md) · [Routines](#routines-repeating-a-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
@@ -32,10 +32,15 @@ To change providers, choose the model name below the message box.
 
 <br clear="right">
 
+<details>
+<summary>Getting back to Chat</summary>
+
 **Back** names where you’ll go. From an integration setup, **Back to Tools**
 cancels setup and returns to the same place in the list. You can also press
 Escape in that form. From a provider, skill or routine editor, Back cancels
 the open edit. Choose **Chat** to go straight to the conversation.
+
+</details>
 
 | To do this | Do this |
 |---|---|
@@ -56,41 +61,27 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | Start over on this website | Press **New chat** |
 | Look back at what you asked | Press **History** |
 
-Each thing it does shows as one plain line in the chat, such as "Read the
-page" or "Clicked the button 'Buy now'".
+### Tabs and conversations
 
-Each tab has its own panel and conversation. By default, a chat works on
-the tab where you opened it. Use **+ Tabs** to attach up to eight other
-tabs. For example, open three pricing pages, attach the other two and ask
-“Compare the monthly price and cancellation policy for each plan.” Check
-the tab named on an approval before you allow a change.
+Each tab has its own chat, which stays with that tab as you browse. Closing its panel stops the run. With History on, you can read past questions and answers.
 
-The conversation follows the original tab as you browse. Closing its panel
-stops the run. With History on, you can revisit past questions and answers.
+To work across pages, use **+ Tabs** to attach up to eight others. For example, open three pricing pages, attach the other two and ask “Compare the monthly price and cancellation policy for each plan.”
 
-It finds buttons and boxes by the words on them, and waits for the page to
-finish changing after each click before it carries on.
+### When it asks first
 
-It asks before it clicks or types on a page for you. Each question has three
-answers: **Allow** for this once, **Don't ask again on this site** for
-everyday clicks and typing on that one website, and **Decline**. Whatever you
-choose, it always asks before anything that looks like buying, sending or
-deleting, and before typing into a password or card box. Settings lists the
-sites you have stopped being asked on, each with an **Ask again** button.
+| Action | What happens |
+|---|---|
+| Click or type | Asks. Choose **Allow**, **Don’t ask again on this site** or **Decline**. |
+| Buy, send, delete, or fill in a password or card box | Asks every time, whatever you chose before. |
+| Open an ordinary page on the same site | Opens it without asking. |
+| Open another site, or an address that looks like it does something | Shows the address and asks. A routine can reopen sites you approved for it. |
+| Use a skill or tool server | Asks. Choose **Allow once**, **Allow for this chat** or **Always allow**. |
 
-Ordinary links on the same site open without a question. When the model opens
-an address that looks like it could take an action, Harness203 shows you the
-address and asks first. It also asks before going to a different website
-unless you already approved that site for the routine. If a routine starts
-at an address that looks like an action, check **Open … first** only if you
-want to go there. Leave it unchecked to run on the current page.
+Check the tab named on the question before you allow a change. Harness203 recognizes risky buttons by their words, so it can miss one.
 
-**Fewer questions.** When a skill or a tool server asks first, you can choose
-**Allow once**, **Allow for this chat** (no more questions in this website's
-conversation until you press **New chat**) or **Always allow**. To undo
-"always", press **Ask again** beside the skill under **Skills**, or switch the
-server's **ask first** back on under **Tools**. These choices never cover buying, sending,
-deleting or going to another website.
+**To be asked again,** choose **Ask again** beside the site in Settings or beside the skill in **Skills**. For a tool server, switch **Ask first** back on in **Tools**.
+
+If a routine starts at an address that looks like an action, tick **Open … first** only if you want to go there.
 
 ### More things to try on a page
 
@@ -138,10 +129,15 @@ other tabs with **+ Tabs** and ask for one table across the tabs. Later in
 the same chat, try “Add this page to the same table.” The original card
 updates in place. [See two pages combined in one table](images/append-rows.png).
 
+<details>
+<summary>How repeated rows are handled</summary>
+
 Each earlier row can match one incoming row with the same original values.
 For example, if the table has one coffee and the next page lists two
 identical coffees, the table ends up with two. For separate orders that
 look alike, include the order line ID so all three stay distinct.
+
+</details>
 
 Use the buttons on the table to take the results with you.
 
@@ -168,6 +164,9 @@ your usual approval rules.
 You can also ask in plain words. When the model suggests a matching skill,
 its approval card names the services it can use.
 
+<details>
+<summary>Read what’s inside a skill</summary>
+
 **Inspect a skill.** Open **Skills** and select the folder below the
 description, such as **find-creators/**. Select a file to read it. Start
 with `SKILL.md` for the header and instructions. In Find creators, open
@@ -179,20 +178,18 @@ Skills you create in chat or import have one `SKILL.md`. Its preview matches
 the download, including any layout in the header. **View instructions**
 opens just the steps the model follows.
 
+</details>
+
 **[Build a skill](skills.md)** with the built-in Skill Builder. Follow the recipe example to create ingredient cards, test the skill on another page and share it as a `SKILL.md` file.
 
-**Start a skill by name:** click **`/`** (or type `/`) in the
+**Start a skill by name.** Click **`/`** (or type `/`) in the
 message box. A grouped menu appears with **Commands** (**Feedback**, **New
 chat**, **Look**, **Select area**, **Model**), **Skills**, and **Routines**;
 keep typing to narrow it and press Enter to run one. Tab fills the name in so
 you can add more after it, such as `/skill-builder a skill for tidying recipes`.
 Typing a skill's name counts as your go-ahead for that request.
 
-**Feedback:** `/feedback` followed by what went well or badly saves your note
-on this device, tied to the record of the chat it is about. Nothing is sent
-anywhere; download it with the traces under Settings.
-
-**Start a skill on part of a page:** press **Select area**, drag a box, then
+**Start a skill on part of a page.** Press **Select area**, drag a box, then
 press **Skills ▾** in the box and pick one. Picking it counts as your go-ahead
 for that request.
 
@@ -347,11 +344,18 @@ With both services connected, the skill asks Tavily for social posts and Firecra
 specific signs of customer interest, such as questions about reservations.
 Likes alone cannot tell you whether someone intends to visit. A location tag identifies a place in a post. To confirm where followers live, check the creator’s aggregate audience data.
 
+Searches and page reads can use credits or count toward daily limits. The skill aims for 20 creators, but the number of good matches varies.
+
+<details>
+<summary>Search limits and credits</summary>
+
 A run shares ten search attempts across services, with up to three in flight. Tavily can extract two batches of up to eight public links each. Firecrawl can scrape up to four individual pages. Searches and page reads can use credits or count toward daily limits.
 If a search times out, the model can try it once more within that budget.
 Other searches can still finish. An account, quota or rate-limit error
 stops requests to that service. The other connected service can continue within the remaining budget.
 Each search can return up to 20 results. The skill aims for **20 distinct creators** across the searches. It shows the first leads while it checks more profiles and posts. The number of good matches varies.
+
+</details>
 
 **Read the cards.** Use **Creators**, **Partners** or **Excluded** to
 filter the list. Expand **Evidence and next steps** to see what still
@@ -372,6 +376,10 @@ Public previews load automatically from supported social sites and their
 image hosts. **Cancel loading photos** stops pending previews. Initials
 stand in for missing pictures. See the [privacy policy](../PRIVACY.md#skills)
 and the [matching criteria](features/find-creators.md#4-verify-audience-fit).
+
+## Feedback
+
+Type `/feedback` and what went well or badly. The note stays on this computer with the trace of that chat. Nothing is sent. To share it, download the trace in Settings.
 
 ## History
 

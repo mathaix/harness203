@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-What can go wrong when an AI model reads web pages and acts in your browser, what Harness203 does about it, and what it does not cover. To report a flaw, see [SECURITY.md](../SECURITY.md).
+What can go wrong when an AI model reads web pages and acts in your browser, what Harness203 does about it, and what it does not cover. Found a flaw? [Report it privately](../SECURITY.md).
 
 **Contents:** [The main risk](#the-main-risk) · [Where your data goes](#where-your-data-goes) · [What the code does](#what-the-code-does) · [What is not covered](#what-is-not-covered) · [What you should do](#what-you-should-do) · [How it is built to resist this](#how-it-is-built-to-resist-this)
 
@@ -23,7 +23,7 @@ extension allows, and in you reading what it asks.
 
 | What | Where it goes |
 |---|---|
-| Prompts, relevant notes, page excerpts and any screenshots you or the model take | To your model provider. Choose a local Ollama model to keep inference on your computer. |
+| Prompts, relevant notes, page excerpts and any screenshots you or the model take | To your model provider. A model that runs on your own computer keeps them there. |
 | Keys and tokens | Encrypted in Chrome extension storage, inaccessible to web pages. The encryption key is in the same Chrome profile. Used to authenticate with the configured service. |
 | Hook setup | Choosing **Review hook** or sending `/hook` shares the request, site origin, enabled skill names and eligibility for automatic runs with your model. Showing a saved shortcut stays local. |
 | Automatic skill hooks | Enabling an automatic run lets the selected model receive the skill instructions and matching page text while the panel is open. Traces can include these reads. |
@@ -104,37 +104,20 @@ and the [privacy policy](../PRIVACY.md#skills).
   expose private information.
 
 **Reporting a problem.** If you find a way round any of this, please report
-it privately, not in a public issue. [SECURITY.md](../SECURITY.md) says how.
+it privately, not in a public issue. [How to report a flaw](../SECURITY.md).
 
-For how these protections are built, see "Trust boundaries" and "What the
-user has allowed" in [ARCHITECTURE.md](../ARCHITECTURE.md).
+For how these protections are built, see [Trust boundaries](../ARCHITECTURE.md#trust-boundaries)
+and [What the user has allowed](../ARCHITECTURE.md#what-the-user-has-allowed).
 
 ## How it is built to resist this
 
-- **Built to guard against sneaky pages, not just obvious ones.** A web page can
-  try to steer the model into leaking what is on your screen. Harness203 checks
-  for the quiet ways data can slip out:
-  - Anything the model adds to a page is scrubbed twice before it reaches the
-    page, to remove hidden code and disguised triggers.
-  - Even a picture or a styling rule can quietly send information to another
-    website in its address. Harness203 catches those hidden addresses, even when
-    disguised, and asks you before anything loads from another site.
-  - Saved pictures are fetched without your sign-in, so a page cannot trick
-    Harness203 into using your logged-in session behind your back.
-  - Tables you copy or download have spreadsheet formulas disarmed, so a
-    website cannot slip an active formula into Excel or Google Sheets.
-  - Your keys and settings are kept where web pages cannot read them, and
-    a table goes to a webhook only when you press **Send**. The model can still
-    send data through tool servers you allow, or by typing and clicking on
-    sites where you have switched asking off.
-- **Small, direct, and kept simple on purpose.** Harness203 uses no heavy
-  interface frameworks and only a handful of outside libraries. Its panel is
-  built directly from browser elements rather than pasted web code (leaving
-  fewer ways for text to turn into code), its bookmarks to parts of a page stay
-  light and do not change the page, older copies of pages are trimmed out of
-  long chats automatically so you do not keep paying to resend them, and extra
-  tools live in separate, self-contained folders checked at build time.
-- **Checked at three levels.** Core safety and parsing rules have fast
-  automated checks, the full extension is tested end to end in a real Chrome
-  browser against test pages, and a benchmark runs real tasks on live websites
-  to compare models side by side.
+A page can try to make the model leak what is on your screen. These checks don’t depend on the model noticing:
+
+- **HTML the model writes is cleaned** before it reaches a page, to remove scripts and event handlers.
+- **Hidden addresses are caught.** A picture or a style can send information to another site in its address. Harness203 looks for those and asks before anything loads from another site.
+- **Pictures are saved without your sign-in,** so a page can’t use your session to fetch something private.
+- **Spreadsheet formulas are disarmed** in tables you copy or download.
+- **Keys and settings stay out of reach** of web pages.
+- **A table goes to a webhook only when you press Send.** The model can still send data through tool servers you allow, or by typing and clicking on sites where you switched asking off.
+
+**How it is checked.** Automated tests cover the safety rules and run the built extension in Chromium against test pages. They use a scripted model, so they can’t show how a real model reacts to a hostile page.

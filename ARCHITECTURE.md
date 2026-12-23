@@ -249,7 +249,11 @@ With scrolling enabled, the script collects distinct rows and restores the scrol
 - `add_columns` updates the panel’s copy. Each new cell is capped at 500 characters.
 - `make_table` builds a table from model results, up to 200 rows and 30 columns.
 
-Copy and CSV guard against spreadsheet formulas. **Copy**, **CSV** and **Send** use the current table, including added rows and columns. [Extraction details →](DEVELOPMENT.md#extracting-lists)
+The chat card previews four rows and up to three columns. User pins take priority, then the active skill’s column hints, then the model’s. The [local fallback](src/panel/table-view.js) fills remaining spaces. The original table and row indexes stay intact.
+
+**View table** opens [a packaged extension window](src/panel/table-page.js). A fresh, randomly named BroadcastChannel on the extension origin carries the table and updates from its card, and column choices back. The window renders 50 rows at a time. The table lives in memory and the card disconnects its window on replacement, New chat or panel close.
+
+Copy and CSV guard against spreadsheet formulas. In the table window they export all matching rows in view order. In chat, **Copy**, **CSV** and **Send** use the full table, including added rows and columns. [Extraction details →](DEVELOPMENT.md#extracting-lists)
 
 </details>
 

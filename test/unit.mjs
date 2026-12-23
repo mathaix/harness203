@@ -27,6 +27,7 @@ import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
+import { previewColumns, tableMatches } from '../src/panel/table-view.js';
 import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
 import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
@@ -358,6 +359,22 @@ test('a table becomes CSV or tab-separated text, with formulas disarmed', () => 
   const table = { columns: ['name', 'note'], rows: [['Ann', 'said "hi", left'], ['=SUM(A1)', 'two\nlines']] };
   assert.equal(delimited(table, ','), 'name,note\r\nAnn,"said ""hi"", left"\r\n\'=SUM(A1),"two\nlines"');
   assert.equal(delimited(table, '\t'), "name\tnote\nAnn\tsaid \"hi\", left\n'=SUM(A1)\ttwo lines");
+});
+
+test('chat preview ranks exact pins, skill and model hints before short comparable fields', () => {
+  const table = { columns: ['ID', 'Name', 'Notes', 'Price', 'URL', 'Rating'],
+    rows: [['1', 'Tea', 'Breakfast', '$9', 'https://example.org', '5']] };
+  assert.deepEqual(previewColumns(table), [1, 3, 5]);
+  assert.deepEqual(previewColumns(table, ['Rating'], [' Price ', 'missing'], ['Price', 'URL']), [5, 3, 4]);
+  assert.deepEqual(previewColumns(table, null, null, ['Notes', 'Notes', 1]), [2, 1, 3]);
+  assert.deepEqual(previewColumns({ columns: ['a', 'b'], rows: [] }), [0, 1]);
+});
+
+test('filtering and sorting prices leave model row numbers and empty cells intact', () => {
+  const rows = [['Tea', '$1,240'], ['Coffee', '$20'], ['Iced tea', '$9.50'], ['Tea', '']];
+  assert.deepEqual(tableMatches(rows, ' TEA ', 1, 1), [rows[2], rows[0], rows[3]]);
+  assert.deepEqual(tableMatches(rows, '', 1, -1), [rows[0], rows[1], rows[2], rows[3]]);
+  assert.equal(rows[0][1], '$1,240');
 });
 
 test('append aligns by name, preserves repeated lines within a batch and skips a replay', (t) => {

@@ -366,6 +366,15 @@ card updates in place. Copy, CSV and Send use the combined table. A webhook's
 source still describes the tab where the card was created. Starting a new
 chat clears the tables.
 
+For a new table, `extract` and `make_table` accept an optional
+`preview_columns` array of up to three column names. A skill can set
+`metadata.harness203-preview-columns` to a comma-separated string such as
+`"Stay, 3 nights, Pool heat"` in SKILL.md. A user can pin columns under
+**Chat preview** in the full table. Pins come first, then skill preferences,
+then model suggestions. Exact names are matched, ignoring unknown names and
+duplicates. The panel fills any remaining spaces locally. The window’s search,
+sort and export operate on all matching rows, including those on other pages.
+
 ## Destinations
 
 A destination is somewhere to send extracted tables: a webhook, an automation

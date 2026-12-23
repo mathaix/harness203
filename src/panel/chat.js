@@ -224,16 +224,16 @@ export function finishToolCard(ev) {
   const suggestion = ev.result?.details?.siteNote;
   if (!ev.isError && ev.toolName === 'remember' && suggestion) suggestSiteNote(c, suggestion);
   c.out.textContent = clip(output, 6000);
-  const { table, tableId, creatorCards } = ev.result?.details ?? {};
+  const { table, tableId, creatorCards, preview } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;
     const view = state.creatorRun.view ??= creatorView(state.creatorRun);
     const follow = nearBottom(messages());
     if (!view.root.isConnected) append(view.root);
-    view.update(creatorCards, table && tableCard(table, tableId));
+    view.update(creatorCards, table && tableCard(table, tableId, preview));
     if (follow) view.root.scrollIntoView({ block: 'start' });
   } else if (!ev.isError && table?.rows?.length) {
-    const controls = tableCard(table, tableId);
+    const controls = tableCard(table, tableId, preview);
     const spec = ev.toolName === 'make_table' && state.tablePanel;
     append(spec ? tablePanel(spec, table, controls, state.tables.get(tableId)) : controls);
   }

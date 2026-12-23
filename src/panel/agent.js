@@ -180,7 +180,10 @@ async function presentTable(args) {
     more += run.scripts.discoveryHints(run, cards);
   }
   if (!rows.length) {
-    if (run.tableId) state.tables.delete(run.tableId);
+    if (run.tableId) {
+      state.tables.get(run.tableId)?.close?.();
+      state.tables.delete(run.tableId);
+    }
     run.tableId = null;
     return { summary, creatorCards: cards,
       result: `${summary} shown. No creator qualifies for export yet. Keep unverified leads separate. Continue checking the strongest matches within budget.${more}` };

@@ -19,6 +19,7 @@ export const state = /* @__PURE__ */ (() => ({
   agentSkills: [], // agent skills added from a file
   agentSkillsOff: [], // names of agent skills switched off
   builtinSkills: [], // agent skills that ship with the extension
+  previewColumns: null, // preferred columns from the active skill
   tablePanel: null, // active skill layout for make_table in this turn
   creatorRun: null, // one turn, discarded even on Stop
   skillServers: new Set(), // ids of tool servers an approved skill may call unasked, for this turn only
@@ -30,7 +31,7 @@ export const state = /* @__PURE__ */ (() => ({
   loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
   pickedSkills: new Map(), // skills the user picked: name -> what was picked. Allowed once, for this turn
   evidence: evidenceStore(),
-  tables: new Map(), // tables extracted in this chat: id -> { table, redraw }
+  tables: new Map(), // tables extracted in this chat: id -> { table, redraw, close }
   tableSeq: 0,
   rec: null, // a routine being recorded: { steps, tabId, url, startUrl, startTitle }
   runApproved: false, // true while a routine the user approved is running

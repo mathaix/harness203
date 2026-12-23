@@ -109,7 +109,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Page reading &amp; extraction</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">6.5</td>
-      <td>Harness203&nbsp;copies&nbsp;DOM&nbsp;rows directly into tables. Add columns, copy, export CSV or send to a webhook.</td>
+      <td>Harness203&nbsp;copies&nbsp;DOM&nbsp;rows directly into tables. Open the table to search, sort and export matching rows, or send the full table to a webhook.</td>
     </tr>
   </tbody>
   <tbody>

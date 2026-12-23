@@ -28,6 +28,7 @@ function tool(name, label, description, properties, required, run) {
     },
   };
 }
+const PREVIEW = { type: 'array', items: { type: 'string' }, description: 'Optional. Up to three exact column names most useful for the user’s question, in preview order.' };
 const TARGET = { type: 'string', description: 'An element reference such as e12 (or f42:e12 for an embedded frame), or a CSS selector (first match is used).' };
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
 const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to use that tab instead of the active tab.' };
@@ -99,7 +100,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       }
       if (!res.table) return { result: res.result, summary };
       const tableId = keepTable(res.table);
-      return { result: `${res.result}\nThis table is ${tableId}. To add rows from another page or tab, pass append_to: "${tableId}" to extract. Use read_table to read rows and add_columns to add columns.`, summary, table: res.table, tableId };
+      return { result: `${res.result}\nThis table is ${tableId}. To add rows from another page or tab, pass append_to: "${tableId}" to extract. Use read_table to read rows and add_columns to add columns.`, summary, table: res.table, tableId, preview: params.preview_columns };
     });
   };
 
@@ -231,6 +232,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         },
         scroll: { type: 'boolean', description: 'Set true when the list loads more as it scrolls. The list is scrolled from top to bottom and every row is collected once.' },
         max_rows: { type: 'number', description: 'Optional. Most rows to collect. Default 2000.' },
+        ...(!isolated && { preview_columns: PREVIEW }),
         append_to: { type: 'string', description: 'Existing table name such as t1 for subsequent pages or tabs. Each earlier row can match one incoming row by its original values.' },
         frame: FRAME,
       },
@@ -427,6 +429,7 @@ export function panelTools({ readTable, addColumns, makeTable, showHtml }) {
       'Make a table',
       'Show the user a table you made from your own results, such as checks you ran or values you worked out, with copy, CSV and send buttons. It gets a name like extracted tables, so read_table and add_columns work on it. At most 200 rows and 30 columns; cells are plain text, at most 500 characters. To get rows from the page, use extract instead.',
       {
+        preview_columns: PREVIEW,
         columns: { type: 'array', items: { type: 'string' }, description: 'The column names, in order.' },
         rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'The rows, each a list of cell values in column order.' },
       },

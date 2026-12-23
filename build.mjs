@@ -23,7 +23,7 @@ const builds = [
   {
     ...common,
     define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild) },
-    entryPoints: { panel: 'src/panel/main.js' },
+    entryPoints: { panel: 'src/panel/main.js', table: 'src/panel/table-page.js' },
     outdir: 'extension',
     format: 'esm',
     splitting: true,

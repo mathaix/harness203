@@ -258,6 +258,7 @@ export async function submit(text, selections = state.selections, routine = null
     finishCreatorCards(state.creatorRun?.view);
     state.creatorRun = null;
     state.tablePanel = null;
+    state.previewColumns = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.securityReview = false;
@@ -542,6 +543,7 @@ function newChat() {
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
+  for (const entry of state.tables.values()) entry.close?.();
   state.tables = new Map();
   state.tableSeq = 0;
   state.chatSkills = new Set();

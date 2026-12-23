@@ -326,26 +326,29 @@ body:has(.approval) #composer .box.glow::after { opacity: 0.25; }
 .approval .chat:hover, .approval .always:hover, .approval .deny:hover { border-color: var(--border-control); }
 .approval .deny { background: var(--raised); border: 1px solid var(--line); }
 
-.data { border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; contain: layout style paint; }
+.data { border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; contain: layout style paint; }
 .datahead { display: flex; align-items: center; gap: 6px; padding: 7px 9px; }
 .datahead .count { white-space: nowrap; }
-.datahead .cols { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.datahead .cols { margin-left: auto; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .datahead button { padding: 4px 9px; border-radius: 7px; background: var(--raised); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.datahead .csv { background: var(--accent); color: var(--accent-ink); }
+.data .datahead { padding: 10px 12px; font-size: 14px; }
+.data-actions { display: flex; flex-wrap: wrap; align-items: center; padding: 10px; gap: 5px; }
+.data-actions button { padding: 8px; border-radius: 8px; background: var(--raised); font-weight: 550; }
+.data-actions button:hover { background: var(--line); }
+.data-actions .view-table { flex: 1; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.data-actions .view-table:hover { filter: brightness(1.12); }
 .sendmenu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .sendmenu button { padding: 3px 9px; border-radius: 7px; background: var(--raised); color: var(--text); font-weight: 600; }
 .sendmenu button:hover { background: var(--accent); color: var(--accent-ink); }
 .datastatus { padding: 5px 9px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--good); overflow-wrap: anywhere; }
 .datastatus.bad { color: var(--bad); }
-.datascroll { max-height: 220px; overflow: auto; border-top: 1px solid var(--line); }
-.data table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
-.data th, .data td { padding: 4px 9px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
-.data th { position: sticky; top: 0; background: var(--raised); color: var(--muted); font-weight: 600; white-space: nowrap; }
-.data td { max-width: 240px; }
-.data .cell { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.data .cell-link { display: block; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--accent); text-decoration: none; }
-.data .cell-link:hover { text-decoration: underline; }
-.datafoot { padding: 5px 9px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
+.datascroll { overflow: auto; border-top: 1px solid var(--line); }
+.data .datascroll table { border-collapse: collapse; width: 100%; font-size: 14px; table-layout: fixed; }
+.datascroll th, .datascroll td { padding: 7px 9px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+.datascroll th { background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.datascroll tr > :first-child:nth-last-child(3) { width: 41%; }
+.datascroll .cell { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.datascroll .cell-link { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .htmlcard { border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; contain: layout style paint; }
 .htmlcard .datahead strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .htmlview { display: block; max-height: 420px; overflow: auto; border-top: 1px solid var(--line); }

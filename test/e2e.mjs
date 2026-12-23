@@ -394,6 +394,13 @@ try {
   await say('grab the feed');
   const combinedId = await panel.locator('.data').last().getAttribute('data-table');
   const combined = panel.locator(`.data[data-table="${combinedId}"]`);
+  const openTable = async card => {
+    const [view] = await Promise.all([context.waitForEvent('page', { timeout: 5000 }), card.locator('.view-table').click()]);
+    await view.waitForSelector('tbody tr', { timeout: 5000 });
+    return view;
+  };
+  const expanded = await openTable(combined);
+  await panel.bringToFront();
   const beforeAppend = await panel.locator('.data').count();
   await site.evaluate(() => {
     const feed = document.querySelector('#feed ul');
@@ -406,8 +413,21 @@ try {
   check('a second page updates one card and reports only new samples',
     await panel.locator('.data').count() === beforeAppend && await combined.locator('.count').innerText() === '52 rows' &&
     appended.includes('Added 49 rows, skipped 1 duplicate') && appended.includes('Entry 6') && !/plums|Entry 7/.test(appended), appended);
-  check('the combined card updates the preview and footer', await combined.locator('tbody tr').count() === 50 &&
-    await combined.locator('tbody tr').last().innerText() === 'Entry 50' && (await combined.locator('.datafoot').innerText()).includes('include all 52'));
+  check('the combined card updates the preview and full count', await combined.locator('tbody tr').count() === 4 &&
+    await combined.locator('tbody tr').last().innerText() === 'Entry 4' && await combined.locator('.view-table').innerText() === 'View all 52 rows');
+  await expanded.waitForSelector('tbody tr:nth-child(50)');
+  check('the first fifty rows remain available', await expanded.locator('tbody tr').count() === 50 &&
+    await expanded.locator('tbody tr').last().innerText() === 'Entry 50');
+  await expanded.click('#next');
+  check('the final page includes every remaining row', (await expanded.locator('tbody td').allInnerTexts()).join('|') === 'Entry 51|=1+2');
+  await expanded.fill('#search', 'no such entry');
+  check('empty search disables exports', await expanded.isDisabled('#csv') && await expanded.isDisabled('#copy'));
+  await expanded.click('#clear');
+  await expanded.fill('#search', '=1+2');
+  const [filtered] = await Promise.all([expanded.waitForEvent('download'), expanded.click('#csv')]);
+  check('filtered CSV guards spreadsheet formulas', readFileSync(await filtered.path(), 'utf8').trim() === "text\r\n'=1+2");
+  await expanded.close();
+  await panel.bringToFront();
   const [combinedFile] = await Promise.all([panel.waitForEvent('download'), combined.locator('.csv').click()]);
   const combinedCsv = readFileSync(await combinedFile.path(), 'utf8').trim();
   check('combined CSV names and exports every row safely', combinedFile.suggestedFilename().includes('-52-rows-') &&
@@ -439,7 +459,21 @@ try {
   check('the model gets a summary, not the rows', !collected.includes('Guest 150') && collected.includes('Do not repeat the rows'));
   await panel.bringToFront();
   const card = panel.locator('.data').last();
-  check('the table card counts all rows and previews some', (await card.locator('.count').innerText()) === '300 rows' && (await card.locator('tbody tr').count()) === 50);
+  check('the table card counts all rows and previews some', (await card.locator('.count').innerText()) === '300 rows' && (await card.locator('tbody tr').count()) === 4);
+  const guests = await openTable(card);
+  check('guest list opens fifty rows at a time', await guests.locator('tbody tr').count() === 50);
+  await guests.click('th:first-child button');
+  await guests.click('th:first-child button');
+  check('natural sort can surface row 300', await guests.locator('tbody td').first().innerText() === 'Guest 300');
+  await guests.fill('#search', 'guest 29');
+  const [subset] = await Promise.all([guests.waitForEvent('download'), guests.click('#csv')]);
+  const selected = readFileSync(await subset.path(), 'utf8').trim().split('\r\n');
+  check('filtered CSV follows the displayed order', selected.length === 12 && selected[1].startsWith('Guest 299,') && selected.at(-1).startsWith('Guest 29,'));
+  await guests.click('[popovertarget]');
+  await guests.getByLabel('title', { exact: true }).check();
+  check('the user can pin a column in the chat preview', !!await until(async () => await card.locator('th').first().innerText() === 'title'));
+  await guests.close();
+  await panel.bringToFront();
   const [download] = await Promise.all([panel.waitForEvent('download'), card.locator('.csv').click()]);
   const csv = readFileSync(await download.path(), 'utf8');
   const lines = csv.trim().split('\r\n');

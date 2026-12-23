@@ -140,6 +140,7 @@ export async function useSkill({ name, resource }) {
     for (const client of binding.clients.keys()) state.skillServers.add(client.config.id);
   } else for (const s of servers) state.skillServers.add(s.cfg.id);
   state.loadedSkills.set(skill.name, print);
+  state.previewColumns = skill.header?.metadata?.['harness203-preview-columns']?.split(',', 3);
   const layout = skill.header?.metadata?.['harness203-panel'];
   state.tablePanel = skill.builtin ? skill.panel : layout ? parsePanel(layout) : null;
   const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json');

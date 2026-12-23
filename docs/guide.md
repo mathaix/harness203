@@ -41,7 +41,7 @@ the open edit. Choose **Chat** to go straight to the conversation.
 |---|---|
 | Ask about the page or change it | Type in the box at the bottom and press Enter |
 | Open commands, skills & routines | Click **`/`** (or type `/`) in the message box |
-| Ask about just one part | Press **Select area**, click an item on the page or drag across several, type your question, press Enter |
+| Ask about just one part | Press **Select area**, click what you want or drag across several things, type your question, press Enter. **Less** and **More** change how much is selected |
 | Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
@@ -111,6 +111,7 @@ deleting or going to another website.
 
 | Try this | What happens |
 |---|---|
+| **Save a screenshot** · `/snap` | Saves what is showing on the page as a PNG in Downloads, in `harness203/screenshots`. It asks first. For another part of the page, scroll there or say which part. |
 | **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, review the current page’s headers, cookies, libraries, forms and scripts. The check asks before sharing findings with your model and never interacts with the page. This is a first check, not a penetration test. |
 | **Translate** · “Translate this paragraph.” | Press **Select area**, click the paragraph and choose **Translate**. Press Enter to send. |
 | **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |

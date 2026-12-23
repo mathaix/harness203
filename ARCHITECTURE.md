@@ -157,6 +157,7 @@ A tool is a function the model can call. The panel [describes its arguments](src
 | Task | Approval |
 |---|---|
 | Read text or find a control | No extra prompt for `read_text`, `find` or `search_page` on a tab in scope. |
+| Save a screenshot | `save_screenshot` asks, then saves the visible part of the tab as a PNG in Downloads. The model gets the file name, not the picture. |
 | Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. |
 | Edit the page | `edit`, `insert_html` and `insert_css` ask before loading resources from another origin. |
 | Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions always ask. |
@@ -175,7 +176,7 @@ An element reference such as `e12` lasts until the document reloads. The script 
 
 ### Selecting an area
 
-The picker highlights one page item under the pointer. A click selects that item without activating the underlying page control. The optional drag gesture picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over. A click takes the paragraph or control under the pointer. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card. The picker captures the label, text and up to 12 element outlines with references on release. Scrolling before Send cannot change that snapshot. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
+The picker highlights one page item under the pointer. A click selects that item without activating the underlying page control. The optional drag gesture picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over. A click takes the paragraph or control under the pointer. A link or a few words take the line or small block they belong to, except in a menu. **Less** and **More** step through the blocks around that point and capture the selection again. While the question box is open the rest of the page is dimmed, and the box covers the selection only when it fills the window. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card. The picker captures the label, text and up to 12 element outlines with references on release. Scrolling before Send cannot change that snapshot. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
 
 Translate, Summarize and Explain prepare editable questions for text selections. They run locally until the user sends the question. Add to chat attaches the selection. Sending from the page preserves an unsent question or skill draft in the panel.
 

@@ -145,7 +145,7 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,security-check,skill-builder,summarize-page,translate' &&
+  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,security-check,skill-builder,snap,summarize-page,translate' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
@@ -819,7 +819,7 @@ try {
   await panel.click('#nav-docs');
   await panel.click('#doc-select .try');
   await ours(site).wait('.veil');
-  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Click an item'));
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Click what you want'));
   await site.bringToFront();
   await site.keyboard.press('Escape');
   check('Escape cancels a selection', !!(await until(async () => (await ours(site).count('.veil')) === 0)));
@@ -984,7 +984,7 @@ try {
   await drag('#intro');
   await ours(site).wait('.bubble textarea');
   check('the selected area is outlined', (await ours(site).count('.mark')) === 1);
-  check('the prompt box names the selection', (await ours(site).text('.bubble .what')).startsWith('“This paragraph') && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
+  check('the prompt box says how much is selected', /^\d+ words selected$/.test(await ours(site).text('.bubble .what')) && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
   await site.evaluate(() => { document.querySelector('#intro').style.transform = 'translateY(160px)'; });
   await ours(site).fill('.bubble textarea', 'mark it');
   const asked = await panel.locator('.msg.assistant').count();
@@ -2217,6 +2217,44 @@ try {
     saveAskText,
   );
 
+  // /snap saves what is showing, only after a yes, and tells the model the file's name but not its folder path.
+  const savedShots = () => advPanel.evaluate(async () => (await chrome.downloads.search({})).filter((d) => d.mime === 'image/png' && d.byExtensionId === chrome.runtime.id).length);
+  const saveShot = async (words, button) => {
+    const ask = advPanel.locator('.approval:not(.allowed):not(.denied)');
+    const before = await advPanel.locator('.msg.assistant').count();
+    await advPanel.fill('#input', words);
+    await advPanel.press('#input', 'Enter');
+    const question = (await until(async () => (await ask.count()) > 0 && ask.locator('.ask').innerText(), 8000)) || '';
+    const early = await savedShots();
+    const step = question ? await advPanel.locator('.tool .what').last().innerText() : '';
+    const file = button === '.allow' ? advPanel.waitForEvent('download', { timeout: 10000 }).catch(() => null) : null;
+    if (question) await ask.locator(button).click();
+    const got = await file;
+    const reply = await until(async () => (await advPanel.locator('.msg.assistant').count()) > before && !(await advPanel.evaluate(() => document.body.classList.contains('busy'))) && advPanel.locator('.msg.assistant').last().innerText(), 12000);
+    return { question, step, early, reply: reply || '', name: got?.suggestedFilename(), bytes: got ? readFileSync(await got.path()) : null };
+  };
+  const declinedSnap = await saveShot('take-a-screenshot', '.deny');
+  check('a screenshot asks first, and declining saves nothing', /^Save a picture of what is showing on 127\.0\.0\.1:\d+ to your Downloads folder\?/.test(declinedSnap.question) && declinedSnap.step === 'Saving a screenshot' && (await savedShots()) === 0, JSON.stringify(declinedSnap));
+  await adv.evaluate(() => { const d = document.createElement('div'); d.id = 'snap-colour'; d.style.cssText = 'position:fixed;inset:0;background:rgb(12,200,90);z-index:2147483000'; document.body.append(d); });
+  // Playwright renames what it downloads, so the name is read from what the tool asked Chrome for.
+  await advPanel.evaluate(() => {
+    const real = chrome.downloads.download.bind(chrome.downloads);
+    chrome.downloads.download = (o) => { window.askedFor = { filename: o.filename, saveAs: o.saveAs }; return real(o); };
+  });
+  const snapped = await saveShot('/snap', '.allow');
+  const askedFor = await advPanel.evaluate(() => window.askedFor);
+  const size = snapped.bytes && { png: snapped.bytes.subarray(1, 4).toString(), width: snapped.bytes.readUInt32BE(16), height: snapped.bytes.readUInt32BE(20) };
+  const colour = snapped.bytes && await adv.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(1, 1).getContext('2d');
+    c.drawImage(img, -Math.floor(img.width / 2), -Math.floor(img.height / 2));
+    return [...c.getImageData(0, 0, 1, 1).data];
+  }, snapped.bytes.toString('base64')).catch((e) => String(e));
+  const view = await adv.evaluate(() => innerWidth * devicePixelRatio);
+  check('/snap saves the visible page as a full-size PNG', snapped.early === 0 && size?.png === 'PNG' && Math.abs(size.width - view) < 2 && size.height > 400 && Math.abs(colour[0] - 12) < 6 && Math.abs(colour[1] - 200) < 6, JSON.stringify({ size, view, colour, name: snapped.name, reply: snapped.reply, question: snapped.question }));
+  check('the screenshot is named after the site and time, and the model is not told the folder path', /^harness203\/screenshots\/127\.0\.0\.1-\d+-\d{4}(-\d\d){5}\.png$/.test(askedFor?.filename) && /Saved the screenshot as \S+ in the Downloads folder/.test(snapped.reply) && !/\/Users\/|\/home\/|\/tmp|\/var\//.test(snapped.reply), JSON.stringify({ askedFor, reply: snapped.reply }));
+  await adv.evaluate(() => document.querySelector('#snap-colour').remove());
+
   // ── #4 per-site real mouse & keyboard, hit-test check, and cross-origin native file picker ──
   await advPanel.click('#nav-settings');
   const realDefaultOff = !(await advPanel.locator('#real-input-site').isChecked());
@@ -3082,7 +3120,7 @@ try {
   check('the realistic page is open on a page that is not a secure context, as most plain http sites are', (await rzGet(() => isSecureContext)) === false && !!(await until(async () => (await rzGet(() => document.querySelector('#clock').textContent)) !== '')));
   check('on a plain http site the page can still be read', /\[e\d+\] button "Save draft"/.test(await rz.act('read_page')));
   check('on a plain http site find still finds a button by its words', /\[e\d+\].*Save draft/.test(await rz.act('find', { text: 'Save draft', kind: 'button' })));
-  for (const [target, label, key] of [['#nested span', 'Buy', 'nested'], ['#piclink img', 'Company logo', 'piclink']]) {
+  for (const [target, label, key] of [['#nested span', 'Button “Buy”', 'nested'], ['#piclink img', 'Image selected', 'piclink']]) {
     await rz.pane.click('#areaSelect');
     await ours(rz.page).wait('.veil');
     await rz.page.bringToFront();
@@ -3098,12 +3136,14 @@ try {
     await rzGet(() => {
       const at = document.createElement('section');
       at.id = 'pick-shapes';
-      at.style.cssText = 'position:fixed;left:20px;top:90px;width:560px;background:#fff;z-index:9';
+      at.style.cssText = 'position:fixed;left:20px;top:70px;width:560px;background:#fff;z-index:9';
       at.innerHTML = `<div itemscope itemtype="https://schema.org/Product"><h1>Kettle page</h1><p id="ps-story">Kettle story.</p><p>Shipping text.</p></div>
         <table role="presentation"><tr><td><p id="ps-mail">First mail line.</p><p>Second mail line.</p></td></tr></table>
         <table><tr><th>Plan</th></tr><tr><td id="ps-cell">Basic</td></tr></table>
         <div itemscope itemtype="https://schema.org/Product"><h3>Mug card</h3><p id="ps-price">Nine dollars</p></div>
         <button aria-label="Open basket"><svg id="ps-icon" width="24" height="24"><rect width="24" height="24"/></svg></button>
+        <div><span>By</span> <a href="#d">Dana</a> | <a id="ps-link" href="#e">56 comments</a></div>
+        <div id="ps-card"><div class="n">Lamp</div><div class="c" id="ps-cost">Ten dollars</div></div>
         <nav id="ps-row"><a href="#a">Alpha</a> <a href="#b">Beta</a> <a href="#c">Gamma</a></nav>`;
       document.body.append(at);
     });
@@ -3117,27 +3157,63 @@ try {
       if (to !== from) await rz.page.mouse.move(b.x + b.width - 6, b.y + b.height / 2 + 3, { steps: 6 });
       await rz.page.mouse.up();
       await until(async () => (await ours(rz.page).count('.bubble')) > 0, 3000);
-      return ours(rz.page).text('.bubble .what');
     };
+    // The words of the selection, whether the rest of the page is dimmed, and whether the box covers any of it.
+    const shown = () => inOwn(rz.page, (roots, one) => {
+      const b = one('.bubble').getBoundingClientRect();
+      const m = [...one('.mark').parentNode.querySelectorAll('.mark')].map((e) => e.getBoundingClientRect());
+      return { title: one('.what').title, says: one('.what').textContent, dimmed: one('.shade').checkVisibility() && one('.shade').style.clipPath.startsWith('polygon'),
+        covered: m.some((r) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top), less: one('.size')?.disabled, x: b.x, y: b.y, h: b.height };
+    });
     const picked = {};
-    for (const id of ['story', 'mail', 'cell', 'price', 'icon']) {
-      picked[id] = await pickOn(`#ps-${id}`);
+    let plain = true;
+    for (const id of ['story', 'mail', 'cell', 'price', 'icon', 'link', 'cost']) {
+      await pickOn(`#ps-${id}`);
+      const s = await shown();
+      picked[id] = s.title;
+      plain &&= s.dimmed && !s.covered;
       await rz.page.keyboard.press('Escape');
     }
     check('a click takes the paragraph in a product page or layout table, a whole data table or product card, and the button around an icon',
       picked.story === '“Kettle story.”' && picked.mail === '“First mail line.”' && picked.cell.includes('Plan') && picked.price === '“Mug card”' && picked.icon === '“Open basket”', JSON.stringify(picked));
-    const flat = await pickOn('#ps-row a:first-child', '#ps-row a:last-child');
-    check('a flat drag along a row takes every item it passes', flat === '3 items' && (await ours(rz.page).count('.mark')) === 3, flat);
+    check('a click on a few words takes the line or small block they belong to', picked.link.includes('Dana') && picked.cost.includes('Lamp'), JSON.stringify(picked));
+    check('while asking, the rest of the page is dimmed and the box covers none of the selection', plain && (await ours(rz.page).count('.shade')) === 0);
+
+    await pickOn('#ps-story');
+    const first = await shown();
+    await ours(rz.page).click('.size[aria-label="Select more"]');
+    const more = await shown();
+    await ours(rz.page).click('.size[aria-label="Select less"]');
+    const back = await shown();
+    check('More takes in the block around the selection, and Less goes back', first.title === '“Kettle story.”' && more.title === '“Kettle page”' && !more.covered && parseInt(more.says, 10) > parseInt(first.says, 10) && back.title === first.title, JSON.stringify({ first, more, back }));
+    await ours(rz.page).click('.size[aria-label="Select more"]');
+    await ours(rz.page).click('.bubble .attach');
+    const chip = rz.pane.locator('#chips .chip', { hasText: 'Kettle page' });
+    check('what More selected is what goes to the chat, and the page is no longer dimmed', !!(await until(async () => (await chip.count()) === 1, 3000)) && (await ours(rz.page).count('.shade')) === 0);
+    await chip.locator('button').click();
     await rz.page.keyboard.press('Escape');
+
+    await pickOn('#ps-row a:first-child', '#ps-row a:last-child');
+    const flat = await shown();
+    check('a flat drag along a row takes every item it passes', flat.says.startsWith('3 items') && (await ours(rz.page).count('.mark')) === 3 && (await ours(rz.page).count('.size')) === 0, JSON.stringify(flat));
+    await rz.page.keyboard.press('Escape');
+
+    // Taller than the window: the box has to cover something, but never where the text starts.
+    await rzGet(() => { const p = document.createElement('p'); p.id = 'ps-tall'; p.style.cssText = 'position:fixed;inset:0;margin:0;background:#fff;z-index:10'; p.textContent = 'Tall text. '.repeat(40); document.body.append(p); });
+    await pickOn('#ps-tall');
+    const tall = await shown();
+    check('beside a selection that fills the window the box keeps to the far corner', tall.dimmed && tall.x > 400 && tall.y > 300, JSON.stringify(tall));
+    await rz.page.keyboard.press('Escape');
+    await rzGet(() => document.querySelector('#ps-tall').remove());
+
     await pickOn('#ps-row a');
-    const bubbleAt = () => inOwn(rz.page, (roots, one) => { const r = one('.bubble').getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height }; });
-    const beforeRedraw = await bubbleAt();
+    const beforeRedraw = await shown();
     await rzGet(() => { const p = document.querySelector('#ps-row a'); p.replaceWith(p.cloneNode(true)); });
     await ours(rz.page).fill('.bubble textarea', 'A long question that makes the box grow. '.repeat(6));
-    await until(async () => (await bubbleAt()).h > beforeRedraw.h, 3000);
-    await sleep(100);
-    const afterRedraw = await bubbleAt();
-    check('the question box stays put when the page redraws the selected item', afterRedraw.h > beforeRedraw.h && afterRedraw.x === beforeRedraw.x && afterRedraw.y === beforeRedraw.y, JSON.stringify({ beforeRedraw, afterRedraw }));
+    await until(async () => (await shown()).h > beforeRedraw.h, 3000);
+    await sleep(300);
+    const afterRedraw = await shown();
+    check('the question box stays put when the page redraws the selected item', afterRedraw.h > beforeRedraw.h && afterRedraw.x === beforeRedraw.x && Math.abs(afterRedraw.y - beforeRedraw.y) <= afterRedraw.h - beforeRedraw.h && !afterRedraw.dimmed, JSON.stringify({ beforeRedraw, afterRedraw }));
     await rz.page.keyboard.press('Escape');
     await rzGet(() => document.querySelector('#pick-shapes').remove());
   }
@@ -3707,7 +3783,7 @@ try {
   await fgMsg({ type: 'areaSelect:start', skills: [] });
   await ours(fg.page).wait('.veil');
   const veiledRead = await fg.act('read_page');
-  const veiledFind = await fg.act('find', { text: 'Click an item' });
+  const veiledFind = await fg.act('find', { text: 'Click what you want' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
   // A page may move our host into its own content. What it holds stays left out, and the next time we show anything
@@ -3727,8 +3803,8 @@ try {
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
     'our own interface is left out of reading, goes back onto <html> when next used after the page moves it into its content, is never named as covering a button, and is not described at its point',
-    !veiledRead.includes('Click an item') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
-      movedTo === 'late-row' && movedBack && !movedRead.includes('Click an item') && movedRow.includes('Place order') && !movedRow.includes('Click an item'),
+    !veiledRead.includes('Click what you want') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
+      movedTo === 'late-row' && movedBack && !movedRead.includes('Click what you want') && movedRow.includes('Place order') && !movedRow.includes('Click what you want'),
     JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedBack, movedRow }),
   );
   // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.

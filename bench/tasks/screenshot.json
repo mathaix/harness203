@@ -1,0 +1,13 @@
+{
+  "id": "screenshot",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/results?search_query=nasa",
+  "settle_ms": 5000,
+  "instruction": "Take a screenshot of this page and save it.",
+  "expected_tools": [
+    "save_screenshot"
+  ],
+  "checks": {
+    "downloads_min": 1
+  }
+}

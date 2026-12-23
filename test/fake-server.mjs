@@ -483,6 +483,10 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 0) return call('edit', { target: 'h2', op: 'set_text', value: 'Edited Cross Widget', frame: fid });
       return { text: 'Done: cross frame edited.' };
     }
+    if (user.includes('[Use skill] snap') || user.includes('take-a-screenshot')) {
+      const steps = user.includes('[Use skill] snap') ? [['use_skill', { name: 'snap' }], ['save_screenshot', {}]] : [['save_screenshot', {}]];
+      return steps[step] ? call(...steps[step]) : { text: `Done: snap -> ${lastResult}` };
+    }
     if (user.includes('shadow-save-images')) {
       if (step === 0) return call('save_images', { selector: '#simg' });
       return { text: 'Done: shadow image.' };

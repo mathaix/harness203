@@ -800,6 +800,38 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
   return { tab: now, detached };
 }
 
+// What is showing in the tab now, as a data address, or null when the user is looking at another tab.
+async function photograph(tab, options) {
+  // Chrome only photographs the tab that is showing. When the panel is open as a tab of
+  // its own, bring the page forward for a moment.
+  const mine = tab.active ? null : await chrome.tabs.getCurrent().catch(() => null);
+  // A side panel belongs to its tab and has no tab of its own to come back to, so it never
+  // pulls its tab to the front while the user is looking at another one.
+  if (!tab.active && !mine?.id) return null;
+  if (!tab.active) {
+    await chrome.tabs.update(tab.id, { active: true });
+    await pause(250);
+  }
+  try {
+    const shot = await chrome.tabs.captureVisibleTab(tab.windowId, options);
+    // Chrome names a window, not a tab. If the user switched tabs meanwhile, this is a picture of the other one.
+    return (await chrome.tabs.get(tab.id)).active ? shot : null;
+  } catch (e) {
+    throw new Error(/cannot be|permission|chrome:\/\/|not allowed/i.test(String(e?.message)) ? OFF_LIMITS : `Could not take a picture of the page: ${e?.message || e}`, { cause: e });
+  } finally {
+    if (mine?.id) await chrome.tabs.update(mine.id, { active: true }).catch(() => {});
+  }
+}
+
+// The same picture at full size, for a tool that saves it. The page must still be the one the user was asked about.
+export async function captureTarget(target, signal) {
+  await assertTarget(target, signal);
+  const shot = await photograph(await chrome.tabs.get(target.tab.id), { format: 'png' });
+  if (!shot) throw new Error('This tab is not the one showing right now, so no picture was taken. Ask the user to go back to it and try again.');
+  await assertTarget(target, signal);
+  return (await fetch(shot)).blob();
+}
+
 // A picture of the part of the page that is showing, for models that can read pictures.
 // It is made small before it is sent, and never altered afterwards.
 const PICTURE_WIDTH = 1280;
@@ -810,25 +842,9 @@ export async function lookAtPage() {
     return { result: 'The model in use cannot read pictures, so no picture was taken. Tell the user so, and that they can choose a model that reads pictures from the menu under the message box. Use read_page or find for the words on the page instead.', summary: 'This model cannot read pictures' };
   const tab = await currentTab();
   if (!tab?.id) throw new Error('There is no tab to work on.');
-  // Chrome only photographs the tab that is showing. When the panel is open as a tab of
-  // its own, bring the page forward for a moment.
-  const mine = tab.active ? null : await chrome.tabs.getCurrent().catch(() => null);
-  // A side panel belongs to its tab and has no tab of its own to come back to, so it never
-  // pulls its tab to the front while the user is looking at another one.
-  if (!tab.active && !mine?.id)
+  const shot = await photograph(tab, { format: 'jpeg', quality: 80 });
+  if (!shot)
     return { result: 'This tab is not the one showing right now, so no picture can be taken. Use read_page or find for the words on the page, or try look again once the user is back on this tab.', summary: 'The tab is in the background, so no picture was taken' };
-  if (!tab.active) {
-    await chrome.tabs.update(tab.id, { active: true });
-    await pause(250);
-  }
-  let shot;
-  try {
-    shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
-  } catch (e) {
-    throw new Error(/cannot be|permission|chrome:\/\/|not allowed/i.test(String(e?.message)) ? OFF_LIMITS : `Could not take a picture of the page: ${e?.message || e}`, { cause: e });
-  } finally {
-    if (mine?.id) await chrome.tabs.update(mine.id, { active: true }).catch(() => {});
-  }
   const img = await createImageBitmap(await (await fetch(shot)).blob());
   let canvas;
   try {

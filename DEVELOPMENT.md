@@ -484,7 +484,7 @@ The panel reads the packaged file locally. Only request it when needed, since
 another call can take another model turn. Changing any packaged file
 invalidates the skill's saved approval.
 
-The built-in skills are `translate`, `summarize-page`, `security-check`, `skill-builder` and `find-creators`.
+The built-in skills are `translate`, `summarize-page`, `security-check`, `snap`, `skill-builder` and `find-creators`.
 `security-check` needs `/watch` and a reload of the current page. The review runs without typing, submitting or navigating. Fixed checks run in the `read_security` tool, and the skill explains
 the results using [dated OWASP rules](skills/security-check/references/rules.json). A
 [scheduled workflow](.github/workflows/security-data.yml) opens a pull request when the

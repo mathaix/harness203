@@ -78,7 +78,7 @@ Harness203 uses these browser permissions:
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
 - `scripting` and `<all_urls>` let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page and the panel is open.
 - `debugger` is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval. Network logs omit request and response bodies, cookie values and authorization headers. If you run `/security-check` while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.
-- `downloads` saves pictures after approval. The panel requests the pictures from their hosts without sending cookies or referrers.
+- `downloads` saves pictures from a page, or a screenshot of its visible part, after approval. The panel requests a page’s pictures from their hosts without sending cookies or referrers. A saved screenshot stays on your computer and is not sent to your model.
 
 ## 5. Your Controls and Data Deletion
 

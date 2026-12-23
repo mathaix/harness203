@@ -50,7 +50,10 @@ const scheduled = async () => {
   return new Map((Array.isArray(rules) ? rules : []).filter((r) => r?.enabled && isScheduled(r)).map((r) => [alarmName(r), r]));
 };
 
-export async function syncAlarms(now = Date.now()) {
+// One change at a time. As Chrome starts, an alarm that was missed goes off while the alarms are being set again.
+const inTurn = (job) => navigator.locks.request('harness203:alarms', job);
+
+export const syncAlarms = (now = Date.now()) => inTurn(async () => {
   const [missing, runs, alarms] = await Promise.all([scheduled(), read('hookRuns', {}), chrome.alarms.getAll()]);
   for (const { name } of alarms) {
     if (name.startsWith('hook:') && !missing.delete(name)) await chrome.alarms.clear(name);
@@ -60,13 +63,15 @@ export async function syncAlarms(now = Date.now()) {
     const when = rule.every ? Math.max(now + 30_000, (runs[rule.id]?.[0]?.at ?? 0) + rule.every * MINUTE) : nextRun(rule, now);
     await chrome.alarms.create(name, { when });
   }
-}
+});
 
 export async function onHookAlarm({ name }) {
-  const rule = (await scheduled()).get(name);
-  if (!rule) return;
-  await chrome.alarms.create(name, { when: nextRun(rule, Date.now()) });
-  await openRun(rule.id);
+  const rule = await inTurn(async () => {
+    const found = (await scheduled()).get(name);
+    if (found) await chrome.alarms.create(name, { when: nextRun(found, Date.now()) });
+    return found;
+  });
+  if (rule) await openRun(rule.id);
 }
 
 // The model loop needs a real page: Chrome stops a worker that waits long for a reply. This one closes itself.
@@ -74,7 +79,8 @@ export const openRun = (id) => chrome.tabs.create({ url: chrome.runtime.getURL('
 
 // How many results the person has not seen, on the toolbar button.
 export async function showBadge() {
-  const runs = Object.values(await read('hookRuns', {}) ?? {}).filter(Array.isArray).flat();
-  const count = runs.filter((entry) => entry?.unread).length;
+  const [runs, rules] = await Promise.all([read('hookRuns', {}), read('skillHooks', [])]);
+  const live = (Array.isArray(rules) ? rules : []).flatMap((r) => runs[r?.id] ?? []);
+  const count = live.filter((entry) => entry?.unread).length;
   await chrome.action.setBadgeText({ text: count ? String(count) : '' });
 }

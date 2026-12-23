@@ -35,7 +35,7 @@ Harness203 keeps the following data in Chrome's extension storage (`chrome.stora
 - **Settings & preferences:** Approval rules, trusted sites/skills, appearance, and feature toggles.
 - **Memory, routines & skills:** Notes you save, including ones the model suggests, recorded routines, and added `SKILL.md` files.
 - **Saved styles** include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.
-- **Skill hooks** store the selected event, site, path, action, skill names and a fingerprint of the approved configuration.
+- **Hooks** store the selected event, site, path, action, skill names, your prompt and a fingerprint of the approved configuration. Each hook also keeps its last ten results: the time, the outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text. A hook on a schedule also keeps the address of the page it opens, and with each result a short message and value taken from that page.
 - **History and traces.** Chrome can keep up to 500 history entries and 50 traces, subject to size limits. They may include page addresses, titles, prompts, answers, actions, tool inputs and results, including those from automatic skill runs. These can contain sensitive page content. Review exports before sharing.
 - **Feedback.** Chrome can store up to 200 feedback notes, subject to size limits, even when trace recording is off. Notes can include the site origin and a reference to the chat’s trace. Trace exports can include these notes. Clearing traces also deletes the notes.
 
@@ -48,8 +48,9 @@ Harness203 encrypts the credentials it saves, using AES-256 and a key kept in th
 When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network. Remote model servers, tool servers and webhooks must use HTTPS. A model or tool server on your local network can use plain HTTP, which can expose messages and credentials to others on that network.
 
 - **Model providers** such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.
-- **Drafting a hook in Hooks or Chat** sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.
-- **Automatic skill runs** can send skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. Turn off or delete the hook in Hooks to stop future runs.
+- **Describing a hook in Chat** sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.
+- **Hooks that run by themselves** can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. **Test on this page** sends the same once, when you press it. Turn off or delete the hook in Hooks to stop future runs.
+- **Hooks on a schedule** run with the panel closed while Chrome is open. At the times you choose, the extension opens the page you chose in a background tab, with your own sign-in to that site, and sends your prompt, skill instructions, page text and up to five earlier results to your selected model.
 - **Tool servers** receive connection requests and arguments for allowed calls, which can include page content. Saved connections can reconnect when the panel opens. Sign-in may register a client, open the service’s sign-in page and exchange or refresh tokens. Disconnect removes local credentials. You can also revoke access with the service.
 - **Direct Notion connections** use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.
 - **Google Docs and Sheets.** Builds configured for Google sign-in request read and edit access separately for each app you connect. Chrome manages sign-in tokens. Harness203 stores manually pasted tokens locally. Content read in chat goes to your chosen model provider.
@@ -74,9 +75,10 @@ Harness203 uses these browser permissions:
 
 - `sidePanel` — displays the assistant beside your active tab.
 - `storage` — saves your local settings, keys, hooks, routines, skills, memory, history, and traces on your device.
+- `alarms` — starts the hooks you put on a schedule, at the times you chose.
 - `nativeMessaging` — the Web Store edition requests this optional permission when you choose to sign in with a ChatGPT subscription. It lets Chrome start the Mac companion for sign-in and Keychain access. The unpacked ChatGPT build requests it at install. Other providers do not need it.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
-- `scripting` and `<all_urls>` let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page and the panel is open.
+- `scripting` and `<all_urls>` let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page. Runs on a page visit need the panel open. Runs on a schedule do not.
 - `debugger` is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval. Network logs omit request and response bodies, cookie values and authorization headers. If you run `/security-check` while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.
 - `downloads` saves pictures from a page, or a screenshot of its visible part, after approval. Typing `/snap` or pressing Snap in Select area saves a screenshot without a further question. The panel requests a page’s pictures from their hosts without sending cookies or referrers. A saved screenshot stays on your computer and is not sent to your model.
 
@@ -86,6 +88,7 @@ You can manage local data:
 
 - Switch off **History**, **Memory**, **Traces**, or **Seeing the page (`/look`)** at any time in **Settings**.
 - Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.
+- Clear a hook’s activity in Hooks. Deleting the hook also deletes it.
 - Uninstall Harness203 from Chrome to remove all data stored in `chrome.storage.local`.
 
 Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.

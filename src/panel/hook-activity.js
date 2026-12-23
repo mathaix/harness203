@@ -51,7 +51,7 @@ export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, 
     ...(report ? { said: report.message, ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
   const before = Array.isArray(runs[id]) ? runs[id] : [];
   // A check that stopped working is news once, or nobody would notice the silence.
-  if (watched && outcome !== 'ok' && reason !== 'changed' && (!before.length || before[0].outcome === 'ok' || before[0].unread)) entry.unread = true;
+  if (watched && outcome !== 'ok' && !['changed', 'you'].includes(reason) && (!before.length || before[0].outcome === 'ok' || before[0].unread)) entry.unread = true;
   // Skipping again for the same reason must not push the real runs out of the list.
   if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
   runs[id] = [entry, ...before].slice(0, KEEP);

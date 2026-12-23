@@ -146,6 +146,7 @@ export async function planBinding(plan, skills) {
   const active = skills.filter(s => !state.agentSkillsOff.includes(s.name));
   const catalog = active.map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
   const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
+  if (isScheduled(normalized) && !isAttachableUrl(normalized.page)) throw new Error('Extensions cannot read the Chrome Web Store. Choose another page.');
   if (normalized.action === 'style' || normalized.path !== plan.path || normalized.origin !== plan.origin || normalized.page !== plan.page) return null;
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),

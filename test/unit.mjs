@@ -11,9 +11,9 @@ import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { compilePlan, completedTurn, describeRule, hookName } from '../src/panel/hook-plan.js';
-import { checkSchedule, nextRun } from '../src/panel/schedule.js';
+import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { changeSkillHook, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { changeSkillHook, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -2798,4 +2798,35 @@ test('a schedule finds its next time, and refuses what the editor could not show
   assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2']);
   assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle · Uses your model');
   for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 5 }]) assert.throws(() => plan(wrong));
+});
+
+test('a missed alarm that goes off while Chrome starts does not start a second check', async () => {
+  const before = globalThis.chrome;
+  const rule = { id: 'a', sha256: 'b', enabled: true, event: 'schedule', every: 60 };
+  const alarms = new Map(); // empty: Chrome removes an alarm as it goes off
+  const slow = (value) => new Promise((done) => setTimeout(done, 20, value));
+  globalThis.chrome = {
+    storage: { local: { get: async () => ({ skillHooks: [rule], hookRuns: { a: [{ at: Date.now() - 7_200_000 }] } }) } },
+    alarms: { getAll: () => slow([...alarms].map(([name]) => ({ name }))), create: async (name, { when }) => { alarms.set(name, when); }, clear: async (name) => alarms.delete(name) },
+    tabs: { create: async () => {} }, runtime: { getURL: (path) => path },
+  };
+  try {
+    await Promise.all([syncAlarms(), onHookAlarm({ name: 'hook:a:b' })]);
+    assert.ok(alarms.get('hook:a:b') > Date.now() + 59 * 60_000, 'the next one is in an hour, not in 30 seconds');
+  } finally {
+    globalThis.chrome = before;
+  }
+});
+
+test('a schedule refuses the Chrome Web Store, which no extension can read', async () => {
+  const plan = compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60 }, 'https://chromewebstore.google.com/detail/x', []);
+  await assert.rejects(planBinding(plan, []), /Chrome Web Store/);
+});
+
+test('the privacy policy says the same in the extension and in the repository', () => {
+  const plain = (text) => text.replace(/<[^>]+>|[*`]/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').trim();
+  const file = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+  const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => plain(m[1].replace(/&lt;all_urls&gt;/, 'all_urls')));
+  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => plain(l.slice(2).replace('<all_urls>', 'all_urls')));
+  assert.deepEqual(policy.sort(), page.sort());
 });

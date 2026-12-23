@@ -66,7 +66,7 @@ chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}))
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.skillHooks) syncAlarms().catch(() => {});
-  if (changes.hookRuns) showBadge().catch(() => {});
+  if (changes.hookRuns || changes.skillHooks) showBadge().catch(() => {});
 });
 for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {
   event.addListener(() => Promise.all([syncAlarms(), showBadge()]).catch(() => {}));

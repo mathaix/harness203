@@ -156,7 +156,7 @@ These screenshots use a simulated news page. Claude Haiku 5.5 summarized a ficti
 
 <img src="images/hook-schedule.png" width="300" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
 
-- The panel can be closed. Harness203 opens the page in a background tab, reads it and closes the tab. A second tab of its own shows while it works.
+- The panel can be closed. Harness203 opens the page in a background tab, reads it and closes the tab. A second tab of its own shows while it works. Close the page’s tab to stop that check.
 - Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes.
 - The page opens with your own sign-in to that site. If the site sends it to another site, such as a sign-in page, the check stops and says so.
 - It can only read. Each check uses your model, and the skill gets the results of up to five earlier checks to compare with.

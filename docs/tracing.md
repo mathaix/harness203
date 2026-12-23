@@ -49,7 +49,7 @@ A failed skill skips its follow-ups. Other matching hooks can still run. **Stop*
 
 If nothing ran, check the hook’s site, path, event and model. Keep this tab’s panel open. A chat or recording already in progress takes priority. Rapid path changes settle for 750 milliseconds before a run starts. A panel starts at most five automatic runs per minute, with up to eight model replies per run.
 
-[Set up a skill hook →](guide.md#run-a-skill-automatically)
+[Set up a skill hook →](hooks.md#run-a-skill-automatically)
 
 ## Check a saved style
 
@@ -57,7 +57,7 @@ Open **Hooks** in the top bar or select the active hook count below the message 
 
 If you started from Chat, open **Arguments** on the original `insert_css` step to inspect what the model proposed. **Hooks → Edit** shows the CSS you saved. Creating a style hook and applying a saved style both run locally without a model call or a chat trace.
 
-[Keep a style on one site →](guide.md#keep-a-style-on-one-site)
+[Make small text bigger on every visit →](hooks.md#make-small-text-bigger-on-every-visit)
 
 ## Find a previous run
 

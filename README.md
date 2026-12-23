@@ -117,7 +117,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Page editing &amp; restyling</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">3.5</td>
-      <td>Edit HTML and CSS, preview the original and undo changes. Use <a href="docs/guide.md#keep-a-style-on-one-site">Hooks</a> to reapply CSS on future visits without a model call.</td>
+      <td>Edit HTML and CSS, preview the original and undo changes. Use <a href="docs/hooks.md#keep-a-style">Hooks</a> to reapply CSS on future visits without a model call.</td>
     </tr>
   </tbody>
   <tbody>
@@ -157,7 +157,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Scheduling, hooks &amp; desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 <a href="docs/guide.md#suggest-a-skill-on-matching-pages">suggests skills in Chat</a> on matching pages or <a href="docs/guide.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
+      <td>Harness203 <a href="docs/hooks.md#suggest-a-skill">suggests skills in Chat</a> on matching pages or <a href="docs/hooks.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
     </tr>
   </tbody>
   <tbody>
@@ -203,7 +203,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
 
 ## Getting started
 
-Harness203 is experimental and currently installs from source. You'll need **Chrome 116+**, **[Node.js](https://nodejs.org/) 22.19+** and a model that supports tool calls. [Setup without Git](docs/setup.md) is also available.
+Harness203 is experimental and currently installs from source. You'll need **Chrome 116+**, **[Node.js](https://nodejs.org/) 22.19+** and a model that supports tool calls. You can also [install it with a prompt](docs/setup.md#install-with-a-prompt) or [set it up without Git](docs/setup.md).
 
 > [!WARNING]
 > A model can act on sites where you're signed in. Start on a page you trust, keep approvals on and read [Security and privacy](#security-and-privacy) before use.
@@ -289,8 +289,9 @@ Start with a skill you can write in chat, or fork Harness203 to build your own b
 |---|---|---|
 | 🧠 Choose a model | [Models](docs/setup.md#5-connect-a-model) | Switch from Claude or Gemini to a local model. |
 | 📚 Teach a task | [Skills](docs/skills.md) | Compare suppliers against your purchasing criteria. |
+| ⚡ Offer it on a site | [Hooks](docs/hooks.md) | Suggest Summarize page whenever you open a news site. |
 | 🔌 Connect apps | [MCP servers](docs/guide.md#connect-an-app) | Search with Tavily and save your findings to Notion. |
-| 🔁 Repeat a task | [Routines](docs/guide.md#routines-repeating-a-task) | Record an inventory check and replay it for a new part. |
+| 🔁 Repeat exact clicks | [Routines](docs/guide.md#routines-repeating-a-task) | Record an inventory check and replay it for a new part. |
 | 🛠️ Add an action | [JavaScript tools](tools/README.md) | Add a tool that reads a custom chart in your internal app. |
 | 💾 Save context | [Memory](docs/guide.md#memory) | Choose which site tips to save for future chats. |
 | 🔍 Inspect a run | [Tracing](docs/tracing.md) | Follow a failed click, its recovery and the time spent waiting for approval. |

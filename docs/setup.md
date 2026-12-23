@@ -4,7 +4,7 @@
 
 A step-by-step walkthrough. If you have never used a terminal, it tells you exactly what to type. You do this once, and it takes about ten minutes.
 
-**Contents:** [What you need](#what-you-need) · [1. Install Node.js](#1-install-nodejs) · [2. Download](#2-download-harness203) · [3. Get it ready](#3-get-it-ready) · [4. Add it to Chrome](#4-add-it-to-chrome) · [5. Connect a model](#5-connect-a-model) · [Updating](#updating)
+**Contents:** [What you need](#what-you-need) · [Install with a prompt](#install-with-a-prompt) · [1. Install Node.js](#1-install-nodejs) · [2. Download](#2-download-harness203) · [3. Get it ready](#3-get-it-ready) · [4. Add it to Chrome](#4-add-it-to-chrome) · [5. Connect a model](#5-connect-a-model) · [Updating](#updating)
 
 ## What you need
 
@@ -15,6 +15,24 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 - **About ten minutes for a one-time setup.** Because it is not in the Chrome
   Web Store, setup has a few more steps than a normal extension. If you have
   never used a terminal, the steps below tell you exactly what to type.
+
+## Install with a prompt
+
+If you use a coding assistant that can run commands on your computer, such as Claude Code, paste this prompt into it. It does steps 1 to 3 for you. You then [add it to Chrome](#4-add-it-to-chrome) and [connect a model](#5-connect-a-model) yourself.
+
+```text
+Install the Harness203 Chrome extension on this computer from its official source, https://github.com/mathaix/harness203.
+
+1. Check for Node.js 22.19 or newer. If it’s missing or older, tell me how you’d install it and wait for my OK.
+2. Download https://github.com/mathaix/harness203/archive/refs/heads/main.zip and unzip it to Documents/harness203-main. If that folder already exists, ask me before you change it.
+3. In that folder, run npm ci, then npm run build. Check that extension/manifest.json exists. If a step fails, show me the error. Don’t edit the code to get past it.
+4. Open the harness203-main folder on my screen. Then tell me how to finish in Chrome myself: open chrome://extensions, turn on Developer mode, choose Load unpacked and select the extension folder. Give me its full path.
+5. Tell me to open a page I trust, choose Harness203 from the puzzle-piece menu, review the terms and connect a model. Don’t ask for my API key. I’ll enter it in Harness203.
+
+Don’t use sudo or change any other Chrome settings.
+```
+
+Prefer to do it yourself? Start with step 1.
 
 ## 1. Install Node.js
 

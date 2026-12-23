@@ -1,34 +1,21 @@
-# Connecting a model to Harness203
+# Connect a model
 
-[Set up a local model](setup.md#ollama-and-compatible-servers) · [ChatGPT subscription support, #38](https://github.com/mathaix/harness203/issues/38)
+Harness203 needs a model to answer you. Use an account you already have, or run one on your computer.
 
-## Which connection should we use?
+<a id="which-connection-should-we-use"></a>
+## Which connection should I use?
 
-| What the user has | Connection | Status |
+| You have | Choose in Settings → Add a provider | Who bills you |
 |---|---|---|
-| Ollama, LM Studio or llama.cpp | Local model → select a server → enter a key if required → Find models | Available in the panel |
-| Another Chat Completions server | Custom endpoint → base address and optional key | Available in the panel |
-| OpenAI API key | OpenAI → paste a key | Available, billed to the API account |
-| ChatGPT subscription | OpenAI sign-in with a local callback and direct Responses requests | [Mac companion](#connect-chatgpt-on-macos) for Store and unpacked builds |
-| Codex app server | A second agent with its own tools and event stream | Isolated experiment |
+| A Claude, OpenAI or Gemini API key | That provider, then paste the key | The provider, for what you use |
+| An OpenRouter account | **OpenRouter**, then sign in or paste a key | OpenRouter |
+| A ChatGPT plan and a Mac | **ChatGPT subscription**, after a [one-time setup](#connect-chatgpt-on-macos) | Your plan |
+| Ollama, LM Studio or llama.cpp | **Local model**, pick the server, then **Find models** | No one, if the model runs on your computer |
+| Another OpenAI-compatible server | **Custom endpoint**, then its address and any key | That service |
 
-Local servers already expose the two operations Pi needs. The panel discovers
-models with `GET /models` and streams `POST /chat/completions` to the selected
-base URL. Tool calling depends on the model and its server configuration.
-A local server can route requests to a cloud model. Check the selected model
-before sharing page content.
+[Step-by-step help for each provider →](setup.md#5-connect-a-model)
 
-## Why keep Pi in charge?
-
-The [Codex app server](https://developers.openai.com/codex/app-server/) accepts
-threads and turns. In an isolated test with CLI 0.177.4, it offered eight tool
-entries including command execution and web search, even with a read-only
-sandbox. The test executed none. Forwarding browser content to that second
-agent would put those decisions outside `grants.js`.
-
-Harness203 uses Pi’s Responses adapter for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
-Pi’s Codex adapter targets a different backend. Harness203 registers under its own
-name and keeps browser actions on the existing path through `grants.js`.
+**Local models.** Harness203 needs a model that can use tools, and smaller ones often struggle. Some local servers can pass requests to a cloud model, so check the model you picked before sharing page content.
 
 ## Connect ChatGPT on macOS
 
@@ -86,6 +73,11 @@ The installed files live under `~/Library/Application Support/Harness203/<extens
 
 ### What the companion does
 
+The companion handles sign-in and keeps your ChatGPT tokens in macOS Keychain. It never receives your prompts or page content, which go straight to OpenAI. If your plan reports an error, Harness203 doesn’t switch to a saved API key.
+
+<details>
+<summary>Sign-in, Keychain and session details</summary>
+
 Chrome launches the [companion](../scripts/bridge/chatgpt.mjs) on demand.
 During [sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)
 it listens on a temporary port on `127.0.0.1` for one callback. Cancellation
@@ -101,7 +93,30 @@ receives page content or prompts. A plan error never selects an API key.
 See [session handling](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
-## Reproduce the offline checks
+</details>
+
+## For developers
+
+A local server needs two operations: `GET /models` to list models, and `POST /chat/completions` to stream replies.
+
+<a id="why-keep-pi-in-charge"></a>
+
+<details>
+<summary>Why Harness203 doesn’t use the Codex app server</summary>
+
+The [Codex app server](https://developers.openai.com/codex/app-server/) accepts
+threads and turns. In an isolated test with CLI 0.177.4, it offered eight tool
+entries including command execution and web search, even with a read-only
+sandbox. The test executed none. Forwarding browser content to that second
+agent would put those decisions outside `grants.js`.
+
+Harness203 uses Pi’s Responses adapter for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
+Pi’s Codex adapter targets a different backend. Harness203 registers under its own
+name and keeps browser actions on the existing path through `grants.js`.
+
+</details>
+
+### Reproduce the offline checks
 
 | Command | What it proves |
 |---|---|
@@ -110,8 +125,14 @@ and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-sou
 | `node test/chatgpt-callback.mjs` | A real loopback listener accepts one matching callback, handles denial, refuses an account mismatch and closes on cancellation. |
 | `node test/codex-app-server.mjs` | An installed Codex CLI streams a turn from a simulated Responses endpoint and interrupts a second one. Uses temporary empty home directories and stdio. |
 
+<details>
+<summary>Checks to make with a real ChatGPT account before a release</summary>
+
 Before wider release, confirm extension eligibility, registration, consent,
 account switching, refresh and revocation with OpenAI. With an authorized test account, check a
 streamed reply, a read from an explicitly selected tab and an approved click,
 then repeat with decline and Stop. Verify which plan paid for the request.
-None of the offline checks uses a ChatGPT account.
+
+</details>
+
+None of the offline checks above uses a ChatGPT account.

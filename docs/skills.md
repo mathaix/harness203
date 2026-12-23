@@ -31,7 +31,7 @@ These lookups run in the panel. Your model receives the selected results. Starti
 
 ## Run a skill on page visits
 
-Use [Hooks](hooks.md) to [suggest a skill in Chat](guide.md#suggest-a-skill-on-matching-pages) or run a single-file skill automatically on a trusted site. An automatic run gets a fresh conversation for each visit. It can read the current page and apply local CSS. It cannot use the chat’s evidence, other tabs or connected apps. [Try the job listing example](examples/hooks/job-brief/SKILL.md).
+Use [Hooks](hooks.md) to [suggest a skill in Chat](hooks.md#suggest-a-skill) or run a single-file skill automatically on a trusted site. An automatic run gets a fresh conversation for each visit. It can read the current page and apply local CSS. It cannot use the chat’s evidence, other tabs or connected apps. [Try the job listing example](examples/hooks/job-brief/SKILL.md).
 
 You can also offer a skill after another skill finishes successfully. In **Hooks**, enter “Summarize page finishes on this site” under **When** and “Suggest Translate” under **Do**. Choose **Review hook**, check the site and save it. The [follow-up shortcut](images/hook-follow-up.png) appears after a successful summary. You can send it with extra instructions such as “Translate the article into Spanish”.
 

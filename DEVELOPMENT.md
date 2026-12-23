@@ -1,10 +1,14 @@
 # Developer guide
 
-harness203 is a browser assistant: a Chrome extension that connects a language
-model of your choice to the page in the current tab. [README.md](README.md)
-explains it for everyone. This file holds the technical detail: building,
-testing, and the parts of the product that need some technical knowledge to
-use. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the pieces fit together.
+Build Harness203 from source, test it and extend it. For how the parts fit together, read [Architecture](ARCHITECTURE.md). To use the extension, start with the [user guide](docs/guide.md).
+
+| To do this | Start here |
+|---|---|
+| Change the code and try it | [Build from source](#build-from-source), then [Test](#test) |
+| Give the model a new ability | [Adding a tool](#adding-a-tool) |
+| Teach it a task | [Agent skills](#agent-skills) |
+| Send tables to another service | [Destinations](#destinations) |
+| Compare models | [The benchmark](#the-benchmark) |
 
 ## Build from source
 
@@ -30,6 +34,18 @@ already open keep the old page script until refreshed.
 
 ## Layout
 
+| Folder | What it holds |
+|---|---|
+| `src/panel/` | The side panel: chat, settings, permissions and the model connection |
+| `src/content/` | The script that reads and changes the web page |
+| `static/` | The panel’s HTML and CSS, icons and the background worker |
+| `tools/`, `skills/` | Built-in tools and skills, one folder each |
+| `test/`, `bench/` | Automated checks, and the benchmark with real models |
+| `extension/` | The built extension that Chrome loads. Never edit it. |
+
+<details>
+<summary>Every source file and its job</summary>
+
 ```
 src/lib.js                 helpers shared by the panel and the page script
 src/style-hooks.js         exact origin and path matching, CSS resource checks
@@ -41,6 +57,7 @@ src/content/               the page script, one file per job:
   edits.js                   sanitizing model-written HTML, the undo journal, peek
   style-hooks.js             applies saved styles on load and URL changes
   pageindex.js               the page index, and the reading tools as queries on it
+  css-resources.js           finding addresses in CSS, shared with the worker
   loads.js                   finding what added HTML or CSS would fetch from other websites
   area-picker.js             previews one item under the pointer and handles click or drag
   area-select.js             captures the selection and shows the inline question box
@@ -73,6 +90,21 @@ src/panel/                 the side panel:
   panel-spec.js, skill-panel.js  validating layouts and rendering skill cards
   creator-search.js, creator-cards.js  Shared search limits and creator previews
   memory.js, traces.js, history.js, history-ui.js, settings.js
+  cdp.js                     real mouse and keyboard input, the file picker, watching a page
+  watch.js                   starting and stopping /watch
+  security-log.js, library-check.js  the fixed checks behind Security check
+  chatgpt-auth.js, chatgpt-callback.js, chatgpt-ui.js  ChatGPT plan sign-in on a Mac
+  pkce.js                    sign-in codes for providers and tool servers
+  model-stream.js            timeouts for model replies
+  model-picker.js            searching saved models in Chat and Settings
+  seal.js                    encrypts saved credentials
+  tame.js                    makes page text safe to hand to the model
+  tabs-ui.js                 the attached-tabs menu and chips
+  evidence.js, datasets.js, ranking.js  saved results and local lookups in a chat
+  trace-view.js, trace-chat.js  the trace viewer, and its strip under a reply
+  servers-ui.js, mcp-setup.js  the Tools view and setup blocks
+  skill-draft.js             a chosen skill waiting in the message box
+  creator-servers.js, creator-filters.js, creator-photos.js  Find creators connections, filters and previews
   mcp.js                     client for remote tool servers
   integrations.js, mcp-auth.js  bundled endpoints and Chrome OAuth
   notion.js                  direct Notion API connection for Chrome
@@ -89,6 +121,8 @@ build.mjs                  builds static/ and src/ into extension/
 scripts/package.mjs        builds the Chrome Web Store zip into dist/
 test/                      unit checks, and a browser test against a scripted fake model
 ```
+
+</details>
 
 Built on [Pi](https://github.com/earendil-works/pi): `pi-ai` for the model
 connection and `pi-agent-core` for the agent loop.
@@ -113,6 +147,9 @@ model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
 
+<details>
+<summary>What the test pages cover</summary>
+
 Run `node test/style-prerender.mjs` separately after building. It launches Chromium
 with a temporary profile and no attached DevTools session, since DevTools can
 disable prerendering. The test checks that Chrome activated the preloaded
@@ -128,6 +165,8 @@ that is not a secure context, which 127.0.0.1 never is. The page count
 in the History checks (how many pages questions were asked on) is
 worked out from what the test did, so adding a fixture page does not
 mean editing a number.
+
+</details>
 
 A fake model cannot show how a real one behaves, or what a real provider
 refuses. To try the extension with a real model, put an API key in
@@ -190,7 +229,14 @@ tools' output; which tool a model picks was not measured.
 
 Each reply from the model is a full call with the conversation sent again, so
 the number of replies matters as much as their size. Tool calls in one reply
-share one round trip. Pi runs a group sequentially if any member requires
+share one round trip. The system prompt tells the model to ask for independent
+lookups in one reply, and `search_page` takes several patterns for the same
+reason.
+
+<details>
+<summary>Testing parallel searches with Find creators</summary>
+
+Pi runs a group sequentially if any member requires
 it. All tools require it except eligible creator searches. Run
 `node test/creator-demo.mjs` after building to check the disabled setting
 across the rename, six parallelizable searches, a batched extract, progressive
@@ -205,9 +251,9 @@ redirects, unrelated image hosts and unavailable previews. It cannot tell
 whether a live model chose a sensible market. Use the [customer market examples](docs/features/find-creators.md#2-identify-the-customer-market-and-write-the-search-prompt)
 to evaluate whether the brief changes with the offer.
 The bakery replay checks six incomplete leads, Instagram author and mention
-handling, a partial extract and navigation back from a long final answer. The system prompt
-tells the model to ask for independent lookups in one reply, and `search_page`
-takes several patterns for the same reason.
+handling, a partial extract and navigation back from a long final answer.
+
+</details>
 
 ### What the index does not cover
 
@@ -222,6 +268,22 @@ takes several patterns for the same reason.
   `extract` work on the ordinary page only.
 
 ## Providers
+
+- **Custom endpoint** defaults to OpenAI-compatible chat completions. Enter
+  the API base address under **Endpoint settings**. The picker uses the
+  provider's model list, so a new custom endpoint needs model discovery.
+- **Local model** uses the same adapter. Check [the preset addresses](docs/setup.md#ollama-and-compatible-servers).
+  For an Ollama 403, restart with the extension-specific origin shown in setup.
+- Small models struggle with tools. Start with a capable model so that a
+  failure tells you about the harness, not the model.
+- **Pictures.** `readsPictures` in `src/panel/providers.js` uses the saved
+  `sees` list for OpenRouter and Gemini when present. Discovery assumes
+  vision for general Gemini models without modality metadata. Otherwise
+  the panel uses the Anthropic adapter or the OpenAI model name to infer
+  support. Local endpoints default to text only.
+
+<details>
+<summary>Provider tests to run after building</summary>
 
 After building, run `node test/gemini.mjs` to check the shared Docs and
 Settings form, paginated discovery, filtering, selection, streaming,
@@ -255,18 +317,7 @@ fallback. It also sends a chat message to a simulated endpoint with the new key.
 Before release, verify the callback with a real OpenRouter account and the
 published extension ID. Revoke the test key in OpenRouter afterwards.
 
-- **Custom endpoint** defaults to OpenAI-compatible chat completions. Enter
-  the API base address under **Endpoint settings**. The picker uses the
-  provider's model list, so a new custom endpoint needs model discovery.
-- **Local model** uses the same adapter. Check [the preset addresses](docs/setup.md#ollama-and-compatible-servers).
-  For an Ollama 403, restart with the extension-specific origin shown in setup.
-- Small models struggle with tools. Start with a capable model so that a
-  failure tells you about the harness, not the model.
-- **Pictures.** `readsPictures` in `src/panel/providers.js` uses the saved
-  `sees` list for OpenRouter and Gemini when present. Discovery assumes
-  vision for general Gemini models without modality metadata. Otherwise
-  the panel uses the Anthropic adapter or the OpenAI model name to infer
-  support. Local endpoints default to text only.
+</details>
 
 ## What the model can do to a page
 
@@ -307,6 +358,9 @@ switched off, during an approved routine run, or on a site listed in
 approval, or permission for the current turn through a skill that names it.
 Risky server calls still ask every time.
 
+<details>
+<summary>How a long chat is shortened</summary>
+
 In a long chat, `trimOldLooks` in `src/panel/engine.js` replaces page reads
 (`read_page`, `read_text`, `search_page`, `page_map`, `find_lists`, `query`, `find`, `look`) from earlier requests with a one-line note, all
 but the latest one. The stored conversation is not changed. It never alters a
@@ -324,6 +378,8 @@ changed ("bound to a different conversation"). The panel therefore keeps the
 tools fixed while it answers one request, for every model. For Claude and
 OpenRouter's automatic choice, it always leaves out reasoning from earlier requests. After building, run `node test/anthropic-prefix.mjs` to check
 this against a stand-in that applies the same rule.
+
+</details>
 
 The source tab owns the chat. The user can attach up to eight other tabs.
 `ATTACHED_TAB_TOOLS` in `src/panel/grants.js` lists which reads and actions
@@ -395,7 +451,7 @@ ask for the list.
 
 Rows are sent with an HTTP POST, straight from the extension to that address.
 Destinations must use https; plain http is allowed only for localhost. Data is
-sent only when the user presses **Send**. The model has no way to send it.
+sent only when the user presses **Send**. The model can’t press it.
 
 ## Routines
 
@@ -424,18 +480,18 @@ web addresses, and the result is shown for review before it is saved.
 
 ## Page hooks
 
-[Write a hook and test the URL scope offline](docs/hooks.md). Use a single
-`SKILL.md` or CSS file. Run `node scripts/check-hook.mjs` for usage.
-The checker reuses the extension’s routing and file checks. The browser
-tests cover Chat drafts, shortcut visibility, import, explicit activation,
-navigation, cancellation and Undo.
-After a build, run `node test/hook-lifecycle.mjs` for lazy attachment, startup
-redirects, repeated styles, slow cancellation, independent hook failures,
-conversion to saved CSS and an actual back/forward cache restore. It uses a disposable extension copy and enables the browser cache that
-Playwright normally disables. Run `node test/style-prerender.mjs` separately to
-test activation of a prerendered page. Run `node test/hook-edges.mjs` for highlighted
-links, inline redirects, cross-tab edits, scope changes, busy and paused controls,
-a rebuilt page head, recording, model errors and slash-command name clashes. Add part of a check's name to run only that one.
+[Write a hook and test the URL scope offline](docs/custom-hooks.md). Use a single
+`SKILL.md` or CSS file. The checker uses the extension’s own routing and file checks.
+
+| Command | What it checks |
+|---|---|
+| `node scripts/check-hook.mjs` | Your hook’s file and site scope. Run it alone to see its options. |
+| `npm test` | Chat drafts, shortcuts, import, turning a hook on, navigation, cancelling and Undo |
+| `node test/hook-lifecycle.mjs` | Startup redirects, repeated styles, slow cancellation, failures and Back/Forward restores, in a disposable copy |
+| `node test/hook-edges.mjs` | Inline redirects, edits from another tab, scope changes, recording, model errors and name clashes. Add part of a check’s name to run only that one. |
+| `node test/style-prerender.mjs` | A page Chrome loaded in advance |
+
+Build first with `npm run build`.
 
 ## Agent skills
 
@@ -635,13 +691,13 @@ The build stops with a message naming the folder when a tool has no name or
 description, shares a name with another, or imports anything outside its own
 folder.
 
-Most built-in tools still live in `src/content/tools.js` and
-`src/panel/tools.js`. What is core and what is to be moved is listed under
-"Core and tools" in `ARCHITECTURE.md`.
+Most older tools still live in `src/content/tools.js` and
+`src/panel/tools.js`. Put new ones in their own folder. See
+[Core and tools](ARCHITECTURE.md#core-and-tools).
 
 ## The benchmark
 
-Real tasks on real websites, done by a real model through the built extension, each checked by rule. It costs a little money with your provider and visits the sites named in the tasks.
+Real tasks on real websites, done by a real model through the built extension, each checked by rule.
 
 ```
 npm run build
@@ -649,6 +705,11 @@ npm run bench -- claude-sonnet-5-5 --runs 2     # every task, twice
 npm run bench -- claude-haiku-5-5 --only books-price,youtube-seek
 npm run bench:report                            # compare the latest run of each model
 ```
+
+It costs money with your provider. Each run is saved in `bench/results/`, and `bench/report.html` compares the models.
+
+<details>
+<summary>Tasks, approvals and how results are judged</summary>
 
 - **Tasks** are one JSON file each in `bench/tasks/`: the site, the address, the instruction, the tools a good run uses, and the checks that decide a pass. To add a task, add a file. A task can attach other tabs with `attach: [{ url, settle_ms? }]`; the runner opens the panel for the source tab and selects each attachment through its Tabs menu, and records a harness error unless every expected attached-tab chip is visible before it asks. Multi-tab checks can require the source tab to finish on its original host (paths and queries may change), navigation or final URLs on attached tabs, answer-or-table text, or cap attached navigations with `attached_nav_max`. Tab comparison tasks declare `stores` and use `table_prices_from_pages`: the runner samples bounded visible text before the prompt, after each settled main-frame navigation, and at the end, then checks each displayed price cell against the store named by its column or row (a multi-store row uses those stores' union). It saves every sampled price per store, in sample order, with the row so a later runner can re-judge it. Store-specific attached navigation and final-URL checks name the store whose own tab must satisfy them. The other checks are listed at the top of `bench/run.mjs`.
 - **Questions and browser UI.** The default saves `autoApprove: true` and clicks ordinary Allow buttons; `--ask` saves it as false while still answering those cards. It always declines a card that says it spends money and records a failed row. Use `--headed` to show the browser. If a site shows a known bot-block page before the prompt, its row is `blocked-by-site`; for comparison tasks, a row becomes `blocked` only when every failed check depends on one or more runner-recorded blocked stores. Blocked rows and harness errors are excluded from pass rates.
@@ -659,6 +720,8 @@ npm run bench:report                            # compare the latest run of each
 Price verification proves only that a price displayed in a store-labelled table cell appeared somewhere on that store's page during the run. It cannot prove the price belongs to the named product, seller, or variant; nor does it catch an invented price that happened to occur in the bounded sample. Those remain a person's judgement. Pass rates on these comparison tasks are therefore not a model ranking by themselves.
 
 The catalogue rule is backed by `bench/corpus/tables.json`; change the rule only together with a corpus case. Add any table a reviewer or a live run disputes, and run `node bench/run.mjs --self-check` (or `--corpus` to print every verdict). Redaction cannot identify path-embedded tokens such as `/reset/<token>/confirm`, which remain a known limit.
+
+</details>
 
 ### Local stand-in shops
 

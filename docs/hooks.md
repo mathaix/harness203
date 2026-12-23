@@ -1,108 +1,90 @@
-# Write a page hook
+# Hooks
 
-A hook pairs an event on a site with a task. The author supplies CSS or a skill. The person installing it picks the site, section and trigger in Chrome. Sharing a file never shares an approval.
+[← Back to the README](../README.md)
 
-| When I open… | I want to… | What to write |
-| --- | --- | --- |
-| A job listing | See location, pay and deadline, including missing details | [Job brief](examples/hooks/job-brief/SKILL.md) |
-| A support ticket in a single-page app | Get the customer's request, last reply and outstanding question | A skill on path changes under `/tickets` |
-| A pull request | Identify the proposed change, test evidence and unresolved questions | A skill scoped to one repository’s pull requests |
-| A public tender | Flag mandatory documents, dates and eligibility from this notice | A skill that quotes the relevant passages |
-| A newspaper | Read the article in a narrower column | [Reading CSS](examples/hooks/reading.css) |
-| A dashboard | Highlight overdue rows that already have a stable attribute | CSS such as `tr[data-status="overdue"] { outline: 2px solid currentColor }` |
+A hook does something for you when you open a page you’ve chosen. You say **when** and **what**. For example, offer a summary whenever you open a news site.
 
-Pick CSS when the page already marks what matters. It runs locally even with the panel closed. Pick a skill when interpretation is needed. It can send page text to the chosen model and use credits on each visit.
+| A hook can | Panel open? | Uses AI credits? |
+|---|---|---|
+| [Offer Summarize page](#offer-a-summary-on-a-news-site) above the message box when you open a news site | Yes | Only when you send it |
+| [Summarize an article](#get-a-summary-when-an-article-opens) as soon as it opens | Yes | Yes, on every run |
+| [Make small text bigger](#make-small-text-bigger-on-every-visit) every time you visit | No | No |
 
-## Offer a skill without running it
+If you describe a hook in your own words, your model also gets one request to set it up.
 
-Any enabled skill can appear on matching pages, including skills with MCP tools. For example, after importing Job brief, open a listing and send `/hook Suggest Job brief on listings under /jobs`. Check the site, path and skill before saving. Selecting the shortcut fills the composer. The user sends the message and the normal Chat approvals apply. This leaves the skill available through the slash menu on other sites.
+Start with a suggestion. It costs nothing to show, and nothing runs until you press Send.
 
-## What gets compiled
+<a id="suggest-a-skill"></a>
 
-The **When** and **Do** fields and Chat’s `/hook` command use the same [setup tool](../tools/draft-hook/panel.js). One model turn translates the request into a proposal. The tool SDK cannot read the page, change storage or activate a hook. The [compiler](../src/panel/hook-plan.js) validates the proposal against the enabled skills. Only the user can save the reviewed rule.
+## Offer a summary on a news site
 
-For “When a New York Times page loads, suggest Summarize page and Translate” the proposal looks like this.
+1. Open **Hooks**, the lightning icon at the top of the panel.
+2. Fill in both boxes, or choose **On a news site** to try this example.
+   - **When:** A New York Times page loads
+   - **Do:** Suggest Summarize page and Translate
+3. Choose **Review hook**. Check the site and the action, then choose **Save hook**.
+4. Open a page on that site. Pick a shortcut above the message box, add any details and press **Send**.
 
-```json
-{
-  "origin": "https://www.nytimes.com",
-  "path": "/",
-  "event": "page:load",
-  "action": "suggest",
-  "skills": ["summarize-page", "translate"]
-}
-```
+<img src="images/hooks.png" width="300" alt="The When and Do boxes filled in with the New York Times example."> <img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate offered above the message box on a sample news page.">
 
-For “After Summarize page finishes on this site, suggest Translate” the action has a skill trigger.
+**Offer Translate after a summary.** You can also suggest a skill when another one finishes. Use “Summarize page finishes on this site” for **When** and “Suggest Translate” for **Do**.
 
-```json
-{
-  "origin": "https://www.nytimes.com",
-  "path": "/",
-  "event": "skill:complete",
-  "source": "summarize-page",
-  "action": "suggest",
-  "skills": ["translate"]
-}
-```
+**From Chat.** Type `/hook` and your request, such as `/hook Suggest Translate on this site`. You get the same review before anything is saved.
 
-Use `run` for one eligible automatic skill. A `style` proposal takes CSS and uses both page events. The editor stores approved styles separately so they still work with the panel closed. A saved rule never needs its original prompt to match a visit.
+**Without a model.** Choose **More ways to create a hook → Choose a skill manually**.
 
-## Try a job brief
+**With your own skill.** [Build it](skills.md) or import a `SKILL.md` file first, then name it under **Do**. Saving a skill doesn’t run it.
 
-1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
-2. On a listing you trust, choose **Hooks → More ways to create a hook → Import a SKILL.md file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
-3. With a model connected, return to **Hooks → More ways to create a hook → Choose a skill manually**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. Choose **Run on page load or path change** if the site uses both.
-4. Review the destination model and instructions. Choose **Enable hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
+<a id="run-a-skill-automatically"></a>
 
-For CSS, paste [reading.css](examples/hooks/reading.css) under **More ways to create a hook → Write your own CSS** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
+## Get a summary when an article opens
 
-## Test scope offline
+1. In **Hooks**, enter “An article loads under /news on this site” for **When** and “Run Summarize page automatically” for **Do**.
+2. Choose **Review hook**. Check the site, the skill’s instructions and the model that will receive the page.
+3. Choose **Enable automatic run**.
+4. Keep the panel open and reload the page. Choose **View in Chat** to read the result.
 
-From a checkout with dependencies installed, run these commands. They never fetch a page, call a model, execute the supplied file or grant permissions.
+An automatic run can only read the page and change how it looks. It can’t click, type, open other tabs or use connected apps. For a skill that needs those, suggest it instead.
 
-```sh
-node scripts/check-hook.mjs docs/examples/hooks/job-brief/SKILL.md \
-  https://jobs.example/jobs page:navigate \
-  https://jobs.example/jobs/42 https://jobs.example/jobs-board
+**Every run can send page text to your AI provider and use credits.** Only use automatic runs on sites you trust. Harness203 starts at most five runs a minute in each panel. Press **Stop** in Chat to end a run.
 
-node scripts/check-hook.mjs docs/examples/hooks/job-brief/SKILL.md \
-  https://jobs.example/jobs suggest https://jobs.example/jobs/42
+<a id="keep-a-style"></a>
 
-node scripts/check-hook.mjs docs/examples/hooks/reading.css \
-  https://news.example/articles both https://news.example/articles/42
-```
+## Make small text bigger on every visit
 
-The first example matches only the path-change column for `/jobs/42`. The second shows a shortcut. The CSS example matches both columns. The checker tests each candidate independently against the same path boundaries used in Chrome. It checks skill structure and required servers or scans CSS for resource links. Chrome validates CSS syntax when saving. Only an actual visit tests page content, timing and model behavior.
+1. Open an article. In **Hooks**, choose **More ways to create a hook → Try larger text**.
+2. Choose **Whole site** or **One section**.
+3. Choose **Save and apply**. The style comes back each time you visit.
 
-## What fires
+<img src="images/keep-style.png" width="300" alt="A larger paragraphs style set to the news section of a sample site, with Save and apply.">
 
-- `page:load` covers a new document, reload, prerender activation or a document restored from Chrome’s back/forward cache. Opening the panel on a tab that predates installation or an update restores saved styles and attaches the watcher without starting a model run.
-- `page:navigate` covers a path change within the same document. Query-only changes, fragments, DOM updates and scrolling do not trigger a skill.
-- `both` selects either event. Styles always use both. The exact scheme, host and port must match. A section includes its descendants at a slash boundary.
-- `skill:complete` fires at the successful end of a turn that loaded the source skill. A failed tool call, a cancelled or truncated reply, or a mention without a skill load produces no completion. The source and target fingerprints must still match. A follow-up gets a fresh context on the same document. Each skill can run once in a chain, so a pair of rules cannot loop.
-- Automatic page runs wait 750 ms for route changes to settle. A load followed immediately by path changes stays eligible when both the original and final paths match, even if the site changes its URL before the document is ready. The final path can also trigger navigation rules. Each skill runs at most once in that chain. A new visit cancels stale work and waits for the previous run to finish stopping. Busy chats and recordings take priority. The panel limits starts to five per minute and each run to eight model replies.
+You can also ask in Chat, for example “Use CSS to hide the sidebar.” If you like the result, choose **Keep on this site** below the message box. Only style changes can be kept. Changes to the words on a page are temporary.
 
-If a skill fails, its follow-ups are skipped. Other hooks matching the same event can still run. Editing or turning off one rule in another tab stops only that rule. New rules wait for their next trigger. **Stop** ends the rest of that visit’s runs.
+**Reuse a change without paying again.** If an automatic skill changes how a page looks, choose **Keep on this site** and leave **Turn off automatic runs** checked. Chrome then reuses the style without calling your AI provider.
 
-A skill that adds CSS can add several sheets in one run. The first valid sheet of its next run replaces the earlier set for that hook. CSS from other hooks and ordinary Chat edits stays intact. CSS from a hook run is removed when a route change leaves the hook's path. A saved style stays applied when Chrome has not yet confirmed a new path; the page asks once more a second later.
+**Undo changes** removes the style until you reload or open another page.
 
-**Keep on this site** combines temporary CSS from Chat and automatic runs. The editor lists only the automatic hooks that supplied those styles. It starts with the narrowest section and selects matching hooks to turn off when you save. A hook covering a broader section stays on unless you select it. Turning a hook off keeps the skill available for manual use. [Review the save dialog](images/keep-skill-style.png).
+## Choose where a hook works
 
-## DOM event boundaries
+A hook works on one site. You can limit it to a section: `/news` covers `/news/story`, but not `/newsletter`.
 
-A site can change its own URL or DOM. A signal from the page describes what happened. Only a saved grant can authorize an action. The extension listens for a few lifecycle signals in the top document. It does not forward a general stream of DOM events to the model.
+Some sites change pages without a full reload. If your hook misses those, use “when the path changes” or “when a page loads or the path changes” for **When**. Scrolling and searching within a page don’t start a hook.
 
-If you add another trigger, keep matching local. Forward the smallest possible match result, leaving typed values, clipboard contents, DOM nodes and event payloads in the page. Check the actual site, document and grant again before acting. A browser-generated event alone cannot prove that the user intended to share data. Avoid feedback loops when a hook changes the same page it watches.
+## Change or stop a hook
 
-## What a developer can use
+Open **Hooks** to edit, turn off or delete one. If it says **Paused**, the skill or model has changed since you approved it. Choose **Review and enable** to approve it again.
 
-Automatic skills have `page_map`, `read_text`, `read_page`, `search_page`, `find`, `find_lists`, `query` and `insert_css`. Use `read_text` with its returned offset for a long article. Each run starts fresh in the top document. Page content is evidence. A skill cannot register itself, change its scope or grant itself tools. A changed skill or model needs review before the changed combination can run.
+## If nothing happens
 
-There is no page JavaScript callback or automatic outbound webhook. For an external workflow today, collect a table manually and [send selected data to a configured destination](../DEVELOPMENT.md#destinations). For custom logic inside the extension, see the [packaged tool guide](../tools/README.md). Adding a tool to normal chat leaves it unavailable to automatic skills.
+- Check that the hook is **On** and that its site and section match the page.
+- For skills, keep the panel open on that tab. Opening the panel on a page that’s already loaded doesn’t start an automatic run, so reload the page.
+- Wait for any chat or recording to finish, then reload. Automatic runs don’t interrupt them.
+- To see what ran, [check its trace](tracing.md#check-a-skill-hook).
 
-## Where to extend the implementation
+## What gets shared
 
-The [page script](../src/content/style-hooks.js) reports visits. [Grants](../src/panel/grants.js) validates the approved scope and capabilities. The [skill runner](../src/panel/skill-hooks.js) checks the live document and handles cancellation. [The style worker](../static/background.js) returns only approved styles for the requesting site.
+- **When you choose Review hook:** your request, the site’s address, and the names of your enabled skills with whether each can run automatically. The page’s text isn’t sent.
+- **When a skill runs automatically:** the skill’s instructions and the page text it reads.
+- **When a shortcut or style appears:** nothing is sent to your AI provider.
 
-For a new event, define the moment it fires, which document owns it, what data it exposes and how it stops. Test a positive case, another site, the wrong path, a rapid redirect, a disabled rule and a changed grant. Never pass an entire transcript or arbitrary page events to an external handler.
+Writing your own skill or CSS for a hook? See [Build and test a hook](custom-hooks.md).

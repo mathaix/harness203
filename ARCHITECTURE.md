@@ -34,9 +34,21 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 ### When the model cannot finish
 
-[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+| Situation | What the panel does |
+|---|---|
+| The chat gets long | [Shortens earlier page reads](src/panel/engine.js) between requests. The current request stays whole. |
+| The model has no room to answer | Stops before sending a request that would leave fewer than 512 tokens for the reply. |
+| The model goes quiet | [Cancels the request](src/panel/model-stream.js) after two minutes. A model on this computer gets five minutes to start. Time spent on approvals and tools doesn’t count. |
+| The reply is empty or cut off | Shows an error, keeps any partial reply and marks the trace as failed. |
 
-If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
+The panel never repeats an action by itself.
+
+<details>
+<summary>How earlier reads are shortened</summary>
+
+For long saved research and local lookups, the panel keeps a preview of 1,000 characters. It drops to 400 once a reply reports at least 70% of the configured context window. It also removes stale usage counts from the copy sent to Pi, so Pi estimates the shortened history again. The current turn keeps its signed reasoning and tool calls.
+
+</details>
 
 ### What an approval covers
 
@@ -123,7 +135,12 @@ A cross-site click or Back action detaches the tab and withholds the new page’
 
 Each saved connection has a model list. When you switch models, the next request sends the conversation to the selected provider. Setup and Settings share [one provider form](src/panel/providers-ui.js).
 
+<details>
+<summary>How the model picker groups and searches models</summary>
+
 Chat and Settings share a [model picker](src/panel/model-picker.js). When several providers are connected, Chat folds lists of nine or more models under the provider name and keeps the current model visible. Search matches words across the provider name, model ID and display name. OpenRouter’s publisher filter uses the part of the ID before the slash. Filtering runs locally and leaves the saved catalog and active model unchanged.
+
+</details>
 
 | Connection | How it works |
 |---|---|
@@ -176,9 +193,19 @@ An element reference such as `e12` lasts until the document reloads. The script 
 
 ### Selecting an area
 
-The picker highlights one page item under the pointer. A click selects that item without activating the underlying page control. The optional drag gesture picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over. A click takes the paragraph or control under the pointer. A link or a few words take the line or small block they belong to, except in a menu. **Less** and **More** step through the blocks around that point and capture the selection again. While the question box is open the rest of the page is dimmed, and the box covers the selection only when it fills the window. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card. The picker captures the label, text and up to 12 element outlines with references on release. Scrolling before Send cannot change that snapshot. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
+The picker highlights the item under the pointer. A click selects it without pressing the page’s own control. A drag selects several. Nothing is sent until the user asks: **Translate**, **Summarize** and **Explain** fill in a question to edit, and **Add to chat** attaches the selection. **Less** and **More** change how much is selected. **Snap** saves a picture of it.
 
-Translate, Summarize and Explain prepare editable questions for text selections. They run locally until the user sends the question. Add to chat attaches the selection. Sending from the page preserves an unsent question or skill draft in the panel.
+<details>
+<summary>What a click or drag captures</summary>
+
+- **Click.** Takes the paragraph or control under the pointer. A link or a few words take the line or small block they belong to, except in a menu. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card.
+- **Drag.** Picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over.
+- **Less and More.** Step through the blocks around that point and capture the selection again.
+- **Question box.** While it is open, the rest of the page is dimmed. The box covers the selection only when it fills the window.
+- **Snapshot.** On release, the picker captures the label, text and up to 12 element outlines with references. Scrolling before Send cannot change them. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
+- **Drafts.** Sending from the page preserves an unsent question or skill draft in the panel.
+
+</details>
 
 <details>
 <summary>How the extension distinguishes its controls from page content</summary>
@@ -202,13 +229,30 @@ The security report is read-only. The dispatcher checks the current turn at each
 
 [`edits.js`](src/content/edits.js) sanitizes model HTML before inserting it. [`loads.js`](src/content/loads.js) checks HTML and CSS for external resources. Only the panel can authorize the named origins.
 
+A style that would load something from another site needs your approval. A saved style can’t load anything at all.
+
+<details>
+<summary>How the CSS check works</summary>
+
 The worker and content script share a [CSS resource check](src/content/css-resources.js) built on `@csstools/css-tokenizer`. It reads source tokens before Chrome can discard rules such as imports. For attributes, the CSS check covers inline styles and SVG presentation attributes that can reference resources. Each step of an SVG animation is checked separately, both as CSS and as a plain address. The content script also checks rules and declarations Chrome parsed off the page. Within an image set, every quoted string at any depth is checked as a potential address. Literal resource functions have a dedicated reader. Only reviewed gradient, color and type functions can be nested. The check rejects other functions before applying the style, including functions defined by the page. Automatic styles reject resource addresses even on the current site.
+
+</details>
 
 ### Undo and peek
 
 **Hold to see original** temporarily reverses the page’s edit journal. **Undo changes** reverses it and clears the journal. Neither reverses a form submission.
 
 ### Skill hooks
+
+A hook pairs a trigger with an action. The trigger is a page opening, a path changing or a skill finishing. The action suggests a skill, runs one or applies a [saved style](#saved-styles).
+
+- **You approve the exact rule.** It covers one site, action, skill and, for automatic runs, model. If the skill or model changes, the hook pauses until you review it.
+- **Suggestions wait for you.** Choosing one fills the message box. Nothing runs until you press Send.
+- **Automatic runs are restricted.** A fresh agent can read that page and change its CSS. It can’t click, type, see the chat or use other tabs, skills or servers.
+- **Runs are limited.** The panel must be open. It starts at most five runs a minute, each with up to eight model replies.
+
+<details>
+<summary>How hooks are drafted, matched, run and stopped</summary>
 
 [When and Do](src/panel/hook-form.js) and the Chat command `/hook` share [one isolated model turn](src/panel/hook-chat.js). Its only tool is [draft_hook](tools/draft-hook/tool.json). It sees the request, current site origin, enabled skill names and eligibility flags. [The compiler](src/panel/hook-plan.js) accepts an exact web origin, a section, a supported event and an action. A user may name another site. The panel checks the starting tab and document again before saving a draft prepared on a web page.
 
@@ -221,13 +265,22 @@ For `skill:complete`, Chat captures actual skill loads before clearing turn perm
 3. **Run.** A fresh Pi agent receives the selected skill body and only the approved reading tools and `insert_css`. Each call targets the exact document and URL. It cannot load CSS resources, use attached tabs, access conversation history or memory, or invoke other skills or servers. The existing chat renderer and traces show results. Hook reads bypass chat evidence storage. A read returns at most 6,000 characters and can use the page’s own continuation offset. The original conversation and unsent draft stay intact. CSS ownership uses panel-supplied hook and run IDs in the isolated edit journal. A valid new sheet replaces only that hook’s previous runs, preserving same-run sheets and unrelated edits.
 4. **Stop.** Closing the panel ends the run. Stop cancels the current request and ends the visit’s queue. A failed or incomplete skill emits no completion event. Independent rules remain eligible, including queued follow-ups from earlier successes. For each visit, the panel skips added, changed or deleted rules, including edits from other tabs. Revoking a running rule aborts just that run. Changes to the skill catalog or model configuration cancel the visit. Each panel limits automatic starts to five per minute and each run to eight model replies.
 
-[Try the summary example →](docs/guide.md#run-a-skill-automatically) · [Develop and test a hook](docs/hooks.md)
+</details>
+
+[Try the summary example →](docs/hooks.md#run-a-skill-automatically) · [Develop and test a hook](docs/custom-hooks.md)
 
 ### Saved styles
+
+A saved style is CSS you approved for one site or section. The [background worker](static/background.js) checks the tab’s address and the [page script](src/content/style-hooks.js) applies the match.
+
+<details>
+<summary>How styles are reviewed, matched and applied</summary>
 
 1. **Review.** [Hooks](src/panel/styles-ui.js) opens a blank editor or a built-in example. **Keep on this site** in Chat opens the same editor with the original `insert_css` entries from the top document’s isolated journal. The page can rewrite style nodes, so the editor never reads them back. **Save and apply** checks the document and URL before saving the chosen site or section. Only the Chat shortcut replaces temporary sheets. The isolated journal identifies contributing automatic hooks by revision. The editor defaults to the narrowest contributing path. Each time the scope changes it selects only the automatic hooks with that exact scope to turn off. The user can override each choice before saving. The panel rechecks the CSS and source revisions. Both hook editors share one lock in `grants.js` so the new style and selected disabled revisions are written in one storage update. If a selected hook has changed, neither list is saved.
 2. **Match.** On load or a path change, the [page script](src/content/style-hooks.js) requests styles from the worker. A prerendered page waits for activation. The worker checks Chrome’s sender, top frame, origin and live tab URL. If Chrome still reports the previous path, it checks again after 30, 120 and 350 ms, then returns an unconfirmed result if the paths still disagree. The page keeps matching styles in place and retries once after a second. Each match includes its CSS, path and revision hash. A path matches itself and descendants at a slash boundary. If the site rebuilds its head, the page puts missing styles back, at most five times for each path. Chat styles return too. A site that keeps removing them wins, and the panel stops reporting the style as applied.
 3. **Apply.** While waiting, the page removes styles that no longer match and leaves matching styles in place. It checks incoming CSS again before adding it to the undo journal. A path change or Undo invalidates pending replies. Undo lasts until a different path or reload. Query and fragment changes preserve it. Storage changes refresh open tabs on affected sites.
+
+</details>
 
 The page can appear briefly before the style takes effect at `document_idle`. No model, open panel or extra Chrome permission is required.
 
@@ -298,6 +351,11 @@ For a Joshua Tree rental, the audience might be weekend travelers from Los Angel
 
 ## Local research in a chat
 
+When a skill collects pages or search results, the model can look things up in them again without paying for another search. The panel keeps the results in memory, and the model asks for the parts it needs. Starting a new chat or closing the panel clears them.
+
+<details>
+<summary>How results are saved and reused</summary>
+
 The [evidence store](src/panel/evidence.js) keeps successful text reads from the page and results from connected tool servers in panel memory. Page snapshots carry the read tool and site. A saved result has an ID such as `E3`. Repeated complete results from the same source reuse their ID. The model gets a short preview, up to 6,000 characters for page or server results and 1,200 for structured server previews. For longer page reads, the preview names the saved ID and omitted character range. Follow the zero-based offsets from `read_evidence` to reach the page’s own continuation hint. The `max_chars` argument controls how much to collect for that read. Page actions, screenshots, approvals and diagnostics stay out of this store.
 
 [Local queries](src/panel/datasets.js) also read the chat’s live tables (`t1`, `t2` and so on). Appending rows and adding columns takes effect on the next call. The panel offers these read tools from the first step, even before there is data, so the same skill can collect and query data in one turn. They are not added partway through: newer Claude models refuse a request whose tools changed since their saved reasoning. When a skill loads with data already in the chat, [the panel](src/panel/agentskills-ui.js) suggests `list_datasets` after the installed instructions. No saved text enters the skill body. Skill Builder teaches generated workflows to name the facts to look up and the conditions that justify another request.
@@ -305,6 +363,8 @@ The [evidence store](src/panel/evidence.js) keeps successful text reads from the
 Find creators shows the first leads promptly. Its first batch result reminds the model to check missing facts in saved passages before spending more credits. A similar passage can suggest a lead. Only sources observed during the current run can support verification and export. The model decides whether to request more evidence.
 
 The local tools receive read functions only. They cannot call a server, read another tab or change the data. Results are untrusted text. Excerpts returned to the chat model can appear in traces.
+
+</details>
 
 | Tool | What it returns |
 |---|---|
@@ -315,9 +375,14 @@ The local tools receive read functions only. They cannot call a server, read ano
 | `query_data` | Filtered rows (a value requires a filter column), selected columns, numeric sorting within each unit, natural text sorting, counts, sums, averages, minima and maxima with optional grouping |
 | `compare_data` | Shared and unmatched nonblank keys by exact text, including duplicate counts and sample row numbers |
 
+<details>
+<summary>Ranking and storage limits</summary>
+
 [Ranking](src/panel/ranking.js) uses sparse term vectors built on demand. Direct matches come first. A second pass scores shared vocabulary from matching passages and marks indirect matches as related. A query needs some vocabulary in the data. No embedding model or outside search service runs during retrieval. The panel quotes excerpts with their source and position. Search hits never span two creator posts. A lookup never adds a link to the creator skill’s approved sources. The skill’s `S` references last one turn.
 
 The panel holds up to two million characters with no separate result count limit, evicting the least recently saved result first. A result gets up to 256,000 characters shared across up to 20 creator sources or 1,000 complete flat records. MCP arrays of objects can be at the top level or under `rows`, `items`, `results` or `data`. Nested documents stay searchable as text. Table similarity and keyword searches sample up to 1,000 rows, 640 characters per row and 256,000 characters in total. Local aggregations use all retained rows. The tools flag partial coverage. Starting a new chat or closing the panel clears the store and live tables.
+
+</details>
 
 ## Tool servers
 
@@ -363,11 +428,23 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 | Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |
 | Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. The active tab, attached tabs and frames keep the same origin restrictions when the model continues replay. |
 
-Every model request to `open_page` goes through the navigation rule in [grants.js](src/panel/grants.js). It compares the resolved destination to the bound tab’s origin, including for attached tabs. Ordinary same-origin navigation and ordinary destinations in an approved routine’s recorded origins can proceed. Recognized commands must match a complete path segment, command value, switch or route such as `/order/place`. An article slug, search term or sharing destination alone does not count. A routine with a potentially consequential starting address shows the full address on the run card and leaves opening it unchecked. These checks are heuristic. The address alone cannot establish what a server will do.
-
 A site or routine grant never skips a suspected purchase, send or deletion. A packaged tool’s explicit approval question always appears.
 
+The panel recognizes these actions from the words on a control or in an address. It can miss one or flag a harmless one.
+
+<details>
+<summary>How an address is checked before it opens</summary>
+
+Every model request to `open_page` goes through the navigation rule in [grants.js](src/panel/grants.js). It compares the resolved destination to the bound tab’s origin, including for attached tabs. Ordinary same-origin navigation and ordinary destinations in an approved routine’s recorded origins can proceed. Recognized commands must match a complete path segment, command value, switch or route such as `/order/place`. An article slug, search term or sharing destination alone does not count. A routine with a potentially consequential starting address shows the full address on the run card and leaves opening it unchecked. These checks are heuristic. The address alone cannot establish what a server will do.
+
+</details>
+
+<details>
+<summary>How risky buttons are recognized</summary>
+
 The content script checks the full text of buttons and labels and limits link text to 60 characters. For a custom target inside a larger click handler, it checks the target’s own words before the handler’s text. When an edit changes a recognized action, the edit journal remembers its risk category on the control, the rewritten region or the form whose submit button changed. A removal marks the container. Only content the extension added inherits these warnings. The page’s own content, including anything it adds later, is judged on its own words. Enter in a field, and a submit button the extension added, take the warning of any submit button in the form, including buttons associated with the form from outside it. Preview and undo remove the edit’s marks. Redo restores them. This check stores no field values. Recognition still depends on the control’s semantics and wording.
+
+</details>
 
 <a id="chat-cards"></a>
 ## Trust boundaries
@@ -385,11 +462,34 @@ Model-written HTML goes through separate cleaners for [page edits](#sanitizing-e
 
 ## Storage
 
-[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens, custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed. Web pages cannot access this storage.
+| Data | Where it is kept |
+|---|---|
+| Settings, history, notes and traces | Chrome’s extension storage, through [`store.js`](src/panel/store.js). Not encrypted. |
+| Keys, tokens, custom headers, and webhook and tool server addresses | The same storage, encrypted by [`seal.js`](src/panel/seal.js) with AES-256-GCM. |
+| The conversation, attached tabs and tables | Panel memory, until you start a new chat or close the panel. |
+| Page edits and element references | The open page, until it reloads. |
 
-The live conversation, attached tabs and tables stay in panel memory. Page edits and element references belong to the current document. History and traces can retain text from a run after it ends.
+Web pages can’t read extension storage. History and traces can keep text from a run after it ends.
+
+<details>
+<summary>What the encryption does and doesn’t protect</summary>
+
+The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again.
+
+The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed.
+
+</details>
 
 ## Memory
+
+Notes carry facts and preferences from one chat to the next.
+
+- **A site note** is used only on that exact site. The model can suggest one, but only **Save for this site** keeps it.
+- **A note for every site** always asks first.
+- **Limits.** Each list holds 30 notes of up to 300 characters. Changes apply from your next message.
+
+<details>
+<summary>How notes are matched, sent and saved</summary>
 
 [Notes](src/panel/memory.js) give the model context across chats. A site note belongs to the exact web origin the model was last told it is on. Opening a page, going back or following a link in the main tab moves it. A move the user makes while the model is responding does not. After routine replay, the panel checks the page again before handing work to the model. If the page cannot be identified, only global notes are available. A model-suggested global note always requires approval.
 
@@ -398,6 +498,8 @@ The panel reads notes once per user turn. [The model interface](src/panel/engine
 The `remember` tool can suggest a site note while the task continues. Chat shows the origin and text. Only **Save for this site** writes the note, even when ordinary action prompts are off. The button keeps the displayed text and origin together across navigation. **Dismiss**, switching memory off and clearing chat discard pending suggestions. Trace and history entries for a suggestion record the step without copying its text from tool arguments or summaries.
 
 Each new save offers Undo tied to its ID. Duplicates get no new Undo action. All panels use the same Web Lock for additions and removals so a concurrent save cannot restore a deleted note. Each list holds 30 notes of up to 300 characters.
+
+</details>
 
 ## History
 

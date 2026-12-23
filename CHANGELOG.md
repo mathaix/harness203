@@ -21,6 +21,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Changed**
 
+- **Select area** highlights the item under the pointer. Click to select it, or drag across several. Translate, Summarize and Explain fill in a question you can edit before sending. Pressing Enter on an empty question no longer attaches the selection; press **Add to chat** instead.
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
 - Finding things by their words and reading long lists is faster on deeply nested pages.
 - Pressing Enter or Space on a button or link is now judged like a click on it: one that looks like buying, sending or deleting gets its warning and is always asked about.

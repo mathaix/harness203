@@ -175,7 +175,9 @@ An element reference such as `e12` lasts until the document reloads. The script 
 
 ### Selecting an area
 
-A selection sends the words inside the box and up to 40 element references. An element must be at least 60% inside the rectangle. A later `look` still captures the full visible viewport.
+The picker highlights one page item under the pointer. A click selects that item without activating the underlying page control. The optional drag gesture picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over. A click takes the paragraph or control under the pointer. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card. The picker captures the label, text and up to 12 element outlines with references on release. Scrolling before Send cannot change that snapshot. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
+
+Translate, Summarize and Explain prepare editable questions for text selections. They run locally until the user sends the question. Add to chat attaches the selection. Sending from the page preserves an unsent question or skill draft in the panel.
 
 <details>
 <summary>How the extension distinguishes its controls from page content</summary>

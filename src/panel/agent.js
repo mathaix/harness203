@@ -78,14 +78,17 @@ function buildTools() {
   }
   // A skill can be loaded halfway through a turn. Enforce the scope at
   // dispatch without changing the tool definitions between model requests.
-  return tools.map(tool => ({
-    ...tool,
-    execute: async (id, params, ...rest) => {
+  // Wrap only execute. Copying the tool would evaluate the server's live
+  // executionMode getter before the user has approved the creator skill.
+  for (const tool of tools) {
+    const execute = tool.execute.bind(tool);
+    tool.execute = async (id, params, ...rest) => {
       if (tool.name === 'read_security') state.securityReview = true;
       if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
-      return tool.execute(id, params, ...rest);
-    },
-  }));
+      return execute(id, params, ...rest);
+    };
+  }
+  return tools;
 }
 
 export function ensureAgent() {

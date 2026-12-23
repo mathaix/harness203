@@ -73,7 +73,7 @@ Set up hooks
 Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on, and only while the panel is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
 
 Troubleshoot websites
-Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookies and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
+Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookie values and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
 
 Get started
 
@@ -131,7 +131,7 @@ Use the generated ZIP manifest. Tool declarations add two permissions during the
 | `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
 | `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
 | `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |
-| `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. It also captures redacted console and network diagnostics when the user starts /watch. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately. |
+| `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. It also captures redacted console and network diagnostics, including cookie names and protections but not values, when the user starts /watch. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately. |
 | `downloads` | Saves selected page pictures into a subfolder of Downloads after the user approves the image batch. |
 | `<all_urls>` | Users choose sites, attached tabs, embedded pages and service addresses at runtime. The page scripts load on matching pages for reading, selection, edits and routines. One loads early so a style the user saved for that site applies before the page is drawn, even with the panel closed. A temporary grant to one tab cannot cover the other tabs, cross-site steps or custom service hosts. Visiting a page alone does not send it to a model. The exception is an automatic skill run that the user reviewed and enabled for that site, which works only while the panel is open. |
 
@@ -160,7 +160,7 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 | Authentication information | No | No | **Yes** | Saves API keys, headers and service tokens, and sends each to the address set up for it. | `providers-ui.js`, `mcp-auth.js` |
 | Personal communications | Yes | Yes | **Yes** | Reads mail or messages when the user works on such a page or connects such a tool. The website offers Gmail examples. | `tab.js`, `mcp.js` |
 | Web history | Yes | Yes | **Yes** | Saves the address, title and time of pages the user asks about. Keeps no list of other browsing. | `history.js`, `traces.js` |
-| User activity | No | Yes | **Yes** | Records clicks and typing during routine recording, and redacted console and network details after /watch. | `recorder.js`, `cdp.js` |
+| User activity | No | Yes | **Yes** | Records clicks and typing during routine recording, and redacted console and network details, including cookie names, after /watch. | `recorder.js`, `cdp.js`, `security-log.js` |
 | Website content | Yes | Yes | **Yes** | Sends page text, tables and screenshots to the chosen model. | `agent.js`, `tab.js` |
 | Financial and payment information | No | No | **Yes, incidental** | Not requested. Can be in a page, a form field or a question. Recording masks fields it recognizes as payment fields. | `dom.js`, `recorder.js` |
 | Health information | No | No | **Yes, incidental** | Not requested. Can be in a page or a question. | None specific |

@@ -24,6 +24,9 @@ This product bundles third-party software:
 - Google Gen AI SDK (@google/genai), Apache License 2.0
 - Lobe Icons by LobeHub (Claude, OpenAI, Gemini, OpenRouter and Ollama), MIT License
   https://github.com/lobehub/lobe-icons (static/icons/providers/LICENSE.txt)
+- Known library flaws list from Retire.js (src/panel/library-flaws.json, converted),
+  Copyright 2018 Erlend Oftedal, Apache License 2.0
+  https://github.com/RetireJS/retire.js
 - yaml, ISC License
 
 Copyright Eemeli Aro <eemeli@gmail.com>

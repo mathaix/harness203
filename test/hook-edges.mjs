@@ -171,6 +171,23 @@ const cases = {
     assert.deepEqual(await runs(), [], 'deleting the hook deletes its activity');
   },
 
+  async 'a hook turned off while it waits for its turn does not run'({ site, panel, runOnLoad, fake }) {
+    const ui = await panel();
+    await runOnLoad(ui);
+    // Hold the shared count, so the hook stops just before it would start.
+    await ui.evaluate(() => new Promise((held) => {
+      navigator.locks.request('harness203:hookStarts', () => new Promise((free) => { window.free = free; held(); }));
+    }));
+    await site.reload();
+    for (let i = 0; i < 60 && !await ui.evaluate(async () => (await navigator.locks.query()).pending.some((p) => p.name === 'harness203:hookStarts')); i++) await site.waitForTimeout(100);
+    await ui.click('#nav-hooks');
+    await ui.locator('#skill-hook-list').getByRole('switch').click();
+    await ui.locator('#skill-hook-list').getByText('Off', { exact: true }).waitFor();
+    await ui.evaluate(() => window.free());
+    await site.waitForTimeout(SETTLED);
+    assert.equal(fake.stats.chat, 0);
+  },
+
   async 'a visit missed while Chat is busy, and a model that fails, say so on the hook'({ site, panel, say, runOnLoad }) {
     const ui = await panel();
     await runOnLoad(ui);

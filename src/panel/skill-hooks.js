@@ -110,7 +110,6 @@ export function wireSkillEvents(controls) {
         const info = await page({ type: 'ping', expected }, { tabId: fixedTab }).catch(() => null);
         if (!info) return;
         if (generation !== turn || state.busy || state.rec) return;
-        if (changed.has(rule.id)) continue;
         if (!await takeTurn()) {
           if (!paused) addNote('Hooks paused after five runs in a minute.');
           paused = true;
@@ -119,6 +118,8 @@ export function wireSkillEvents(controls) {
         }
         paused = false;
         if (generation !== turn || state.busy || state.rec) return;
+        // Last, with nothing awaited before the run: it may have been turned off a moment ago.
+        if (changed.has(rule.id)) continue;
         seen.add(key);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
         activeRule = rule;

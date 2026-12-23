@@ -66,7 +66,7 @@ Use `run` with `skills` for one eligible automatic skill. A `style` proposal tak
 
 1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
 2. On a listing you trust, choose **Hooks → A page opens → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
-3. With a model connected, return to **Hooks → A page opens**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. **A page opens or changes** covers sites that change pages without reloading.
+3. With a model connected, return to **Hooks** and describe it: “Run Job brief on pages under /jobs”. Choose **Review hook** and check the path. Opening a page and moving to one without reloading are both covered.
 4. Review the destination model and instructions. Choose **Save hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
 
 For CSS, paste [reading.css](examples/hooks/reading.css) under **A page opens → Change how the page looks** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.

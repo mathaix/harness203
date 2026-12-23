@@ -31,31 +31,38 @@ async function start() {
     return ui;
   };
   const say = async (ui, text) => { await ui.fill('#input', text); await ui.press('#input', 'Enter'); };
+  // A section is described, and the fake model drafts exactly this. One model call.
+  const describe = async (ui, rule, save = true) => {
+    await ui.fill('#hook-text', 'Exactly ' + JSON.stringify(rule));
+    await ui.click('#hook-submit');
+    await ui.waitForSelector('#hook-preview:visible');
+    if (save) await ui.click('#hook-submit');
+  };
   const runOnLoad = async (ui, { name = 'summarize-page', path } = {}) => {
     await ui.click('#nav-hooks');
-    await ui.click('#new-page-hook');
-    await ui.selectOption('#skill-hook-event', 'page:load');
-    await ui.selectOption('#skill-hook-name', name);
-    if (path) {
-      await ui.selectOption('#skill-hook-range', 'section');
-      await ui.fill('#skill-hook-path', path);
+    if (path) await describe(ui, { event: 'page:load', path, action: 'run', skills: [name] });
+    else {
+      await ui.click('#new-page-hook');
+      await ui.selectOption('#skill-hook-event', 'page:load');
+      await ui.selectOption('#skill-hook-do', name);
+      await ui.click('#skill-hook-save');
     }
-    await ui.click('#skill-hook-save');
     await ui.waitForSelector('#skill-hook-list strong');
     await ui.click('#nav-chat');
   };
-  return { fake, ctx, worker, site, url, save, page, panel, say, runOnLoad, close: async () => { await ctx.close(); await fake.close(); } };
+  return { fake, ctx, worker, site, url, save, page, panel, say, describe, runOnLoad, close: async () => { await ctx.close(); await fake.close(); } };
 }
 
 const cases = {
   async 'an inline route change checks the opening path before starting a load hook'({ site, fake, panel, runOnLoad }) {
     const ui = await panel();
     await runOnLoad(ui, { path: '/fixture.html' });
+    const before = fake.stats.chat;
     await site.route('**/start', r => r.fulfill({ contentType: 'text/html',
       body: '<script>history.replaceState({}, "", "/fixture.html/story")</script><h1>Original heading</h1>' }));
     await site.goto(fake.origin + '/start');
     await site.waitForTimeout(SETTLED);
-    assert.equal(fake.stats.chat, 0, 'the original path was outside the approved section');
+    assert.equal(fake.stats.chat, before, 'the original path was outside the approved section');
     await ui.click('#nav-hooks');
     await ui.locator('#skill-hook-list').getByText('Edit').click();
     await ui.selectOption('#skill-hook-event', 'page:navigate');
@@ -64,7 +71,7 @@ const cases = {
     await site.goto(fake.origin + '/start');
     await ui.getByText('Hook read the fixture.', { exact: true }).waitFor();
     assert.match(await ui.innerText('#messages'), /Path changed/);
-    assert.equal(fake.stats.chat, 2, 'one read and one answer');
+    assert.equal(fake.stats.chat, before + 2, 'one read and one answer');
   },
 
   async 'narrowing a saved style leaves a site-wide skill on by default'({ site, save, panel, runOnLoad }) {
@@ -89,7 +96,7 @@ const cases = {
     assert.equal(styleHooks[0].path, '/fixture.html');
   },
 
-  async 'another panel can save a shortcut without stopping an unrelated run'({ site, url, panel, runOnLoad, ctx, worker }) {
+  async 'another panel can save a shortcut without stopping an unrelated run'({ site, url, panel, describe, runOnLoad, ctx, worker }) {
     const ui = await panel();
     await runOnLoad(ui, { path: '/fixture.html' });
     const second = await ctx.newPage();
@@ -98,18 +105,14 @@ const cases = {
     const id = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, second.url());
     const other = await panel(id);
     await other.click('#nav-hooks');
-    await other.click('#new-page-hook');
-    await other.selectOption('#skill-hook-do', 'suggest');
-    await other.selectOption('#skill-hook-name', 'translate');
-    await other.selectOption('#skill-hook-range', 'section');
-    await other.fill('#skill-hook-path', '/books');
+    await describe(other, { path: '/books', skills: ['translate'] }, false);
 
     const release = Promise.withResolvers();
     await ui.route('**/v1/chat/completions', async r => { await release.promise; await r.continue(); });
     const requested = ui.waitForRequest('**/v1/chat/completions');
     await site.reload();
     await requested;
-    await other.click('#skill-hook-save');
+    await other.click('#hook-submit');
     await ui.click('#nav-hooks');
     await ui.locator('#skill-hook-list').getByText('Show a button for Translate', { exact: true }).waitFor();
     release.resolve();
@@ -121,6 +124,7 @@ const cases = {
     await ui.route('**/v1/chat/completions', () => {});
     await site.reload();
     await held;
+    if (!await other.isVisible('#hooks-view')) await other.click('#nav-hooks');
     await other.locator('#skill-hook-list .saved-style').filter({ hasText: 'Summarize page' }).getByRole('switch').click();
     await ui.waitForSelector('body:not(.busy)');
     assert.match(await ui.innerText('#skill-hook-result'), /Stopped Summarize page/);

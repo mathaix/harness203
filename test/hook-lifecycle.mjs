@@ -48,7 +48,7 @@ try {
       await ui.click('#new-page-hook');
     } else await ui.locator('#skill-hook-list').getByText('Edit', { exact: true }).click();
     await ui.selectOption('#skill-hook-event', event);
-    await ui.selectOption('#skill-hook-name', skill);
+    await ui.selectOption('#skill-hook-do', skill);
     await ui.click('#skill-hook-save');
     await ui.waitForSelector('#skill-hook-editor', { state: 'hidden' });
     await ui.waitForSelector('#skill-hook-list strong');
@@ -185,15 +185,13 @@ try {
   // A follow-up needs no model to set up.
   await ui.click('#new-after-hook');
   await ui.selectOption('#skill-hook-source', 'summarize-page');
-  await ui.selectOption('#skill-hook-name', 'translate');
+  await ui.selectOption('#skill-hook-do', 'translate');
   await ui.click('#skill-hook-save');
   await ui.locator('#skill-hook-list strong').nth(1).waitFor();
-  await ui.click('#new-page-hook');
-  await ui.selectOption('#skill-hook-event', 'page:load');
-  await ui.selectOption('#skill-hook-name', 'fixture-highlighter');
-  await ui.selectOption('#skill-hook-range', 'section');
-  await ui.fill('#skill-hook-path', '/fixture.html');
-  await ui.click('#skill-hook-save');
+  await ui.fill('#hook-text', 'Exactly {"event":"page:load","path":"/fixture.html","action":"run","skills":["fixture-highlighter"]}');
+  await ui.click('#hook-submit');
+  await ui.waitForSelector('#hook-preview:visible');
+  await ui.click('#hook-submit');
   await ui.locator('#skill-hook-list strong').nth(2).waitFor();
   await ui.click('#nav-chat');
   const requests = [];

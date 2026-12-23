@@ -99,9 +99,9 @@ function editStyle(rule, draft, afterSave) {
   const defaultName = sources.length === 1 ? titleOf(sources[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
   $('style-name').value = rule?.name ?? defaultName;
   // Scope a combined style to the narrowest contributing section.
-  const path = rule?.path ?? draft.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
+  const path = rule?.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
   const { selected: turnOff, onScope } = sourceChoices(sources);
-  const selectedPath = hookScope('style', origin, path, !!rule || !!draft.path || !!sources.length, onScope);
+  const selectedPath = hookScope('style', origin, path, !!rule || !!sources.length, onScope);
   $('style-css').rows = draft?.fromChat ? 3 : 5;
   $('style-css').value = rule?.css ?? draft.css;
   $('style-error').textContent = '';
@@ -136,7 +136,7 @@ function editStyle(rule, draft, afterSave) {
 }
 
 let startNew;
-export const addStyle = (path) => startNew({ path });
+export const addStyle = () => startNew();
 
 export function wireStyles(refreshTab, addNote) {
   onView('hooks', renderStyles);
@@ -154,7 +154,7 @@ export function wireStyles(refreshTab, addNote) {
   };
   $('keep-style').onclick = () => startNew({ fromChat: true });
 
-  startNew = async ({ fromChat = false, path } = {}) => {
+  startNew = async ({ fromChat = false } = {}) => {
     $('styles-error').textContent = $('hook-saved').textContent = '';
     try {
       const { id: tabId, url } = await currentTab();
@@ -165,7 +165,7 @@ export function wireStyles(refreshTab, addNote) {
         .filter(r => r?.enabled && sources.includes(r.sha256) && matchesStyle(r, expected.url))
         .sort((a, b) => b.path.length - a.path.length) : [];
       if (!inView(fromChat ? 'chat' : 'hooks')) return;
-      editStyle(null, { tabId, expected, fromChat, path, sources, rules, css: fromChat ? css : '' }, async disabled => {
+      editStyle(null, { tabId, expected, fromChat, sources, rules, css: fromChat ? css : '' }, async disabled => {
         // Only Keep replaces temporary sheets. A manual hook is independent.
         const message = fromChat ? { type: 'styles:kept', expected, css, sources } : { type: 'styles:refresh', expected };
         await page(message, { tabId }).catch(() => {});

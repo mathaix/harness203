@@ -89,6 +89,9 @@ export function startFakeServer() {
     }
     if (body.tools?.some(t => t.function?.name === 'draft_hook')) {
       const draft = (fields) => call('draft_hook', { event: 'both', path: '/', action: 'suggest', ...fields });
+      const { content } = msgs[lastUser];
+      const given = (typeof content === 'string' ? content : content.map((c) => c.text).join('')).match(/^Exactly (\{.*\})$/m);
+      if (given) return draft(JSON.parse(given[1]));
       if (user.includes('job listing')) return draft({ action: 'run', name: 'Show pay and deadline', instructions: '1. Read the page. If it is not a job listing, reply "Nothing to do here."\n2. Tell the user the pay and the deadline.' });
       if (user.includes('New York Times')) return draft({ event: 'page:load', origin: 'https://www.nytimes.com', skills: ['summarize-page', 'translate'] });
       if (user.includes('Offer Job brief under /fixture.html')) return draft({ skills: ['job-brief'], path: '/fixture.html' });
@@ -103,7 +106,7 @@ export function startFakeServer() {
       if (!step) return call('use_skill', { name: 'summarize-page' });
       return { text: 'Summary finished.' };
     }
-    if (user.includes('[Skill: Show pay and deadline]') || user.includes('[Skill: translate the heading]')) {
+    if (user.includes('[Skill: Show pay and deadline]')) {
       if (!step) return call('read_text', {});
       return { text: 'Followed the instructions.' };
     }

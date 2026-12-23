@@ -169,7 +169,7 @@
       <div id="styles-error" role="alert"></div>
       <div id="hook-adds">
         <h3>When should something happen?</h3>
-        <button type="button" id="new-page-hook"><svg class="icon" aria-hidden="true"><use href="#i-tab" /></svg><span><b>A page opens</b><small>Anywhere on this site, or in one section.</small></span></button>
+        <button type="button" id="new-page-hook"><svg class="icon" aria-hidden="true"><use href="#i-tab" /></svg><span><b>A page opens</b><small>Run a skill or a tool on every page of this site.</small></span></button>
         <button type="button" id="new-change-hook"><svg class="icon" aria-hidden="true"><use href="#i-scroll" /></svg><span><b>The page changes</b><small>For apps that switch views without reloading.</small></span></button>
         <button type="button" id="new-after-hook"><svg class="icon" aria-hidden="true"><use href="#i-check" /></svg><span><b>A skill finishes</b><small>Start or offer the next one.</small></span></button>
       </div>
@@ -243,8 +243,8 @@
       <details class="doc-item" id="doc-skill-hooks">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg>Suggest or run a skill on a site</summary>
         <div class="doc-body">
-          <p>In <b>Hooks</b>, pick what starts it: <b>A page opens</b>, <b>The page changes</b> or <b>A skill finishes</b>. Then choose what to <b>Do</b>: run a skill, follow your own instructions, show a skill button or change how the page looks. Setting it up this way uses no model credits.</p>
-          <p>Or describe it, such as “When a job listing opens, tell me the pay and the deadline”. Your model turns that into an event and instructions once. You read both before saving. Typing <b>/hook</b> and a request in Chat does the same.</p>
+          <p>In <b>Hooks</b>, pick what starts it: <b>A page opens</b>, <b>The page changes</b> or <b>A skill finishes</b>. Then choose the skill or tool to run. Setting it up this way uses no model credits.</p>
+          <p>Or describe it, such as “When a job listing opens, tell me the pay and the deadline”. Your model turns that into an event and instructions once. You read both before saving. Describe it too when you want only one section of a site, or a button that waits for you. Typing <b>/hook</b> and a request in Chat does the same.</p>
           <p>Each run can send page text to your model and use credits. Automatic skills can read and apply local CSS. Run skills that need clicks, typing or connected apps from Chat.</p>
           <button type="button" class="link" id="doc-skill-hooks-open">Open Hooks</button>
         </div>
@@ -256,7 +256,7 @@
           <p>A style hook applies CSS when a page loads or you move to a matching path. It works with the panel closed and uses no model tokens.</p>
           <ol>
             <li>Open an article and select <b>Hooks</b> in the top bar.</li>
-            <li>Choose <b>A page opens</b>. For <b>Do</b>, choose <b>Change how the page looks</b> and <b>Continue</b>. Select <b>Fill in larger text</b> or write your own CSS.</li>
+            <li>Choose <b>A page opens</b>. Under <b>Tools</b>, choose <b>Change how the page looks</b> and <b>Continue</b>. Select <b>Fill in larger text</b> or write your own CSS.</li>
             <li>Choose the whole site or a section, then <b>Save and apply</b>. Reload to see it run again.</li>
           </ol>
           <p>Prefer Chat? Ask “Use CSS to make paragraphs larger.” Then choose <b>Keep on this site</b> below the message box. Only CSS repeats.</p>
@@ -566,16 +566,12 @@
         <p id="skill-hook-origin"></p>
         <label>When<select id="skill-hook-event" autofocus></select></label>
         <label id="skill-hook-source-row" hidden>Which skill<select id="skill-hook-source"></select></label>
-        <label>Where<select id="skill-hook-range"><option value="site">Whole site</option><option value="section">One section</option></select></label>
-        <label id="skill-hook-path-row" hidden>Section<input id="skill-hook-path" aria-describedby="skill-hook-scope" required disabled spellcheck="false" placeholder="/news" /></label>
-        <p class="hint" id="skill-hook-scope" aria-live="polite"></p>
-        <label>Do<select id="skill-hook-do"><option value="run">Run a skill</option><option value="own">Follow my instructions</option><option value="suggest">Show a button for a skill</option><option value="style">Change how the page looks</option></select></label>
         <div id="skill-hook-pick">
-          <label>Skill<select id="skill-hook-name"></select></label>
+          <label>Do<select id="skill-hook-do"></select></label>
           <details><summary>Read what this skill does</summary><pre id="skill-hook-body"></pre></details>
           <button type="button" class="link" id="hook-import">Add a skill from a file</button>
         </div>
-        <label id="skill-hook-own-row" hidden>Instructions<textarea id="skill-hook-own" rows="4" maxlength="4000" placeholder="If this is a job listing, tell me the pay and the deadline. Otherwise do nothing."></textarea></label>
+        <label id="skill-hook-own-row" hidden>Do<textarea id="skill-hook-own" rows="6" maxlength="4000"></textarea></label>
         <p class="hint" id="skill-hook-info"></p>
         <div id="skill-hook-error" role="alert"></div>
         <div class="actions">

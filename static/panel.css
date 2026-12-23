@@ -1065,7 +1065,7 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .hook-editor form label, .hook-editor form .hint { font-size: 13px; line-height: 1.45; }
 .hook-editor form input, .hook-editor form textarea { min-width: 0; width: 100%; }
 .hook-editor form .actions button { font-size: 14px; min-height: 36px; }
-#skill-hook-scope, #style-scope { margin: -7px 0 0; overflow-wrap: anywhere; }
+#style-scope { margin: -7px 0 0; overflow-wrap: anywhere; }
 #skill-hooks-error, #skill-hook-error, #style-error, #styles-error { color: var(--bad); overflow-wrap: anywhere; }
 #skill-hook-error:empty, #style-error:empty { display: none; }
 .saved-style { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 6px; background: var(--panel); overflow-wrap: anywhere; }

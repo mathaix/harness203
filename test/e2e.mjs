@@ -819,7 +819,7 @@ try {
   await panel.click('#nav-docs');
   await panel.click('#doc-select .try');
   await ours(site).wait('.veil');
-  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Click an item'));
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Click what you want'));
   await site.bringToFront();
   await site.keyboard.press('Escape');
   check('Escape cancels a selection', !!(await until(async () => (await ours(site).count('.veil')) === 0)));
@@ -984,7 +984,7 @@ try {
   await drag('#intro');
   await ours(site).wait('.bubble textarea');
   check('the selected area is outlined', (await ours(site).count('.mark')) === 1);
-  check('the prompt box names the selection', (await ours(site).text('.bubble .what')).startsWith('“This paragraph') && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
+  check('the prompt box names the selection for a screen reader, and shows no text about it', /^Selected: \S/.test(await ours(site).text('.bubble .what')) && await inOwn(site, (roots, one) => one('.bubble .what').getBoundingClientRect().width <= 1) && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
   await site.evaluate(() => { document.querySelector('#intro').style.transform = 'translateY(160px)'; });
   await ours(site).fill('.bubble textarea', 'mark it');
   const asked = await panel.locator('.msg.assistant').count();
@@ -1655,6 +1655,25 @@ try {
   check('the picture is made small before it is sent', pictures()[0]?.length < 400000, String(pictures()[0]?.length));
   check('the provider says which of its models read pictures, and that is saved', (await sw.evaluate(() => chrome.storage.local.get('providers'))).providers[1].sees?.join() === 'third-model');
   check('the page is showing again in its own tab afterwards, and the panel is back in front', (await panel.evaluate(() => document.visibilityState)) === 'visible');
+  // /look in the question box: a picture of the selected part alone, with the question.
+  await site.evaluate(() => { const d = document.createElement('div'); d.id = 'look-part'; d.style.cssText = 'position:fixed;left:200px;top:150px;width:300px;height:100px;background:rgb(12,200,90);z-index:2147483000'; d.textContent = 'Look at this part of the page and at nothing else on it'; document.body.append(d); });
+  await panel.click('#areaSelect');
+  await ours(site).wait('.veil');
+  await site.bringToFront();
+  await site.mouse.click(350, 200);
+  await ours(site).fill('.bubble textarea', '/look which colour is this?');
+  await ours(site).press('.bubble textarea', 'Enter');
+  await until(async () => (await panel.locator('.msg.assistant').last().innerText()).includes('Done: used look.') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 12000);
+  const partSeen = await site.evaluate(async (url) => {
+    const img = await createImageBitmap(new Blob([Uint8Array.from(atob(url.split(',')[1]), (c) => c.charCodeAt(0))]));
+    const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+    c.drawImage(img, 0, 0);
+    return { w: img.width / devicePixelRatio, h: img.height / devicePixelRatio, colour: [...c.getImageData(img.width - 4, img.height - 4, 1, 1).data].slice(0, 3) };
+  }, pictures().at(-1) ?? 'data:,').catch((e) => String(e));
+  const lookStep = await panel.locator('.tool .what').last().innerText();
+  check('/look in the question box sends a picture of the selected part alone, with the question', lookStep === 'Looked at the selection' && Math.abs(partSeen.w - 300) <= 2 && Math.abs(partSeen.h - 100) <= 2 && Math.abs(partSeen.colour[1] - 200) < 12 &&
+    JSON.stringify(fake.stats.lastChat.messages).includes('which colour is this?'), JSON.stringify({ lookStep, partSeen }));
+  await site.evaluate(() => document.querySelector('#look-part').remove());
   await panel.click('#model');
   await panel.click('#model-menu button[data-model="other-model"]');
   await until(async () => (await panel.locator('#model-name').innerText()) === 'other-model');
@@ -2216,6 +2235,62 @@ try {
     saveAsked && saveAskText.includes('Save 1 picture') && saveAskText.includes('127.0.0.1'),
     saveAskText,
   );
+
+  {
+    // The model's screenshot is saved only after a yes, and the model gets the file's name but not its folder path.
+    const savedShots = () => advPanel.evaluate(async () => (await chrome.downloads.search({})).filter((d) => d.mime === 'image/png' && d.byExtensionId === chrome.runtime.id).length);
+    const saveShot = async (words, button) => {
+      const ask = advPanel.locator('.approval:not(.allowed):not(.denied)');
+      const before = await advPanel.locator('.msg.assistant').count();
+      await advPanel.fill('#input', words);
+      await advPanel.press('#input', 'Enter');
+      const question = (await until(async () => (await ask.count()) > 0 && ask.locator('.ask').innerText(), 8000)) || '';
+      const early = await savedShots();
+      const step = question ? await advPanel.locator('.tool .what').last().innerText() : '';
+      const file = button === '.allow' ? advPanel.waitForEvent('download', { timeout: 10000 }).catch(() => null) : null;
+      if (question) await ask.locator(button).click();
+      const got = await file;
+      const reply = await until(async () => (await advPanel.locator('.msg.assistant').count()) > before && !(await advPanel.evaluate(() => document.body.classList.contains('busy'))) && advPanel.locator('.msg.assistant').last().innerText(), 12000);
+      return { question, step, early, reply: reply || '', name: got?.suggestedFilename(), bytes: got ? readFileSync(await got.path()) : null };
+    };
+    const declinedSnap = await saveShot('take-a-screenshot', '.deny');
+    check('a screenshot asks first, and declining saves nothing', /^Save a picture of what is showing on 127\.0\.0\.1:\d+ to your Downloads folder\?/.test(declinedSnap.question) && declinedSnap.step === 'Saving a screenshot' && (await savedShots()) === 0, JSON.stringify(declinedSnap));
+    await adv.evaluate(() => { const d = document.createElement('div'); d.id = 'snap-colour'; d.style.cssText = 'position:fixed;inset:0;background:rgb(12,200,90);z-index:2147483000'; document.body.append(d); });
+    // Playwright renames what it downloads, so the name is read from what the tool asked Chrome for.
+    await advPanel.evaluate(() => {
+      const real = chrome.downloads.download.bind(chrome.downloads);
+      chrome.downloads.download = (o) => { window.askedFor = { filename: o.filename, saveAs: o.saveAs }; return real(o); };
+    });
+    const modelCalls = [];
+    const onCall = (r) => r.url().includes('/v1/') && modelCalls.push(r.url());
+    advPanel.on('request', onCall);
+    const modelShot = await saveShot('take-a-screenshot', '.allow');
+    const askedCalls = modelCalls.splice(0).length;
+    // Typed as a command it is saved at once: no model call, no question, nothing added to the chat but a note.
+    const said = () => advPanel.locator('.msg, .approval').count();
+    const saidBefore = await said();
+    await advPanel.fill('#input', '/snap');
+    const start = Date.now();
+    const [direct] = await Promise.all([advPanel.waitForEvent('download', { timeout: 10000 }).catch(() => null), advPanel.press('#input', 'Enter')]);
+    const took = Date.now() - start;
+    const snapNote = await until(async () => { const t = await advPanel.locator('#messages .note').last().innerText().catch(() => ''); return /screenshot/.test(t) && t; }, 5000);
+    const snapped = { bytes: direct ? readFileSync(await direct.path()) : null };
+    advPanel.off('request', onCall);
+    check('/snap saves at once, without the model or a question', !!direct && askedCalls > 0 && !modelCalls.length && (await said()) === saidBefore && /^Saved a screenshot as \S+ in Downloads\/harness203\/screenshots\.$/.test(snapNote || '') && (await advPanel.inputValue('#input')) === '', JSON.stringify({ took, modelCalls, snapNote }));
+    console.log(`      /snap took ${took} ms`);
+    const askedFor = await advPanel.evaluate(() => window.askedFor);
+    const size = snapped.bytes && { png: snapped.bytes.subarray(1, 4).toString(), width: snapped.bytes.readUInt32BE(16), height: snapped.bytes.readUInt32BE(20) };
+    const colour = snapped.bytes && await adv.evaluate(async (b64) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const c = new OffscreenCanvas(1, 1).getContext('2d');
+      c.drawImage(img, -Math.floor(img.width / 2), -Math.floor(img.height / 2));
+      return [...c.getImageData(0, 0, 1, 1).data];
+    }, snapped.bytes.toString('base64')).catch((e) => String(e));
+    const view = await adv.evaluate(() => innerWidth * devicePixelRatio);
+    check('/snap saves the visible page as a full-size PNG', modelShot.early === 0 && size?.png === 'PNG' && Math.abs(size.width - view) < 2 && size.height > 400 && Math.abs(colour[0] - 12) < 6 && Math.abs(colour[1] - 200) < 6, JSON.stringify({ size, view, colour }));
+    check('the screenshot is named after the site and time, and the model is not told the folder path', /^harness203\/screenshots\/127\.0\.0\.1-\d+-\d{4}(-\d\d){5}\.png$/.test(askedFor?.filename) && /Saved the screenshot as \S+ in the Downloads folder/.test(modelShot.reply) && !/\/Users\/|\/home\/|\/tmp|\/var\//.test(modelShot.reply), JSON.stringify({ askedFor, reply: modelShot.reply }));
+    await adv.evaluate(() => document.querySelector('#snap-colour').remove());
+  }
 
   // ── #4 per-site real mouse & keyboard, hit-test check, and cross-origin native file picker ──
   await advPanel.click('#nav-settings');
@@ -3098,12 +3173,14 @@ try {
     await rzGet(() => {
       const at = document.createElement('section');
       at.id = 'pick-shapes';
-      at.style.cssText = 'position:fixed;left:20px;top:90px;width:560px;background:#fff;z-index:9';
+      at.style.cssText = 'position:fixed;left:20px;top:70px;width:560px;background:#fff;z-index:9';
       at.innerHTML = `<div itemscope itemtype="https://schema.org/Product"><h1>Kettle page</h1><p id="ps-story">Kettle story.</p><p>Shipping text.</p></div>
         <table role="presentation"><tr><td><p id="ps-mail">First mail line.</p><p>Second mail line.</p></td></tr></table>
         <table><tr><th>Plan</th></tr><tr><td id="ps-cell">Basic</td></tr></table>
         <div itemscope itemtype="https://schema.org/Product"><h3>Mug card</h3><p id="ps-price">Nine dollars</p></div>
         <button aria-label="Open basket"><svg id="ps-icon" width="24" height="24"><rect width="24" height="24"/></svg></button>
+        <div><span>By</span> <a href="#d">Dana</a> | <a id="ps-link" href="#e">56 comments</a></div>
+        <div id="ps-card"><div class="n">Lamp</div><div class="c" id="ps-cost">Ten dollars</div></div>
         <nav id="ps-row"><a href="#a">Alpha</a> <a href="#b">Beta</a> <a href="#c">Gamma</a></nav>`;
       document.body.append(at);
     });
@@ -3117,27 +3194,102 @@ try {
       if (to !== from) await rz.page.mouse.move(b.x + b.width - 6, b.y + b.height / 2 + 3, { steps: 6 });
       await rz.page.mouse.up();
       await until(async () => (await ours(rz.page).count('.bubble')) > 0, 3000);
-      return ours(rz.page).text('.bubble .what');
     };
+    // The words of the selection, whether the rest of the page is dimmed, and whether the box covers any of it.
+    const shown = () => inOwn(rz.page, (roots, one) => {
+      const b = one('.bubble').getBoundingClientRect();
+      const m = [...one('.mark').parentNode.querySelectorAll('.mark')].map((e) => e.getBoundingClientRect());
+      return { title: one('.what').textContent.replace('Selected: ', ''), dimmed: one('.shade').checkVisibility() && one('.shade').style.clipPath.startsWith('polygon'),
+        covered: m.some((r) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top), less: one('.size')?.disabled, x: b.x, y: b.y, h: b.height };
+    });
     const picked = {};
-    for (const id of ['story', 'mail', 'cell', 'price', 'icon']) {
-      picked[id] = await pickOn(`#ps-${id}`);
+    let plain = true;
+    for (const id of ['story', 'mail', 'cell', 'price', 'icon', 'link', 'cost']) {
+      await pickOn(`#ps-${id}`);
+      const s = await shown();
+      picked[id] = s.title;
+      plain &&= s.dimmed && !s.covered;
       await rz.page.keyboard.press('Escape');
     }
     check('a click takes the paragraph in a product page or layout table, a whole data table or product card, and the button around an icon',
       picked.story === '“Kettle story.”' && picked.mail === '“First mail line.”' && picked.cell.includes('Plan') && picked.price === '“Mug card”' && picked.icon === '“Open basket”', JSON.stringify(picked));
-    const flat = await pickOn('#ps-row a:first-child', '#ps-row a:last-child');
-    check('a flat drag along a row takes every item it passes', flat === '3 items' && (await ours(rz.page).count('.mark')) === 3, flat);
+    check('a click on a few words takes the line or small block they belong to', picked.link.includes('Dana') && picked.cost.includes('Lamp'), JSON.stringify(picked));
+    check('while asking, the rest of the page is dimmed and the box covers none of the selection', plain && (await ours(rz.page).count('.shade')) === 0);
+
+    await pickOn('#ps-story');
+    const first = await shown();
+    await ours(rz.page).click('.size[aria-label="Select more"]');
+    const more = await shown();
+    await ours(rz.page).click('.size[aria-label="Select less"]');
+    const back = await shown();
+    check('More takes in the block around the selection, and Less goes back', first.title === '“Kettle story.”' && more.title === '“Kettle page”' && !more.covered && back.title === first.title, JSON.stringify({ first, more, back }));
+    await ours(rz.page).click('.size[aria-label="Select more"]');
+    await ours(rz.page).click('.bubble .attach');
+    const chip = rz.pane.locator('#chips .chip', { hasText: 'Kettle page' });
+    check('what More selected is what goes to the chat, and the page is no longer dimmed', !!(await until(async () => (await chip.count()) === 1, 3000)) && (await ours(rz.page).count('.shade')) === 0);
+    await chip.locator('button').click();
     await rz.page.keyboard.press('Escape');
+
+    await pickOn('#ps-row a:first-child', '#ps-row a:last-child');
+    const flat = await shown();
+    check('a flat drag along a row takes every item it passes', flat.title === '3 items' && (await ours(rz.page).count('.mark')) === 3 && (await ours(rz.page).count('.size')) === 0, JSON.stringify(flat));
+    await rz.page.keyboard.press('Escape');
+
+    // Snap keeps only the selected part. The page is painted in known colours, so any of our dimming or outline would show.
+    await rzGet(() => { const d = document.createElement('div'); d.id = 'ps-snap'; d.style.cssText = 'position:fixed;left:300px;top:200px;width:240px;height:120px;background:rgb(12,200,90);z-index:20'; d.innerHTML = '<p style="margin:0;height:120px">Snap this part of the page and leave out the rest</p>'; document.body.append(d); });
+    const partOf = async (act) => {
+      const [file] = await Promise.all([rz.pane.waitForEvent('download', { timeout: 10000 }).catch(() => null), act()]);
+      if (!file) return null;
+      const bytes = readFileSync(await file.path());
+      return rz.page.evaluate(async (b64) => {
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+        c.drawImage(img, 0, 0);
+        const at = (x, y) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3);
+        return { w: img.width / devicePixelRatio, h: img.height / devicePixelRatio, corners: [at(1, img.height - 2), at(img.width - 2, img.height - 2), at(img.width - 2, img.height >> 1)] };
+      }, bytes.toString('base64'));
+    };
+    const onlyPart = (p) => !!p && Math.abs(p.w - 240) <= 2 && Math.abs(p.h - 120) <= 2 && p.corners.every(([r, g, b]) => Math.abs(r - 12) < 6 && Math.abs(g - 200) < 6 && Math.abs(b - 90) < 6);
+    const chatsBeforeSnap = fake.stats.chat;
+    // The sound is drawn into memory instead of played, so that how loud it is can be measured.
+    await rz.pane.evaluate(() => {
+      const Real = window.AudioContext;
+      window.AudioContext = function () { window.AudioContext = Real; const a = new OfflineAudioContext(1, 13230, 44100); a.close = () => {}; window.heard = a; return a; };
+    });
+    await pickOn('#ps-snap');
+    const byButton = await partOf(() => ours(rz.page).click('.bubble .snap'));
+    const loudest = await rz.pane.evaluate(async () => Math.max(...(await window.heard?.startRendering())?.getChannelData(0) ?? [0]));
+    check('a snap makes a short shutter sound', loudest > 0.03 && loudest < 0.6, String(loudest));
+    const cleared = await until(async () => (await ours(rz.page).count('.bubble')) === 0 && (await ours(rz.page).count('.mark')) === 0, 3000);
+    await pickOn('#ps-snap');
+    const byWords = await partOf(async () => { await ours(rz.page).fill('.bubble textarea', '/snap'); await ours(rz.page).press('.bubble textarea', 'Enter'); });
+    await pickOn('#ps-snap');
+    const byPanel = await partOf(async () => { await rz.pane.fill('#input', '/snap'); await rz.pane.press('#input', 'Enter'); });
+    check('Snap in the question box, or /snap there or in the chat, saves only the selected part, with nothing of ours in it and no model call',
+      onlyPart(byButton) && onlyPart(byWords) && onlyPart(byPanel) && !!cleared && fake.stats.chat === chatsBeforeSnap, JSON.stringify({ byButton, byWords, byPanel, cleared }));
+    await rzGet(() => { document.querySelector('#ps-snap').style.left = `${innerWidth - 60}px`; });
+    await pickOn('#ps-snap p');
+    const cutPart = await partOf(() => ours(rz.page).click('.bubble .snap'));
+    const cutNote = await until(async () => { const t = await rz.pane.locator('#messages .note').last().innerText(); return /Only the part/.test(t) && t; }, 3000);
+    check('a selection that runs off the screen is saved as far as it shows, and the chat says so', !!cutPart && Math.abs(cutPart.w - 60) <= 2 && Math.abs(cutPart.h - 120) <= 2 && !!cutNote, JSON.stringify({ cutPart, cutNote }));
+    await rzGet(() => document.querySelector('#ps-snap').remove());
+
+    // Taller than the window: the box has to cover something, but never where the text starts.
+    await rzGet(() => { const p = document.createElement('p'); p.id = 'ps-tall'; p.style.cssText = 'position:fixed;inset:0;margin:0;background:#fff;z-index:10'; p.textContent = 'Tall text. '.repeat(40); document.body.append(p); });
+    await pickOn('#ps-tall');
+    const tall = await shown();
+    check('beside a selection that fills the window the box keeps to the far corner', tall.dimmed && tall.x > 400 && tall.y > 300, JSON.stringify(tall));
+    await rz.page.keyboard.press('Escape');
+    await rzGet(() => document.querySelector('#ps-tall').remove());
+
     await pickOn('#ps-row a');
-    const bubbleAt = () => inOwn(rz.page, (roots, one) => { const r = one('.bubble').getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height }; });
-    const beforeRedraw = await bubbleAt();
+    const beforeRedraw = await shown();
     await rzGet(() => { const p = document.querySelector('#ps-row a'); p.replaceWith(p.cloneNode(true)); });
     await ours(rz.page).fill('.bubble textarea', 'A long question that makes the box grow. '.repeat(6));
-    await until(async () => (await bubbleAt()).h > beforeRedraw.h, 3000);
-    await sleep(100);
-    const afterRedraw = await bubbleAt();
-    check('the question box stays put when the page redraws the selected item', afterRedraw.h > beforeRedraw.h && afterRedraw.x === beforeRedraw.x && afterRedraw.y === beforeRedraw.y, JSON.stringify({ beforeRedraw, afterRedraw }));
+    await until(async () => (await shown()).h > beforeRedraw.h, 3000);
+    await sleep(300);
+    const afterRedraw = await shown();
+    check('the question box stays put when the page redraws the selected item', afterRedraw.h > beforeRedraw.h && afterRedraw.x === beforeRedraw.x && Math.abs(afterRedraw.y - beforeRedraw.y) <= afterRedraw.h - beforeRedraw.h && !afterRedraw.dimmed, JSON.stringify({ beforeRedraw, afterRedraw }));
     await rz.page.keyboard.press('Escape');
     await rzGet(() => document.querySelector('#pick-shapes').remove());
   }
@@ -3707,7 +3859,7 @@ try {
   await fgMsg({ type: 'areaSelect:start', skills: [] });
   await ours(fg.page).wait('.veil');
   const veiledRead = await fg.act('read_page');
-  const veiledFind = await fg.act('find', { text: 'Click an item' });
+  const veiledFind = await fg.act('find', { text: 'Click what you want' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
   // A page may move our host into its own content. What it holds stays left out, and the next time we show anything
@@ -3727,8 +3879,8 @@ try {
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
     'our own interface is left out of reading, goes back onto <html> when next used after the page moves it into its content, is never named as covering a button, and is not described at its point',
-    !veiledRead.includes('Click an item') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
-      movedTo === 'late-row' && movedBack && !movedRead.includes('Click an item') && movedRow.includes('Place order') && !movedRow.includes('Click an item'),
+    !veiledRead.includes('Click what you want') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
+      movedTo === 'late-row' && movedBack && !movedRead.includes('Click what you want') && movedRow.includes('Place order') && !movedRow.includes('Click what you want'),
     JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedBack, movedRow }),
   );
   // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.

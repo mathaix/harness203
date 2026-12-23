@@ -102,18 +102,44 @@ function labelFor(els) {
   return kind ? kind[0].toUpperCase() + kind.slice(1) : 'Selected area';
 }
 
+const ownWords = (els) => els.map((el) => wordsIn(viewportRect(el), 3000, el)).filter(Boolean).join('\n').slice(0, 3000);
+const snapshot = (els, words) => ({
+  label: labelFor(els),
+  words,
+  items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
+});
+
 export function clearAreaSelect() {
   areaSelect?.cleanup();
   areaSelect = null;
   layer().replaceChildren();
 }
 
-export function mark(els) {
+// Where the selection is on screen, as shares of the window's width (down as well as across), with everything of ours taken away so that none
+// of it is in the picture. Null when nothing is selected.
+export async function selectionOnScreen() {
+  if (!areaSelect) return null;
+  const rects = areaSelect.els?.().map(viewportRect).filter((r) => r.width && r.height);
+  clearAreaSelect();
+  // Two frames, so the page is drawn without us. A hidden tab draws none, so do not wait for ever.
+  await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 200))]);
+  if (!rects) return null;
+  const { offsetLeft, offsetTop, scale } = visualViewport;
+  const x = (n) => ((n - offsetLeft) * scale) / innerWidth, y = (n) => ((n - offsetTop) * scale) / innerWidth;
+  const full = [x(Math.min(...rects.map((r) => r.left))), y(Math.min(...rects.map((r) => r.top))), x(Math.max(...rects.map((r) => r.right))), y(Math.max(...rects.map((r) => r.bottom)))];
+  const end = [1, innerHeight / innerWidth];
+  const [left, top, right, bottom] = full.map((n, i) => Math.max(0, Math.min(n, end[i % 2])));
+  return { left, top, right, bottom, cut: full.some((n, i) => n < -0.005 || n > end[i % 2] + 0.005) };
+}
+
+// `shade` dims the rest of the page, so what is selected stands out while the user writes.
+export function mark(els, shade = null) {
   const marks = els.map((el) => {
     const node = h('div', { class: 'mark' });
     return { el, node };
   });
-  layer().append(...marks.map((m) => m.node));
+  // Behind whatever of ours is already showing, so a new outline never covers the question box.
+  layer().prepend(...(shade ? [shade] : []), ...marks.map((m) => m.node));
   let raf = 0;
   const sync = () => {
     raf = 0;
@@ -137,6 +163,14 @@ export function mark(els) {
       const off = Math.max(Math.abs(b.left + 3 * s - r.left), Math.abs(b.top + 3 * s - r.top), Math.abs(b.width - 6 * s - r.width), Math.abs(b.height - 6 * s - r.height));
       if (off > 2) marks[i].node.style.visibility = 'hidden';
     }
+    if (shade) {
+      const holes = rects.map((r) => {
+        const [l, t, b, e] = [(r.left - o.left) / s, (r.top - o.top) / s, (r.bottom - o.top) / s, (r.right - o.left) / s].map((n) => `${n}px`);
+        return `, ${l} ${t}, ${e} ${t}, ${e} ${b}, ${l} ${b}, ${l} ${t}, 0 0`;
+      });
+      shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0${holes.join('')})`;
+      shade.hidden = marks.some((m) => m.node.style.visibility === 'hidden') || !rects.some((r) => r.width && r.height);
+    }
   };
   const schedule = () => {
     if (!raf) raf = requestAnimationFrame(sync);
@@ -148,6 +182,7 @@ export function mark(els) {
     removeEventListener('scroll', schedule, true);
     removeEventListener('resize', schedule);
     for (const { node } of marks) node.remove();
+    shade?.remove();
   };
   sync();
   addEventListener('scroll', schedule, { capture: true, passive: true });
@@ -169,17 +204,13 @@ export function startAreaSelect(skills = []) {
     }
   };
   addEventListener('keydown', onKey, true);
-  const stop = pickArea((drag, items) => {
+  const stop = pickArea((drag, items, sizes) => {
     const els = drag ? pick(drag) : items;
     if (!els.length) return clearAreaSelect();
     // Freeze the same words and references the user saw, even if the page
     // scrolls or redraws while they are typing. Without a box, only the items themselves are read.
-    const selection = {
-      label: labelFor(els),
-      words: drag ? wordsIn(drag) : els.map((el) => wordsIn(viewportRect(el), 3000, el)).filter(Boolean).join('\n').slice(0, 3000),
-      items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
-    };
-    openBubble(els, selection, onKey, Array.isArray(skills) ? skills : []);
+    const selection = snapshot(els, drag ? wordsIn(drag) : ownWords(els));
+    openBubble(els, selection, els.length === 1 && !drag ? sizes : [], onKey, Array.isArray(skills) ? skills : []);
   }, clearAreaSelect);
   areaSelect = {
     cleanup: () => {
@@ -201,8 +232,9 @@ function svgIcon(d) {
   return svg;
 }
 
-function openBubble(els, selection, onKey, skills) {
-  const stopMarks = mark(els);
+function openBubble(els, selection, sizes, onKey, skills) {
+  const shade = h('div', { class: 'shade' });
+  let stopMarks = mark(els, shade);
   areaSelect = {
     cleanup: () => {
       stopMarks();
@@ -211,9 +243,10 @@ function openBubble(els, selection, onKey, skills) {
     },
   };
 
-  const input = h('textarea', { rows: 2, 'aria-label': 'Ask about this area', placeholder: 'Ask about this area…' });
+  const input = h('textarea', { rows: 1, 'aria-label': 'Ask about the selection', placeholder: 'Ask about the selection…' });
   const askBtn = h('button', { type: 'button', class: 'ask', disabled: true, 'aria-label': 'Send', title: 'Send (Enter)' }, svgIcon('M12 19V5M5.5 11.5L12 5l6.5 6.5'));
   const attachBtn = h('button', { type: 'button', class: 'attach', title: 'Attach this selection to the chat so you can pick more' }, svgIcon('M12 5v14M5 12h14'), 'Add to chat');
+  const snapBtn = h('button', { type: 'button', class: 'snap', title: 'Save a picture of this part to Downloads' }, svgIcon('M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.2 3.2 0 1 0 .01 0'), 'Snap');
   const cancelBtn = h('button', { type: 'button', class: 'x', 'aria-label': 'Cancel', title: 'Cancel (Esc)' }, svgIcon('M6 6l12 12M18 6L6 18'));
   // Skills ▾ runs one of the user's agent skills on the selection. No skills, no button.
   const skillsBtn = skills.length ? h('button', { type: 'button', class: 'skills', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Use a skill on this selection' }, 'Skills ▾') : null;
@@ -221,23 +254,38 @@ function openBubble(els, selection, onKey, skills) {
     h('button', { type: 'button', role: 'menuitem', 'data-skill': String(s.name) }, String(s.title), s.servers?.length ? h('small', { text: ` → ${s.servers.join(', ')}` }) : null),
   );
   const menu = h('div', { class: 'menu', role: 'menu', hidden: '' }, ...items);
-  const head = h('div', { class: 'head' }, h('div', { class: 'what', text: selection.label }), cancelBtn);
-  const row = h('div', { class: 'row' }, skillsBtn, attachBtn, h('span', { class: 'grow' }), askBtn);
+  // The outline shows what is selected. This says it to someone who cannot see it.
+  const what = h('div', { class: 'what', role: 'status' });
+  // The guess at what was meant can be wrong on any page, so the user can take in more of it or less.
+  const lessBtn = h('button', { type: 'button', class: 'size', 'aria-label': 'Select less', title: 'Select less' }, '− Less');
+  const moreBtn = h('button', { type: 'button', class: 'size', 'aria-label': 'Select more', title: 'Select more' }, '+ More');
+  const head = h('div', { class: 'head' }, what, sizes.length > 1 ? lessBtn : null, sizes.length > 1 ? moreBtn : null, cancelBtn);
+  const row = h('div', { class: 'row' }, skillsBtn, attachBtn, snapBtn, h('span', { class: 'grow' }), askBtn);
   const prompts = [
     ['Translate', 'Translate the selected text into English.'],
     ['Summarize', 'Summarize the selection in a few sentences.'],
     ['Explain', 'Explain the selection in plain language.'],
   ];
-  const actions = selection.words ? prompts.map(([text]) => h('button', { type: 'button', text })) : [];
-  const quick = actions.length ? h('div', { class: 'quick' }, ...actions) : null;
+  const actions = prompts.map(([text]) => h('button', { type: 'button', text }));
+  const quick = h('div', { class: 'quick' }, ...actions);
   const bubble = h('div', { class: 'bubble glow sheen' }, head, quick, input, row, menu);
   layer().append(bubble);
+  let at = sizes.indexOf(els[0]);
+  const describe = () => {
+    what.textContent = `Selected: ${selection.label}`;
+    quick.hidden = !selection.words;
+    lessBtn.disabled = at <= 0;
+    moreBtn.disabled = at >= sizes.length - 1;
+  };
+  describe();
 
   // Prefer open space beside the actual highlights, even when the user
   // clicked near the middle or the box expanded to fit several items.
-  const place = () => {
+  // `stay` keeps the box where it is as long as it covers none of the selection.
+  const place = (stay) => {
     const { left: x0, top: y0, width, height } = bubble.getBoundingClientRect();
-    const maxX = innerWidth - width - 10, maxY = innerHeight - height - 10;
+    // innerWidth counts the scrollbar, which would cover the edge of the box.
+    const maxX = visualViewport.width * visualViewport.scale - width - 10, maxY = innerHeight - height - 10;
     const fit = (n, max) => Math.max(10, Math.min(n, max));
     const move = (x, y) => Object.assign(bubble.style, { left: fit(x, maxX) + 'px', top: fit(y, maxY) + 'px' });
     // The page can redraw and drop the items while the user types. Stay put then.
@@ -245,21 +293,18 @@ function openBubble(els, selection, onKey, skills) {
     if (!rects.length) return move(x0, y0);
     const left = Math.min(...rects.map(r => r.left)), right = Math.max(...rects.map(r => r.right));
     const top = Math.min(...rects.map(r => r.top)), bottom = Math.max(...rects.map(r => r.bottom));
-    let x = left, y = bottom + 14;
-    if (y > maxY) {
-      if (top - height >= 24) y = top - height - 14;
-      else if (right + 14 <= maxX || left - width >= 24) {
-        x = right + 14 <= maxX ? right + 14 : left - width - 14;
-        y = top;
-      } else y = top > innerHeight - bottom ? 10 : maxY;
-    }
-    move(x, y);
+    const clear = ([x, y]) => x + width + 6 <= left || x >= right + 6 || y + height + 6 <= top || y >= bottom + 6;
+    const spots = [[left, bottom + 14], [left, top - height - 14], [right + 14, top], [left - width - 14, top]];
+    if (stay) spots.unshift([x0, y0]);
+    // A selection that fills the window leaves no room beside it. Its last corner hides the least.
+    move(...(spots.map(([x, y]) => [fit(x, maxX), fit(y, maxY)]).find(clear) ?? [right - width - 14, maxY]));
   };
-  const observer = new ResizeObserver(place);
+  const follow = () => place(false);
+  const observer = new ResizeObserver(() => place(true));
   observer.observe(bubble);
-  addEventListener('resize', place);
-  addEventListener('scroll', place, { capture: true, passive: true });
-  place();
+  addEventListener('resize', follow);
+  addEventListener('scroll', follow, { capture: true, passive: true });
+  follow();
   glow(ui());
   // The timer can run late. Do not pull the user back out of the skills menu.
   setTimeout(() => bubble.contains(input.getRootNode().activeElement) || input.focus(), 0);
@@ -280,10 +325,14 @@ function openBubble(els, selection, onKey, skills) {
 
   const closeBubble = () => {
     observer.disconnect();
-    removeEventListener('resize', place);
-    removeEventListener('scroll', place, true);
+    removeEventListener('resize', follow);
+    removeEventListener('scroll', follow, true);
     bubble.remove();
+    shade.remove();
   };
+
+  // The panel takes the picture. It asks for the place first, which also closes this box.
+  const snap = () => send({ type: 'areaSelect:done', action: 'snap' });
 
   const ask = () => {
     const prompt = input.value.trim();
@@ -296,10 +345,11 @@ function openBubble(els, selection, onKey, skills) {
     menu.hidden = !open;
     skillsBtn?.setAttribute('aria-expanded', String(open));
     if (open) {
-      place();
+      place(true);
       items[0]?.focus();
     }
   };
+  areaSelect.els = () => els;
   areaSelect.closeMenu = () => {
     if (menu.hidden) return false;
     openMenu(false);
@@ -316,6 +366,21 @@ function openBubble(els, selection, onKey, skills) {
     input.focus();
     input.select();
   })));
+  const resize = (step) => {
+    const next = sizes[at + step];
+    if (!next?.isConnected) return;
+    at += step;
+    els = [next];
+    selection = snapshot(els, ownWords(els));
+    stopMarks();
+    stopMarks = mark(els, shade);
+    describe();
+    place(true);
+    // A disabled button drops the focus onto the page.
+    if (lessBtn.disabled || moreBtn.disabled) input.focus();
+  };
+  lessBtn.addEventListener('click', real(() => resize(-1)));
+  moreBtn.addEventListener('click', real(() => resize(1)));
   skillsBtn?.addEventListener('click', real(() => openMenu(menu.hidden)));
   menu.addEventListener('keydown', (e) => {
     const at = items.indexOf(e.target);
@@ -340,6 +405,7 @@ function openBubble(els, selection, onKey, skills) {
 
   askBtn.addEventListener('click', real(ask));
   attachBtn.addEventListener('click', real(attach));
+  snapBtn.addEventListener('click', real(snap));
   cancelBtn.addEventListener('click', real(clearAreaSelect));
   input.addEventListener('keydown', (e) => {
     if (!e.isTrusted || !inLiveUi(bubble) || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;

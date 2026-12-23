@@ -317,7 +317,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
     .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup : !hookSetup && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
-        const { cdp = null, site = '', topOrigin = '' } = live(target, signal);
+        const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
         page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
         // The tool writes its own question. Nothing switches this question off; only presentation
@@ -333,6 +333,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
           }, { target, signal });
         },
         ...(cdp ? { cdp } : {}),
+        // A PNG of what is showing in the tab.
+        capture,
         site,
         topOrigin,
         };

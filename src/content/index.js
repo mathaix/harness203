@@ -2,7 +2,7 @@
 import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { watchPageHooks, refreshStyles, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
-import { clearAreaSelect, mark, startAreaSelect } from './area-select.js';
+import { clearAreaSelect, mark, selectionOnScreen, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
 import { runTool, settle } from './tools.js';
 import { clip } from '../lib.js';
@@ -240,6 +240,7 @@ const HANDLERS = {
   'rec:stop': () => (stopRecording(), {}),
   'areaSelect:start': ({ skills }) => (isTop && startAreaSelect(skills), {}),
   'areaSelect:clear': () => (clearAreaSelect(), {}),
+  'areaSelect:place': async () => ({ place: await selectionOnScreen() }),
   peek: ({ on }) => (setPeek(on), { peeking }),
   reset: () => ({ undone: undoVisit() }),
   'styles:draft': () => ({ ...styleDraft(), expected: { documentId, url: location.href } }),

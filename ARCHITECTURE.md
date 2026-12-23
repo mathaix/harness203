@@ -174,7 +174,8 @@ A tool is a function the model can call. The panel [describes its arguments](src
 | Task | Approval |
 |---|---|
 | Read text or find a control | No extra prompt for `read_text`, `find` or `search_page` on a tab in scope. |
-| Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. |
+| Save a screenshot | `/snap` saves the visible part of the tab as a PNG in Downloads, with no model call and no question. With something selected, it saves only that part, as **Snap** in the question box does. The model’s `save_screenshot` tool does the same after asking, and gets the file name, not the picture. |
+| Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. `/look` with something selected sends only that part. |
 | Edit the page | `edit`, `insert_html` and `insert_css` ask before loading resources from another origin. |
 | Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions always ask. |
 | Save images, upload files or click by coordinates | Always. The user chooses files in Chrome’s file picker. |
@@ -192,13 +193,15 @@ An element reference such as `e12` lasts until the document reloads. The script 
 
 ### Selecting an area
 
-The picker highlights the item under the pointer. A click selects it without pressing the page’s own control. A drag selects several. Nothing is sent until the user asks: **Translate**, **Summarize** and **Explain** fill in a question to edit, and **Add to chat** attaches the selection.
+The picker highlights the item under the pointer. A click selects it without pressing the page’s own control. A drag selects several. Nothing is sent until the user asks: **Translate**, **Summarize** and **Explain** fill in a question to edit, and **Add to chat** attaches the selection. **Less** and **More** change how much is selected. **Snap** saves a picture of it.
 
 <details>
 <summary>What a click or drag captures</summary>
 
-- **Click.** Takes the paragraph or control under the pointer. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card.
+- **Click.** Takes the paragraph or control under the pointer. A link or a few words take the line or small block they belong to, except in a menu. It takes a whole table only when the table has headings or a caption, and a whole product only when it is a small card.
 - **Drag.** Picks up to 40 elements at least 60% inside the rectangle, falling back to the element at its center. A drag along one line takes each item it passes over.
+- **Less and More.** Step through the blocks around that point and capture the selection again.
+- **Question box.** While it is open, the rest of the page is dimmed. The box covers the selection only when it fills the window.
 - **Snapshot.** On release, the picker captures the label, text and up to 12 element outlines with references. Scrolling before Send cannot change them. Selecting an image gives the model its page description. A later `look` still captures the full visible viewport.
 - **Drafts.** Sending from the page preserves an unsent question or skill draft in the panel.
 

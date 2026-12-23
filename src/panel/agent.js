@@ -10,7 +10,7 @@ import { securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
-import { assertTarget, bindTarget, callPageTool, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
+import { assertTarget, bindTarget, callPageTool, captureTarget, clickAtVerified, clickLocatedElement, goBack, lookAtPage, navigateTab, page } from './tab.js';
 import { tameTabAddress, tameTabTitle } from './tame.js';
 import { addColumns, appendRows, keepTable, makeTable, readTable, tableFor } from './tables.js';
 import { browserTools, folderTools, memoryTools, pageTools, panelTools, serverTools, skillTools } from './tools.js';
@@ -61,7 +61,7 @@ function buildTools() {
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
-        return { cdp: on ? cdpSdk(target, signal) : null, site: hostOf(url), topOrigin: siteOf(url) };
+        return { cdp: on ? cdpSdk(target, signal) : null, site: hostOf(url), topOrigin: siteOf(url), capture: () => captureTarget(target, signal) };
       },
     }),
   );

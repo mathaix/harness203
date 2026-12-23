@@ -6,7 +6,7 @@ import { skillTitle } from './agentskills.js';
 import { addNote, append, clearThinking, showThinking } from './chat.js';
 import { $, h } from './dom.js';
 import { createAgent, TRUST } from './engine.js';
-import { completedTurn, namesOf, suggests } from './hook-plan.js';
+import { completedTurn, namesOf, ownSkill, suggests, titleOf } from './hook-plan.js';
 import { hookToolAllowed, skillHookAllowed, skillPrint } from './grants.js';
 import { modelInfo, state } from './state.js';
 import { read } from './store.js';
@@ -39,13 +39,14 @@ function hookAgent(expected, signal, { id, path, sha256 }) {
   }).filter((tool) => hookToolAllowed(tool.name));
   return createAgent({ conn: getConn(), tools, systemPrompt:
     'Run the supplied skill on this page. You may read the page and apply CSS without external resources. ' +
-    'If the skill needs other tools, explain what could not be done. Keep the result concise.\n' + TRUST });
+    'If the skill needs other tools, explain what could not be done. If this is not a page it is for, reply only “Nothing to do here.” ' +
+    'Keep the result concise.\n' + TRUST });
 }
 
 async function runSkill({ rule, skill, expected, title, event }, { setBusy, refreshTab }) {
   setBusy(true);
   const { signal } = state.runController;
-  const label = skillTitle(skill.name) + (event === 'skill:complete' ? ' · After ' + skillTitle(rule.source) :
+  const label = titleOf(rule) + (event === 'skill:complete' ? ' · After ' + skillTitle(rule.source) :
     event === 'page:load' ? ' · Page loaded' : ' · Path changed');
   const note = h('span', { text: 'Running ' + label });
   const marker = append(h('div', { class: 'note hook-run', role: 'status' }, note,
@@ -82,7 +83,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
     state.trace = null;
     const saved = endTrace(trace, failure, !!state.settings.traces);
     outcome = signal.aborted ? 'stopped' : completedTurn(trace) ? 'ok' : 'failed';
-    note.textContent = outcome === 'failed' ? skillTitle(skill.name) + ' couldn’t finish' :
+    note.textContent = outcome === 'failed' ? titleOf(rule) + ' couldn’t finish' :
       (outcome === 'ok' ? 'Ran ' : 'Stopped ') + label;
     status.textContent = note.textContent;
     if (failure) addNote(failure, 'error');
@@ -135,8 +136,11 @@ export function wireSkillEvents(controls) {
         const tab = await currentTab();
         if (tab.id !== fixedTab || new URL(tab.url).pathname !== visit.path) return;
         if (!await skillHookAllowed(rule, skills, visit, tab.url)) continue;
-        const skill = skills.find(s => s.name === namesOf(rule)[0]);
-        if (!skill || seen.has(skill.name)) continue;
+        const own = !!rule.instructions;
+        const skill = own ? ownSkill(rule) : skills.find(s => s.name === namesOf(rule)[0]);
+        // A hook's own instructions may share a skill's name, so they are counted by the rule.
+        const key = own ? 'hook ' + rule.id : skill?.name;
+        if (!skill || seen.has(key)) continue;
         const expected = visit.expected ?? { documentId: visit.documentId, url: pageUrl(tab.url) };
         const info = await page({ type: 'ping', expected }, { tabId: fixedTab }).catch(() => null);
         if (!info) return;
@@ -152,7 +156,7 @@ export function wireSkillEvents(controls) {
         }
         paused = false;
         starts.push(now);
-        seen.add(skill.name);
+        seen.add(key);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
         activeRule = rule;
         revoked = false;
@@ -168,7 +172,8 @@ export function wireSkillEvents(controls) {
           activeRule = null;
           running = null;
         }
-        queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected });
+        // Only a real skill can be what another hook waits for.
+        if (!own) queue.push({ event: 'skill:complete', source: skill.name, print: await skillPrint(skill), path: visit.path, expected });
       }
     }
   }

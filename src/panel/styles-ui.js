@@ -1,7 +1,6 @@
 // Review the isolated journal's CSS before making a site grant. The model
 // never receives saved styles or a tool to create or change them.
-import { skillTitle } from './agentskills.js';
-import { namesOf } from './hook-plan.js';
+import { titleOf } from './hook-plan.js';
 import { $, h, plural } from './dom.js';
 import { changeStyle, isAttachableUrl, validStyle } from './grants.js';
 import { read } from './store.js';
@@ -64,7 +63,7 @@ function sourceChoices(rules) {
   }
   const choices = rules.map(rule => {
     const input = h('input', { type: 'checkbox', 'aria-describedby': 'style-cost' });
-    const title = skillTitle(namesOf(rule)[0]);
+    const title = titleOf(rule);
     const scope = rule.path === '/' ? 'this site' : rule.path + ' and subpages';
     const label = h('label', {}, input, h('span', {}, 'Turn off automatic runs of ', h('strong', { text: title }), ' on ' + scope));
     return { input, label, revision: rule.sha256, path: rule.path };
@@ -97,12 +96,12 @@ function editStyle(rule, draft, afterSave) {
   $('style-example').hidden = !!rule || draft.fromChat;
   $('style-info').textContent = rule && !rule.enabled ? 'This hook is off. Choose Turn on after saving to apply it.' :
     'Chrome applies this style on every visit, even with the panel closed.';
-  const defaultName = sources.length === 1 ? skillTitle(namesOf(sources[0])[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
+  const defaultName = sources.length === 1 ? titleOf(sources[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
   $('style-name').value = rule?.name ?? defaultName;
   // Scope a combined style to the narrowest contributing section.
-  const path = rule?.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
+  const path = rule?.path ?? draft.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
   const { selected: turnOff, onScope } = sourceChoices(sources);
-  const selectedPath = hookScope('style', origin, path, !!rule || !!sources.length, onScope);
+  const selectedPath = hookScope('style', origin, path, !!rule || !!draft.path || !!sources.length, onScope);
   $('style-css').rows = draft?.fromChat ? 3 : 5;
   $('style-css').value = rule?.css ?? draft.css;
   $('style-error').textContent = '';
@@ -136,6 +135,9 @@ function editStyle(rule, draft, afterSave) {
   $('style-name').select();
 }
 
+let startNew;
+export const addStyle = (path) => startNew({ path });
+
 export function wireStyles(refreshTab, addNote) {
   onView('hooks', renderStyles);
   $('style-editor').onclose = () => {
@@ -146,14 +148,13 @@ export function wireStyles(refreshTab, addNote) {
   $('style-cancel').onclick = () => $('style-editor').close();
   $('manage-styles').onclick = () => showView('hooks');
   $('doc-open-hooks').onclick = () => showView('hooks');
-  $('new-style').onclick = () => startNew();
   $('style-example').onclick = () => {
     $('style-name').value = 'Larger paragraphs';
     $('style-css').value = 'p {\n  font-size: 20px !important;\n  line-height: 1.6 !important;\n}';
   };
   $('keep-style').onclick = () => startNew({ fromChat: true });
 
-  async function startNew({ fromChat = false } = {}) {
+  startNew = async ({ fromChat = false, path } = {}) => {
     $('styles-error').textContent = $('hook-saved').textContent = '';
     try {
       const { id: tabId, url } = await currentTab();
@@ -164,7 +165,7 @@ export function wireStyles(refreshTab, addNote) {
         .filter(r => r?.enabled && sources.includes(r.sha256) && matchesStyle(r, expected.url))
         .sort((a, b) => b.path.length - a.path.length) : [];
       if (!inView(fromChat ? 'chat' : 'hooks')) return;
-      editStyle(null, { tabId, expected, fromChat, sources, rules, css: fromChat ? css : '' }, async disabled => {
+      editStyle(null, { tabId, expected, fromChat, path, sources, rules, css: fromChat ? css : '' }, async disabled => {
         // Only Keep replaces temporary sheets. A manual hook is independent.
         const message = fromChat ? { type: 'styles:kept', expected, css, sources } : { type: 'styles:refresh', expected };
         await page(message, { tabId }).catch(() => {});
@@ -172,7 +173,7 @@ export function wireStyles(refreshTab, addNote) {
         if (!fromChat) sayHookSaved('style');
         else {
           const result = rules.length === 1
-            ? skillTitle(namesOf(rules[0])[0]) + (disabled ? ' will no longer run automatically.' : ' will still run automatically.')
+            ? titleOf(rules[0]) + (disabled ? ' will no longer run automatically.' : ' will still run automatically.')
             : disabled ? 'Turned off ' + plural(disabled, 'automatic hook') + '.' : 'Undo lasts until the next visit.';
           const note = addNote('Style saved. ' + result + ' ');
           note.append(h('button', { type: 'button', class: 'link', text: 'Manage hooks', onclick: () => showView('hooks') }));
@@ -182,5 +183,5 @@ export function wireStyles(refreshTab, addNote) {
       if (fromChat) addNote(error.message, 'error');
       else $('styles-error').textContent = error.message;
     }
-  }
+  };
 }

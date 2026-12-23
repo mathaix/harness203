@@ -33,7 +33,7 @@ async function start() {
   const say = async (ui, text) => { await ui.fill('#input', text); await ui.press('#input', 'Enter'); };
   const runOnLoad = async (ui, { name = 'summarize-page', path } = {}) => {
     await ui.click('#nav-hooks');
-    await ui.click('#new-skill-hook');
+    await ui.click('#new-page-hook');
     await ui.selectOption('#skill-hook-event', 'page:load');
     await ui.selectOption('#skill-hook-name', name);
     if (path) {
@@ -98,7 +98,8 @@ const cases = {
     const id = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, second.url());
     const other = await panel(id);
     await other.click('#nav-hooks');
-    await other.click('#new-skill-hook');
+    await other.click('#new-page-hook');
+    await other.selectOption('#skill-hook-do', 'suggest');
     await other.selectOption('#skill-hook-name', 'translate');
     await other.selectOption('#skill-hook-range', 'section');
     await other.fill('#skill-hook-path', '/books');

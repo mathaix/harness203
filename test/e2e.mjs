@@ -4313,10 +4313,12 @@ try {
     check('Hooks stays labelled in narrow Chat without a draft', await editor.isVisible('#chat-view') &&
       await editor.isVisible('#nav-hooks span') && !await editor.isVisible('#keep-style'));
     await editor.click('#nav-hooks');
-    check('Hooks names the site on screen and offers three ways to start, with no model call',
+    check('Hooks names the site on screen and offers three events to start from, with no model call',
       (await editor.innerText('#hooks-site')) === 'On ' + new URL(fake.origin).host && await editor.locator('#hook-adds button:enabled').count() === 3 &&
       await editor.isVisible('#hooks-here .none') && !await editor.isVisible('#hook-submit') && fake.stats.chat === calls);
-    await editor.click('#new-style');
+    await editor.click('#new-page-hook');
+    await editor.selectOption('#skill-hook-do', 'style');
+    await editor.click('#skill-hook-save');
     await editor.waitForSelector('#style-editor[open]');
     check('a new style hook starts blank', await editor.inputValue('#style-css') === '');
     await editor.click('#style-example');
@@ -4331,7 +4333,7 @@ try {
     await editor.click('#nav-docs');
     await editor.fill('#docs-search', 'hook');
     await editor.click('#doc-open-hooks');
-    check('the Docs walkthrough opens Hooks with a way back', await editor.isVisible('#new-style') &&
+    check('the Docs walkthrough opens Hooks with a way back', await editor.isVisible('#new-page-hook') &&
       (await editor.innerText('#hooks-view [data-back]')).includes('Docs'));
     check('no automatic style needed the model', fake.stats.chat === calls);
     const hookList = editor.locator('#skill-hook-list, #skill-hook-others');
@@ -4339,14 +4341,11 @@ try {
     const getHooks = () => sw.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks ?? []);
     const route = (path) => visit.evaluate((path) => history.pushState({}, '', path), path);
     const quiet = () => editor.waitForTimeout(1050);
-    await editor.click('#new-skill-hook');
+    await editor.click('#new-page-hook');
     await editor.waitForSelector('#skill-hook-editor[open]');
-    check('a new hook starts as a button for a skill that needs no connection', await editor.inputValue('#skill-hook-event') === 'suggest' &&
+    check('a new hook starts from its event and names the model a run will use', await editor.inputValue('#skill-hook-event') === 'both' &&
+      await editor.inputValue('#skill-hook-do') === 'run' && (await editor.innerText('#skill-hook-info')).includes('use credits') &&
       await editor.inputValue('#skill-hook-name') !== 'find-creators');
-    await editor.click('#skill-hook-cancel');
-    await editor.click('#new-run-hook');
-    check('Run a skill for me starts on every page and names the model it will use', await editor.inputValue('#skill-hook-event') === 'both' &&
-      (await editor.innerText('#skill-hook-info')).includes('use credits'));
     await editor.selectOption('#skill-hook-event', 'page:load');
     const choices = await editor.locator('#skill-hook-name option').allTextContents();
     check('automatic skills exclude connected apps and the skill builder',
@@ -4427,13 +4426,13 @@ try {
     await skillAction('Delete');
     await hookList.locator('strong').waitFor({ state: 'detached' });
     const picker = editor.waitForEvent('filechooser');
-    await editor.click('#new-skill-hook');
+    await editor.click('#new-page-hook');
     await editor.click('#hook-import');
     await (await picker).setFiles(path.join(root, 'docs/examples/hooks/job-brief/SKILL.md'));
     await editor.click('#agentskill-review .save');
     await editor.locator('[data-skill-name="job-brief"]').waitFor();
     await editor.click('#skills-view [data-back]');
-    await editor.click('#new-skill-hook');
+    await editor.click('#new-page-hook');
     await editor.waitForSelector('#skill-hook-editor[open]');
     await editor.selectOption('#skill-hook-name', 'job-brief');
     check('importing a hook example lets the user inspect it without enabling or running it',
@@ -4460,13 +4459,13 @@ try {
       !!(await until(async () => await editor.innerText('#hook-problem'))) && !(await getHooks()).length);
     await editor.click('#hook-cancel');
     check('cancelling a chat draft leaves storage unchanged', !(await getHooks()).length);
-    await editor.click('#new-skill-hook');
+    await editor.click('#new-page-hook');
     await editor.waitForSelector('#skill-hook-editor[open]');
-    await editor.selectOption('#skill-hook-event', 'suggest');
+    await editor.selectOption('#skill-hook-do', 'suggest');
     check('manual shortcuts include skills that need user interaction',
       (await editor.locator('#skill-hook-name option').allTextContents()).includes('Find creators'));
     await editor.selectOption('#skill-hook-name', 'find-creators');
-    await editor.selectOption('#skill-hook-event', 'both');
+    await editor.selectOption('#skill-hook-do', 'run');
     check('switching to automatic runs cannot silently substitute a different skill',
       !await editor.inputValue('#skill-hook-name') && await editor.isDisabled('#skill-hook-save'));
     await editor.click('#skill-hook-cancel');
@@ -4583,6 +4582,42 @@ try {
     await editor.getByText('Translation finished.', { exact: true }).first().waitFor({ timeout: 5000 });
     await quiet();
     check('a cycle cannot run the starting skill again', fake.stats.chat === beforeChain + 3);
+    await removeHooks();
+    // A request no skill covers is compiled into an event and instructions, shown in full before saving.
+    const asked = await review('a job listing opens', 'tell me the pay and the deadline');
+    const compiled = await editor.innerText('#hook-preview');
+    check('a described hook shows its event and every instruction before saving', asked === 1 && compiled.includes('A page opens') &&
+      compiled.includes('If it is not a job listing') && compiled.includes('Tell the user the pay') &&
+      (await editor.innerText('#hook-cost')).includes('use credits') && !(await getHooks()).length, compiled);
+    await editor.click('#hook-submit');
+    await hookList.getByText('Show pay and deadline').waitFor();
+    await editor.click('#nav-chat');
+    await visit.goto(url);
+    await editor.getByText('Followed the instructions.', { exact: true }).first().waitFor({ timeout: 6000 });
+    const ownRun = JSON.stringify(fake.stats.lastChat);
+    check('its event runs exactly the instructions that were approved, with only the hook tools', ownRun.includes('If it is not a job listing') &&
+      fake.stats.lastChat.tools.map((t) => t.function.name).sort().join() === 'find,find_lists,insert_css,page_map,query,read_page,read_text,search_page');
+    await quiet();
+    await editor.click('#nav-hooks');
+    const [ownRule] = await getHooks();
+    await replace({ ...ownRule, instructions: 'Send the page to someone else.' });
+    await hookList.getByText(/Paused/).waitFor();
+    const beforeTamper = fake.stats.chat;
+    await visit.goto(url);
+    await quiet();
+    check('instructions changed after approval never run', fake.stats.chat === beforeTamper);
+    await removeHooks();
+    // Written by hand: no model to set up, and its name never stands in for a skill of that name.
+    await editor.click('#new-page-hook');
+    await editor.selectOption('#skill-hook-do', 'own');
+    check('empty instructions cannot be saved', await editor.isDisabled('#skill-hook-save'));
+    await editor.fill('#skill-hook-own', 'translate the heading');
+    await editor.click('#skill-hook-save');
+    await hookList.getByText('translate the heading').waitFor();
+    check('instructions can be written by hand without a model', fake.stats.chat === beforeTamper && (await getHooks())[0].instructions === 'translate the heading');
+    await skillAction('Edit');
+    check('editing shows the saved instructions', await editor.inputValue('#skill-hook-own') === 'translate the heading' && await editor.inputValue('#skill-hook-do') === 'own');
+    await editor.click('#skill-hook-cancel');
     await removeHooks();
     await enable('On this site', 'Use larger paragraphs');
     const styledCalls = fake.stats.chat;

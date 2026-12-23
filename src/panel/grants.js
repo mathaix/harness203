@@ -6,7 +6,7 @@
 import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
 import { current, saveSettings, state } from './state.js';
 import { read, store } from './store.js';
-import { compilePlan, suggests } from './hook-plan.js';
+import { compilePlan, ownSkill, suggests } from './hook-plan.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
@@ -126,10 +126,10 @@ export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.le
   !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 
 export const hookEvents = {
-  suggest: 'On every page',
-  both: 'Every time I go to a page',
-  'page:load': 'Only when a page opens or reloads',
-  'page:navigate': 'Only when the page changes without reloading',
+  suggest: 'Always',
+  both: 'A page opens or changes',
+  'page:load': 'A page opens or reloads',
+  'page:navigate': 'It changes without reloading',
 };
 
 // Bind the destination without storing a second copy of a provider URL or a key.
@@ -151,11 +151,12 @@ export async function planBinding(plan, skills) {
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
     name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
+  if (plan.instructions) prints.push(await hookBinding(ownSkill(plan), plan.event));
   return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
 }
 
 const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
-  r.version === 2 ? [r.source, r.action, r.skills] : r.skill, r.binding, r.enabled]));
+  r.version === 2 ? [r.source, r.action, r.skills, ...(r.instructions ? [r.name, r.instructions] : [])] : r.skill, r.binding, r.enabled]));
 
 async function disabledHook(rule) {
   const off = { ...rule, enabled: false };
@@ -214,11 +215,11 @@ export function changeSkillHook(previous, fields, skill) {
     else {
       let next;
       if (fields.version === 2) {
-        const { origin, path, event, source, action, skills, binding } = fields;
+        const { origin, path, event, source, action, skills, binding, name, instructions } = fields;
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
         next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled: true,
-          origin, path, event, source, action, skills, binding };
+          origin, path, event, source, action, skills, binding, ...(instructions ? { name, instructions } : {}) };
       } else {
         const { origin, path, event, binding } = fields;
         if (!binding || binding !== await hookBinding(skill, event) || state.agentSkillsOff.includes(skill.name) ||

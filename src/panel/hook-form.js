@@ -39,7 +39,7 @@ function edit(text, rule = null) {
 
 const inWords = plan => {
   const { when, action } = describePlan(plan);
-  return action + ' when ' + when[0].toLowerCase() + when.slice(1);
+  return (plan.instructions ?? action) + (plan.instructions ? '\nWhen ' : ' when ') + when[0].toLowerCase() + when.slice(1);
 };
 
 export async function reviewPlan(proposal, rule = null, fromForm = false) {
@@ -56,7 +56,7 @@ export async function reviewPlan(proposal, rule = null, fromForm = false) {
   }
   draft = { ...proposal, binding };
   const row = (label, text) => h('div', {}, h('strong', { text: label }), h('p', { text }));
-  const details = plan.action === 'style' ? h('pre', { text: plan.css }) :
+  const details = plan.action === 'style' || plan.instructions ? h('pre', { text: plan.css ?? plan.instructions }) :
     h('details', {}, h('summary', { text: 'Skill instructions' }),
       plan.skills.map(name => h('pre', { text: skills.find(s => s.name === name).body })));
   field('preview').replaceChildren(row('When', when), row('Do', action), details);
@@ -77,7 +77,7 @@ export async function reviewSaved(rule) {
   edit(inWords(rule), rule);
   try {
     const { origin, path, event, action, skills, source } = rule;
-    await reviewPlan({ plan: { origin, path, event, action, skills, source } }, rule, true);
+    await reviewPlan({ plan: { origin, path, event, action, skills, source } }, rule, true); // several skills, so never instructions
   } catch (error) {
     field('problem').textContent = error.message;
     field('text').focus();
@@ -98,7 +98,7 @@ export function wireHookForm(setBusy) {
   field('rule').onsubmit = async event => {
     event.preventDefault();
     if (state.busy || controller) return;
-    field('problem').textContent = '';
+    field('problem').textContent = field('saved').textContent = '';
     if (!draft) {
       const text = field('text').value.trim();
       if (!text) return;

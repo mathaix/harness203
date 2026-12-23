@@ -46,16 +46,30 @@ For “After Summarize page finishes on this site, suggest Translate” the acti
 }
 ```
 
-Use `run` for one eligible automatic skill. A `style` proposal takes CSS and uses both page events. The editor stores approved styles separately so they still work with the panel closed. A saved rule never needs its original prompt to match a visit.
+When no skill covers the request, `run` carries its own instructions. For “When a job listing opens, tell me the pay and the deadline” the proposal looks like this.
+
+```json
+{
+  "path": "/",
+  "event": "both",
+  "action": "run",
+  "name": "Show pay and deadline",
+  "instructions": "1. Read the page. If it is not a job listing, reply \"Nothing to do here.\"\n2. Give the pay and the deadline, or say which is missing."
+}
+```
+
+The instructions are at most 4,000 characters, shown in full before saving, and part of the approved fingerprint. They get the same tools as an automatic skill, and finishing them never counts as a skill finishing.
+
+Use `run` with `skills` for one eligible automatic skill. A `style` proposal takes CSS and uses both page events. The editor stores approved styles separately so they still work with the panel closed. A saved rule never needs its original prompt to match a visit.
 
 ## Try a job brief
 
 1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
-2. On a listing you trust, choose **Hooks → Show a skill button → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
-3. With a model connected, return to **Hooks → Run a skill for me**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. **Every time I go to a page** covers sites that change pages without reloading.
+2. On a listing you trust, choose **Hooks → A page opens → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
+3. With a model connected, return to **Hooks → A page opens**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. **A page opens or changes** covers sites that change pages without reloading.
 4. Review the destination model and instructions. Choose **Save hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
 
-For CSS, paste [reading.css](examples/hooks/reading.css) under **Change how it looks** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
+For CSS, paste [reading.css](examples/hooks/reading.css) under **A page opens → Change how the page looks** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
 
 ## Test scope offline
 

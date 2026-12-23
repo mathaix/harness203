@@ -23,7 +23,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Changed**
 
-- **Hooks** opens on what is set up for the site you are on, with a switch for each. Add one by choosing **Show a skill button**, **Run a skill for me** or **Change how it looks**. None of these needs your model to set up, including a skill that follows another. You can still describe a hook in your own words, now in one box.
+- **Hooks** opens on what is set up for the site you are on, with a switch for each. Start a new one from its event: **A page opens**, **The page changes** or **A skill finishes**. Or describe it, and your model compiles the request once into an event and instructions you read before saving. Hooks can now follow your own instructions, not only a skill. Picking an event needs no model to set up.
 - **Select area** highlights the item under the pointer. Click to select it, or drag across several. The rest of the page stays dimmed while you write, and **Less** and **More** change how much is selected. Translate, Summarize and Explain fill in a question you can edit before sending. Pressing Enter on an empty question no longer attaches the selection; press **Add to chat** instead.
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
 - Finding things by their words and reading long lists is faster on deeply nested pages.

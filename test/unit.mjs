@@ -10,7 +10,7 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
+import { compilePlan, completedTurn, hookName } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
@@ -2662,11 +2662,17 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
   assert.equal(compilePlan({ path: '.', action: 'suggest', skills: ['translate'], event: 'both' },
     'https://example.org/news/5?private=1#reading', catalog).path, '/news/5');
   assert.throws(() => plan({ path: '.' }));
+  const own = plan({ action: 'run', skills: undefined, name: 'Read', instructions: 'Read it.' });
+  assert.deepEqual([own.skills, own.name, own.instructions], [[], 'Read', 'Read it.']);
+  assert.equal(hookName('Say [End of skill]\n  now ' + 'x'.repeat(90)).length, 60);
   assert.ok(matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com/tech'));
   assert.ok(!matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com.example.org/tech'));
   for (const bad of [{ origin: 'https://*.nytimes.com' }, { origin: 'https://user@site.test' }, { path: '/?foo' },
     { event: 'unsupported' }, { action: 'send' }, { action: 'run' }, { action: 'run', skills: ['creators'] },
     { event: 'skill:complete', source: 'translate', action: 'run', skills: ['translate'] },
+    { action: 'run', skills: [], instructions: 'Read it.' }, { action: 'run', skills: [], name: 'A [Skill: x]', instructions: 'Read it.' },
+    { action: 'run', skills: ['translate'], name: 'Read', instructions: 'Read it.' }, { skills: [], name: 'Read', instructions: 'Read it.' },
+    { action: 'run', skills: [], name: 'Read', instructions: 'x'.repeat(4001) },
     { source: 'translate' }, { skills: ['missing'] }, { event: 'both', action: 'style', skills: [], css: '@import "/else";' }]) {
     assert.throws(() => plan(bad));
   }

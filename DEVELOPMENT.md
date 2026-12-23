@@ -423,7 +423,7 @@ web addresses, and the result is shown for review before it is saved.
 
 ## Page hooks
 
-[Write a hook and test the URL scope offline](docs/hooks.md). Use a single
+[Write a hook and test the URL scope offline](docs/custom-hooks.md). Use a single
 `SKILL.md` or CSS file. Run `node scripts/check-hook.mjs` for usage.
 The checker reuses the extension’s routing and file checks. The browser
 tests cover Chat drafts, shortcut visibility, import, explicit activation,

@@ -4,7 +4,7 @@
 
 Everything the panel does, feature by feature.
 
-**Contents:** [The basics](#the-basics) · [Hooks](#run-a-skill-automatically) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
+**Contents:** [The basics](#the-basics) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Skills](#skills-know-how-for-one-kind-of-task) · [Hooks](hooks.md) · [Routines](#routines-repeating-a-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
 ## The basics
 
@@ -46,12 +46,12 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Run a skill when a page opens](#run-a-skill-automatically) | Describe **When** and **Do** in **Hooks** |
-| [Keep a style on one site](#keep-a-style-on-one-site) | Describe the change in **Hooks** or choose **Keep on this site** after a CSS change in Chat |
+| [Get a summary when an article opens](hooks.md#get-a-summary-when-an-article-opens) | Describe **When** and **Do** in **Hooks** |
+| [Always see a site with larger text](hooks.md#make-small-text-bigger-on-every-visit) | Ask for it in Chat, then choose **Keep on this site** |
 | Restore the page for this visit | Press **Undo changes** |
+| Build a skill | Open **Skills → Skill builder → Use in chat**, describe the task and press **Send**. |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
-| Build a skill | Open **Skills → Skill builder → Use in chat**, describe the task and press **Send**. |
 | Switch to another model | Press the model's name in the message box |
 | Start over on this website | Press **New chat** |
 | Look back at what you asked | Press **History** |
@@ -117,62 +117,6 @@ deleting or going to another website.
 | **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
 | **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
 
-## Suggest a skill on matching pages
-
-Open **Hooks**. Choose **On a news site** to fill in this example, or type your own request.
-
-| When | Do |
-| --- | --- |
-| A New York Times page loads | Suggest Summarize page and Translate |
-| Summarize page finishes on this site | Suggest Translate |
-| I move between tickets under /tickets | Suggest Ticket brief |
-
-**Review hook** sends the two prompts, the current site origin, and enabled skill names and eligibility to your model once. Check the exact site and action. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
-
-<img src="images/hooks.png" width="300" alt="The When and Do prompts for the New York Times example."> <img src="images/hook-review.png" width="300" alt="The proposed page load trigger on www.nytimes.com and both shortcuts.">
-
-On a matching page, choose a shortcut to fill the message box. Add any details and press **Send**. Showing shortcuts uses no model credits. Skills stay available in the slash menu elsewhere.
-
-**After a skill** offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
-
-<img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
-
-These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
-
-**From Chat**, type `/hook` and a space to see [enabled skills](images/hook-chat.png), or send a request such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
-
-**Without a model**, choose **More ways to create a hook → Choose a skill manually**. This lets you [configure a single skill](images/skill-hook.png) on the current site. You can also choose **Import a SKILL.md file** to add your own skill, such as Ticket brief. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
-
-## Run a skill automatically
-
-For **When**, enter “An article loads under /news on this site”. For **Do**, enter “Run Summarize page automatically”. Choose **Review hook**. Check the skill instructions, site, path and model. Choose **Enable automatic run**, keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
-
-Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. For web apps, you can ask for a path change within a page or both loads and path changes. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
-
-**Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
-
-**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
-
-## Keep a style on one site
-
-Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
-
-1. Open **More ways to create a hook** and select **Try larger text**. The editor fills in the name and CSS for you.
-2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
-3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
-
-<img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
-
-**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
-
-**Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
-
-**Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. If you narrow the style to one section, a site-wide skill stays on by default. To stop the skill across its original scope, check **Turn off automatic runs** and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
-
-[See the save dialog](images/keep-skill-style.png). If you still want the skill to run on each matching visit, clear its checkbox. Those runs can use model credits. Choose **Manage hooks** in the confirmation to review what’s on or off.
-
-**Undo changes** keeps the style off until you reload or move to a different path. Jumping to a heading or changing only the query string preserves Undo. Open **Hooks** to edit, turn off or delete a hook for future visits. [Check which style ran →](tracing.md#check-a-saved-style)
-
 ## Getting lists out of a page
 
 On a store page, select **Extract these 6 products into a table** to get
@@ -209,34 +153,6 @@ The model can also make a table of its own results, or show a formatted card
 (such as a preview) in the chat, with a button to copy its HTML. It can add
 columns of its own to a table, such as a verdict per row. They appear in the same table, and Copy, CSV and Send include them.
 
-## Routines: repeating a task
-
-1. Go to the page where the task starts. Press **Routines**, then **Record a
-   new routine**.
-2. Do the steps yourself: click, type, choose from menus. A marker on the page
-   shows that recording is on.
-3. Press **Finish**. Harness203 names the routine and writes your steps out in
-   plain words.
-4. Read the steps, change anything you like, and press **Save routine**.
-
-To repeat it, press **Routines** and pick it. A card asks for your go-ahead. If
-a step has a blank, such as `<search term>`, the card has a box for it, already
-filled with what you used last time. If you are on a different page from where
-the routine starts, it offers to open that page first. It then carries out the
-steps, stopping to ask only before buying, sending or deleting.
-
-Steps worded the way they were recorded are repeated by Harness203 itself,
-without the model, so a run is quick and costs nothing. If you rewrite a step
-in your own words, or a button can no longer be found, the model takes over
-from that step.
-
-To give a routine to someone else, press **Share** beside it in Settings; it
-is saved as a file, without the values you typed on your own runs. **Add a
-routine from a file** shows someone else's routine for you to read before you
-keep it.
-
-What you type into password and payment boxes is never recorded.
-
 ## Skills: know-how for one kind of task
 
 A skill teaches the model how to repeat a task. Open **Skills** and choose
@@ -265,7 +181,7 @@ opens just the steps the model follows.
 
 **[Build a skill](skills.md)** with the built-in Skill Builder. Follow the recipe example to create ingredient cards, test the skill on another page and share it as a `SKILL.md` file.
 
-**Start a skill or a routine by name:** click **`/`** (or type `/`) in the
+**Start a skill by name:** click **`/`** (or type `/`) in the
 message box. A grouped menu appears with **Commands** (**Feedback**, **New
 chat**, **Look**, **Select area**, **Model**), **Skills**, and **Routines**;
 keep typing to narrow it and press Enter to run one. Tab fills the name in so
@@ -286,6 +202,45 @@ A skill can name a tool server as optional. It still works without it.
 are connected. You can switch any skill off. **Add or update a skill from a file** takes
 a `SKILL.md` file and shows it to you in full before you keep it; only keep
 skills from people you trust.
+
+<a id="suggest-a-skill-on-matching-pages"></a>
+<a id="run-a-skill-automatically"></a>
+<a id="keep-a-style-on-one-site"></a>
+
+## Hooks: what happens when you open a site
+
+A hook can suggest a skill when you open a site, run one for you, or show a site with larger text every time. [Set up a hook →](hooks.md)
+
+## Routines: repeating a task
+
+A routine repeats the exact clicks and typing you recorded. For anything that
+needs judgment, or should work on more than one site, [use a skill](#skills-know-how-for-one-kind-of-task).
+
+1. Go to the page where the task starts. Press **Routines**, then **Record a
+   new routine**.
+2. Do the steps yourself: click, type, choose from menus. A marker on the page
+   shows that recording is on.
+3. Press **Finish**. Harness203 names the routine and writes your steps out in
+   plain words.
+4. Read the steps, change anything you like, and press **Save routine**.
+
+To repeat it, press **Routines** and pick it. A card asks for your go-ahead. If
+a step has a blank, such as `<search term>`, the card has a box for it, already
+filled with what you used last time. If you are on a different page from where
+the routine starts, it offers to open that page first. It then carries out the
+steps, stopping to ask only before buying, sending or deleting.
+
+Steps worded the way they were recorded are repeated by Harness203 itself,
+without the model, so a run is quick and costs nothing. If you rewrite a step
+in your own words, or a button can no longer be found, the model takes over
+from that step.
+
+To give a routine to someone else, press **Share** beside it in Settings; it
+is saved as a file, without the values you typed on your own runs. **Add a
+routine from a file** shows someone else's routine for you to read before you
+keep it.
+
+What you type into password and payment boxes that Harness203 recognizes is not recorded.
 
 ## Connect an app
 

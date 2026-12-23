@@ -2,7 +2,7 @@
 
 **Last Updated:** December 22, 2026
 
-This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
+This policy covers the Harness203 Chrome extension and the website [harness203.dev](https://harness203.dev) from [Claramap LLC](https://claramap.com) (“Claramap”, “we”). Sections 1 to 5 are about the extension. [Section 6](#6-the-harness203dev-website) is about the website.
 
 ## 1. Your browser. Your model. Your choice.
 
@@ -90,7 +90,16 @@ You can manage local data:
 
 Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.
 
-## 6. Changes and Contact
+## 6. The harness203.dev Website
+
+The website is separate from the extension and cannot read its data. It has no advertising or sign-in, and sets no cookies.
+
+- **Hosting.** Cloudflare hosts the site. It receives your IP address, browser details and the pages you request, and your browser may report connection errors to it.
+- **Visitor statistics.** Cloudflare adds a script to each page that measures visits and loading speed. It sends Cloudflare the page address, the page that linked you here and loading times. Like any request, it includes your IP address and browser details. It does not use cookies.
+- **GitHub star count.** The home page asks GitHub for the project’s current number of stars. GitHub receives your IP address and browser details. The request carries no cookies and does not say which page you were on.
+- **Use-case search.** Searching and filtering happen in your browser. Your search is added to the page’s address, so it is included if you share the link or reload the page.
+
+## 7. Changes and Contact
 
 We may introduce optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.
 

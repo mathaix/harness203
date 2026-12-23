@@ -216,7 +216,7 @@ For `skill:complete`, Chat captures actual skill loads before clearing turn perm
 3. **Run.** A fresh Pi agent receives the selected skill body and only the approved reading tools and `insert_css`. Each call targets the exact document and URL. It cannot load CSS resources, use attached tabs, access conversation history or memory, or invoke other skills or servers. The existing chat renderer and traces show results. Hook reads bypass chat evidence storage. A read returns at most 6,000 characters and can use the page’s own continuation offset. The original conversation and unsent draft stay intact. CSS ownership uses panel-supplied hook and run IDs in the isolated edit journal. A valid new sheet replaces only that hook’s previous runs, preserving same-run sheets and unrelated edits.
 4. **Stop.** Closing the panel ends the run. Stop cancels the current request and ends the visit’s queue. A failed or incomplete skill emits no completion event. Independent rules remain eligible, including queued follow-ups from earlier successes. For each visit, the panel skips added, changed or deleted rules, including edits from other tabs. Revoking a running rule aborts just that run. Changes to the skill catalog or model configuration cancel the visit. Each panel limits automatic starts to five per minute and each run to eight model replies.
 
-[Try the summary example →](docs/guide.md#run-a-skill-automatically) · [Develop and test a hook](docs/hooks.md)
+[Try the summary example →](docs/hooks.md#run-a-skill-automatically) · [Develop and test a hook](docs/custom-hooks.md)
 
 ### Saved styles
 

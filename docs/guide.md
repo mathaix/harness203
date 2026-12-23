@@ -149,7 +149,7 @@ A hook can read the page and change its appearance. It cannot click, type, open 
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
 
-**From Chat**, type `/hook` and a space to see [enabled skills](images/hook-chat.png), or send a request such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
+**From Chat**, type `/hook` to open Hooks, or send a request with it such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
 
 **Bring your own skill** with **Add a skill from a file** in the same window. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 

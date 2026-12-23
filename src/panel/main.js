@@ -285,14 +285,6 @@ export async function submit(text, selections = state.selections, routine = null
 
 const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
 function syncInputSize() {
-  const setup = $('hook-setup');
-  setup.hidden = !/^\/hook\s+$/i.test($('input').value);
-  if (!setup.hidden) {
-    $('hook-choices').replaceChildren(...skillsOn().map(skill => h('button', {
-      type: 'button', class: 'pill', text: skillTitle(skill.name),
-      onclick: () => fillCommand('hook', 'Suggest ' + skillTitle(skill.name) + ' on this site.'),
-    })));
-  }
   if (supportsFieldSizing) return;
   const el = $('input');
   el.style.height = 'auto';
@@ -632,8 +624,13 @@ function wire() {
     tabs: openTabsMenu,
     watch: toggleWatch,
     hook: (text, fromDraft) => {
+      // On its own it opens Hooks. A message already being written stays in Chat.
+      if (!text || fromDraft) {
+        if (!fromDraft) $('input').value = '';
+        syncInputSize();
+        return showView('hooks');
+      }
       if (state.busy) return;
-      if (!text || fromDraft) return fillCommand('hook', text);
       if (!current()) return openSettings(true);
       if (state.rec) return addNote('Finish or cancel the recording first.');
       return draftSkillHook(text, { setBusy, syncInputSize, review: reviewPlan });

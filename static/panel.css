@@ -1033,13 +1033,8 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #hook-adds span { display: grid; gap: 2px; min-width: 0; }
 #hook-adds b { font-size: 14px; font-weight: 600; }
 #hook-adds small { font-size: 13px; line-height: 1.4; color: var(--muted); }
-#hook-setup { padding: 8px 2px; }
-#hook-setup p { font-size: 14px; margin: 0 0 8px; }
-#hook-setup:not([hidden]) + #hook-shortcuts { display: none; }
-#hook-choices, #hook-shortcuts { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; overflow-x: auto; white-space: nowrap; font-size: 13px; color: var(--muted); }
-#hook-choices button, #hook-shortcuts button { flex: none; font-size: 14px; color: var(--accent); }
-#hook-choices { flex-wrap: wrap; max-height: 108px; overflow-y: auto; }
-#hook-choices button { border: 1px solid var(--line-strong); border-radius: 8px; max-width: 100%; text-overflow: ellipsis; overflow: hidden; }
+#hook-shortcuts { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; overflow-x: auto; white-space: nowrap; font-size: 13px; color: var(--muted); }
+#hook-shortcuts button { flex: none; font-size: 14px; color: var(--accent); }
 .hook-editor summary { display: list-item; color: var(--accent); cursor: pointer; font-size: 13px; }
 #skill-hook-result { margin-bottom: 12px; overflow-wrap: anywhere; font-size: 14px; }
 #skill-hook-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow: auto; font: 13px/1.45 var(--mono); }

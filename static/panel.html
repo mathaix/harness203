@@ -106,10 +106,6 @@
         <div id="model-menu" popover="auto" class="menu" role="dialog" aria-label="Choose a model"></div>
         <div id="routines-menu" popover="auto" class="menu" role="menu" aria-label="Routines"></div>
         <div id="slash-menu" class="menu" role="listbox" aria-label="Commands, skills and routines" hidden></div>
-        <div id="hook-setup" hidden>
-          <p>Describe when to use a skill, or pick one to suggest on this site.</p>
-          <div id="hook-choices"></div>
-        </div>
         <div id="hook-shortcuts" hidden></div>
         <div id="recbar" role="status" aria-live="polite" hidden><i aria-hidden="true"></i><span id="rec-count"></span><button id="rec-finish" type="button" class="primary">Finish</button><button id="rec-cancel" type="button" class="ghost">Cancel</button></div>
         <div class="box glow sheen">
@@ -244,7 +240,7 @@
         <summary><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg>Suggest or run a skill on a site</summary>
         <div class="doc-body">
           <p>In <b>Hooks</b>, pick what starts it: <b>A page opens</b>, <b>The page changes</b> or <b>A skill finishes</b>. Then choose the skill or tool to run. Setting it up this way uses no model credits.</p>
-          <p>Or describe it, such as “When a job listing opens, tell me the pay and the deadline”. Your model turns that into an event and instructions once. You read both before saving. Describe it too when you want only one section of a site, or a button that waits for you. Typing <b>/hook</b> and a request in Chat does the same.</p>
+          <p>Or describe it, such as “When a job listing opens, tell me the pay and the deadline”. Your model turns that into an event and instructions once. You read both before saving. Describe it too when you want only one section of a site, or a button that waits for you. In Chat, <b>/hook</b> opens Hooks, and <b>/hook</b> followed by a request does the same as describing it.</p>
           <p>Each run can send page text to your model and use credits. Automatic skills can read and apply local CSS. Run skills that need clicks, typing or connected apps from Chat.</p>
           <button type="button" class="link" id="doc-skill-hooks-open">Open Hooks</button>
         </div>

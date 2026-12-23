@@ -4468,10 +4468,13 @@ try {
     await editor.click('#hook-cancel');
     check('cancelling a chat draft leaves storage unchanged', !(await getHooks()).length);
     await editor.click('#nav-chat');
-    await editor.fill('#input', '/hook ');
-    await editor.locator('#hook-choices').getByText('Job brief').click();
-    check('Chat lists enabled skills and prepares an editable suggestion',
-      await editor.inputValue('#input') === '/hook Suggest Job brief on this site.' && !await editor.isVisible('#hook-setup'));
+    const beforeOpen = fake.stats.chat;
+    await editor.fill('#input', '/hook');
+    await editor.press('#input', 'Enter');
+    await editor.waitForSelector('#hooks-view:visible');
+    check('/hook on its own opens Hooks without a model call and leaves nothing behind',
+      await editor.isVisible('#new-page-hook') && fake.stats.chat === beforeOpen && await editor.inputValue('#input') === '');
+    await editor.click('#nav-chat');
     await editor.fill('#input', '/hook Offer Job brief under /fixture.html');
     await editor.press('#input', 'Enter');
     await editor.waitForSelector('#hook-preview:visible');

@@ -417,6 +417,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 0) return call('edit', { target: ref ?? '#nope', op: 'set_text', value: 'SELECTED' });
       return { text: 'Done: marked the selection.' };
     }
+    if (user.includes('Use the look tool')) return step ? { text: 'Done: used look.' } : call('look', {});
     if (user.includes('look')) {
       if (step === 0) return call('read_page', {});
       return { text: 'Done: looked.' };
@@ -483,6 +484,7 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 0) return call('edit', { target: 'h2', op: 'set_text', value: 'Edited Cross Widget', frame: fid });
       return { text: 'Done: cross frame edited.' };
     }
+    if (user.includes('take-a-screenshot')) return step ? { text: `Done: snap -> ${lastResult}` } : call('save_screenshot', {});
     if (user.includes('shadow-save-images')) {
       if (step === 0) return call('save_images', { selector: '#simg' });
       return { text: 'Done: shadow image.' };

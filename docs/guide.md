@@ -41,7 +41,7 @@ the open edit. Choose **Chat** to go straight to the conversation.
 |---|---|
 | Ask about the page or change it | Type in the box at the bottom and press Enter |
 | Open commands, skills & routines | Click **`/`** (or type `/`) in the message box |
-| Ask about just one part | Press **Select area**, click an item on the page or drag across several, type your question, press Enter |
+| Ask about just one part | Press **Select area**, click what you want or drag across several things, type your question, press Enter. **Less** and **More** change how much is selected |
 | Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
@@ -111,9 +111,10 @@ deleting or going to another website.
 
 | Try this | What happens |
 |---|---|
+| **Save a screenshot** · `/snap` | Saves what is showing on the page as a PNG in Downloads, in `harness203/screenshots`. It is instant and does not use your model. To save only one part, press **Select area**, click it and press **Snap**. For another part of the page, scroll there first, or say which part, such as `/snap the pricing table`. Your model then finds it and asks before saving. |
 | **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, review the current page’s headers, cookies, libraries, forms and scripts. The check asks before sharing findings with your model and never interacts with the page. This is a first check, not a penetration test. |
 | **Translate** · “Translate this paragraph.” | Press **Select area**, click the paragraph and choose **Translate**. Press Enter to send. |
-| **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
+| **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. In the **Select area** box, it sends only the part you selected. |
 | **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
 | **Fill forms** · “Enter these dates for review.” | The agent finds the fields and asks before typing by default. |
 | **Inspect a run** · Open its summary below the reply. | See tool calls, timings and reported token usage in the [trace](tracing.md). |
@@ -268,7 +269,7 @@ opens just the steps the model follows.
 
 **Start a skill or a routine by name:** click **`/`** (or type `/`) in the
 message box. A grouped menu appears with **Commands** (**Feedback**, **New
-chat**, **Look**, **Select area**, **Model**), **Skills**, and **Routines**;
+chat**, **Look**, **Select area**, **Model**, **Save a screenshot**), **Skills**, and **Routines**;
 keep typing to narrow it and press Enter to run one. Tab fills the name in so
 you can add more after it, such as `/skill-builder a skill for tidying recipes`.
 Typing a skill's name counts as your go-ahead for that request.

@@ -30,6 +30,9 @@ export async function keptStyle({ css, sources }) {
   return {};
 }
 
+// A test shows its styles only until the editor is done with them.
+export const undoRun = (run) => run && removeStyles((entry) => entry.hook?.run === run);
+
 const undone = new Set();
 
 export function undoVisit() {

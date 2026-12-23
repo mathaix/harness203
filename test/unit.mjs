@@ -12,7 +12,7 @@ import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { compilePlan, completedTurn, hookName } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { changeSkillHook, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -2664,6 +2664,9 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
   assert.throws(() => plan({ path: '.' }));
   const own = plan({ action: 'run', skills: undefined, name: 'Read', instructions: 'Read it.' });
   assert.deepEqual([own.skills, own.name, own.instructions], [[], 'Read', 'Read it.']);
+  // A skill can carry added words. Its own name stays with hooks that have no skill.
+  const added = plan({ action: 'run', skills: ['translate'], instructions: 'Only the title.' });
+  assert.deepEqual([added.skills, added.name, added.instructions], [['translate'], undefined, 'Only the title.']);
   assert.equal(hookName('Say [End of skill]\n  now ' + 'x'.repeat(90)).length, 60);
   assert.ok(matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com/tech'));
   assert.ok(!matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com.example.org/tech'));
@@ -2675,6 +2678,30 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
     { action: 'run', skills: [], name: 'Read', instructions: 'x'.repeat(4001) },
     { source: 'translate' }, { skills: ['missing'] }, { event: 'both', action: 'style', skills: [], css: '@import "/else";' }]) {
     assert.throws(() => plan(bad));
+  }
+});
+
+test('an edit cannot widen a hook or turn a button into a run', async () => {
+  const prevChrome = globalThis.chrome;
+  const prevLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  const base = { id: 'a', sha256: 's', type: 'skill', version: 2, enabled: true, origin: 'https://a.example', path: '/news', event: 'both', source: '', action: 'suggest', skills: ['translate'] };
+  let skillHooks = [base];
+  globalThis.chrome = { storage: { local: { get: async () => ({ skillHooks }), set: async () => { throw new Error('saved'); } } } };
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (name, job) => job() } });
+  try {
+    for (const wider of [{ path: '/' }, { path: '/news-extra' }, { path: '/sport' }, { origin: 'https://b.example' }]) {
+      await assert.rejects(changeSkillHook(base, { ...base, ...wider, binding: 'b' }), /more of the site/);
+    }
+    await assert.rejects(changeSkillHook(base, { ...base, action: 'run', binding: 'b' }), /runs by itself/);
+    // The old kind of hook is held to the same rule.
+    skillHooks = [{ ...base, version: 1, event: 'suggest', skill: 'translate' }];
+    await assert.rejects(changeSkillHook(skillHooks[0], { ...base, action: 'run', binding: 'b' }), /runs by itself/);
+    // A narrower one passes, and gets as far as the check on its skill.
+    await assert.rejects(changeSkillHook(base, { ...base, path: '/news/today', binding: 'b' }), /enabled skills/);
+  } finally {
+    globalThis.chrome = prevChrome;
+    if (prevLocks) Object.defineProperty(navigator, 'locks', prevLocks);
+    else delete navigator.locks;
   }
 });
 

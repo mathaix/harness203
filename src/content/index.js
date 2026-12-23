@@ -1,6 +1,6 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
 import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
-import { watchPageHooks, refreshStyles, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
+import { watchPageHooks, refreshStyles, undoRun, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, selectionOnScreen, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -243,6 +243,7 @@ const HANDLERS = {
   'areaSelect:place': async () => ({ place: await selectionOnScreen() }),
   peek: ({ on }) => (setPeek(on), { peeking }),
   reset: () => ({ undone: undoVisit() }),
+  'hook:undo': ({ run }) => (undoRun(run), {}),
   'styles:draft': () => ({ ...styleDraft(), expected: { documentId, url: location.href } }),
   'styles:kept': keptStyle,
   'styles:refresh': async () => { await refreshStyles(); return {}; },

@@ -6,7 +6,7 @@
 import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
 import { current, saveSettings, state } from './state.js';
 import { read, store } from './store.js';
-import { compilePlan, ownSkill, suggests } from './hook-plan.js';
+import { compilePlan, isOwn, ownSkill, sources, suggests, triggers } from './hook-plan.js';
 import { siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
@@ -127,9 +127,7 @@ export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.le
 
 export const hookEvents = {
   suggest: 'Always',
-  both: 'A page opens or changes',
-  'page:load': 'A page opens or reloads',
-  'page:navigate': 'It changes without reloading',
+  ...Object.fromEntries(sources.Browser.map((event) => [event, triggers[event]])),
 };
 
 // Bind the destination without storing a second copy of a provider URL or a key.
@@ -151,7 +149,7 @@ export async function planBinding(plan, skills) {
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
     name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
-  if (plan.instructions) prints.push(await hookBinding(ownSkill(plan), plan.event));
+  if (isOwn(plan)) prints.push(await hookBinding(ownSkill(plan), plan.event));
   return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
 }
 
@@ -213,6 +211,14 @@ export function changeSkillHook(previous, fields, skill) {
     if (!fields && previous) list.splice(index, 1);
     else if (previous && fields.enabled === false) list[index] = await disabledHook(previous);
     else {
+      // An edit never widens where a hook applies, and never turns a button into something
+      // that runs by itself. Both would ride on a yes given to something smaller.
+      if (previous && (fields.origin !== previous.origin || !matchesStyle(previous, fields.origin + fields.path))) {
+        throw new Error('To use this on more of the site, make a new hook.');
+      }
+      if (previous && suggests(previous) !== (fields.version === 2 ? fields.action === 'suggest' : fields.event === 'suggest')) {
+        throw new Error('To change between a button and a hook that runs by itself, make a new hook.');
+      }
       let next;
       if (fields.version === 2) {
         const { origin, path, event, source, action, skills, binding, name, instructions } = fields;

@@ -15,11 +15,11 @@ Pick CSS when the page already marks what matters. It runs locally even with the
 
 ## Offer a skill without running it
 
-Any enabled skill can appear on matching pages, including skills with MCP tools. For example, after importing Job brief, open a listing and send `/hook Suggest Job brief on listings under /jobs`. Check the site, path and skill before saving. Selecting the shortcut fills the composer. The user sends the message and the normal Chat approvals apply. This leaves the skill available through the slash menu on other sites.
+Any enabled skill can appear as a button on matching pages, including skills with MCP tools. For example, after importing Job brief, open a listing and send `/hook Suggest Job brief on listings under /jobs`. Check the site, path and skill before saving. Selecting the shortcut fills the composer. The user sends the message and the normal Chat approvals apply. This leaves the skill available through the slash menu on other sites.
 
 ## What gets compiled
 
-The **Or describe it** box and Chat’s `/hook` command use the same [setup tool](../tools/draft-hook/panel.js). One model turn translates the request into a proposal. The tool SDK cannot read the page, change storage or activate a hook. The [compiler](../src/panel/hook-plan.js) validates the proposal against the enabled skills. Only the user can save the reviewed rule.
+The editor in Hooks needs no compiling: what is typed there is the prompt. A request sent with `/hook` in Chat goes through a [setup tool](../tools/draft-hook/panel.js). One model turn translates the request into a proposal. The tool SDK cannot read the page, change storage or activate a hook. The [compiler](../src/panel/hook-plan.js) validates the proposal against the enabled skills. Only the user can save the reviewed rule.
 
 For “When a New York Times page loads, suggest Summarize page and Translate” the proposal looks like this.
 
@@ -60,16 +60,17 @@ When no skill covers the request, `run` carries its own instructions. For “Whe
 
 The instructions are at most 4,000 characters, shown in full before saving, and part of the approved fingerprint. They get the same tools as an automatic skill, and finishing them never counts as a skill finishing.
 
-Use `run` with `skills` for one eligible automatic skill. A `style` proposal takes CSS and uses both page events. The editor stores approved styles separately so they still work with the panel closed. A saved rule never needs its original prompt to match a visit.
+Use `run` with `skills` for one eligible automatic skill. `instructions` beside a skill are added to it, and then there is no `name`. A `style` proposal takes CSS and uses both page events. The editor stores approved styles separately so they still work with the panel closed. A saved rule never needs its original prompt to match a visit.
 
 ## Try a job brief
 
 1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
-2. On a listing you trust, choose **Hooks → A page opens → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
-3. With a model connected, return to **Hooks** and describe it: “Run Job brief on pages under /jobs”. Choose **Review hook** and check the path. Opening a page and moving to one without reloading are both covered.
-4. Review the destination model and instructions. Choose **Save hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
+2. On a listing you trust, choose **Hooks → New hook → + Skill → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
+3. With a model connected, open a listing and send `/hook Run Job brief on pages under /jobs`. Check the path in the editor. Opening a page and moving to one without reloading are both covered.
+4. Choose **Test on this page**. It runs the real thing once and saves nothing.
+5. Choose **Create hook**. Reload with this tab’s panel open. Check **View result**, the hook’s **Activity** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
 
-For CSS, paste [reading.css](examples/hooks/reading.css) under **A page opens → Change how the page looks** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
+For CSS, change something small in Chat with CSS, choose **Keep on this site**, replace the CSS with [reading.css](examples/hooks/reading.css) and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
 
 ## Test scope offline
 
@@ -95,7 +96,7 @@ The first example matches only the path-change column for `/jobs/42`. The second
 - `page:navigate` covers a path change within the same document. Query-only changes, fragments, DOM updates and scrolling do not trigger a skill.
 - `both` selects either event. Styles always use both. The exact scheme, host and port must match. A section includes its descendants at a slash boundary.
 - `skill:complete` fires at the successful end of a turn that loaded the source skill. A failed tool call, a cancelled or truncated reply, or a mention without a skill load produces no completion. The source and target fingerprints must still match. A follow-up gets a fresh context on the same document. Each skill can run once in a chain, so a pair of rules cannot loop.
-- Automatic page runs wait 750 ms for route changes to settle. A load followed immediately by path changes stays eligible when both the original and final paths match, even if the site changes its URL before the document is ready. The final path can also trigger navigation rules. Each skill runs at most once in that chain. A new visit cancels stale work and waits for the previous run to finish stopping. Busy chats and recordings take priority. The panel limits starts to five per minute and each run to eight model replies.
+- Automatic page runs wait 750 ms for route changes to settle. A load followed immediately by path changes stays eligible when both the original and final paths match, even if the site changes its URL before the document is ready. The final path can also trigger navigation rules. Each skill runs at most once in that chain. A new visit cancels stale work and waits for the previous run to finish stopping. Busy chats and recordings take priority. All panels together start at most five runs per minute, and each run gets at most eight model replies. A test started by hand does not count towards the five.
 
 If a skill fails, its follow-ups are skipped. Other hooks matching the same event can still run. Editing or turning off one rule in another tab stops only that rule. New rules wait for their next trigger. **Stop** ends the rest of that visit’s runs.
 
@@ -117,6 +118,6 @@ There is no page JavaScript callback or automatic outbound webhook. For an exter
 
 ## Where to extend the implementation
 
-The [page script](../src/content/style-hooks.js) reports visits. [Grants](../src/panel/grants.js) validates the approved scope and capabilities. The [skill runner](../src/panel/skill-hooks.js) checks the live document and handles cancellation. [The style worker](../static/background.js) returns only approved styles for the requesting site.
+The [page script](../src/content/style-hooks.js) reports visits. [Grants](../src/panel/grants.js) validates the approved scope and capabilities. The [visit watcher](../src/panel/skill-hooks.js) checks the live document and handles cancellation. The [runner](../src/panel/hook-run.js) does the run itself, for real visits and for tests. [The style worker](../static/background.js) returns only approved styles for the requesting site.
 
-For a new event, define the moment it fires, which document owns it, what data it exposes and how it stops. Test a positive case, another site, the wrong path, a rapid redirect, a disabled rule and a changed grant. Never pass an entire transcript or arbitrary page events to an external handler.
+For a new event, add it under its source in the [plan](../src/panel/hook-plan.js), which the **When** menu is drawn from. Define the moment it fires, which document owns it, what data it exposes and how it stops. Test a positive case, another site, the wrong path, a rapid redirect, a disabled rule and a changed grant. Never pass an entire transcript or arbitrary page events to an external handler.

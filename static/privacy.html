@@ -61,7 +61,7 @@
         <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
         <li><strong>Memory, routines &amp; skills:</strong> Notes you save, including ones the model suggests, recorded routines, and added <code>SKILL.md</code> files.</li>
         <li><strong>Saved styles</strong> include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.</li>
-        <li><strong>Skill hooks</strong> store the selected event, site, path, action, skill names and a fingerprint of the approved configuration.</li>
+        <li><strong>Hooks</strong> store the selected event, site, path, action, skill names, your prompt and a fingerprint of the approved configuration. Each hook also keeps its last ten results: the time, the outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text.</li>
         <li><strong>History and traces.</strong> Chrome can keep up to 500 history entries and 50 traces, subject to size limits. They may include page addresses, titles, prompts, answers, actions, tool inputs and results, including those from automatic skill runs. These can contain sensitive page content. Review exports before sharing.</li>
         <li><strong>Feedback.</strong> Chrome can store up to 200 feedback notes, subject to size limits, even when trace recording is off. Notes can include the site origin and a reference to the chat’s trace. Trace exports can include these notes. Clearing traces also deletes the notes.</li>
       </ul>
@@ -72,8 +72,8 @@
       <p>When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network. Remote model servers, tool servers and webhooks must use HTTPS. A model or tool server on your local network can use plain HTTP, which can expose messages and credentials to others on that network.</p>
       <ul>
         <li><strong>Model providers</strong> such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.</li>
-        <li><strong>Drafting a hook in Hooks or Chat</strong> sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.</li>
-        <li><strong>Automatic skill runs</strong> can send skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. Turn off or delete the hook in Hooks to stop future runs.</li>
+        <li><strong>Describing a hook in Chat</strong> sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.</li>
+        <li><strong>Hooks that run by themselves</strong> can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. <strong>Test on this page</strong> sends the same once, when you press it. Turn off or delete the hook in Hooks to stop future runs.</li>
         <li><strong>Tool servers</strong> receive connection requests and arguments for allowed calls, which can include page content. Saved connections can reconnect when the panel opens. Sign-in may register a client, open the service’s sign-in page and exchange or refresh tokens. Disconnect removes local credentials. You can also revoke access with the service.</li>
         <li><strong>Direct Notion connections</strong> use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.</li>
         <li><strong>Google Docs and Sheets.</strong> Builds configured for Google sign-in request read and edit access separately for each app you connect. Chrome manages sign-in tokens. Harness203 stores manually pasted tokens locally. Content read in chat goes to your chosen model provider.</li>
@@ -103,6 +103,7 @@
       <h2>5. Your Controls and Data Deletion</h2>
       <ul>
         <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in Settings.</li>
+        <li>Clear a hook’s activity in Hooks. Deleting the hook also deletes it.</li>
         <li>Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
         <li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>
       </ul>

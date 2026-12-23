@@ -30,10 +30,10 @@ import { hostOf, originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
 import { wireSkillEvents } from './skill-hooks.js';
-import { reviewPlan, wireHookForm } from './hook-form.js';
+import { hookBusy, hookPartsChanged, openHook } from './hook-editor.js';
 import { draftSkillHook } from './hook-chat.js';
 import { renderSkillHooks, showSkillShortcuts, wireSkillHooks } from './skill-hooks-ui.js';
-import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
+import { reviewStyle, renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 import { save as saveScreenshot } from '../../tools/save-screenshot/panel.js';
 
@@ -47,10 +47,9 @@ function syncSendState() {
 }
 
 // Stop also works while gathering the page or replaying steps before a model request.
-function setBusy(on, { preparingHook = false } = {}) {
+function setBusy(on) {
   state.busy = on;
-  $('hook-submit').disabled = on;
-  $('hook-busy').hidden = !on || preparingHook;
+  hookBusy();
   state.runController = on ? new AbortController() : null;
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';
@@ -563,8 +562,6 @@ function renderEmpty(about) {
 function newChat() {
   if (state.busy) return;
   hookRunner.reset();
-  $('skill-hook-result').hidden = true;
-  $('skill-hook-result').replaceChildren();
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
@@ -594,6 +591,8 @@ async function onStored(changes, area) {
   if (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff) refreshShortcuts();
   if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
       changes.providers || changes.activeModel)) renderSkillHooks();
+  if (changes.agentSkills || changes.agentSkillsOff || changes.providers || changes.activeModel) hookPartsChanged();
+  if (changes.hookRuns && inView('hooks')) renderSkillHooks();
   if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
@@ -633,7 +632,7 @@ function wire() {
       if (state.busy) return;
       if (!current()) return openSettings(true);
       if (state.rec) return addNote('Finish or cancel the recording first.');
-      return draftSkillHook(text, { setBusy, syncInputSize, review: reviewPlan });
+      return draftSkillHook(text, { setBusy, syncInputSize, review: (draft) => draft.plan.action === 'style' ? reviewStyle(draft, refreshTab) : openHook(draft) });
     },
     snap: async (text, fromDraft) => {
       // Finding a named part of the page takes the model. A draft already in the box is left alone.
@@ -782,9 +781,8 @@ function wire() {
   wireProviders();
   wireSettings();
   wireStyles(refreshTab, addNote);
-  wireSkillHooks();
-  wireHookForm(setBusy);
-  hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts });
+  wireSkillHooks(setBusy);
+  hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts, refreshHooks: () => inView('hooks') && renderSkillHooks() });
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });

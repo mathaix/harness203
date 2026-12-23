@@ -43,7 +43,7 @@ Select the **striped segment** in the expanded timeline to open the failed step.
 
 ## Check a skill hook
 
-A saved shortcut simply appears above the composer. For an automatic run, open **Hooks** and select **View in Chat**. The message above the reply names the skill and the event. Select the timing bar below the reply to inspect page reads, CSS changes, errors and reported token usage. Saved traces identify automatic runs with `kind: "hook"`, the skill name and `page:load`, `page:navigate` or `skill:complete`.
+A saved shortcut simply appears above the composer. For an automatic run, open **Hooks** and select **View result**. The message above the reply names the skill and the event. Select the timing bar below the reply to inspect page reads, CSS changes, errors and reported token usage. Saved traces identify automatic runs with `kind: "hook"`, the skill name and `page:load`, `page:navigate` or `skill:complete`.
 
 A failed skill skips its follow-ups. Other matching hooks can still run. **Stop** cancels the remaining runs for this visit.
 

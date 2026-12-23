@@ -1,0 +1,78 @@
+// What each hook did lately, and how many hooks ran in the last minute, for all panels together.
+// This must never become a browsing history: no address, page title or page text is kept.
+import { plural } from './dom.js';
+import { read, store } from './store.js';
+
+const RUNS = 'hookRuns';
+const STARTS = 'hookStarts';
+const KEEP = 10;
+const PER_MINUTE = 5;
+
+const REASONS = {
+  model: 'The model did not answer. Check the connection in Settings.',
+  long: 'It stopped after eight requests to the model. Ask for less in one run.',
+  work: 'It could not finish on this page. Test the hook to see more.',
+  you: 'You stopped it.',
+  left: 'The page changed before it finished.',
+  changed: 'The hook or the model was changed while it ran.',
+  limit: 'Five hooks had already run in the last minute.',
+  busy: 'Harness203 was busy with something else in this tab.',
+};
+export const whyText = (entry) => REASONS[entry.reason] ?? '';
+
+const all = async () => {
+  const runs = await read(RUNS, {});
+  return runs && typeof runs === 'object' && !Array.isArray(runs) ? runs : {};
+};
+export async function hookRuns(id) {
+  const runs = await all();
+  return id === undefined ? runs : Array.isArray(runs[id]) ? runs[id] : [];
+}
+
+const change = (job) => navigator.locks.request('harness203:' + RUNS, async () => {
+  const rules = await read('skillHooks', []);
+  const live = new Set((Array.isArray(rules) ? rules : []).map((r) => r?.id));
+  // Activity goes with its hook, whichever way the hook was deleted.
+  const runs = Object.fromEntries(Object.entries(await all()).filter(([id]) => live.has(id)));
+  job(runs, live);
+  await store.set({ [RUNS]: runs });
+});
+
+export const recordRun = (id, { outcome, reason, requests = 0, tokens = 0, seconds = 0 }) => change((runs, live) => {
+  if (!live.has(id)) return;
+  const entry = { at: Date.now(), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds };
+  const before = Array.isArray(runs[id]) ? runs[id] : [];
+  // Skipping again for the same reason must not push the real runs out of the list.
+  if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
+  runs[id] = [entry, ...before].slice(0, KEEP);
+});
+export const clearRuns = (id) => change((runs) => { delete runs[id]; });
+
+// A redirect loop or many open tabs must not create an unlimited stream of model calls.
+export const takeTurn = () => navigator.locks.request('harness203:' + STARTS, async () => {
+  const now = Date.now();
+  const saved = await read(STARTS, []);
+  const recent = (Array.isArray(saved) ? saved : []).filter((at) => at > now - 60_000 && at <= now);
+  if (recent.length >= PER_MINUTE) return false;
+  await store.set({ [STARTS]: [...recent, now] });
+  return true;
+});
+
+export function ago(at, now = Date.now()) {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return plural(minutes, 'minute') + ' ago';
+  if (minutes < 24 * 60) return plural(Math.floor(minutes / 60), 'hour') + ' ago';
+  return 'on ' + new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+const SAID = { ok: 'Ran', failed: 'Could not finish', stopped: 'Stopped', skipped: 'Skipped' };
+export const outcomeText = (entry) => SAID[entry.outcome] ?? 'Ran';
+export const lastText = (entry) => entry ? outcomeText(entry) + ' ' + ago(entry.at) : 'Has not run yet';
+
+// Requests are counted apart from runs: one run can make several.
+export const spentText = ({ seconds, requests, tokens }) => [
+  plural(seconds, 'second'),
+  requests ? plural(requests, 'request') + ' to the model' : 'No requests to the model',
+  tokens && plural(tokens, 'token').replace(/^\d+/, (n) => Number(n).toLocaleString()),
+].filter(Boolean).join(' · ');

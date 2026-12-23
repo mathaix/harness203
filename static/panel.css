@@ -88,7 +88,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 button:disabled { opacity: 0.4; cursor: default; }
 button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-:is(input, select, textarea):not(#input):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+:is(input, select, textarea):not(#input, #hook-do):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 @media (forced-colors: active) {
   #composer .box:focus-within { outline: 2px solid Highlight; }
@@ -1004,43 +1004,64 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #provider-ready { font-size: 14px; overflow-wrap: anywhere; }
 
 /* Page hooks */
-#hook-rule { padding: 0; border: 0; background: transparent; margin: 12px 0; gap: 12px; grid-template-columns: minmax(0,1fr); }
-#hook-fields, #hook-preview { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0,1fr); }
-#hook-fields label, #hook-preview strong { color: var(--text); font-size: 16px; font-weight: 600; gap: 7px; }
-#hook-fields textarea { font: 400 15px/1.45 var(--sans); padding: 10px 12px; min-width: 0; width: 100%; background: var(--panel); border-radius: 10px; }
-#hook-preview { background: var(--panel); padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; overflow-wrap: anywhere; }
-#hook-preview p { margin: 4px 0 0; font-size: 15px; line-height: 1.45; }
-#hook-preview summary { display: list-item; font-size: 14px; color: var(--accent); cursor: pointer; }
-#hook-preview pre { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 14px; }
-#hook-rule .actions button { min-height: 38px; font-size: 14px; }
-#hook-submit { flex: 1; }
-#hook-cost, #hook-busy { margin: 0; }
-#hook-busy { font-size: 14px; color: var(--text); }
-#hook-submit:disabled { opacity: 1; background: var(--raised); color: var(--muted); }
-#hook-problem, #hook-cost { overflow-wrap: anywhere; }
-#hook-problem { color: var(--bad); font-size: 14px; }
-#hook-problem:empty { display: none; }
 #hooks-view h3 { margin: 18px 0 8px; font-size: 14px; letter-spacing: normal; text-transform: none; color: var(--text); overflow-wrap: anywhere; }
-/* Nothing to review until something is typed. */
-#hook-fields:not([hidden]):has(#hook-text:placeholder-shown) ~ :is(#hook-cost, .actions) { display: none; }
-.hook-editor form > .link { justify-self: start; font-size: 13px; }
 #hooks-here:has(.saved-style) .none, #hooks-elsewhere:not(:has(.saved-style)), #hook-saved:empty { display: none; }
 #hooks-here .none { margin: 0; }
 #hook-saved { color: var(--good); }
-#hook-adds button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 12px; margin-bottom: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; }
-#hook-adds button:hover:not(:disabled) { border-color: var(--accent); }
-#hook-adds .icon { flex: none; margin-top: 2px; color: var(--accent); }
-#hook-adds span { display: grid; gap: 2px; min-width: 0; }
-#hook-adds b { font-size: 14px; font-weight: 600; }
-#hook-adds small { font-size: 13px; line-height: 1.4; color: var(--muted); }
+#new-hook { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin: 12px 0; min-height: 40px; }
+#hooks-others summary b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#hooks-others summary span { flex: none; color: var(--muted); font-weight: 400; }
+#hooks-others .saved-style { border-width: 1px 0 0; border-radius: 0; margin: 0; background: none; }
+.hook-run button { margin-left: 8px; }
+.hook-top, .hook-status { display: flex; align-items: center; gap: 8px; }
+.hook-top > :first-child { flex: 1; min-width: 0; text-align: left; font-size: 14px; }
+.hook-open { padding: 4px 0; background: none; border: 0; color: var(--text); cursor: pointer; }
+.hook-open:hover strong { color: var(--accent); }
+.hook-top input { flex: none; width: 34px; height: 20px; margin: 0; appearance: none; border-radius: 10px; background: var(--line-strong); position: relative; cursor: pointer; transition: background 120ms; }
+.hook-top input::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 16px; border-radius: 50%; background: #fff; transition: translate 120ms; }
+.hook-top input:checked { background: var(--accent); }
+.hook-top input:checked::after { translate: 14px; }
+.hook-status { justify-content: space-between; color: var(--muted); }
+.hook-status .good, .hook-checks .yes .icon { color: var(--good); }
+.hook-checks .no { color: var(--bad); }
+#hook-edit { display: grid; gap: 12px; padding: 0; border: 0; margin: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }
+#hook-site { margin: 0; font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
+#hook-edit label { font-size: 14px; font-weight: 600; color: var(--text); }
+#hook-edit label[for] { margin-bottom: -6px; }
+#hook-edit label select { width: 100%; min-height: 40px; font-size: 14px; font-weight: 400; margin-top: 6px; }
+.hook-box { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); }
+.hook-box:has(textarea:focus) { outline: 2px solid var(--accent); outline-offset: -1px; }
+.hook-box textarea { border: 0; padding: 0; margin: 0; background: transparent; width: 100%; font: 400 15px/1.45 var(--sans); resize: vertical; outline: none; }
+.hook-box select { justify-self: start; field-sizing: content; width: auto; max-width: 100%; color: var(--accent); font-size: 13px; min-height: 32px; }
+#hook-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#hook-chips:empty, #hook-problem:empty, #hook-error:empty, #hook-result:empty { display: none; }
+#hook-facts, #hook-runs, .hook-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+#hook-facts { color: var(--muted); }
+#hook-facts li:first-child { color: var(--text); font-weight: 600; }
+#hook-problem, #hook-error { color: var(--bad); font-size: 14px; }
+#hook-test-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+#hook-test { min-height: 38px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); }
+#hook-test-cost { margin: 0; }
+#hook-result { display: grid; gap: 8px; }
+#hook-result p, #hook-activity p { margin: 0; font-size: 13px; }
+.hook-checks li { display: flex; align-items: flex-start; gap: 6px; }
+.hook-checks .icon { flex: none; margin-top: 2px; }
+.hook-answer { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.hook-answer > :first-child { margin-top: 0; }
+.hook-answer > :last-child { margin-bottom: 0; }
+#hook-create { flex: 1; min-height: 40px; }
+#hook-activity { display: grid; gap: 8px; justify-items: start; border-top: 1px solid var(--line); }
+#hook-runs { gap: 10px; }
+#hook-runs li { display: grid; }
+#hook-runs span { color: var(--muted); }
+#hook-skill-text { border: 0; padding: 0; }
+#hook-skill-text summary { display: list-item; color: var(--accent); cursor: pointer; font-size: 13px; }
+#hook-skill-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; font: 13px/1.45 var(--mono); }
 #hook-shortcuts { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; overflow-x: auto; white-space: nowrap; font-size: 13px; color: var(--muted); }
 #hook-shortcuts button { flex: none; font-size: 14px; color: var(--accent); }
 .hook-editor summary { display: list-item; color: var(--accent); cursor: pointer; font-size: 13px; }
-#skill-hook-result { margin-bottom: 12px; overflow-wrap: anywhere; font-size: 14px; }
-#skill-hook-body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 130px; overflow: auto; font: 13px/1.45 var(--mono); }
-.hook-run { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
-#skill-hook-info { margin: 0; overflow-wrap: anywhere; }
 #hooks-view .hint { font-size: 14px; line-height: 1.5; }
+#hook-edit .hint { font-size: 13px; }
 #styles-error:not(:empty) { margin-bottom: 12px; }
 #style-css { line-height: 1.4; }
 #style-sources { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -1048,15 +1069,14 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #style-sources input { width: 16px; height: 16px; flex: none; margin: 0; align-self: flex-start; margin-top: 2px; accent-color: var(--accent); }
 #style-sources label + label { margin-top: 8px; }
 #style-cost { margin: 4px 0 0 24px; }
-#style-example { margin-top: 6px; font-size: 14px; }
 .saved-style .actions span.applied { color: var(--good); font-weight: 600; }
 .hook-editor form select { width: 100%; min-height: 34px; }
 #keep-style, #manage-styles { color: var(--accent); }
 .hook-editor { width: min(420px, calc(100% - 24px)); padding: 0; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
 .hook-editor::backdrop { background: rgb(0 0 0 / 36%); }
 .hook-editor form { margin: 0; padding: 16px; border: 0; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.hook-editor h2, #skill-hook-origin, #style-origin, #style-info { margin: 0; }
-#skill-hook-origin, #style-origin { margin-top: -8px; color: var(--accent); overflow-wrap: anywhere; font-weight: 600; }
+.hook-editor h2, #style-origin, #style-info { margin: 0; }
+#style-origin { margin-top: -8px; color: var(--accent); overflow-wrap: anywhere; font-weight: 600; }
 .hook-editor form label, .hook-editor form .hint { font-size: 13px; line-height: 1.45; }
 .hook-editor form input, .hook-editor form textarea { min-width: 0; width: 100%; }
 .hook-editor form .actions button { font-size: 14px; min-height: 36px; }

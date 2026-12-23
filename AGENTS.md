@@ -52,7 +52,8 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/panel/hook-chat.js` | Compiles a request in one separate turn with only the draft tool. A shortcut prepares a Chat message and grants no automatic action. |
-| `src/panel/skill-hooks.js` | Runs an approved skill or text on a matching visit or skill completion in a fresh agent bound to that document. Only the tools allowed by `grants.js` are registered. Never reuse the chat agent for automatic runs. |
+| `src/panel/skill-hooks.js` | Starts an approved hook on a matching visit or skill completion. |
+| `src/panel/hook-run.js` | Runs a hook or its test in a fresh agent bound to one document, with only the tools `grants.js` allows. Never the chat agent. |
 | `src/content/style-hooks.js` | Watches top-level visits and journals approved styles. Only the manifest captures the opening path at document start and signals a load at idle. Lazy attachment must never start a skill. |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
 | `src/lib.js` | `h()`, which builds interface from DOM calls |

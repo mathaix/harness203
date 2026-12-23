@@ -127,7 +127,7 @@ Use the generated ZIP manifest. Tool declarations add two permissions during the
 | Permission | Why the Store build uses it |
 | --- | --- |
 | `sidePanel` | Shows the conversation, results and action approvals beside the tab the user opened it for. |
-| `storage` | Keeps model connections, credentials, permissions, preferences, notes, skills, saved styles, hooks, routines, history and traces on the device across sessions. |
+| `storage` | Keeps model connections, credentials, permissions, preferences, notes, skills, saved styles, hooks and their recent results, routines, history and traces on the device across sessions. |
 | `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
 | `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
 | `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |

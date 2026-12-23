@@ -2,12 +2,14 @@
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 import { skillTitle } from './agentskills.js';
 
-const triggers = {
-  'page:load': 'A page opens',
-  'page:navigate': 'The page changes without reloading',
-  both: 'A page opens or changes',
+export const triggers = {
+  both: 'A page opens',
+  'page:load': 'A page opens or reloads',
+  'page:navigate': 'The address changes',
   'skill:complete': 'A skill finishes',
 };
+// Where an event comes from. The When menu is drawn from this, so a new source is one more line here.
+export const sources = { Browser: ['both', 'page:load', 'page:navigate'], Skills: ['skill:complete'] };
 
 // A hook can carry its own instructions in place of a skill's. They run the same way, with the same tools.
 export const hookName = (text) => String(text ?? '').replace(/[\[\]\s]+/g, ' ').trim().slice(0, 60).trim();
@@ -32,9 +34,11 @@ export function compilePlan({ origin, path, event, source, action, skills, css, 
     checkStyleCss(css);
     return { ...scope, event, action, css };
   }
-  if (instructions) {
-    if (action !== 'run' || css || skills?.length) throw new Error('Use either instructions or a skill.');
+  if (instructions !== undefined && instructions !== '') {
+    if (action !== 'run' || css || (name && skills?.length)) throw new Error('Use a prompt, or a skill with added instructions.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 4000) throw new Error('Use up to 4,000 characters of instructions.');
+  }
+  if (instructions && !skills?.length) {
     if (!name || hookName(name) !== name) throw new Error('Give the instructions a short name.');
     return { ...scope, event, source: source || '', action, skills: [], name, instructions };
   }
@@ -45,28 +49,22 @@ export function compilePlan({ origin, path, event, source, action, skills, css, 
   if (action === 'run' && (skills.length !== 1 || !available(skills[0]).automatic || skills[0] === source)) {
     throw new Error('Choose one different page-reading or styling skill to run automatically.');
   }
-  return { ...scope, event, source: source || '', action, skills: [...skills] };
+  return { ...scope, event, source: source || '', action, skills: [...skills], ...(instructions ? { instructions } : {}) };
 }
 
 export const suggests = rule => rule.version === 1 ? rule.event === 'suggest' : rule.action === 'suggest';
 export const namesOf = rule => rule.version === 1 ? [rule.skill] : rule.skills;
-export const titleOf = rule => rule.instructions ? rule.name : namesOf(rule).map(skillTitle).join(' and ');
-
-export function describePlan(plan) {
-  const where = plan.origin + (plan.path === '/' ? '' : plan.path + ' and subpages');
-  const trigger = plan.source ? skillTitle(plan.source) + ' finishes' : triggers[plan.event];
-  const action = plan.action === 'style' ? 'Change how the page looks' : plan.instructions ? plan.name :
-    (plan.action === 'run' ? 'Run ' : 'Show a button for ') + plan.skills.map(skillTitle).join(' and ');
-  return { when: trigger + ' on ' + where, action };
-}
+// Its own prompt, rather than a skill the person may have added a line to.
+export const isOwn = rule => !!rule.instructions && !rule.skills?.length;
+export const titleOf = rule => isOwn(rule) ? rule.name : namesOf(rule).map(skillTitle).join(' and ');
 
 // The same rule in the list, where the site is already shown.
 export function describeRule(rule) {
   const run = !suggests(rule);
-  const when = rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' : !run ? 'Ready in Chat' :
-    { 'page:load': 'When a page opens', 'page:navigate': 'When the page changes without reloading' }[rule.event] ?? 'When a page opens or changes';
-  return { title: (rule.instructions ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
-    detail: when + (run ? ' · Uses your model' : '') };
+  const when = rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' :
+    'When ' + triggers[rule.event === 'suggest' ? 'both' : rule.event].replace(/^./, c => c.toLowerCase());
+  return { title: (isOwn(rule) ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
+    detail: when + (run ? ' · Uses your model' : ' · Runs when you press it') };
 }
 
 // A skill finishes at the end of its turn. A mention, blocked load, failed

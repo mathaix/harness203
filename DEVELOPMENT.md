@@ -51,11 +51,13 @@ src/panel/                 the side panel:
   grants.js                  what runs without asking, and lasting approvals
   hook-chat.js               compiles prompts in one isolated model turn
   hook-plan.js               validates trigger and action fields
-  hook-form.js               renders When, Do and the local rule preview
-  skill-hooks.js             runs isolated skill turns for matching tab events
-  skill-hooks-ui.js          reviews the skill, event and model before enabling
-  hook-scope.js              shared site and section controls for both hook editors
-  styles-ui.js               creates and manages style hooks from Hooks or Chat
+  hook-editor.js             creates, edits and tests a hook: one When, one Do
+  hook-run.js                one isolated run, shared by real visits and tests
+  hook-activity.js           the last runs of each hook and the shared limit
+  skill-hooks.js             starts runs for matching tab events
+  skill-hooks-ui.js          lists saved hooks, and shows buttons in Chat
+  hook-scope.js              site and section controls for saved styles
+  styles-ui.js               reviews, lists and edits saved styles
   approve.js                 asking before the model acts, by kind of request
   executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts

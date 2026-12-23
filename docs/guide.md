@@ -46,8 +46,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **A page opens** in **Hooks** |
-| [Keep a style on one site](#keep-a-style-on-one-site) | Choose **A page opens**, then **Change how the page looks**, in **Hooks**, or **Keep on this site** after a CSS change in Chat |
+| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **New hook** in **Hooks** |
+| [Keep a style on one site](#keep-a-style-on-one-site) | Choose **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
@@ -121,27 +121,29 @@ deleting or going to another website.
 
 ## Suggest a skill on matching pages
 
-A hook waits for something to happen on a site, then does what you asked. Open **Hooks** on the site and pick what starts it.
+A hook is a message that remembers when to run. Open **Hooks** on a site and choose **New hook**.
+
+**When** is what starts it.
 
 | When | It happens |
 | --- | --- |
 | **A page opens** | You open or reload a page, or move to another one inside a web app |
-| **The page changes** | Only when the site switches views without reloading |
+| **The address changes** | Only when the site switches views without reloading |
 | **A skill finishes** | A skill you choose completes its work |
 
-Then choose what to **Do** from your skills and tools, and choose **Save hook**. It covers the whole site. No model is needed to set it up.
+**Do** is a message, as in Chat. Type what you want, such as “If this is a job listing, tell me the pay and the deadline”. Or choose **+ Skill** and add your own words to it if you like. No model is needed to set up a hook this way.
 
-<img src="images/hooks.png" width="300" alt="Hooks for news.example.com with one hook saved, three events to start from and a box to describe one."> <img src="images/skill-hook.png" width="300" alt="The New hook window with When and Do.">
+<img src="images/hook-new.png" width="300" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
 
-**Or describe it.** Type a request such as “When a job listing opens, tell me the pay and the deadline” and choose **Review hook**. Your model turns it into one of the events above and a short list of instructions. This sends the request, the current site origin, and enabled skill names and eligibility to your model once. Read the event, the site and every instruction. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
+**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It saves no hook, and anything it changed about the look of the page is put back when you change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used.
 
-Instructions can depend on what a page says. The hook still runs on each matching page, checks, and answers “Nothing to do here” when the page is not one you meant. Each check uses your model. Name a section in your request, such as “on pages under /jobs”, to run it less.
+**Create hook** turns it on for the whole site. Your prompt can depend on what a page says. The hook still runs on each matching page, and each check uses your model.
 
 A hook can read the page and change its appearance. It cannot click, type, open other pages, send anything, run on a schedule, or notice a change while a page stays open.
 
-<img src="images/hook-review.png" width="300" alt="A page opening on news.example.com as the event, with the two instructions to follow.">
+**From Chat**, type `/hook` to open Hooks, or send a request with it, such as `/hook Summarize page on pages under /news`. Your model turns the request into a hook once, and the same editor opens filled in for you to check. This sends the request, the current site origin, and enabled skill names and eligibility to your model. Use this for one section of a site, or for a button. Nothing is on until you choose **Create hook**.
 
-**For a button that waits for you**, describe it, such as “Show Summarize page and Translate on this site”. On a matching page, choose the button to fill the message box. Add any details and press **Send**. Showing shortcuts uses no model credits. Skills stay available in the slash menu elsewhere.
+**For a button that waits for you**, ask for one: `/hook Show Summarize page and Translate on this site`. On a matching page, choose the button to fill the message box. Add any details and press **Send**. Showing a button uses no model. Skills stay available in the slash menu elsewhere.
 
 **A skill finishes** starts or offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
 
@@ -149,33 +151,36 @@ A hook can read the page and change its appearance. It cannot click, type, open 
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
 
-**From Chat**, type `/hook` to open Hooks, or send a request with it such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
-
-**Bring your own skill** with **Add a skill from a file** in the same window. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
+**Bring your own skill** with **+ Skill**, then **Add a skill from a file**. Review it in Skills and choose **Keep this skill**. Your draft hook is still there when you go back to Hooks. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 
 ## Run a skill automatically
 
-In **Hooks**, choose **A page opens** and pick a skill. To limit it to part of the site, describe it instead: “Run Summarize page on pages under /news”. Check the model it will use and choose **Save hook**. Keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
+In **Hooks**, choose **New hook**, then **+ Skill** and pick one. Check the model it will use and choose **Create hook**. Keep this tab’s panel open and reload the page. The answer appears in Chat.
 
-Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. **A page opens or changes** covers both opening a page and moving around inside a web app. Choose one of the narrower events for only one of them. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
+<img src="images/hooks.png" width="300" alt="Hooks for news.example.com: one hook with its switch, when it last ran and View result, and other sites below.">
+
+**Did it work?** Each hook shows its last run: **Ran 2 minutes ago**, **Skipped**, **Could not finish** or **Paused**. **View result** goes to the answer while it is still in Chat. Choose the hook to edit it and see its **Activity**, the last ten runs with the reason a run was skipped or failed. Activity stays on your device and holds no address, page title or page text. **Clear activity** removes it, and so does deleting the hook.
+
+Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. **A page opens** covers both opening a page and moving around inside a web app. Choose **The address changes** for only the second. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
 
 **Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
 
-**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill, a hook’s instructions or its model changes outside the editor, the hook pauses. Choose **Edit** and save it to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook pauses. Open it and save it to approve the new combination. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 
-Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
+A saved style changes the page now and again on every visit, even with the panel closed. It uses no model after you save it.
 
-1. Choose **A page opens**. Under **Tools**, choose **Change how the page looks** and **Continue**. Then choose **Fill in larger text**. It fills in the name and CSS for you.
-2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
-3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
+1. In Chat, ask for the change: “Use CSS to make the paragraphs larger.” Compare with **Hold to see original**.
+2. Choose **Keep on this site** below the message box. You can also ask for the saved style directly: `/hook Use larger paragraphs on this site`.
+3. Check the site address. Choose **Whole site**, or **One section** to limit it to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
+4. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see it again.
 
-<img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
+Text and HTML edits stay temporary.
+
+<img src="images/keep-style.png" width="300" alt="A style for the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
 **Write your own CSS** in the same window. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
-
-**Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
 
 **Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. If you narrow the style to one section, a site-wide skill stays on by default. To stop the skill across its original scope, check **Turn off automatic runs** and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
 

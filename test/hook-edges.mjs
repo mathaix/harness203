@@ -31,22 +31,18 @@ async function start() {
     return ui;
   };
   const say = async (ui, text) => { await ui.fill('#input', text); await ui.press('#input', 'Enter'); };
-  // A section is described, and the fake model drafts exactly this. One model call.
+  // Described in Chat, and the fake model drafts exactly this. That one call is not counted.
   const describe = async (ui, rule, save = true) => {
-    await ui.fill('#hook-text', 'Exactly ' + JSON.stringify(rule));
-    await ui.click('#hook-submit');
-    await ui.waitForSelector('#hook-preview:visible');
-    if (save) await ui.click('#hook-submit');
+    await ui.click('#nav-chat');
+    await say(ui, '/hook ' + (typeof rule === 'string' ? rule : 'Exactly ' + JSON.stringify(rule)));
+    await ui.waitForSelector('#hook-edit:visible');
+    fake.stats.chat--;
+    if (!save) return;
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
   };
-  const runOnLoad = async (ui, { name = 'summarize-page', path } = {}) => {
-    await ui.click('#nav-hooks');
-    if (path) await describe(ui, { event: 'page:load', path, action: 'run', skills: [name] });
-    else {
-      await ui.click('#new-page-hook');
-      await ui.selectOption('#skill-hook-event', 'page:load');
-      await ui.selectOption('#skill-hook-do', name);
-      await ui.click('#skill-hook-save');
-    }
+  const runOnLoad = async (ui, { name = 'summarize-page', path = '/' } = {}) => {
+    await describe(ui, { event: 'page:load', path, action: 'run', skills: [name] });
     await ui.waitForSelector('#skill-hook-list strong');
     await ui.click('#nav-chat');
   };
@@ -64,13 +60,14 @@ const cases = {
     await site.waitForTimeout(SETTLED);
     assert.equal(fake.stats.chat, before, 'the original path was outside the approved section');
     await ui.click('#nav-hooks');
-    await ui.locator('#skill-hook-list').getByText('Edit').click();
-    await ui.selectOption('#skill-hook-event', 'page:navigate');
-    await ui.click('#skill-hook-save');
+    await ui.click('#skill-hook-list .hook-open');
+    await ui.selectOption('#hook-when', 'page:navigate');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
     await ui.click('#nav-chat');
     await site.goto(fake.origin + '/start');
     await ui.getByText('Hook read the fixture.', { exact: true }).waitFor();
-    assert.match(await ui.innerText('#messages'), /Path changed/);
+    assert.match(await ui.innerText('#messages'), /Address changed/);
     assert.equal(fake.stats.chat, before + 2, 'one read and one answer');
   },
 
@@ -104,7 +101,6 @@ const cases = {
     await second.evaluate(() => history.replaceState({}, '', '/books'));
     const id = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, second.url());
     const other = await panel(id);
-    await other.click('#nav-hooks');
     await describe(other, { path: '/books', skills: ['translate'] }, false);
 
     const release = Promise.withResolvers();
@@ -112,12 +108,12 @@ const cases = {
     const requested = ui.waitForRequest('**/v1/chat/completions');
     await site.reload();
     await requested;
-    await other.click('#hook-submit');
+    await other.click('#hook-create');
     await ui.click('#nav-hooks');
     await ui.locator('#skill-hook-list').getByText('Show a button for Translate', { exact: true }).waitFor();
     release.resolve();
     await ui.waitForSelector('body:not(.busy)');
-    assert.match(await ui.innerText('#skill-hook-result'), /Ran Summarize page/);
+    await ui.locator('#skill-hook-list').getByText('Ran just now').waitFor();
 
     // Editing the active grant must still stop its model request.
     const held = ui.waitForRequest('**/v1/chat/completions');
@@ -127,31 +123,89 @@ const cases = {
     if (!await other.isVisible('#hooks-view')) await other.click('#nav-hooks');
     await other.locator('#skill-hook-list .saved-style').filter({ hasText: 'Summarize page' }).getByRole('switch').click();
     await ui.waitForSelector('body:not(.busy)');
-    assert.match(await ui.innerText('#skill-hook-result'), /Stopped Summarize page/);
+    await ui.locator('#skill-hook-list .hook-open', { hasText: 'Run Summarize page' }).click();
+    await ui.locator('#hook-runs').getByText('The hook or the model was changed while it ran.').waitFor();
   },
 
-  async 'Review and Save explain a busy panel and recover with the draft intact'({ site, panel, runOnLoad }) {
+  async 'a running hook holds back a test, not the draft or saving it'({ site, panel, runOnLoad }) {
     const ui = await panel();
     await runOnLoad(ui);
     await ui.click('#nav-hooks');
-    await ui.fill('#hook-text', 'Suggest Translate when this page loads');
-    for (const label of ['Review hook', 'Save hook']) {
-      const release = Promise.withResolvers();
-      await ui.route('**/v1/chat/completions', async r => { await release.promise; await r.continue(); }, { times: 1 });
-      const requested = ui.waitForRequest('**/v1/chat/completions');
-      await site.reload();
-      await requested;
-      assert.equal(await ui.innerText('#hook-submit'), label);
-      assert.equal(await ui.isDisabled('#hook-submit'), true);
-      assert.equal(await ui.isVisible('#hook-busy'), true);
-      release.resolve();
-      await ui.waitForSelector('#hook-submit:enabled');
-      assert.equal(await ui.isVisible('#hook-busy'), false);
-      if (label === 'Review hook') {
-        await ui.click('#hook-submit');
-        await ui.waitForSelector('#hook-preview:visible');
-      } else assert.equal(await ui.isVisible('#hook-preview'), true);
+    await ui.click('#new-hook');
+    await ui.fill('#hook-do', 'Read the heading.');
+    const release = Promise.withResolvers();
+    await ui.route('**/v1/chat/completions', async r => { await release.promise; await r.continue(); }, { times: 1 });
+    const requested = ui.waitForRequest('**/v1/chat/completions');
+    await site.reload();
+    await requested;
+    assert.equal(await ui.isDisabled('#hook-test'), true);
+    assert.match(await ui.innerText('#hook-test-cost'), /Wait for the current task/);
+    release.resolve();
+    await ui.waitForSelector('#hook-test:enabled');
+    assert.equal(await ui.inputValue('#hook-do'), 'Read the heading.');
+    await ui.click('#hook-create');
+    await ui.locator('#skill-hook-list strong').nth(1).waitFor();
+  },
+
+  async 'two panels share five runs a minute, and the hook says why the next one was skipped'({ site, url, ctx, worker, panel, runOnLoad, fake }) {
+    const ui = await panel();
+    await runOnLoad(ui);
+    const second = await ctx.newPage();
+    await second.goto(url + '?other');
+    const id = await worker.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, second.url());
+    const other = await panel(id);
+    const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {})[0] ?? []);
+    for (let n = 1; n <= 6; n++) {
+      await (n % 2 ? site : second).reload();
+      for (let i = 0; i < 80 && (await runs()).length < n; i++) await site.waitForTimeout(100);
     }
+    const list = await runs();
+    assert.deepEqual(list.map((r) => r.outcome), ['skipped', 'ok', 'ok', 'ok', 'ok', 'ok']);
+    assert.equal(fake.stats.chat, 10, 'five runs of two requests');
+    assert.doesNotMatch(JSON.stringify(list), /127\.0\.0\.1|fixture|Original/, 'no address or page text is kept');
+    await other.click('#nav-hooks');
+    await other.click('#skill-hook-list .hook-open');
+    await other.locator('#hook-runs').getByText('Five hooks had already run in the last minute.').waitFor();
+    await other.click('#hook-delete');
+    for (let i = 0; i < 30 && (await runs()).length; i++) await site.waitForTimeout(100);
+    assert.deepEqual(await runs(), [], 'deleting the hook deletes its activity');
+  },
+
+  async 'a visit missed while Chat is busy, and a model that fails, say so on the hook'({ site, panel, say, runOnLoad }) {
+    const ui = await panel();
+    await runOnLoad(ui);
+    const release = Promise.withResolvers();
+    await ui.route('**/v1/chat/completions', async r => { await release.promise; await r.continue(); }, { times: 1 });
+    const requested = ui.waitForRequest('**/v1/chat/completions');
+    await say(ui, 'hello');
+    await requested;
+    for (let n = 0; n < 2; n++) { await site.reload(); await site.waitForTimeout(300); }
+    release.resolve();
+    await ui.waitForSelector('body:not(.busy)');
+    await ui.route('**/v1/chat/completions', (r) => r.fulfill({ status: 401, json: { error: { message: 'Bad key' } } }));
+    await site.reload();
+    await ui.click('#nav-hooks');
+    await ui.locator('#skill-hook-list').getByText('Could not finish just now').waitFor();
+    await ui.click('#skill-hook-list .hook-open');
+    const said = await ui.innerText('#hook-runs');
+    assert.match(said, /The model did not answer\. Check the connection in Settings\./);
+    assert.equal(said.match(/busy with something else/g)?.length, 1, 'the same reason twice in a row is one line');
+    assert.doesNotMatch(said, /Bad key/);
+  },
+
+  async 'a test stops at an address outside the section, unless asked to go on'({ site, fake, panel, describe }) {
+    const ui = await panel();
+    await describe(ui, { path: '/fixture.html', action: 'run', skills: ['summarize-page'] });
+    await site.evaluate(() => history.pushState({}, '', '/elsewhere'));
+    await ui.click('#skill-hook-list .hook-open');
+    await site.waitForTimeout(SETTLED);
+    const before = fake.stats.chat;
+    await ui.click('#hook-test');
+    await ui.locator('#hook-result').getByText('Address is not under /fixture.html').waitFor();
+    assert.equal(fake.stats.chat, before, 'no model call');
+    await ui.click('#hook-result button');
+    await ui.locator('#hook-result').getByText('Hook read the fixture.').waitFor();
+    assert.equal(fake.stats.chat, before + 2);
   },
 
   async 'a paused hook can be turned off without enabling it first'({ site, panel, save, runOnLoad, fake }) {
@@ -165,9 +219,10 @@ const cases = {
     await list.getByText('Off', { exact: true }).waitFor();
     // Turning it back on needs a new look while its skill is unavailable.
     await list.getByRole('switch').click();
-    await ui.waitForSelector('#skill-hook-editor[open]');
-    assert.equal(await ui.isDisabled('#skill-hook-save'), true);
-    await ui.click('#skill-hook-cancel');
+    await ui.waitForSelector('#hook-edit:visible');
+    assert.equal(await ui.isDisabled('#hook-create'), true);
+    assert.match(await ui.innerText('#hook-problem'), /Summarize page is not available/);
+    await ui.click('#hook-cancel');
     assert.equal(await list.getByRole('switch').isChecked(), false);
     await save({ agentSkillsOff: [] });
     await site.reload();
@@ -253,18 +308,13 @@ const cases = {
   async 'a refused key is named when drafting a hook, once'({ panel, say }) {
     const ui = await panel();
     await ui.route('**/v1/chat/completions', (r) => r.fulfill({ status: 401, json: { error: { message: 'Bad key' } } }));
-    await ui.click('#nav-hooks');
-    await ui.fill('#hook-text', 'Suggest Summarize page when this page loads');
-    await ui.click('#hook-submit');
-    await ui.locator('#hook-problem').getByText(/did not accept the key/).waitFor({ timeout: 5000 });
-    await ui.click('#nav-chat');
     await say(ui, '/hook Suggest Summarize page when this page loads');
     await ui.locator('#messages').getByText(/did not accept the key/).first().waitFor();
     await ui.waitForTimeout(400);
     assert.equal(await ui.locator('#messages .note.error, #messages .error').count(), 1);
   },
 
-  async 'a saved routine keeps its slash command'({ save, panel, say, fake }) {
+  async 'a saved routine keeps its slash command'({ save, panel, say, describe, fake }) {
     await save({ routines: [{ id: 'r', name: 'Translate', description: '', steps: ['Click the button “Buy now”.'], recorded: [], site: '', startUrl: '', createdAt: 1 }] });
     const ui = await panel();
     await say(ui, '/translate');
@@ -273,11 +323,7 @@ const cases = {
     await ui.close();
     // A suggested skill of that name must still mean the skill.
     const next = await panel();
-    await next.click('#nav-hooks');
-    await next.fill('#hook-text', 'Suggest Summarize page and Translate when this page loads');
-    await next.click('#hook-submit');
-    await next.waitForSelector('#hook-preview:visible');
-    await next.click('#hook-submit');
+    await describe(next, 'Suggest Summarize page and Translate when this page loads');
     await next.click('#nav-chat');
     await next.locator('#hook-shortcuts button', { hasText: 'Translate' }).first().click();
     assert.match(await next.inputValue('#input'), /Use the skill .translate/);
@@ -350,17 +396,13 @@ const cases = {
     assert.doesNotMatch(JSON.stringify(saved), /plain-/);
   },
 
-  async 'describing a hook, or using its button, takes the place of a skill chosen earlier'({ fake, panel }) {
+  async 'a hook’s button takes the place of a skill chosen earlier'({ fake, panel, describe }) {
     const ui = await panel();
+    await describe(ui, 'Offer Summarize page on this site.');
+    assert.deepEqual(fake.stats.lastChat.tools.map((t) => t.function.name), ['draft_hook']);
     await ui.click('#nav-skills');
     await ui.click('#agentskill-build');
     await ui.locator('#chips .skill-chip').waitFor();
-    await ui.click('#nav-hooks');
-    await ui.fill('#hook-text', 'Offer Summarize page on this site.');
-    await ui.click('#hook-submit');
-    await ui.waitForSelector('#hook-preview:visible');
-    assert.deepEqual(fake.stats.lastChat.tools.map((t) => t.function.name), ['draft_hook']);
-    await ui.click('#hook-submit');
     await ui.locator('#hook-shortcuts button', { hasText: 'Summarize page' }).click();
     assert.equal(await ui.locator('#chips .skill-chip').count(), 0, 'the skill is no longer selected');
     assert.match(await ui.inputValue('#input'), /^\/summarize-page/);

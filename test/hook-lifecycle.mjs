@@ -35,6 +35,8 @@ try {
   const quiet = () => site.waitForTimeout(1200);
   const status = () => worker.evaluate(tab => chrome.tabs.sendMessage(tab, { type: 'status' }, { frameId: 0 }).catch(() => null), id);
   async function panel() {
+    // These steps run more hooks than a minute allows. hook-edges.mjs checks that limit.
+    await worker.evaluate(() => chrome.storage.local.remove('hookStarts'));
     const ui = await ctx.newPage();
     ui.setDefaultTimeout(6000);
     await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/panel.html?tab=' + id);
@@ -42,19 +44,23 @@ try {
     return ui;
   }
   let ui = await panel();
-  async function configure(event, skill, first = false) {
-    await ui.click('#nav-hooks');
-    if (first) {
-      await ui.click('#new-page-hook');
-    } else await ui.locator('#skill-hook-list').getByText('Edit', { exact: true }).click();
-    await ui.selectOption('#skill-hook-event', event);
-    await ui.selectOption('#skill-hook-do', skill);
-    await ui.click('#skill-hook-save');
-    await ui.waitForSelector('#skill-hook-editor', { state: 'hidden' });
+  // Described in Chat, so the event can be exactly this one. The drafting call is not counted.
+  async function add(rule) {
+    await ui.click('#nav-chat');
+    await ui.fill('#input', '/hook Exactly ' + JSON.stringify({ action: 'run', ...rule }));
+    await ui.press('#input', 'Enter');
+    await ui.waitForSelector('#hook-edit:visible');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
     await ui.waitForSelector('#skill-hook-list strong');
+    fake.stats.chat--;
+  }
+  async function configure(event, skill) {
+    await worker.evaluate(() => chrome.storage.local.set({ skillHooks: [] }));
+    await add({ event, skills: [skill] });
     await ui.click('#nav-chat');
   }
-  await configure('page:load', 'summarize-page', true);
+  await configure('page:load', 'summarize-page');
   await ui.close();
   await site.goto(url + '?lazy');
   assert.equal(await status(), null);
@@ -177,21 +183,18 @@ try {
   assert.equal(fake.stats.chat - beforeRestore, 2);
   console.log('PASS  a cached document restored by Back counts as a load');
   // An error stops follow-ups for the failed skill, but sibling rules still run.
-  // Start a fresh panel so these cases have their own automatic run budget.
   await ui.close();
   ui = await panel();
   await ui.setViewportSize({ width: 320, height: 680 });
   await ui.click('#nav-hooks');
   // A follow-up needs no model to set up.
-  await ui.click('#new-after-hook');
-  await ui.selectOption('#skill-hook-source', 'summarize-page');
-  await ui.selectOption('#skill-hook-do', 'translate');
-  await ui.click('#skill-hook-save');
+  await ui.click('#new-hook');
+  await ui.selectOption('#hook-when', 'skill:complete');
+  await ui.selectOption('#hook-source', 'summarize-page');
+  await ui.selectOption('#hook-skill', 'translate');
+  await ui.click('#hook-create');
   await ui.locator('#skill-hook-list strong').nth(1).waitFor();
-  await ui.fill('#hook-text', 'Exactly {"event":"page:load","path":"/fixture.html","action":"run","skills":["fixture-highlighter"]}');
-  await ui.click('#hook-submit');
-  await ui.waitForSelector('#hook-preview:visible');
-  await ui.click('#hook-submit');
+  await add({ event: 'page:load', path: '/fixture.html', skills: ['fixture-highlighter'] });
   await ui.locator('#skill-hook-list strong').nth(2).waitFor();
   await ui.click('#nav-chat');
   const requests = [];

@@ -1,4 +1,4 @@
-// Both setup surfaces use one isolated model turn. The compiler gets no page
+// Describing a hook in Chat uses one isolated model turn. The compiler gets no page
 // text, earlier messages, selections, skill instructions or browser actions.
 import { TOOLS } from '../generated/tools.panel.js';
 import { getConn, onAgentEvent } from './agent.js';
@@ -30,9 +30,9 @@ Hooks cannot click, type, open other tabs or sites, save, send, notify, run on a
 stays open. If the request needs one of these, or is unclear, do not draft it: say briefly what a hook could do instead.
 Do not claim the hook is enabled.`;
 
-export async function compileHook(request, signal, chat = false) {
+async function compileHook(request, signal) {
   const conn = getConn();
-  if (!conn) throw new Error('Connect a model in Settings, or pick an event above.');
+  if (!conn) throw new Error('Connect a model in Settings first.');
   const tab = await currentTab();
   const expected = isAttachableUrl(tab?.url) ? await page({ type: 'ping' }, { tabId: tab.id }) : null;
   const url = expected?.url;
@@ -44,11 +44,11 @@ export async function compileHook(request, signal, chat = false) {
   let error = '';
   let shown = false; // Chat has already said why the model call failed
   agent.subscribe(ev => {
-    if (chat) onAgentEvent(ev);
+    onAgentEvent(ev);
     if (ev.type === 'message_end' && ev.message.role === 'assistant') {
       const failed = replyError(ev.message);
       error = failed ? explain(failed) : textOf(ev.message);
-      shown = chat && !!failed;
+      shown = !!failed;
     }
     if (ev.type === 'tool_execution_end') {
       if (ev.isError) error = textOf(ev.result);
@@ -74,7 +74,7 @@ export async function draftSkillHook(text, { setBusy, syncInputSize, review }) {
     $('input').value = '';
     syncInputSize();
     showThinking();
-    const draft = await compileHook(text, signal, true);
+    const draft = await compileHook(text, signal);
     if (inView('chat')) await review(draft);
   } catch (error) {
     if (!signal.aborted && !error.shown) addNote(error.message, 'error');

@@ -2,13 +2,12 @@
 // never receives saved styles or a tool to create or change them.
 import { titleOf } from './hook-plan.js';
 import { $, h, plural } from './dom.js';
-import { changeStyle, isAttachableUrl, validStyle } from './grants.js';
+import { changeStyle, validStyle } from './grants.js';
 import { read } from './store.js';
 import { currentTab, page } from './tab.js';
 import { inView, onView, showView } from './views.js';
 import { hookScope } from './hook-scope.js';
-import { hookRow, placeRows } from './hook-row.js';
-import { sayHookSaved } from './hook-form.js';
+import { hookRow, placeRows, sayHookSaved } from './hook-row.js';
 import { matchesStyle } from '../style-hooks.js';
 
 let active = [];
@@ -38,9 +37,9 @@ async function styleRow(rule) {
   const applied = valid && rule.enabled && active.includes(rule.sha256);
   const status = !valid ? 'Changed outside the editor. Remove and save again.' :
     !rule.enabled ? 'Off' : applied ? 'Applied to this page' : 'On';
-  return hookRow(rule, { title: rule.name, detail: 'Changes how the page looks', status, on: valid && rule.enabled, good: applied,
+  return hookRow(rule, { title: rule.name, detail: 'Changes how the page looks · Works with the panel closed', status, on: valid && rule.enabled, good: applied,
     toggle: () => valid ? update(rule, { enabled: !rule.enabled }) : renderStyles(),
-    edit: valid && (() => editStyle(rule)), remove: () => update(rule, null) });
+    open: valid && (() => editStyle(rule)), remove: !valid && (() => update(rule, null)) });
 }
 
 export async function renderStyles() {
@@ -49,7 +48,7 @@ export async function renderStyles() {
   const list = (Array.isArray(rules) ? rules : []).filter((rule) => rule?.id);
   const rows = await Promise.all(list.map(styleRow));
   if (turn !== draw) return;
-  placeRows(list, rows, $('style-list'), $('style-others'));
+  placeRows('style', list, rows, $('style-list'));
 }
 
 // Only offer to turn off hooks that actually contributed CSS to this draft.
@@ -89,19 +88,23 @@ function sourceChoices(rules) {
 
 function editStyle(rule, draft, afterSave) {
   const dialog = $('style-editor');
-  const origin = rule?.origin ?? new URL(draft.expected.url).origin;
+  const origin = rule?.origin ?? draft.origin ?? new URL(draft.expected.url).origin;
   const sources = draft?.rules ?? [];
   $('style-title').textContent = rule ? 'Edit this look' : draft.fromChat ? 'Keep this style' : 'Change how it looks';
   $('style-origin').textContent = origin;
-  $('style-example').hidden = !!rule || draft.fromChat;
+  $('style-delete').hidden = !rule;
+  $('style-delete').onclick = () => {
+    dialog.close();
+    update(rule, null);
+  };
   $('style-info').textContent = rule && !rule.enabled ? 'This hook is off. Choose Turn on after saving to apply it.' :
     'Chrome applies this style on every visit, even with the panel closed.';
   const defaultName = sources.length === 1 ? titleOf(sources[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
   $('style-name').value = rule?.name ?? defaultName;
   // Scope a combined style to the narrowest contributing section.
-  const path = rule?.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
+  const path = rule?.path ?? draft.path ?? sources[0]?.path ?? new URL(draft.expected.url).pathname;
   const { selected: turnOff, onScope } = sourceChoices(sources);
-  const selectedPath = hookScope('style', origin, path, !!rule || !!sources.length, onScope);
+  const selectedPath = hookScope('style', origin, path, !!rule || !!draft.path || !!sources.length, onScope);
   $('style-css').rows = draft?.fromChat ? 3 : 5;
   $('style-css').value = rule?.css ?? draft.css;
   $('style-error').textContent = '';
@@ -114,8 +117,8 @@ function editStyle(rule, draft, afterSave) {
     try {
       const path = selectedPath();
       const fields = { origin, path, name: $('style-name').value, css: $('style-css').value };
-      if (draft) {
-        if (!matchesStyle(fields, draft.expected.url)) throw new Error('Choose a path that includes this page.');
+      if (draft?.expected) {
+        if (!draft.origin && !matchesStyle(fields, draft.expected.url)) throw new Error('Choose a path that includes this page.');
         const fresh = await page({ type: 'styles:draft', expected: draft.expected }, draft);
         if (draft.fromChat && (fresh.css !== draft.css || fresh.sources.join() !== draft.sources.join())) {
           throw new Error('The page styles changed. Cancel and open the editor again.');
@@ -135,8 +138,15 @@ function editStyle(rule, draft, afterSave) {
   $('style-name').select();
 }
 
-let startNew;
-export const addStyle = () => startNew();
+// A look compiled from a request in Chat. It can name another site.
+export function reviewStyle({ plan: { origin, path, css }, expected, tabId }, refreshTab) {
+  showView('hooks');
+  editStyle(null, { tabId, expected, origin, path, css }, async () => {
+    if (expected) await page({ type: 'styles:refresh', expected }, { tabId }).catch(() => {});
+    await refreshTab();
+    sayHookSaved('style');
+  });
+}
 
 export function wireStyles(refreshTab, addNote) {
   onView('hooks', renderStyles);
@@ -148,40 +158,26 @@ export function wireStyles(refreshTab, addNote) {
   $('style-cancel').onclick = () => $('style-editor').close();
   $('manage-styles').onclick = () => showView('hooks');
   $('doc-open-hooks').onclick = () => showView('hooks');
-  $('style-example').onclick = () => {
-    $('style-name').value = 'Larger paragraphs';
-    $('style-css').value = 'p {\n  font-size: 20px !important;\n  line-height: 1.6 !important;\n}';
-  };
-  $('keep-style').onclick = () => startNew({ fromChat: true });
-
-  startNew = async ({ fromChat = false } = {}) => {
-    $('styles-error').textContent = $('hook-saved').textContent = '';
+  $('keep-style').onclick = async () => {
     try {
-      const { id: tabId, url } = await currentTab();
-      if (!isAttachableUrl(url)) throw new Error('Open a web page to change how it looks.');
+      const { id: tabId } = await currentTab();
       const { expected, css, sources } = await page({ type: 'styles:draft' }, { tabId });
-      if (fromChat && !css) return refreshTab();
-      const rules = fromChat && sources.length ? (await read('skillHooks', []))
+      if (!css) return refreshTab();
+      const rules = sources.length ? (await read('skillHooks', []))
         .filter(r => r?.enabled && sources.includes(r.sha256) && matchesStyle(r, expected.url))
         .sort((a, b) => b.path.length - a.path.length) : [];
-      if (!inView(fromChat ? 'chat' : 'hooks')) return;
-      editStyle(null, { tabId, expected, fromChat, sources, rules, css: fromChat ? css : '' }, async disabled => {
-        // Only Keep replaces temporary sheets. A manual hook is independent.
-        const message = fromChat ? { type: 'styles:kept', expected, css, sources } : { type: 'styles:refresh', expected };
-        await page(message, { tabId }).catch(() => {});
+      if (!inView('chat')) return;
+      editStyle(null, { tabId, expected, fromChat: true, sources, rules, css }, async disabled => {
+        await page({ type: 'styles:kept', expected, css, sources }, { tabId }).catch(() => {});
         await refreshTab();
-        if (!fromChat) sayHookSaved('style');
-        else {
-          const result = rules.length === 1
-            ? titleOf(rules[0]) + (disabled ? ' will no longer run automatically.' : ' will still run automatically.')
-            : disabled ? 'Turned off ' + plural(disabled, 'automatic hook') + '.' : 'Undo lasts until the next visit.';
-          const note = addNote('Style saved. ' + result + ' ');
-          note.append(h('button', { type: 'button', class: 'link', text: 'Manage hooks', onclick: () => showView('hooks') }));
-        }
+        const result = rules.length === 1
+          ? titleOf(rules[0]) + (disabled ? ' will no longer run automatically.' : ' will still run automatically.')
+          : disabled ? 'Turned off ' + plural(disabled, 'automatic hook') + '.' : 'Undo lasts until the next visit.';
+        const note = addNote('Style saved. ' + result + ' ');
+        note.append(h('button', { type: 'button', class: 'link', text: 'Manage hooks', onclick: () => showView('hooks') }));
       });
     } catch (error) {
-      if (fromChat) addNote(error.message, 'error');
-      else $('styles-error').textContent = error.message;
+      addNote(error.message, 'error');
     }
   };
 }

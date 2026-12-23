@@ -46,8 +46,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Run a skill when a page opens](#run-a-skill-automatically) | Describe **When** and **Do** in **Hooks** |
-| [Keep a style on one site](#keep-a-style-on-one-site) | Describe the change in **Hooks** or choose **Keep on this site** after a CSS change in Chat |
+| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **Run a skill for me** in **Hooks** |
+| [Keep a style on one site](#keep-a-style-on-one-site) | Choose **Change how it looks** in **Hooks**, or **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
@@ -120,21 +120,17 @@ deleting or going to another website.
 
 ## Suggest a skill on matching pages
 
-Open **Hooks**. Choose **On a news site** to fill in this example, or type your own request.
+A hook does something for you each time you visit a site. Open **Hooks** on the site and choose **Show a skill button**. Pick the skill and choose **Save hook**. No model is needed to set it up.
 
-| When | Do |
-| --- | --- |
-| A New York Times page loads | Suggest Summarize page and Translate |
-| Summarize page finishes on this site | Suggest Translate |
-| I move between tickets under /tickets | Suggest Ticket brief |
+<img src="images/hooks.png" width="300" alt="Hooks for news.example.com with one skill button saved and three ways to add another."> <img src="images/skill-hook.png" width="300" alt="The New hook window with a skill, when it happens and where.">
 
-**Review hook** sends the two prompts, the current site origin, and enabled skill names and eligibility to your model once. Check the exact site and action. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
+**Or describe it.** Type a request such as “Show Summarize page and Translate when I open nytimes.com” and choose **Review hook**. This sends the request, the current site origin, and enabled skill names and eligibility to your model once. Check the exact site and action. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
 
-<img src="images/hooks.png" width="300" alt="The When and Do prompts for the New York Times example."> <img src="images/hook-review.png" width="300" alt="The proposed page load trigger on www.nytimes.com and both shortcuts.">
+<img src="images/hook-review.png" width="300" alt="A page opening on www.nytimes.com as the trigger, and buttons for both skills.">
 
 On a matching page, choose a shortcut to fill the message box. Add any details and press **Send**. Showing shortcuts uses no model credits. Skills stay available in the slash menu elsewhere.
 
-**After a skill** offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
+**After another skill finishes**, under **When**, offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
 
 <img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
 
@@ -142,29 +138,29 @@ These screenshots use a simulated news page. Claude Haiku 5.5 summarized a ficti
 
 **From Chat**, type `/hook` and a space to see [enabled skills](images/hook-chat.png), or send a request such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
 
-**Without a model**, choose **More ways to create a hook → Choose a skill manually**. This lets you [configure a single skill](images/skill-hook.png) on the current site. You can also choose **Import a SKILL.md file** to add your own skill, such as Ticket brief. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
+**Bring your own skill** with **Add a skill from a file** in the same window. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 
 ## Run a skill automatically
 
-For **When**, enter “An article loads under /news on this site”. For **Do**, enter “Run Summarize page automatically”. Choose **Review hook**. Check the skill instructions, site, path and model. Choose **Enable automatic run**, keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
+In **Hooks**, choose **Run a skill for me** and pick a skill. For **Where**, choose **One section** to limit it to part of the site, such as `/news`. Check the model it will use and choose **Save hook**. Keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
 
-Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. For web apps, you can ask for a path change within a page or both loads and path changes. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
+Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. **When** covers both opening a page and moving around inside a web app, unless you choose only one. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
 
 **Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
 
-**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill or the automatic run’s model changes, the hook pauses. Choose **Edit** and save it to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 
 Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
 
-1. Open **More ways to create a hook** and select **Try larger text**. The editor fills in the name and CSS for you.
+1. Choose **Change how it looks**, then **Fill in larger text**. It fills in the name and CSS for you.
 2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
 3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
 
 <img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
-**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
+**Write your own CSS** in the same window. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
 
 **Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
 

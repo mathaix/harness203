@@ -444,6 +444,10 @@ async function refreshTab() {
   renderWatch();
   refreshAgent();
   if ($('empty') && url && url !== prevUrl) renderEmpty();
+  if (inView('hooks') && url !== prevUrl) {
+    renderSkillHooks();
+    renderStyles();
+  }
   renderTabInfo();
   let edits = 0;
   let status;
@@ -754,10 +758,6 @@ function wire() {
   wireStyles(refreshTab, addNote);
   wireSkillHooks();
   wireHookForm(setBusy);
-  $('hook-chat').onclick = () => {
-    showView('chat');
-    fillCommand('hook', $('input').value);
-  };
   hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts });
   wireServers();
   wireRoutines(runRoutine);

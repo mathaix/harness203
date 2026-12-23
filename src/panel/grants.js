@@ -126,10 +126,10 @@ export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.le
   !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 
 export const hookEvents = {
-  suggest: 'Show a shortcut in Chat',
-  'page:load': 'Run on page load or reload',
-  'page:navigate': 'Run when the path changes',
-  both: 'Run on page load or path change',
+  suggest: 'On every page',
+  both: 'Every time I go to a page',
+  'page:load': 'Only when a page opens or reloads',
+  'page:navigate': 'Only when the page changes without reloading',
 };
 
 // Bind the destination without storing a second copy of a provider URL or a key.

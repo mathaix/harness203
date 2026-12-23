@@ -19,7 +19,7 @@ Any enabled skill can appear on matching pages, including skills with MCP tools.
 
 ## What gets compiled
 
-The **When** and **Do** fields and Chat’s `/hook` command use the same [setup tool](../tools/draft-hook/panel.js). One model turn translates the request into a proposal. The tool SDK cannot read the page, change storage or activate a hook. The [compiler](../src/panel/hook-plan.js) validates the proposal against the enabled skills. Only the user can save the reviewed rule.
+The **Or describe it** box and Chat’s `/hook` command use the same [setup tool](../tools/draft-hook/panel.js). One model turn translates the request into a proposal. The tool SDK cannot read the page, change storage or activate a hook. The [compiler](../src/panel/hook-plan.js) validates the proposal against the enabled skills. Only the user can save the reviewed rule.
 
 For “When a New York Times page loads, suggest Summarize page and Translate” the proposal looks like this.
 
@@ -51,11 +51,11 @@ Use `run` for one eligible automatic skill. A `style` proposal takes CSS and use
 ## Try a job brief
 
 1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
-2. On a listing you trust, choose **Hooks → More ways to create a hook → Import a SKILL.md file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
-3. With a model connected, return to **Hooks → More ways to create a hook → Choose a skill manually**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. Choose **Run on page load or path change** if the site uses both.
-4. Review the destination model and instructions. Choose **Enable hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
+2. On a listing you trust, choose **Hooks → Show a skill button → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
+3. With a model connected, return to **Hooks → Run a skill for me**. Select **Job brief**, pick **One section**, and enter the shared path, for example `/jobs`. **Every time I go to a page** covers sites that change pages without reloading.
+4. Review the destination model and instructions. Choose **Save hook**. Reload with this tab’s panel open. Check **View in Chat** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
 
-For CSS, paste [reading.css](examples/hooks/reading.css) under **More ways to create a hook → Write your own CSS** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
+For CSS, paste [reading.css](examples/hooks/reading.css) under **Change how it looks** and choose **Save and apply**. No imports or resource links. **Undo changes** affects this visit. Edit or turn off the rule in Hooks to change future visits.
 
 ## Test scope offline
 

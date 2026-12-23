@@ -1,4 +1,4 @@
-// Keep the two prompts editable until review. Show only the validated rule
+// Keep the request editable until review. Show only the validated rule
 // at save time, so the user sees precisely what the browser will match.
 import { matchesStyle } from '../style-hooks.js';
 import { skillsOn } from './agentskills-ui.js';
@@ -14,20 +14,33 @@ import { inView, showView } from './views.js';
 let previous, draft, controller;
 const field = name => $('hook-' + name);
 
-function edit(when, action, rule = null) {
+// Say what happens next, since a hook does nothing at the moment it is saved.
+export function sayHookSaved(kind) {
+  field('saved').textContent = 'Saved. ' + {
+    suggest: 'The button appears above the message box in Chat.',
+    run: 'It runs the next time you open a page there, with this panel open. The answer appears in Chat.',
+    after: 'It happens the next time that skill finishes.',
+    style: 'It applies now and on every visit.',
+  }[kind];
+}
+
+function edit(text, rule = null) {
   previous = rule;
   draft = null;
   field('preview').replaceChildren();
-  field('when').value = when;
-  field('do').value = action;
+  field('text').value = text;
   field('fields').hidden = false;
-  field('examples').hidden = !!rule;
   field('preview').hidden = field('back').hidden = true;
   field('cancel').hidden = !rule;
   field('problem').textContent = '';
   field('submit').textContent = 'Review hook';
-  field('cost').textContent = 'Your model prepares the rule once. Chrome checks it locally.';
+  field('cost').textContent = 'Your model reads this once to set it up. You check it before it is saved.';
 }
+
+const inWords = plan => {
+  const { when, action } = describePlan(plan);
+  return action + ' when ' + when[0].toLowerCase() + when.slice(1);
+};
 
 export async function reviewPlan(proposal, rule = null, fromForm = false) {
   const { plan } = proposal;
@@ -39,7 +52,7 @@ export async function reviewPlan(proposal, rule = null, fromForm = false) {
   if (rule && plan.action === 'style') throw new Error('Create a separate style hook for this change.');
   if (!fromForm) {
     showView('hooks');
-    edit(when, action, rule);
+    edit(inWords(plan), rule);
   }
   draft = { ...proposal, binding };
   const row = (label, text) => h('div', {}, h('strong', { text: label }), h('p', { text }));
@@ -47,42 +60,39 @@ export async function reviewPlan(proposal, rule = null, fromForm = false) {
     h('details', {}, h('summary', { text: 'Skill instructions' }),
       plan.skills.map(name => h('pre', { text: skills.find(s => s.name === name).body })));
   field('preview').replaceChildren(row('When', when), row('Do', action), details);
-  field('fields').hidden = field('examples').hidden = true;
+  field('fields').hidden = true;
   field('preview').hidden = field('back').hidden = field('cancel').hidden = false;
   field('problem').textContent = '';
   field('cost').textContent = plan.action === 'run'
     ? 'Each run can send page text to ' + hostOf(model.baseUrl) + ' (' + model.modelId + ') and use credits. Keep the panel open. Only page reads and local CSS are available.'
     : plan.action === 'style' ? 'Applies immediately and on future visits, even with the panel closed. No model calls.'
-    : 'Showing shortcuts uses no model credits. Send a skill in Chat to run it.';
-  field('submit').textContent = plan.action === 'run' ? 'Enable automatic run' : plan.action === 'style' ? 'Save and apply' : 'Save hook';
+    : 'Showing a button is free. The skill runs when you send it in Chat.';
+  field('submit').textContent = plan.action === 'style' ? 'Save and apply' : 'Save hook';
   field('rule').scrollIntoView({ block: 'start' });
   field('back').focus({ preventScroll: true });
 }
 
 export async function reviewSaved(rule) {
   if (controller) return;
-  const { when, action } = describePlan(rule);
-  edit(when, action, rule);
+  edit(inWords(rule), rule);
   try {
     const { origin, path, event, action, skills, source } = rule;
     await reviewPlan({ plan: { origin, path, event, action, skills, source } }, rule, true);
   } catch (error) {
     field('problem').textContent = error.message;
-    field('when').focus();
+    field('text').focus();
   }
 }
 
 export function wireHookForm(setBusy) {
-  edit('', '');
-  field('example').onclick = () => edit('A New York Times page loads', 'Suggest Summarize page and Translate');
-  field('after').onclick = () => edit('Summarize page finishes on this site', 'Suggest Translate');
+  edit('');
   field('back').onclick = () => {
-    edit(field('when').value, field('do').value, previous);
-    field('when').focus();
+    edit(field('text').value, previous);
+    field('text').focus();
   };
   field('cancel').onclick = () => {
     if (controller) return controller.abort();
-    edit('', '');
+    edit('');
   };
   $('hooks-view').addEventListener('viewleave', () => controller?.abort());
   field('rule').onsubmit = async event => {
@@ -90,16 +100,15 @@ export function wireHookForm(setBusy) {
     if (state.busy || controller) return;
     field('problem').textContent = '';
     if (!draft) {
-      const when = field('when').value.trim();
-      const action = field('do').value.trim();
-      if (!when || !action) return;
+      const text = field('text').value.trim();
+      if (!text) return;
       setBusy(true, { preparingHook: true });
       controller = state.runController;
-      field('fields').inert = field('examples').inert = true;
+      field('fields').inert = true;
       field('submit').textContent = 'Preparing…';
       field('cancel').hidden = false;
       try {
-        const proposal = await compileHook('When: ' + when + '\nDo: ' + action, controller.signal);
+        const proposal = await compileHook(text, controller.signal);
         if (inView('hooks')) await reviewPlan(proposal, previous, true);
       } catch (error) {
         if (!controller.signal.aborted) field('problem').textContent = error.message;
@@ -108,7 +117,7 @@ export function wireHookForm(setBusy) {
           field('submit').textContent = 'Review hook';
           field('cancel').hidden = !previous;
         }
-        field('fields').inert = field('examples').inert = false;
+        field('fields').inert = false;
         controller = null;
         setBusy(false);
       }
@@ -127,7 +136,8 @@ export function wireHookForm(setBusy) {
       } else {
         await changeSkillHook(original, { ...plan, version: 2, binding });
       }
-      edit('', '');
+      edit('');
+      sayHookSaved(plan.source ? 'after' : plan.action);
       if (plan.action === 'suggest' && plan.event !== 'skill:complete' && expected && matchesStyle(plan, expected.url) && plan.event !== 'page:navigate') showView('chat');
     } catch (error) {
       field('problem').textContent = error.message;

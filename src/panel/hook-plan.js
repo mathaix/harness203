@@ -3,10 +3,10 @@ import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 import { skillTitle } from './agentskills.js';
 
 const triggers = {
-  'page:load': 'Page loads',
-  'page:navigate': 'Path changes',
-  both: 'Page loads or path changes',
-  'skill:complete': 'Skill finishes',
+  'page:load': 'A page opens',
+  'page:navigate': 'The page changes without reloading',
+  both: 'I go to a page',
+  'skill:complete': 'A skill finishes',
 };
 
 export function compilePlan({ origin, path, event, source, action, skills, css }, pageUrl, catalog) {
@@ -43,10 +43,19 @@ export const namesOf = rule => rule.version === 1 ? [rule.skill] : rule.skills;
 
 export function describePlan(plan) {
   const where = plan.origin + (plan.path === '/' ? '' : plan.path + ' and subpages');
-  const trigger = plan.source ? skillTitle(plan.source) + ' finishes successfully' : triggers[plan.event];
-  const action = plan.action === 'style' ? 'Apply local CSS' :
-    (plan.action === 'run' ? 'Run ' : 'Suggest ') + plan.skills.map(skillTitle).join(' and ');
+  const trigger = plan.source ? skillTitle(plan.source) + ' finishes' : triggers[plan.event];
+  const action = plan.action === 'style' ? 'Change how the page looks' :
+    (plan.action === 'run' ? 'Run ' : 'Show a button for ') + plan.skills.map(skillTitle).join(' and ');
   return { when: trigger + ' on ' + where, action };
+}
+
+// The same rule in the list, where the site is already shown.
+export function describeRule(rule) {
+  const run = !suggests(rule);
+  const when = rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' : !run ? 'Ready in Chat' :
+    { 'page:load': 'When a page opens', 'page:navigate': 'When the page changes without reloading' }[rule.event] ?? 'When I go to a page';
+  return { title: (run ? 'Run ' : 'Show a button for ') + namesOf(rule).map(skillTitle).join(' and '),
+    detail: when + (run ? ' · Uses your model' : '') };
 }
 
 // A skill finishes at the end of its turn. A mention, blocked load, failed

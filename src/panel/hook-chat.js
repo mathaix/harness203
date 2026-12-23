@@ -27,7 +27,7 @@ Do not claim the hook is enabled.`;
 
 export async function compileHook(request, signal, chat = false) {
   const conn = getConn();
-  if (!conn) throw new Error('Connect a model in Settings or choose a skill manually below.');
+  if (!conn) throw new Error('Connect a model in Settings, or use the choices under Add a hook.');
   const tab = await currentTab();
   const expected = isAttachableUrl(tab?.url) ? await page({ type: 'ping' }, { tabId: tab.id }) : null;
   const url = expected?.url;

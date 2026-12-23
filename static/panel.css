@@ -1020,12 +1020,19 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 #hook-problem, #hook-cost { overflow-wrap: anywhere; }
 #hook-problem { color: var(--bad); font-size: 14px; }
 #hook-problem:empty { display: none; }
-#hook-examples { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 16px; font-size: 14px; color: var(--muted); }
-#hook-examples span { flex-basis: 100%; }
-#hook-examples button, #hooks-start button { font-size: 14px; }
-#hooks-start { border-top: 1px solid var(--line); margin-top: 10px; padding: 14px 0; }
-#hooks-start summary { cursor: pointer; font-size: 14px; color: var(--muted); }
-#hooks-start button { display: block; margin-top: 12px; }
+#hooks-view h3 { margin: 18px 0 8px; font-size: 14px; letter-spacing: normal; text-transform: none; color: var(--text); overflow-wrap: anywhere; }
+/* Nothing to review until something is typed. */
+#hook-fields:not([hidden]):has(#hook-text:placeholder-shown) ~ :is(#hook-cost, .actions) { display: none; }
+.hook-editor form > .link { justify-self: start; font-size: 13px; }
+#hooks-here:has(.saved-style) .none, #hooks-elsewhere:not(:has(.saved-style)), #hook-saved:empty { display: none; }
+#hooks-here .none { margin: 0; }
+#hook-saved { color: var(--good); }
+#hook-adds button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 12px; margin-bottom: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; }
+#hook-adds button:hover:not(:disabled) { border-color: var(--accent); }
+#hook-adds .icon { flex: none; margin-top: 2px; color: var(--accent); }
+#hook-adds span { display: grid; gap: 2px; min-width: 0; }
+#hook-adds b { font-size: 14px; font-weight: 600; }
+#hook-adds small { font-size: 13px; line-height: 1.4; color: var(--muted); }
 #hook-setup { padding: 8px 2px; }
 #hook-setup p { font-size: 14px; margin: 0 0 8px; }
 #hook-setup:not([hidden]) + #hook-shortcuts { display: none; }
@@ -1064,6 +1071,7 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .saved-style { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 6px; background: var(--panel); overflow-wrap: anywhere; }
 .saved-style > span { color: var(--muted); }
 .saved-style .actions { flex-wrap: wrap; gap: 2px; }
-.saved-style .actions span { margin-right: auto; color: var(--muted); font-size: 13px; }
-@media (max-width: 360px) { .saved-style .actions span { flex-basis: 100%; } }
+.saved-style label { display: flex; align-items: center; gap: 7px; margin-right: auto; cursor: pointer; }
+.saved-style label input { width: auto; margin: 0; }
+.saved-style .actions span { color: var(--muted); font-size: 13px; }
 .saved-style .actions button { color: var(--accent); font-size: 13px; }

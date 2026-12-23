@@ -45,7 +45,6 @@ try {
   async function configure(event, skill, first = false) {
     await ui.click('#nav-hooks');
     if (first) {
-      await ui.click('#hooks-start summary');
       await ui.click('#new-skill-hook');
     } else await ui.locator('#skill-hook-list').getByText('Edit', { exact: true }).click();
     await ui.selectOption('#skill-hook-event', event);
@@ -183,13 +182,13 @@ try {
   ui = await panel();
   await ui.setViewportSize({ width: 320, height: 680 });
   await ui.click('#nav-hooks');
-  await ui.fill('#hook-when', 'Summarize page finishes');
-  await ui.fill('#hook-do', 'Run Translate');
-  await ui.click('#hook-submit');
-  await ui.waitForSelector('#hook-preview:visible');
-  await ui.click('#hook-submit');
+  // A follow-up needs no model to set up.
+  await ui.click('#new-run-hook');
+  await ui.selectOption('#skill-hook-event', 'after:run');
+  await ui.selectOption('#skill-hook-name', 'translate');
+  await ui.selectOption('#skill-hook-source', 'summarize-page');
+  await ui.click('#skill-hook-save');
   await ui.locator('#skill-hook-list strong').nth(1).waitFor();
-  await ui.click('#hooks-start summary');
   await ui.click('#new-skill-hook');
   await ui.selectOption('#skill-hook-event', 'page:load');
   await ui.selectOption('#skill-hook-name', 'fixture-highlighter');

@@ -2,6 +2,7 @@
 
 Harness203 needs a model to answer you. Use an account you already have, or run one on your computer.
 
+<a id="which-connection-should-we-use"></a>
 ## Which connection should I use?
 
 | You have | Choose in Settings → Add a provider | Who bills you |
@@ -97,6 +98,8 @@ and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-sou
 ## For developers
 
 A local server needs two operations: `GET /models` to list models, and `POST /chat/completions` to stream replies.
+
+<a id="why-keep-pi-in-charge"></a>
 
 <details>
 <summary>Why Harness203 doesn’t use the Codex app server</summary>

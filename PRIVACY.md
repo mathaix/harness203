@@ -99,6 +99,7 @@ The website is separate from the extension and cannot read its data. It has no a
 - **GitHub star count.** The home page asks GitHub for the project’s current number of stars. GitHub receives your IP address and browser details. The request carries no cookies and does not say which page you were on.
 - **Use-case search.** Searching and filtering happen in your browser. Your search is added to the page’s address, so it is included if you share the link or reload the page.
 
+<a id="6-changes-and-contact"></a>
 ## 7. Changes and Contact
 
 We may introduce optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.

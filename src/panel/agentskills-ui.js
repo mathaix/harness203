@@ -629,7 +629,7 @@ export async function loadBuiltinSkills() {
   try {
     const bundled = await (await fetch(chrome.runtime.getURL('skills.json'))).json();
     // An upgrade must not replace an existing user command.
-    state.builtinSkills = bundled.filter((s) => !['snap', 'summarize-page', 'translate'].includes(s.name) || !findUserSkill(s.name));
+    state.builtinSkills = bundled.filter((s) => !['summarize-page', 'translate'].includes(s.name) || !findUserSkill(s.name));
   } catch {
     state.builtinSkills = [];
   }

@@ -109,23 +109,27 @@ const snapshot = (els, words) => ({
   items: els.slice(0, 12).map((el) => ({ ref: ref(el), outline: outline(el, 3000) })),
 });
 
-// How much is selected, in the box's own words. The page itself shows which part.
-const NAMED = new Set(['button', 'table', 'image', 'video', 'canvas', 'graphic', 'embedded frame', 'field', 'text box', 'menu', 'checkbox', 'form']);
-function headline(els, { words, label }) {
-  // Segmenter, not spaces: Chinese and Japanese put none between words.
-  const n = [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(words)].filter((s) => s.isWordLike).length;
-  const count = n ? `${n}${words.length >= 3000 ? '+' : ''} ${n === 1 ? 'word' : 'words'}` : '';
-  if (els.length > 1) return `${els.length} items selected${count && `, ${count}`}`;
-  const kind = kindOf(els[0]);
-  const name = kind[0].toUpperCase() + kind.slice(1);
-  if (kind === 'button' && label.startsWith('“')) return `${name} ${label}`;
-  return count && !NAMED.has(kind) ? `${count} selected` : `${name} selected`;
-}
-
 export function clearAreaSelect() {
   areaSelect?.cleanup();
   areaSelect = null;
   layer().replaceChildren();
+}
+
+// Where the selection is on screen, as shares of the window's width (down as well as across), with everything of ours taken away so that none
+// of it is in the picture. Null when nothing is selected.
+export async function selectionOnScreen() {
+  if (!areaSelect) return null;
+  const rects = areaSelect.els?.().map(viewportRect).filter((r) => r.width && r.height);
+  clearAreaSelect();
+  // Two frames, so the page is drawn without us. A hidden tab draws none, so do not wait for ever.
+  await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 200))]);
+  if (!rects) return null;
+  const { offsetLeft, offsetTop, scale } = visualViewport;
+  const x = (n) => ((n - offsetLeft) * scale) / innerWidth, y = (n) => ((n - offsetTop) * scale) / innerWidth;
+  const full = [x(Math.min(...rects.map((r) => r.left))), y(Math.min(...rects.map((r) => r.top))), x(Math.max(...rects.map((r) => r.right))), y(Math.max(...rects.map((r) => r.bottom)))];
+  const end = [1, innerHeight / innerWidth];
+  const [left, top, right, bottom] = full.map((n, i) => Math.max(0, Math.min(n, end[i % 2])));
+  return { left, top, right, bottom, cut: full.some((n, i) => n < -0.005 || n > end[i % 2] + 0.005) };
 }
 
 // `shade` dims the rest of the page, so what is selected stands out while the user writes.
@@ -242,6 +246,7 @@ function openBubble(els, selection, sizes, onKey, skills) {
   const input = h('textarea', { rows: 1, 'aria-label': 'Ask about the selection', placeholder: 'Ask about the selection…' });
   const askBtn = h('button', { type: 'button', class: 'ask', disabled: true, 'aria-label': 'Send', title: 'Send (Enter)' }, svgIcon('M12 19V5M5.5 11.5L12 5l6.5 6.5'));
   const attachBtn = h('button', { type: 'button', class: 'attach', title: 'Attach this selection to the chat so you can pick more' }, svgIcon('M12 5v14M5 12h14'), 'Add to chat');
+  const snapBtn = h('button', { type: 'button', class: 'snap', title: 'Save a picture of this part to Downloads' }, svgIcon('M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.2 3.2 0 1 0 .01 0'), 'Snap');
   const cancelBtn = h('button', { type: 'button', class: 'x', 'aria-label': 'Cancel', title: 'Cancel (Esc)' }, svgIcon('M6 6l12 12M18 6L6 18'));
   // Skills ▾ runs one of the user's agent skills on the selection. No skills, no button.
   const skillsBtn = skills.length ? h('button', { type: 'button', class: 'skills', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Use a skill on this selection' }, 'Skills ▾') : null;
@@ -249,12 +254,13 @@ function openBubble(els, selection, sizes, onKey, skills) {
     h('button', { type: 'button', role: 'menuitem', 'data-skill': String(s.name) }, String(s.title), s.servers?.length ? h('small', { text: ` → ${s.servers.join(', ')}` }) : null),
   );
   const menu = h('div', { class: 'menu', role: 'menu', hidden: '' }, ...items);
+  // The outline shows what is selected. This says it to someone who cannot see it.
   const what = h('div', { class: 'what', role: 'status' });
   // The guess at what was meant can be wrong on any page, so the user can take in more of it or less.
   const lessBtn = h('button', { type: 'button', class: 'size', 'aria-label': 'Select less', title: 'Select less' }, '− Less');
   const moreBtn = h('button', { type: 'button', class: 'size', 'aria-label': 'Select more', title: 'Select more' }, '+ More');
   const head = h('div', { class: 'head' }, what, sizes.length > 1 ? lessBtn : null, sizes.length > 1 ? moreBtn : null, cancelBtn);
-  const row = h('div', { class: 'row' }, skillsBtn, attachBtn, h('span', { class: 'grow' }), askBtn);
+  const row = h('div', { class: 'row' }, skillsBtn, attachBtn, snapBtn, h('span', { class: 'grow' }), askBtn);
   const prompts = [
     ['Translate', 'Translate the selected text into English.'],
     ['Summarize', 'Summarize the selection in a few sentences.'],
@@ -266,8 +272,7 @@ function openBubble(els, selection, sizes, onKey, skills) {
   layer().append(bubble);
   let at = sizes.indexOf(els[0]);
   const describe = () => {
-    what.textContent = headline(els, selection);
-    what.title = selection.label;
+    what.textContent = `Selected: ${selection.label}`;
     quick.hidden = !selection.words;
     lessBtn.disabled = at <= 0;
     moreBtn.disabled = at >= sizes.length - 1;
@@ -326,6 +331,9 @@ function openBubble(els, selection, sizes, onKey, skills) {
     shade.remove();
   };
 
+  // The panel takes the picture. It asks for the place first, which also closes this box.
+  const snap = () => send({ type: 'areaSelect:done', action: 'snap' });
+
   const ask = () => {
     const prompt = input.value.trim();
     if (!prompt) return;
@@ -341,6 +349,7 @@ function openBubble(els, selection, sizes, onKey, skills) {
       items[0]?.focus();
     }
   };
+  areaSelect.els = () => els;
   areaSelect.closeMenu = () => {
     if (menu.hidden) return false;
     openMenu(false);
@@ -396,6 +405,7 @@ function openBubble(els, selection, sizes, onKey, skills) {
 
   askBtn.addEventListener('click', real(ask));
   attachBtn.addEventListener('click', real(attach));
+  snapBtn.addEventListener('click', real(snap));
   cancelBtn.addEventListener('click', real(clearAreaSelect));
   input.addEventListener('keydown', (e) => {
     if (!e.isTrusted || !inLiveUi(bubble) || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;

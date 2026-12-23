@@ -122,8 +122,8 @@ export function securityToolAllowed(name, params) {
 const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
 export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
 export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
-  // Hooks have no Watch approval, no search connection and nobody to answer Snap's question.
-  !(skill.builtin && ['skill-builder', 'snap', CREATORS, SECURITY_CHECK].includes(skill.name));
+  // Hooks have neither a Watch approval nor a search connection.
+  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 
 export const hookEvents = {
   suggest: 'Show a shortcut in Chat',

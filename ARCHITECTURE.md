@@ -157,8 +157,8 @@ A tool is a function the model can call. The panel [describes its arguments](src
 | Task | Approval |
 |---|---|
 | Read text or find a control | No extra prompt for `read_text`, `find` or `search_page` on a tab in scope. |
-| Save a screenshot | `save_screenshot` asks, then saves the visible part of the tab as a PNG in Downloads. The model gets the file name, not the picture. |
-| Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. |
+| Save a screenshot | `/snap` saves the visible part of the tab as a PNG in Downloads, with no model call and no question. With something selected, it saves only that part, as **Snap** in the question box does. The model’s `save_screenshot` tool does the same after asking, and gets the file name, not the picture. |
+| Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. `/look` with something selected sends only that part. |
 | Edit the page | `edit`, `insert_html` and `insert_css` ask before loading resources from another origin. |
 | Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions always ask. |
 | Save images, upload files or click by coordinates | Always. The user chooses files in Chrome’s file picker. |

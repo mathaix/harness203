@@ -20,13 +20,13 @@ import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.j
 import { applySettings, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
 import { connectServers, openSkillTool, wireServers } from './servers-ui.js';
 import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
-import { assertTarget, bindTarget, currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, navigateTab, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
+import { assertTarget, bindTarget, captureTab, currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, navigateTab, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
 import { addFeedback, beginTrace, endTrace, traceStep } from './traces.js';
 import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
 import { applyTheme } from './theme.js';
 import { GLOW_CSS, glow } from '../glow.js';
-import { originOf, siteOf } from './urls.js';
+import { hostOf, originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
 import { wireSkillEvents } from './skill-hooks.js';
@@ -35,6 +35,7 @@ import { draftSkillHook } from './hook-chat.js';
 import { renderSkillHooks, showSkillShortcuts, wireSkillHooks } from './skill-hooks-ui.js';
 import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
+import { save as saveScreenshot } from '../../tools/save-screenshot/panel.js';
 
 // Choosing a skill prepares the next message. Only Send starts a turn.
 let draftSkill = null;
@@ -112,7 +113,7 @@ function renderChips() {
 }
 
 // Explicitly choosing a skill counts as allowing it once for this turn.
-export async function submit(text, selections = state.selections, routine = null, values = {}, { picked = '', fromArea = false } = {}) {
+export async function submit(text, selections = state.selections, routine = null, values = {}, { picked = '', fromArea = false, lookAtSelection = false } = {}) {
   text = text.trim();
   if (state.busy || (!text && !selections.length && !routine)) return;
   if (!current()) return openSettings(true);
@@ -146,6 +147,7 @@ export async function submit(text, selections = state.selections, routine = null
   // page, and a second Enter in that time would start a second request.
   hookRunner.reset();
   setBusy(true);
+  state.lookAtSelection = lookAtSelection;
   const { signal } = state.runController;
   showThinking();
   let where = { url: state.tab?.url ?? '', title: state.tab?.title ?? '' };
@@ -261,6 +263,7 @@ export async function submit(text, selections = state.selections, routine = null
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.securityReview = false;
+    state.lookAtSelection = false;
     const loaded = new Map(state.loadedSkills);
     state.loadedSkills.clear();
     detachAfterTurn(state.tab?.id).catch(() => {});
@@ -305,7 +308,33 @@ async function startAreaSelect() {
   }
 }
 
+// Saves what is selected on the page, or all that is showing when nothing is.
+async function snap() {
+  try {
+    const tab = await currentTab();
+    // A page our script cannot run in, such as a PDF, has nothing selected and can still be photographed.
+    const { place } = await page({ type: 'areaSelect:place' }).catch(() => ({}));
+    const { summary } = await saveScreenshot(() => captureTab(tab, place), hostOf(tab.url));
+    addNote(`${summary} in Downloads/harness203/screenshots.${place?.cut ? ' Only the part that was on the screen is in it.' : ''}`);
+  } catch (e) {
+    addNote(String(e?.message || e), 'error');
+  }
+}
+
+// Asks for a look in words; the model still decides nothing else. False when it cannot look.
+function look(text, selections = state.selections, fromArea = false) {
+  const off = state.settings.look === false ? 'Looking at the page is switched off. Turn it on in Settings.' : !current()?.pictures ? 'This model cannot read pictures. Choose one that can to use /look.' : '';
+  if (off) return addNote(off), false;
+  const what = selections.length ? 'the part of the page the user selected' : 'the page as it shows';
+  submit(`Use the look tool now to see ${what}. ${text || 'Tell me what you see.'}`, selections, null, {}, { fromArea, lookAtSelection: selections.length > 0 });
+  return true;
+}
+
 function handleAreaSelect(msg) {
+  // /snap and /look work in the question box as they do in the chat, on what is selected.
+  const typed = msg.action === 'ask' ? slashCommand(msg.prompt) : null;
+  if (msg.action === 'snap' || (typed?.builtin && typed.name === 'snap' && !typed.rest)) return void snap();
+  if (typed?.builtin && typed.name === 'look' && !state.busy && look(typed.rest, [...state.selections, msg.selection], true)) return;
   // A skill picked from the area's Skills menu: the model is told to load it first, for the selection.
   const skill = msg.action === 'skill' ? skillsOn().find((s) => s.name === msg.skill) : null;
   const text = skill ? `[Use skill] ${skill.name}\n${msg.prompt || 'Run it on the selection.'}` : msg.prompt;
@@ -603,12 +632,12 @@ function wire() {
       if (state.rec) return addNote('Finish or cancel the recording first.');
       return draftSkillHook(text, { setBusy, syncInputSize, review: reviewPlan });
     },
-    // Asks for a look in words; the model still decides nothing else.
-    look: (text) => {
-      if (state.settings.look === false) return addNote('Looking at the page is switched off. Turn it on in Settings.');
-      if (!current()?.pictures) return addNote('This model cannot read pictures. Choose one that can to use /look.');
-      return submit(`Use the look tool now to see the page as it shows. ${text || 'Tell me what you see.'}`);
+    snap: async (text, fromDraft) => {
+      // Finding a named part of the page takes the model. A draft already in the box is left alone.
+      if (text && !fromDraft) return submit(`Use the save_screenshot tool to save a screenshot. ${text}`);
+      return snap();
     },
+    look: (text) => void look(text),
     // With nothing typed after it (or when picked over an existing draft), fill the prefix so the user confirms before saving.
     feedback: async (text, fromDraft) => {
       if (!text || fromDraft) {

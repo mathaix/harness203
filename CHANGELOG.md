@@ -6,7 +6,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
-- `/snap` saves a screenshot of what is showing on the page as a PNG in Downloads. You can also ask for a screenshot in your own words. It asks before saving, and the saved picture is not sent to your model.
+- `/snap` saves a screenshot of what is showing on the page as a PNG in Downloads, at once and without using your model. With **Select area**, press **Snap** to save only the part you selected. A snap makes a shutter sound. You can also ask for a screenshot in your own words. Your model then asks before saving. The saved picture is not sent to your model.
+- Type `/look` and a question in the **Select area** box to send your model a picture of only the part you selected.
 - `/security-check` takes a first look at the front-end security of a site you own or may test. Start `/watch`, reload the page and run it. Fixed checks read headers, cookie protections, known library flaws, forms and the site's own scripts, and results show as cards with a severity, a fix, the proof and an OWASP rule. The code of the site's scripts is never sent, only line numbers for you to look at. It asks before sending the details to your model. The check is read-only and never submits a search. It is not a penetration test.
 - Skill Builder creates downloadable SKILL.md files and can design result cards with filters and expandable details.
 - Expand a folder in Skills to read its SKILL.md, scripts, references and assets without running the skill.

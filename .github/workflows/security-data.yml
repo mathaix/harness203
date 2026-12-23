@@ -23,7 +23,6 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
       BRANCH: automated/library-flaws
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +40,10 @@ jobs:
             npm run build
             npm run test:unit
           fi
+      # Only this step gets the write token, so nothing npm installs or builds can use it.
       - name: Propose it
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ -s "$RUNNER_TEMP/report.md" ] || { echo "No change."; exit 0; }
           git config user.name "github-actions[bot]"
@@ -64,8 +66,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +75,8 @@ jobs:
           node-version: 24
       - run: node scripts/update-security.mjs owasp > "$RUNNER_TEMP/report.md"
       - name: Report it once
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           [ -s "$RUNNER_TEMP/report.md" ] || { echo "No new version."; exit 0; }
           TITLE="Review Security check against $(head -1 "$RUNNER_TEMP/report.md" | cut -d' ' -f1-3)"

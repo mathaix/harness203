@@ -559,6 +559,10 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       if (step === 0) return call('read_console', {});
       return { text: `Done: console -> ${lastResult.slice(0, 400)}` };
     }
+    if (user.includes('cdp-read-security')) {
+      if (step === 0) return call('read_security', {});
+      return { text: `Done: security -> ${lastResult}` };
+    }
     if (user.includes('cdp-click-at-pay')) {
       const m = user.match(/coords=(\d+),(\d+)/);
       if (step === 0) return call('click_at', { x: Number(m?.[1] ?? 10), y: Number(m?.[2] ?? 10) });
@@ -716,6 +720,17 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);
+    }
+    // A page with planted flaws that then makes more requests than the watcher keeps.
+    if (req.method === 'GET' && req.url.startsWith('/busy-shop')) {
+      const js = req.url.startsWith('/busy-shop.js');
+      res.writeHead(200, { 'content-type': js ? 'text/javascript' : 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(js ? {} : { 'set-cookie': 'shopsid=COOKIE-VALUE-1; Path=/' }) });
+      return res.end(js
+        ? 'const a = 1;\nconst api = "https://api.shop.example/v1?token=SCRIPT-SECRET-2";\ndocument.querySelector("#out").innerHTML = location.hash;\n'
+        : `<!doctype html><title>Busy shop</title><h1>Shop</h1><p id="out"></p>
+          <form id="join" method="post" action="/join/9f8e7d6c5b4a39281706"><input name="email"><button>Join</button></form>
+          <script src="/busy-shop.js"></script>
+          <script>Promise.all(Array.from({ length: 230 }, (_, i) => fetch('/busy-shop.js?' + i).catch(() => {}))).then(() => { document.title = 'Busy shop loaded'; });</script>`);
     }
     if (req.method === 'GET' && req.url.startsWith('/approval-binding.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

@@ -3,7 +3,7 @@
 //   node scripts/update-security.mjs owasp       prints what a newer OWASP ASVS changes, and edits nothing
 // Both print Markdown, and print nothing when there is no change.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -38,7 +38,7 @@ async function libraries() {
   const res = await fetch(SOURCE, { signal: AbortSignal.timeout(60_000) });
   if (!res.ok) throw new Error(`Retire.js answered ${res.status}.`);
   const next = compactLibraries(await res.json());
-  const old = existsSync(FLAWS) ? JSON.parse(readFileSync(FLAWS, 'utf8')).libraries : [];
+  const old = JSON.parse(readFileSync(FLAWS, 'utf8')).libraries;
   // A list that shrinks a lot is more likely a changed format than good news.
   if (next.length < Math.max(40, old.length * 0.9) || !next.some((l) => l.name === 'jquery')) throw new Error(`Only ${next.length} libraries were read. The Retire.js format may have changed.`);
   if (JSON.stringify(next) === JSON.stringify(old)) return '';

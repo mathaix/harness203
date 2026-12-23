@@ -28,7 +28,9 @@ const first = (text, list, wrap = (p) => p) => {
 };
 
 // scripts: [{ url, where, source }], where a null source is checked by its address alone.
-// budget: a page can serve a script made to match slowly, so the check gives up instead of hanging.
+// budget: a page can serve a script made to match slowly, so the check gives up between patterns.
+// ponytail: one pattern cannot be stopped partway. Long runs of blanks and stars, which are what slow
+// these patterns down, are cut short first. Move this to a worker if a real page still takes seconds.
 export function findLibraries(scripts, { updated, libraries }, { budget = 4000, now = Date.now } = {}) {
   const end = now() + budget;
   const found = new Map();
@@ -36,7 +38,7 @@ export function findLibraries(scripts, { updated, libraries }, { budget = 4000, 
   for (const { url, where, source } of scripts) {
     let file = '';
     try { file = new URL(url).pathname; } catch { /* a script written into the page has no address */ }
-    const text = source ?? '';
+    const text = (source ?? '').replace(/[!*\s/]{200,}/g, (run) => run.slice(0, 200));
     let whole = source != null && text.length <= 5_000_000;
     for (const library of libraries) {
       let version = file && (first(url, library.uri) || first(file.split('/').pop(), library.filename, (p) => `^${p}$`));

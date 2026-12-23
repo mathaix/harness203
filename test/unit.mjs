@@ -14,7 +14,7 @@ import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
-import { headerGaps, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
+import { headerGaps, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
@@ -1013,14 +1013,42 @@ test('the security report pairs cookies with redirects, never keeps values or ke
   assert.match(out, /“prefs” set by \/signin: no gaps/);
   assert.match(out, /\[framing\] no frame-ancestors rule\. Only X-Frame-Options[^\n]*\n {2}\[hsts\] Strict-Transport-Security not sent/);
   assert.match(out, /\[password-in-address\] \/signin was sent token in its address/);
-  assert.match(out, /\[address-to-html\] line 2, writes HTML into the page/);
-  assert.match(out, /\[secret-in-script\] line 2, may hold a key or password/);
+  assert.match(out, /\[address-to-html\] \/shop\.js, writes HTML into the page: line 2/);
+  assert.match(out, /\[secret-in-script\] \/shop\.js, may hold a key or password: line 2/);
+  // The code itself is never sent, whatever it holds.
+  assert.doesNotMatch(out, /apiKey|innerHTML|location\.hash/);
   assert.match(out, /\/gone\.js: could not be read/);
   assert.doesNotMatch(out, /SECRETVALUE|k3yA1|C3d4|tracker|ads\.example/);
   assert.deepEqual(scanScript('if (a.innerHTML == b) retrieval(c);'), []);
   assert.deepEqual(scanScript('note.textContent = location.hash;'), []);
   assert.equal(scanScript('$("#note").html(location.hash);').length, 2);
   assert.match(securityLines(new Map(), [], site)[0], /reload the page/);
+});
+
+test('the security check keeps the page on a busy site, hides keys in addresses and reads big scripts quickly', () => {
+  const site = 'https://shop.example';
+  const log = new Map();
+  recordHop(log, 'page', { url: `${site}/reset/9f8e7d6c5b4a39281706`, status: 200, headers: {} }, { type: 'Document' });
+  recordCookies(log, 'login', { 'set-cookie': 'sid=x' });
+  recordHop(log, 'login', { url: `${site}/signin`, status: 200, headers: {} }, { type: 'Fetch' });
+  for (let i = 0; i < 600; i++) recordHop(log, `file${i}`, { url: `${site}/${i}.png`, status: 200, headers: {} }, { type: 'Image' });
+  // Cookies from many trackers must not push the page out either.
+  for (let i = 0; i < 300; i++) { recordCookies(log, `ad${i}`, { 'set-cookie': 'a=b' }); recordHop(log, `ad${i}`, { url: `https://ads.example/${i}`, status: 200, headers: {} }, { type: 'Image' }); }
+  assert.equal(log.size, 200);
+  const out = securityLines(log, [], site, { page: ['[form-token] form “x” posts to /invite/9f8e7d6c5b4a39281706 with no token field'] }).join('\n');
+  assert.match(out, /Page \/reset\/\[hidden\] \(200\)/);
+  assert.match(out, /posts to \/invite\/\[hidden\] with/);
+  assert.doesNotMatch(out, /9f8e7d/);
+  for (const plain of ['/products/how-to-cook-rice-in-2024', '/orders/20261222', '/introduction2.html']) assert.equal(hideKeys(plain), plain);
+  for (const key of ['/r/123e4567-e89b-12d3-a456-426614174000', '/r/aB3-xY9_kL2-mN8_pQ4-rS7_tU6-vW1_zC5-dE0']) assert.equal(hideKeys(key), '/r/[hidden]');
+
+  // One long line with thousands of matches. This took minutes and then ran out of memory once.
+  const big = `a();\n${('e.innerHTML=d;' + 'var q=function(z){return z*2+1};'.repeat(20)).repeat(5000)}`;
+  const started = performance.now();
+  assert.deepEqual(scanScript(big), [{ line: 2, why: 'address-to-html: writes HTML into the page' }]);
+  assert.equal(inlineScripts('<script>'.repeat(50_000)).length, 0);
+  assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual(inlineScripts('<script src="/a.js"></script><SCRIPT type=module>one()</SCRIPT ><script> </script><script>two()</script>'), ['one()', 'two()']);
 });
 
 test('the security check judges how strong settings are, and every rule it names exists', () => {
@@ -1043,8 +1071,7 @@ test('the security check judges how strong settings are, and every rule it names
   const kinds = (code) => scanScript(code).map((h) => h.why.split(':')[0]);
   assert.deepEqual(kinds("addEventListener('message', (e) => { run(e.data); });"), ['message-origin']);
   assert.deepEqual(kinds("addEventListener('message', (e) => { if (e.origin !== me) return; });"), []);
-  // A password in plain letters is hidden in every line it appears on.
-  for (const h of scanScript('t.testPassword="OnlyLettersHere";el.innerHTML=x')) assert.match(h.code, /testPassword="\[hidden, 15 characters, letters only\]"/);
+  for (const h of scanScript('t.testPassword="OnlyLettersHere";el.innerHTML=x')) assert.deepEqual(Object.keys(h), ['line', 'why']);
   assert.deepEqual(kinds('location.href = next;'), []);
   assert.deepEqual(kinds('const next = new URLSearchParams(location.search).get("next"); location.href = next;'), ['address-to-html', 'open-redirect']);
   assert.deepEqual(kinds("new WebSocket('ws://live.example/feed'); new WebSocket('ws://localhost:3000');"), ['websocket']);

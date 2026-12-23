@@ -34,8 +34,8 @@ It shows that a search can put HTML in the page. Do not claim that scripts can r
 ## 3. Decide what is proven
 Judge every line in [brackets] against its rule's proof.
 - Headers, cookies, libraries, addresses, hidden fields, hidden links and outside scripts were checked by code. Report them as given. Do not add ones it did not list.
-- Lines from the site's scripts are places to look. Report one only if the line itself meets the proof. For `address-to-html`, the shown lines must connect the address to the HTML. For `secret-in-script`, the name and shape must suggest something private: labels, translations and public keys do not count.
-- A line that says to confirm, or that you cannot connect, goes under "Not confirmed" in the reply, not in the table.
+- For the site's own scripts you get a rule, a file and line numbers, never the code. These are places for a person to look, so none of them is proven. List them under "Not confirmed" in the reply, never in the table. Do not read the scripts another way or guess what the code says.
+- A line that says to confirm goes under "Not confirmed" in the reply, not in the table.
 - `form-token` also needs a session cookie that was listed with no SameSite or SameSite=None.
 
 Never report something from memory, such as a flaw in a library that the list does not show.
@@ -54,6 +54,6 @@ If nothing is proven, make no table and say that no problems were found in what 
 Then reply in a few short lines, without repeating the rows:
 - How many of each severity.
 - The search result, or why it was skipped.
-- Not confirmed: anything that needs a person to look, and what to look for.
+- Not confirmed: anything that needs a person to look. For scripts, give the file and line numbers and what to look for from the rule's proof.
 - Not checked: the server, sign-in, business rules, other pages, and anything that could not be read.
 - The rules version and reviewed date, and the date of the known flaws list.

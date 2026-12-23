@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "read_security",
   "label": "Check page security details",
-  "description": "Run fixed security checks on the watched tab: headers, cookie protections (never values), known library flaws, forms, hidden fields and risky lines in the site's own scripts. The page must be reloaded after watching starts. Always asks first.",
+  "description": "Run fixed security checks on the watched tab: headers, cookie protections (never values), known library flaws, forms, hidden fields, and line numbers of risky code in the site's own scripts (never the code). The page must be reloaded after watching starts. Always asks first.",
   "applies": "watching",
   "permission": "debugger",
   "parameters": {},

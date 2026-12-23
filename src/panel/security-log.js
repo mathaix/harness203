@@ -1,11 +1,10 @@
 // What a security check needs from a watched tab: the headers and cookie protections of each
-// response, and the lines of the site's own scripts worth a look. A name in [brackets] is a rule in
+// response, and where the site's own scripts are worth a look. A name in [brackets] is a rule in
 // skills/security-check/references/rules.json.
 // Cookie values are dropped as they arrive and are never kept.
 const WANTED = ['content-security-policy', 'content-security-policy-report-only', 'strict-transport-security', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'access-control-allow-origin', 'access-control-allow-credentials', 'server', 'x-powered-by'];
 const MAX_REQUESTS = 200;
-const MAX_HITS = 40;
-const HITS_PER_KIND = 5;
+const LINES_PER_KIND = 5;
 
 export const isLocal = (host) => /^(?:localhost|127(?:\.\d+){3}|\[::1\]|.+\.localhost)$/.test(host);
 
@@ -13,7 +12,7 @@ const HTML = 'address-to-html: writes HTML into the page';
 const CODE = 'address-to-html: runs text as code';
 const ADDRESS = 'address-to-html: reads the page address';
 const MOVES = 'open-redirect: sends the visitor to an address that is not fixed';
-const NAMED = /\b[\w$]*(?:api_?key|secret|passw(?:or)?d|token|private_?key)[\w$]*['"]?\s*[:=]\s*['"`][^'"`\s]{12,}['"`]/gi;
+const NAMED = /(?:api_?key|secret|passw(?:or)?d|token|private_?key)[\w$]{0,40}['"]?\s*[:=]\s*['"`][^'"`\s]{12,}['"`]/gi;
 const RISKS = [
   ['secret-in-script: may hold a key or password', NAMED],
   [CODE, /\beval\s*\(|\bnew\s+Function\s*\(/g],
@@ -21,7 +20,7 @@ const RISKS = [
   [ADDRESS, /\blocation\.(?:hash|search)\b|\bdocument\.referrer\b/g],
   [MOVES, /\blocation(?:\.href)?\s*=(?!=)\s*(?!['"`])[^\s;]|\blocation\.(?:assign|replace)\s*\(\s*(?!['"`])[^\s)]/g],
   ['message-origin: listens for messages with no origin check nearby', /\baddEventListener\s*\(\s*['"`]message['"`](?![\s\S]{0,400}\borigin\b)/g],
-  ['browser-storage: keeps something private in browser storage', /\b(?:local|session)Storage\.setItem\s*\(\s*['"`][^'"`]*(?:passw|card|cvv|cvc|ssn|iban)/gi],
+  ['browser-storage: keeps something private in browser storage', /\b(?:local|session)Storage\.setItem\s*\(\s*['"`][^'"`]{0,80}(?:passw|card|cvv|cvc|ssn|iban)/gi],
   ['websocket: opens an unencrypted connection', /['"`]ws:\/\/(?!localhost|127\.|\[::1\])[^'"`]+/g],
 ];
 
@@ -41,8 +40,15 @@ export function cookieFacts(line) {
 
 const requestIn = (log, id) => {
   if (!log.has(id)) {
+    // A busy page makes hundreds of requests after the page itself, which is the one that matters most.
+    // The oldest plain file goes first, then the oldest that set a cookie, and a page only when all are pages.
+    if (log.size >= MAX_REQUESTS) {
+      const all = [...log];
+      const isPage = ([, r]) => r.hops.some((h) => h.type === 'Document');
+      const drop = all.find((e) => !isPage(e) && !e[1].cookies.some((c) => c.length)) ?? all.find((e) => !isPage(e)) ?? all[0];
+      log.delete(drop[0]);
+    }
     log.set(id, { hops: [], cookies: [] });
-    if (log.size > MAX_REQUESTS) log.delete(log.keys().next().value);
   }
   return log.get(id);
 };
@@ -65,23 +71,19 @@ export function recordCookies(log, id, headers) {
   requestIn(log, id).cookies.push(value ? String(value).split('\n').map(cookieFacts) : []);
 }
 
-// Long unbroken text in quotes is hidden whether or not it is a key. So is anything its own name
-// calls a password or token, even in plain letters.
-const hidden = (q, text) => `${q}[hidden, ${text.length} characters${/^[a-z]+$/i.test(text) ? ', letters only' : ''}]${q}`;
-const hideKeys = (s) => s
-  .replace(NAMED, (all) => all.replace(/(['"`])([^'"`\s]{12,})['"`]$/, (_, q, text) => hidden(q, text)))
-  .replace(/(['"`])([^'"`\s]{12,})\1/g, (all, q, text) => (/\d/.test(text) && /[a-z]/i.test(text) && !/^(?:https?:|\/)/.test(text) ? hidden(q, text) : all));
-
+// Where a script may hold a risk: the rule and the line number, never the code. The code can hold
+// keys, passwords and private addresses, and no filter finds them all.
 export function scanScript(source) {
   const hits = [];
   for (const [why, pattern] of RISKS) {
+    // Lines are counted as the matches go by, so even a script that is one long line is read once.
+    let line = 1;
+    let last = 0;
+    let end = source.indexOf('\n');
     for (const m of source.matchAll(pattern)) {
-      const lineStart = source.lastIndexOf('\n', m.index) + 1;
-      const lineEnd = source.indexOf('\n', m.index);
-      const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
-      // Hide keys in the whole line first: a cut through the middle of one would leave half of it.
-      const at = hideKeys(line.slice(0, m.index - lineStart)).length;
-      hits.push({ line: source.slice(0, m.index).split('\n').length, why, code: hideKeys(line).slice(Math.max(0, at - 60), at + 120).trim() });
+      for (; end >= 0 && end < m.index; end = source.indexOf('\n', end + 1)) line++;
+      if (line !== last) hits.push({ line, why });
+      last = line;
     }
   }
   // Reading the address is ordinary. It matters where the same script can also turn text into HTML or
@@ -92,8 +94,23 @@ export function scanScript(source) {
   return hits.filter((h) => (h.why !== ADDRESS || risky) && (h.why !== MOVES || reads));
 }
 
-export const inlineScripts = (html) =>
-  [...String(html).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script/gi)].filter(([, attrs, code]) => !/\ssrc\s*=/i.test(attrs) && code.trim()).map(([, , code]) => code);
+// Searched one step at a time, so a page full of unclosed tags is still read once.
+export function inlineScripts(html) {
+  const text = String(html);
+  const found = [];
+  const open = /<script\b/gi;
+  const close = /<\/script/gi;
+  while (open.exec(text)) {
+    const start = text.indexOf('>', open.lastIndex) + 1;
+    close.lastIndex = start;
+    const end = start && close.exec(text);
+    if (!end) break;
+    const code = text.slice(start, end.index);
+    if (!/\ssrc\s*=/i.test(text.slice(open.lastIndex, start)) && code.trim()) found.push(code);
+    open.lastIndex = close.lastIndex;
+  }
+  return found;
+}
 
 // The policy of one page. Several policies all apply, so a gap counts only when every one has it.
 export function policyGaps(values) {
@@ -146,12 +163,16 @@ export function headerGaps(headers, { secure, meta = {} } = {}) {
 }
 
 const metaTag = (html, name) => {
-  for (const [tag] of String(html ?? '').matchAll(/<meta\b[^>]*>/gi)) {
+  for (const [tag] of String(html ?? '').matchAll(/<meta\b[^>]{0,4000}>/gi)) {
     if (new RegExp(`\\b(?:http-equiv|name)\\s*=\\s*["']?${name}["'\\s>/]`, 'i').test(tag)) return /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag)?.slice(1).find((v) => v != null) ?? '';
   }
   return '';
 };
 export const pageMeta = (html) => ({ csp: metaTag(html, 'content-security-policy'), referrer: metaTag(html, 'referrer') });
+
+// A long mix of letters and digits in an address, such as a password reset link, works like a key.
+const likeKey = (s) => /\d/.test(s) && /[a-z]/i.test(s) && (/[a-z\d]{16,}|[\da-f]{8}-[\da-f]{4}-/i.test(s) || (s.length >= 24 && /[a-z]/.test(s) && /[A-Z]/.test(s)));
+export const hideKeys = (text) => String(text).replace(/[\w~%-]{16,}/g, (s) => (likeKey(s) ? '[hidden]' : s));
 
 const PRIVATE = /passw|pwd|secret|token|card|cvv|cvc|api_?key/i;
 const HARMLESS = /csrf|xsrf|authenticity/i;
@@ -166,7 +187,7 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
       const set = hop.hasExtra ? (cookies[next++] ?? []) : [];
       let url;
       try { url = new URL(hop.url); } catch { continue; }
-      if (url.origin === origin) own.push({ ...hop, path: url.pathname, secrets: [...url.searchParams.keys()].filter((k) => PRIVATE.test(k) && !HARMLESS.test(k)), set });
+      if (url.origin === origin) own.push({ ...hop, path: hideKeys(url.pathname), secrets: [...url.searchParams.keys()].filter((k) => PRIVATE.test(k) && !HARMLESS.test(k)), set });
     }
   }
   const pages = [...new Map(own.filter((r) => r.type === 'Document').map((r) => [`${r.status} ${r.path}`, r])).values()];
@@ -177,7 +198,7 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
   // A redirect shows nothing, so its headers are left out.
   const shown = pages.filter((r) => r.status < 300 || r.status >= 400);
   for (const r of shown.slice(-5)) {
-    const gaps = headerGaps(r.headers, { secure, meta: r.path === path ? meta : {} });
+    const gaps = headerGaps(r.headers, { secure, meta: r.path === hideKeys(path) ? meta : {} });
     lines.push(`Page ${r.path} (${r.status}): ${gaps.length ? '' : 'no gaps'}`.trimEnd(), ...gaps.map((g) => `  ${g}`));
     if (r.headers['content-security-policy']) lines.push(`  The policy: ${r.headers['content-security-policy']}`);
     else if (r.headers['content-security-policy-report-only']) lines.push('  A report-only policy is sent, which blocks nothing');
@@ -204,19 +225,17 @@ export function securityLines(log, scripts, origin, { page = [], meta = {}, path
     if (!libraries.found.length) lines.push('  No version was recognised, which does not mean there are no libraries');
     if (libraries.skipped) lines.push(`  ${libraries.skipped} scripts were checked by name only or not fully`);
   }
-  if (page.length) lines.push('THE PAGE AS IT IS NOW', ...page.map((l) => `  ${l}`));
-  lines.push('THE SITE’S OWN SCRIPTS (matching lines only; a match is a place to look, not proof)');
-  let left = MAX_HITS;
+  if (page.length) lines.push('THE PAGE AS IT IS NOW', ...page.map((l) => `  ${l.startsWith('[outside-script]') ? l : hideKeys(l)}`));
+  lines.push('THE SITE’S OWN SCRIPTS (line numbers only, the code was not sent; a match is a place for a person to look, not proof)');
   for (const { name, source } of scripts) {
     if (source == null) { lines.push(`  ${name}: could not be read`); continue; }
-    const hits = scanScript(source);
-    // Large bundles repeat one kind many times. A few of each say more than many of one.
     const kinds = new Map();
-    const picked = hits.filter((h) => kinds.set(h.why, (kinds.get(h.why) ?? 0) + 1).get(h.why) <= HITS_PER_KIND).slice(0, left);
-    lines.push(`  ${name}: ${hits.length ? `${hits.length} to look at` : 'nothing matched'}`);
-    for (const hit of picked) { const [rule, why] = hit.why.split(': '); lines.push(`    [${rule}] line ${hit.line}, ${why}: ${hit.code}`); }
-    if (hits.length > picked.length) lines.push(`    ${hits.length - picked.length} more not shown`);
-    left -= picked.length;
+    for (const h of scanScript(source)) kinds.set(h.why, [...(kinds.get(h.why) ?? []), h.line]);
+    if (!kinds.size) lines.push(`  ${name}: nothing matched`);
+    for (const [why, at] of kinds) {
+      const [rule, what] = why.split(': ');
+      lines.push(`  [${rule}] ${name}, ${what}: line ${at.slice(0, LINES_PER_KIND).join(', ')}${at.length > LINES_PER_KIND ? ` and ${at.length - LINES_PER_KIND} more` : ''}`);
+    }
   }
   if (!scripts.length) lines.push('  None');
   lines.push('The code of scripts from other addresses was used only to recognise libraries.');

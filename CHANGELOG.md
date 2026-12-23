@@ -6,7 +6,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
-- `/security-check` takes a first look at the front-end security of a site you own or may test. Start `/watch`, reload the page and run it. Fixed checks read headers, cookie protections, known library flaws, forms and the site's own scripts, and results show as cards with a severity, a fix, the proof and an OWASP rule. It asks before sending the details to your model and before each of its two test searches. It is not a penetration test.
+- `/security-check` takes a first look at the front-end security of a site you own or may test. Start `/watch`, reload the page and run it. Fixed checks read headers, cookie protections, known library flaws, forms and the site's own scripts, and results show as cards with a severity, a fix, the proof and an OWASP rule. The code of the site's scripts is never sent, only line numbers for you to look at. It asks before sending the details to your model and before each of its two test searches. It is not a penetration test.
 - Skill Builder creates downloadable SKILL.md files and can design result cards with filters and expandable details.
 - Expand a folder in Skills to read its SKILL.md, scripts, references and assets without running the skill.
 - Built-in skills can use bundled JavaScript helpers and load references and templates on demand. Imported SKILL.md files support YAML descriptions and metadata. Imported scripts never run.

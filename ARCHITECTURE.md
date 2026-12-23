@@ -191,7 +191,7 @@ The panel supplies enabled skill names to the picker. A selection sends `areaSel
 Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are off by default.
 
 - **Real mouse and keyboard** applies per site. The panel checks that the target is unobstructed before sending input. This also enables coordinate clicks and the native file picker.
-- **[Watching a tab](src/panel/watch.js)** starts with `/watch`. It records redacted console messages and network metadata, plus security headers and cookie names and protections, never cookie values. [`read_security`](tools/security/panel.js) runs fixed checks on those, on the page’s forms, hidden fields and links, and on the scripts Chrome already loaded. It sends short matching lines only from the site’s own scripts. Other scripts are used only to recognise a library and look up its version in a [bundled list](src/panel/library-flaws.json), which needs no request. Stop, closing the panel or leaving the site ends the watch.
+- **[Watching a tab](src/panel/watch.js)** starts with `/watch`. It records redacted console messages and network metadata, plus security headers and cookie names and protections, never cookie values. [`read_security`](tools/security/panel.js) runs fixed checks on those, on the page’s forms, hidden fields and links, and on the scripts Chrome already loaded. For the site’s own scripts it sends a rule and line numbers, never the code. Other scripts are used only to recognise a library and look up its version in a [bundled list](src/panel/library-flaws.json), which needs no request. Stop, closing the panel or leaving the site ends the watch.
 
 ### Sanitizing edits
 

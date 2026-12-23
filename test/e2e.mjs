@@ -2560,6 +2560,25 @@ try {
     return t.includes('Done: console') && !(await advPanel.evaluate(() => document.body.classList.contains('busy'))) && t;
   }, 12000)) || '';
   check('watching a tab records a page error that read_console returns once allowed', watching && consoleAllowShown && consoleReply.includes('WATCHED-BOOM 42'), JSON.stringify({ watching, consoleAllowShown, consoleReply: consoleReply.slice(0, 300) }));
+  // 5. The security check still finds the page after hundreds of requests, and sends no cookie value or code.
+  const beforeShop = adv.url();
+  await adv.goto(`${fake.origin}/busy-shop`);
+  await until(async () => (await adv.title()) === 'Busy shop loaded', 15000);
+  await until(async () => (await advPanel.locator('#tabinfo').innerText()).includes('Busy shop'), 8000);
+  await advPanel.fill('#input', 'cdp-read-security');
+  await advPanel.press('#input', 'Enter');
+  const securityAsk = advPanel.locator('.approval:not(.allowed):not(.denied)');
+  const securityAsked = (await until(async () => (await securityAsk.count()) > 0 && securityAsk.innerText(), 8000)) || '';
+  if (securityAsked) await securityAsk.locator('.allow').click();
+  const securityReply = (await until(async () => {
+    const t = await advPanel.locator('.msg.assistant').last().innerText();
+    return t.includes('Done: security') && !(await advPanel.evaluate(() => document.body.classList.contains('busy'))) && t;
+  }, 15000)) || '';
+  check('the security check works on a busy page and sends no cookie value or script code',
+    /the code itself are left out/.test(securityAsked) && /Page \/busy-shop \(200\)/.test(securityReply) && /shopsid/.test(securityReply) &&
+    /\/busy-shop\.js, writes HTML into the page: line 3/.test(securityReply) && /\/join\/\[hidden\]/.test(securityReply) &&
+    !/COOKIE-VALUE-1|SCRIPT-SECRET-2|querySelector|9f8e7d/.test(securityReply), JSON.stringify({ securityAsked, securityReply: securityReply.slice(0, 1800) }));
+  await adv.goto(beforeShop);
   await advPanel.evaluate(() => document.getElementById('watch-tab').click());
 
   // Busy from the moment of sending: on a page with embedded frames, gathering the page takes a

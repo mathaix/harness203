@@ -178,7 +178,7 @@ A tool is a function the model can call. The panel [describes its arguments](src
 | Edit the page | `edit`, `insert_html` and `insert_css` ask before loading resources from another origin. |
 | Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions always ask. |
 | Save images, upload files or click by coordinates | Always. The user chooses files in Chrome’s file picker. |
-| Share diagnostics | `read_console` and `read_network` always ask. They are available only while watching the tab. |
+| Share diagnostics | `read_console`, `read_network` and `read_security` always ask. They are available only while watching the tab. |
 
 ### The page index
 
@@ -218,7 +218,9 @@ The panel supplies enabled skill names to the picker. A selection sends `areaSel
 Two features share [Chrome DevTools Protocol access](src/panel/cdp.js). Both are off by default.
 
 - **Real mouse and keyboard** applies per site. The panel checks that the target is unobstructed before sending input. This also enables coordinate clicks and the native file picker.
-- **[Watching a tab](src/panel/watch.js)** starts with `/watch`. It records redacted console messages and network metadata. Stop, closing the panel or leaving the site ends the watch.
+- **[Watching a tab](src/panel/watch.js)** starts with `/watch`. It records redacted console messages and network metadata, plus security headers and cookie names and protections, never cookie values. [`read_security`](tools/security/panel.js) runs fixed checks on those, on the page’s forms, hidden fields and links, and on the scripts Chrome already loaded. For the site’s own scripts it sends a rule and line numbers, never the code. Other scripts are used only to recognise a library and look up its version in a [bundled list](src/panel/library-flaws.json), which needs no request. Stop, closing the panel or leaving the site ends the watch.
+
+The security report is read-only. The dispatcher checks the current turn at each call. Only the security skill and its references, the approved report read and the local results table are available. The skill cannot run as an automatic hook. The Watch buffer for security checks stores selected header facts, redacted paths and relevant parameter names. It omits query values, fragments and reporting endpoints. The report uses the top frame and its current document loader. A missing recording requires a reload. The read checks the original Watch session before and after each debugger command and discards the result if the document changes. It never attaches the debugger.
 
 ### Sanitizing edits
 

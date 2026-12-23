@@ -120,6 +120,7 @@ const STEPS = {
   click_at: ['cursor', 'Clicking', 'Clicked', "Didn't click"],
   read_console: ['trace', 'Reading page errors', 'Read page errors', "Couldn't read page errors"],
   read_network: ['trace', 'Reading network requests', 'Read network requests', "Couldn't read network requests"],
+  read_security: ['trace', 'Reading security details', 'Read security details', "Couldn't read security details"],
 };
 
 export function stepFor(name) {

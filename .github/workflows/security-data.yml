@@ -1,0 +1,106 @@
+name: Security check data
+
+# Keeps the built-in Security check current. It proposes changes and never merges them.
+on:
+  schedule:
+    - cron: "17 7 * * 2" # Tuesdays: known library flaws
+    - cron: "17 7 1 * *" # The 1st of each month: a new OWASP ASVS version
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-data
+
+jobs:
+  # Builds and tests the new list with no write access.
+  test-libraries:
+    if: github.event.schedule != '17 7 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      libraries: ${{ steps.list.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The fingerprint is taken before any npm code runs. It is empty when nothing changed.
+      - id: list
+        run: |
+          node scripts/update-security.mjs libraries > "$RUNNER_TEMP/report.md"
+          if [ -s "$RUNNER_TEMP/report.md" ]; then echo "libraries=$(sha256sum < src/panel/library-flaws.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"; fi
+      # A pull request opened by a workflow does not start CI, so the checks run here first.
+      - if: steps.list.outputs.libraries
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run test:unit
+
+  # Opens or updates one pull request. This job can write, so it runs on a fresh machine with no npm
+  # code: it makes the list again and stops unless it is the one that was tested.
+  libraries:
+    needs: test-libraries
+    if: needs.test-libraries.outputs.libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: automated/library-flaws
+      TESTED: ${{ needs.test-libraries.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: |
+          node scripts/update-security.mjs libraries > "$RUNNER_TEMP/report.md"
+          echo "$TESTED  src/panel/library-flaws.json" | sha256sum --check
+      - name: Propose it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add src/panel/library-flaws.json
+          git commit -s -m "Update the known library flaws for Security check"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh pr create --head "$BRANCH" --base "$GITHUB_REF_NAME" --title "Update the known library flaws for Security check" --body-file "$RUNNER_TEMP/report.md"
+          fi
+
+  # Rules are written by hand, so a new version opens an issue that says what changed.
+  owasp:
+    if: github.event.schedule != '17 7 * * 2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/update-security.mjs owasp > "$RUNNER_TEMP/report.md"
+      - name: Report it once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/report.md" ] || { echo "No new version."; exit 0; }
+          TITLE="Review Security check against $(head -1 "$RUNNER_TEMP/report.md" | cut -d' ' -f1-3)"
+          if [ -z "$(gh issue list --state all --search "in:title \"$TITLE\"" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+          fi

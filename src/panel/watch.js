@@ -7,7 +7,7 @@ import { state } from './state.js';
 import { siteOf } from './urls.js';
 
 const BLOCKED = 'Chrome is blocking the debugger for this extension (often a work or school policy), so watching did not start.';
-const STARTED = 'Watching this tab. Cookies, sign-in headers and secrets are left out. What you approve reading is sent to your model provider. Chrome shows a “debugging” bar while this is on. Reproduce the problem, then ask what went wrong while this is still on.';
+const STARTED = 'Watching this tab. Cookie values, sign-in headers and secrets are left out. What you approve reading is sent to your model provider. Chrome shows a “debugging” bar while this is on. Reproduce the problem, then ask what went wrong while this is still on.';
 const WATCHING = 'Watching errors and network requests on this tab.';
 const STOPPED = 'Stopped watching and cleared what was recorded.';
 let shown = false;

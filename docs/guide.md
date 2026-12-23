@@ -102,6 +102,7 @@ If a routine starts at an address that looks like an action, tick **Open … fir
 
 | Try this | What happens |
 |---|---|
+| **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, review the current page’s headers, cookies, libraries, forms and scripts. The check asks before sharing findings with your model and never interacts with the page. This is a first check, not a penetration test. |
 | **Translate** · “Translate this paragraph.” | Press **Select area**, click the paragraph and choose **Translate**. Press Enter to send. |
 | **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. |
 | **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |

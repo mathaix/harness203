@@ -3,9 +3,10 @@ import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
-import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork } from './cdp.js';
+import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSecurityRead } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
+import { securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
@@ -25,9 +26,16 @@ export function getConn() {
 
 function cdpSdk(target, signal) {
   const tab = target.tab;
+  const security = bindSecurityRead(tab.id, tab.url, signal);
   return {
     console: async (opts) => { await assertTarget(target, signal); return readConsole(tab.id, opts, tab.url); },
     network: async (opts) => { await assertTarget(target, signal); return readNetwork(tab.id, opts, tab.url); },
+    security: async (seen) => {
+      await assertTarget(target, signal);
+      const report = await security(seen);
+      await assertTarget(target, signal);
+      return report;
+    },
     clickAt: (x, y, opts) => clickAtVerified(x, y, opts, target, signal),
     pointInfo: (x, y) => page({ type: 'pointInfo', x, y, expected: target.expected }, { tabId: tab.id }),
     clickLocated: (opts) => clickLocatedElement(opts, target, signal),
@@ -67,6 +75,18 @@ function buildTools() {
       tools.push(t);
       state.toolLabels.set(t.name, t.label);
     }
+  }
+  // A skill can be loaded halfway through a turn. Enforce the scope at
+  // dispatch without changing the tool definitions between model requests.
+  // Wrap only execute. Copying the tool would evaluate the server's live
+  // executionMode getter before the user has approved the creator skill.
+  for (const tool of tools) {
+    const execute = tool.execute.bind(tool);
+    tool.execute = async (id, params, ...rest) => {
+      if (tool.name === 'read_security') state.securityReview = true;
+      if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
+      return execute(id, params, ...rest);
+    };
   }
   return tools;
 }

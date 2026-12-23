@@ -819,7 +819,7 @@ try {
   await panel.click('#nav-docs');
   await panel.click('#doc-select .try');
   await ours(site).wait('.veil');
-  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Drag a box'));
+  check('"Try it" in the docs starts a selection and returns to the chat', (await panel.locator('#chat-view').isVisible()) && (await ours(site).text('.hint')).includes('Click an item'));
   await site.bringToFront();
   await site.keyboard.press('Escape');
   check('Escape cancels a selection', !!(await until(async () => (await ours(site).count('.veil')) === 0)));
@@ -953,18 +953,48 @@ try {
     await site.mouse.move(b.x + b.width + pad, b.y + b.height + pad, { steps: 4 });
     await site.mouse.up();
   };
+  // Hovering bold words previews their paragraph. A click stays on the page
+  // and the suggested question can be edited before any request is made.
+  await panel.click('#areaSelect');
+  await ours(site).wait('.veil');
+  await site.bringToFront();
+  const bold = await site.locator('#intro b').boundingBox();
+  const hoverX = bold.x + bold.width / 2, hoverY = bold.y + bold.height / 2;
+  const chatsBeforeHover = fake.stats.chat;
+  await site.mouse.move(hoverX, hoverY);
+  const matchesIntro = (sel) => inOwn(site, (roots, one, sel) => {
+    const r = one(sel)?.getBoundingClientRect();
+    const p = document.querySelector('#intro').getBoundingClientRect();
+    return r && Math.abs(r.left - p.left + 3) < 1 && Math.abs(r.width - p.width - 6) < 1;
+  }, sel);
+  check('hover previews the whole paragraph across inline markup', !!await until(() => matchesIntro('.preview')));
+  await site.mouse.click(hoverX, hoverY);
+  await ours(site).wait('.bubble textarea');
+  check('click selects the preview and keeps the question clear of the paragraph', await matchesIntro('.mark') &&
+    await inOwn(site, (roots, one) => one('.bubble').getBoundingClientRect().top > one('.mark').getBoundingClientRect().bottom && one('.ask').disabled));
+  await ours(site).click('.quick button');
+  const areaQuestion = await inOwn(site, (roots, one) => one('.bubble textarea').value);
+  check('Translate drafts a question without sending it', areaQuestion.startsWith('Translate') && fake.stats.chat === chatsBeforeHover);
+  await ours(site).fill('.bubble textarea', 'My own question');
+  check('quick actions protect edited text', await inOwn(site, (roots, one) => one('.quick button').disabled && !one('.ask').disabled));
+  await site.keyboard.press('Escape');
+  await panel.fill('#input', 'A separate draft');
   await panel.click('#areaSelect');
   await ours(site).wait('.veil');
   await drag('#intro');
   await ours(site).wait('.bubble textarea');
   check('the selected area is outlined', (await ours(site).count('.mark')) === 1);
   check('the prompt box names the selection', (await ours(site).text('.bubble .what')).startsWith('“This paragraph') && (await ours(site).count('.bubble .attach')) === 1 && (await ours(site).count('.bubble .pin')) === 0, await ours(site).text('.bubble'));
+  await site.evaluate(() => { document.querySelector('#intro').style.transform = 'translateY(160px)'; });
   await ours(site).fill('.bubble textarea', 'mark it');
   const asked = await panel.locator('.msg.assistant').count();
   await ours(site).press('.bubble textarea', 'Enter');
   await until(async () => (await panel.locator('.msg.assistant').count()) > asked && (await panel.locator('.msg.assistant').last().innerText()).includes('Done'), 15000);
   check('a question about a selected area reaches the model with a [Selection] block', JSON.stringify(fake.stats.lastChat.messages).includes('[Selection]'));
-  check('the model is told the words inside the box that was drawn', /The words inside the box[^\[]*This paragraph introduces the page/.test(JSON.stringify(fake.stats.lastChat.messages)), JSON.stringify(fake.stats.lastChat.messages).slice(0, 600));
+  check('the model is told the words inside the box that was drawn', /The words the user selected[^\[]*This paragraph introduces the page/.test(JSON.stringify(fake.stats.lastChat.messages)), JSON.stringify(fake.stats.lastChat.messages).slice(0, 600));
+  await site.evaluate(() => document.querySelector('#intro').style.removeProperty('transform'));
+  check('sending from the page preserves the unsent panel draft', await panel.inputValue('#input') === 'A separate draft' && !JSON.stringify(fake.stats.lastChat.messages).includes('A separate draft'));
+  await panel.fill('#input', '');
   check('the model edited exactly the selected element', (await text('#intro')) === 'SELECTED', await text('#intro'));
   check('the selection shows as a chip on the message', (await panel.locator('.msg.user .chip').count()) === 1 && (await panel.locator('.msg.user .chip').innerText()).startsWith('“This paragraph'), await panel.locator('.msg.user .chip').innerText());
   check('the marks around the area clear when the reply finishes', await until(async () => (await ours(site).count('.mark')) === 0));
@@ -3031,6 +3061,65 @@ try {
   check('the realistic page is open on a page that is not a secure context, as most plain http sites are', (await rzGet(() => isSecureContext)) === false && !!(await until(async () => (await rzGet(() => document.querySelector('#clock').textContent)) !== '')));
   check('on a plain http site the page can still be read', /\[e\d+\] button "Save draft"/.test(await rz.act('read_page')));
   check('on a plain http site find still finds a button by its words', /\[e\d+\].*Save draft/.test(await rz.act('find', { text: 'Save draft', kind: 'button' })));
+  for (const [target, label, key] of [['#nested span', 'Buy', 'nested'], ['#piclink img', 'Company logo', 'piclink']]) {
+    await rz.pane.click('#areaSelect');
+    await ours(rz.page).wait('.veil');
+    await rz.page.bringToFront();
+    const bounds = await rz.page.locator(target).boundingBox();
+    await rz.page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await ours(rz.page).wait('.bubble textarea');
+    check(`selecting ${label} leaves its page control untouched`, (await ours(rz.page).text('.bubble .what')).includes(label) &&
+      (await rzGet(() => window.__clicks))[key] === 0);
+    await rz.page.keyboard.press('Escape');
+  }
+  // Page shapes where the nearest block is not what the user is pointing at.
+  {
+    await rzGet(() => {
+      const at = document.createElement('section');
+      at.id = 'pick-shapes';
+      at.style.cssText = 'position:fixed;left:20px;top:90px;width:560px;background:#fff;z-index:9';
+      at.innerHTML = `<div itemscope itemtype="https://schema.org/Product"><h1>Kettle page</h1><p id="ps-story">Kettle story.</p><p>Shipping text.</p></div>
+        <table role="presentation"><tr><td><p id="ps-mail">First mail line.</p><p>Second mail line.</p></td></tr></table>
+        <table><tr><th>Plan</th></tr><tr><td id="ps-cell">Basic</td></tr></table>
+        <div itemscope itemtype="https://schema.org/Product"><h3>Mug card</h3><p id="ps-price">Nine dollars</p></div>
+        <button aria-label="Open basket"><svg id="ps-icon" width="24" height="24"><rect width="24" height="24"/></svg></button>
+        <nav id="ps-row"><a href="#a">Alpha</a> <a href="#b">Beta</a> <a href="#c">Gamma</a></nav>`;
+      document.body.append(at);
+    });
+    const pickOn = async (from, to = from) => {
+      await rz.pane.click('#areaSelect');
+      await ours(rz.page).wait('.veil');
+      await rz.page.bringToFront();
+      const [a, b] = [await rz.page.locator(from).first().boundingBox(), await rz.page.locator(to).first().boundingBox()];
+      await rz.page.mouse.move(a.x + 6, a.y + a.height / 2);
+      await rz.page.mouse.down();
+      if (to !== from) await rz.page.mouse.move(b.x + b.width - 6, b.y + b.height / 2 + 3, { steps: 6 });
+      await rz.page.mouse.up();
+      await until(async () => (await ours(rz.page).count('.bubble')) > 0, 3000);
+      return ours(rz.page).text('.bubble .what');
+    };
+    const picked = {};
+    for (const id of ['story', 'mail', 'cell', 'price', 'icon']) {
+      picked[id] = await pickOn(`#ps-${id}`);
+      await rz.page.keyboard.press('Escape');
+    }
+    check('a click takes the paragraph in a product page or layout table, a whole data table or product card, and the button around an icon',
+      picked.story === '“Kettle story.”' && picked.mail === '“First mail line.”' && picked.cell.includes('Plan') && picked.price === '“Mug card”' && picked.icon === '“Open basket”', JSON.stringify(picked));
+    const flat = await pickOn('#ps-row a:first-child', '#ps-row a:last-child');
+    check('a flat drag along a row takes every item it passes', flat === '3 items' && (await ours(rz.page).count('.mark')) === 3, flat);
+    await rz.page.keyboard.press('Escape');
+    await pickOn('#ps-row a');
+    const bubbleAt = () => inOwn(rz.page, (roots, one) => { const r = one('.bubble').getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height }; });
+    const beforeRedraw = await bubbleAt();
+    await rzGet(() => { const p = document.querySelector('#ps-row a'); p.replaceWith(p.cloneNode(true)); });
+    await ours(rz.page).fill('.bubble textarea', 'A long question that makes the box grow. '.repeat(6));
+    await until(async () => (await bubbleAt()).h > beforeRedraw.h, 3000);
+    await sleep(100);
+    const afterRedraw = await bubbleAt();
+    check('the question box stays put when the page redraws the selected item', afterRedraw.h > beforeRedraw.h && afterRedraw.x === beforeRedraw.x && afterRedraw.y === beforeRedraw.y, JSON.stringify({ beforeRedraw, afterRedraw }));
+    await rz.page.keyboard.press('Escape');
+    await rzGet(() => document.querySelector('#pick-shapes').remove());
+  }
   const plainClick = await rz.ask('rz-click #unrelated');
   check('on a plain http site a click is asked about and then reaches the page', plainClick.asked && (await rzGet(() => window.__clicks.unrelated)) === 1, JSON.stringify(plainClick));
   const plainType = await rz.ask('rz-type #q');
@@ -3597,7 +3686,7 @@ try {
   await fgMsg({ type: 'areaSelect:start', skills: [] });
   await ours(fg.page).wait('.veil');
   const veiledRead = await fg.act('read_page');
-  const veiledFind = await fg.act('find', { text: 'Drag a box' });
+  const veiledFind = await fg.act('find', { text: 'Click an item' });
   const veiled = await fgMsg({ type: 'locate', target: '#harmless' });
   const veilPoint = await fgMsg({ type: 'pointInfo', x: 5, y: 5 });
   // A page may move our host into its own content. What it holds stays left out, and the next time we show anything
@@ -3617,8 +3706,8 @@ try {
   await until(async () => (await ours(fg.page).count('.veil')) === 0, 3000);
   check(
     'our own interface is left out of reading, goes back onto <html> when next used after the page moves it into its content, is never named as covering a button, and is not described at its point',
-    !veiledRead.includes('Drag a box') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
-      movedTo === 'late-row' && movedBack && !movedRead.includes('Drag a box') && movedRow.includes('Place order') && !movedRow.includes('Drag a box'),
+    !veiledRead.includes('Click an item') && !/\[e\d+\]/.test(veiledFind) && veiled.hitOk === false && veiled.blockedBy === '' && !veilPoint.label && !veilPoint.risk && !!veilPoint.own &&
+      movedTo === 'late-row' && movedBack && !movedRead.includes('Click an item') && movedRow.includes('Place order') && !movedRow.includes('Click an item'),
     JSON.stringify({ veiledFind, veiled, veilPoint, movedTo, movedBack, movedRow }),
   );
   // What a page puts into our host's own element (not its shadow root, where our interface lives) is the page's.

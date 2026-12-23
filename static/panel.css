@@ -530,7 +530,7 @@ details.doc-item:not([open])::details-content, details.group:not([open])::detail
 .diagram .pg { fill: var(--bg); stroke: var(--line); }
 .diagram .ln { stroke: var(--line); stroke-width: 4; stroke-linecap: round; fill: none; }
 .diagram .blk { fill: var(--raised); }
-.diagram .sel { fill: color-mix(in oklab, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.diagram .sel { fill: color-mix(in oklab, var(--accent) 12%, transparent); stroke: var(--accent); stroke-width: 1.5; }
 .diagram .cur { fill: var(--accent); }
 .diagram .bub { fill: var(--raised); stroke: var(--line); }
 .diagram .ln2 { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; opacity: 0.6; fill: none; }

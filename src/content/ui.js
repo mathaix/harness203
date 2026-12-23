@@ -50,7 +50,7 @@ const UI_CSS = `
   }
   * { box-sizing: border-box; }
   .icon { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
-  .veil { position: fixed; inset: 0; cursor: crosshair; pointer-events: auto; touch-action: none; user-select: none; background: rgba(14, 13, 12, 0.16); }
+  .veil { position: fixed; inset: 0; cursor: pointer; pointer-events: auto; touch-action: none; user-select: none; }
   .hint, .rec {
     position: fixed;
     top: 14px;
@@ -71,19 +71,30 @@ const UI_CSS = `
     text-align: center;
     font-size: 12.5px;
   }
+  .hint { cursor: default; width: max-content; font-size: 14px; padding: 6px 8px 6px 16px; }
   .hint b { color: var(--accent); font-weight: 600; }
-  .hint span { margin-left: 2px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--muted); }
+  .hint button, .quick button {
+    font: inherit; font-size: 13px; font-weight: 500; color: var(--text);
+    cursor: pointer; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised);
+  }
+  .hint button { border-radius: 999px; padding-inline: 12px; }
+  .quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .hint button:hover, .quick button:enabled:hover { background: color-mix(in oklab, var(--accent) 12%, var(--raised)); }
+  .bubble button:disabled { opacity: .55; cursor: default; }
   .rec i { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); animation: blink 1.1s infinite alternate; }
   .rec b { font-weight: 600; }
   .rec span { padding-left: 8px; border-left: 1px solid var(--line); color: var(--muted); }
   @keyframes blink { to { opacity: 0.35; } }
-  .box { position: fixed; border: 1.5px dashed var(--accent); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(14, 13, 12, 0.28); }
+  .box { pointer-events: none; position: fixed; border: 1.5px dashed var(--accent); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(14, 13, 12, 0.28); }
+  .box.preview { border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(14, 13, 12, 0.15); }
   .mark { position: fixed; border: 1.5px solid var(--accent); border-radius: 6px; background: color-mix(in oklab, var(--accent) 12%, transparent); }
 
   /* Area prompt bubble — mirrors #composer .box in the side panel. */
   .bubble {
     position: fixed;
     width: min(340px, calc(100vw - 20px));
+    max-height: calc(100vh - 20px);
+    overflow: auto;
     padding: 9px 10px 8px;
     border-radius: 12px;
     border: 1px solid var(--line);

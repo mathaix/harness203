@@ -118,7 +118,7 @@
           <textarea id="input" rows="2" role="combobox" aria-autocomplete="list" aria-controls="slash-menu" aria-expanded="false" aria-label="Message" aria-describedby="skill-notice" placeholder="Ask about this page, or say what to change…"></textarea>
           <div class="tools">
             <button id="slash-btn" type="button" class="pill keycap" title="Commands, skills and routines (type /)" aria-label="Commands" aria-haspopup="listbox" aria-expanded="false">/</button>
-            <button id="areaSelect" type="button" class="pill" title="Drag a box on the page to point at one part of it">
+            <button id="areaSelect" type="button" class="pill" title="Click one item on the page or drag to select several">
               <svg class="icon" aria-hidden="true"><use href="#i-select" /></svg><span>Select area</span>
             </button>
             <button id="routines" type="button" popovertarget="routines-menu" class="pill quiet" title="Run a saved routine, or record a new one" aria-label="Routines" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span>Routines</span></button>
@@ -265,24 +265,24 @@
       <article id="doc-select">
         <h3><svg class="icon" aria-hidden="true"><use href="#i-select" /></svg>Select an area</h3>
         <p>Point at one part of the page instead of all of it.</p>
-        <svg class="diagram" viewBox="0 0 320 132" role="img" aria-label="A page with a dashed box drawn around one block, and a small prompt box beneath it">
+        <svg class="diagram" viewBox="0 0 320 132" role="img" aria-label="A page with one block highlighted under the pointer, and a small prompt box beneath it">
           <rect class="pg" x="1" y="1" width="318" height="130" rx="8" />
           <path class="ln" d="M16 20h120M16 34h200M16 44h170" />
           <rect class="blk" x="16" y="58" width="150" height="34" rx="4" />
           <path class="ln" d="M26 70h100M26 80h76" />
           <rect class="sel" x="10" y="52" width="162" height="46" rx="6" />
-          <path class="cur" d="M172 98l11 4.2-4.6 2.2-2.2 4.6z" />
+          <path class="cur" d="M142 76l6 16 3-6 6-3z" />
           <rect class="bub" x="188" y="58" width="118" height="62" rx="7" />
           <path class="ln2" d="M198 72h78M198 82h54" />
           <rect class="btn" x="198" y="98" width="34" height="13" rx="4" />
           <rect class="btn2" x="237" y="98" width="46" height="13" rx="4" />
-          <text class="num" x="34" y="116">1  drag a box</text>
+          <text class="num" x="34" y="116">1  click an item</text>
           <text class="num" x="200" y="50">2  say what you want</text>
         </svg>
         <ol>
           <li>Click <b>Select area</b> in the message box.</li>
-          <li><b>Drag a box</b> around the part you mean.</li>
-          <li><b>Type what you want</b> in the box that opens.</li>
+          <li>Move over the page to preview an item. <b>Click to select it</b> or drag across several items.</li>
+          <li>Type a question or choose <b>Translate</b>, <b>Summarize</b> or <b>Explain</b> for selected text. Edit the question before sending.</li>
           <li>Press <b>Enter</b> to ask.</li>
         </ol>
         <p class="keys"><kbd>Esc</kbd> cancels · Click <b>Add to chat</b> to attach the selection and pick more areas.</p>

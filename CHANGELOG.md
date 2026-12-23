@@ -6,6 +6,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
+- `/snap` saves a screenshot of what is showing on the page as a PNG in Downloads, at once and without using your model. With **Select area**, press **Snap** to save only the part you selected. A snap makes a shutter sound. You can also ask for a screenshot in your own words. Your model then asks before saving. The saved picture is not sent to your model.
+- Type `/look` and a question in the **Select area** box to send your model a picture of only the part you selected.
 - `/security-check` takes a first look at the front-end security of a site you own or may test. Start `/watch`, reload the page and run it. Fixed checks read headers, cookie protections, known library flaws, forms and the site's own scripts, and results show as cards with a severity, a fix, the proof and an OWASP rule. The code of the site's scripts is never sent, only line numbers for you to look at. It asks before sending the details to your model. The check is read-only and never submits a search. It is not a penetration test.
 - Skill Builder creates downloadable SKILL.md files and can design result cards with filters and expandable details.
 - Expand a folder in Skills to read its SKILL.md, scripts, references and assets without running the skill.
@@ -23,6 +25,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 - **Hooks** opens on what is set up for the site you are on, with a switch for each. Add one by choosing **Show a skill button**, **Run a skill for me** or **Change how it looks**. None of these needs your model to set up, including a skill that follows another. You can still describe a hook in your own words, now in one box.
 - **Select area** highlights the item under the pointer. Click to select it, or drag across several. Translate, Summarize and Explain fill in a question you can edit before sending. Pressing Enter on an empty question no longer attaches the selection; press **Add to chat** instead.
+- **Select area** highlights the item under the pointer. Click to select it, or drag across several. The rest of the page stays dimmed while you write, and **Less** and **More** change how much is selected. Translate, Summarize and Explain fill in a question you can edit before sending. Pressing Enter on an empty question no longer attaches the selection; press **Add to chat** instead.
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
 - Finding things by their words and reading long lists is faster on deeply nested pages.
 - Pressing Enter or Space on a button or link is now judged like a click on it: one that looks like buying, sending or deleting gets its warning and is always asked about.
@@ -32,6 +35,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Fixed**
 
+- While saving pictures or using a video, Chat now says so. It used to say it was asking a tool server.
 - The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.
 - Saving pictures could name an address on another site that the picture never loaded from. It now uses only where the picture really loaded.

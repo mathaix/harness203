@@ -45,6 +45,7 @@ export const state = /* @__PURE__ */ (() => ({
   busy: false,
   runController: null, // Stop also covers replay and approvals outside the model loop
   selections: [],
+  lookAtSelection: false, // the next look is a picture of what is selected, for this turn only
   attachedTabs: new Map(), // tabId -> { tabId, origin, url, title } (in-memory only, never persisted)
   toolServers: new Map(), // id -> ToolServer
   toolLabels: new Map(), // tool name -> what to call it in the chat

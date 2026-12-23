@@ -791,6 +791,7 @@ test('manifest holds debugger as a required permission, keeps lazy frame injecti
   assert.ok(manifest.permissions.includes('debugger'), 'debugger must be in permissions');
   assert.ok(!manifest.optional_permissions?.includes('debugger'), 'Chrome drops debugger from optional_permissions');
   assert.ok(manifest.content_scripts.every(script => !script.all_frames), 'content script should inject lazily into frames instead of all_frames on every site');
+  assert.ok(systemPrompt().includes('save_screenshot'), 'system prompt steers screenshots to save_screenshot');
   assert.ok(systemPrompt().includes('save_images'), 'system prompt steers image downloads to save_images');
   assert.ok(/\+ Tabs/.test(systemPrompt()) && /Never say a site blocks you/.test(systemPrompt()), 'system prompt points to + Tabs for a site the model cannot see');
 

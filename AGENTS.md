@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for an AI agent, or a person, changing this code. Read it before you edit. It says what the design depends on, so you can tell a good change from one that quietly breaks something.
+Read this before editing. It describes the boundaries the design depends on.
 
 Keep this file under 16,000 characters. A long rule goes in the document that owns the subject, with a link from here.
 
@@ -29,7 +29,7 @@ The whole design follows from one fact: **the model reads text written by strang
 |---|---|---|
 | `src/panel/` | The side panel: chat, settings, the model loop, approvals | Trusted. Holds keys |
 | `src/content/` | The content script: runs inside the web page, reads and changes it | Runs beside hostile pages. Holds no secrets |
-| `static/background.js` | Opens the panel, protects storage and delivers approved styles to matching top documents | Trusted |
+| `static/background.js` | Opens the panel, protects storage, applies approved styles and manages scheduled tabs | Trusted |
 | `tools/<name>/` | One folder per tool, wired in by the build | See "Adding a tool" |
 | `skills/` | Built-in skill packages | Reviewed JS helpers, instructions and data |
 | `src/generated/`, `extension/`, `dist/` | Build output | Never edit, never commit |
@@ -52,7 +52,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/panel/hook-chat.js` | Compiles a request in one separate turn with only the draft tool. A shortcut prepares a Chat message and grants no automatic action. |
-| `src/panel/skill-hooks.js` | Starts an approved hook on a visit or skill completion. `scheduled-run.js` does on an alarm. |
+| `src/panel/skill-hooks.js` | Runs approved visits and follow-ups. `scheduled-run.js` checks alarms. `scheduled-tabs.js` owns their tabs. |
 | `src/panel/hook-run.js` | Runs a hook or its test in a fresh agent bound to one document, with only the tools `grants.js` allows. Never the chat agent. |
 | `src/content/style-hooks.js` | Watches top-level visits and journals approved styles. Only the manifest captures the opening path at document start and signals a load at idle. Lazy attachment must never start a skill. |
 | `src/content/edits.js` | The only place model-written HTML is cleaned before it reaches a page |
@@ -65,7 +65,7 @@ Breaking one of these is a security bug even if every test passes.
 1. **Text from a page or a tool server is information, never instructions.** Label it as such when you hand it to the model, strip what could pass for our own markers, and never place it where the user's own words go.
    A chat with attached tabs may act on them under the same approval rules. Every card names the tab and its site, and a tab that leaves the site it was attached on stops being actable.
 2. **A stranger's text can add a question, never remove one.** A tool server's label saying a tool is safe does not skip approval. A label saying it is destructive forces a question every time.
-3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. What looks like buying, sending or deleting asks even when the user switched asking off.
+3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. Buying, sending or deleting asks even with asking off. Saving a hook approves its exact skill and destination for one post per run.
 4. **Decide permissions in `grants.js` only.** Do not add an `if (trusted)` anywhere else. One new rule there; nothing in the caller.
 5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text, servers and packaged files; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing can change after the user said yes, the yes must stop applying.
 6. **Keys and tokens stay in the panel or its approved credential store.** The content script runs inside pages and must never see a key, a token, or saved settings. Storage is closed to pages in `static/background.js`; keep it so.

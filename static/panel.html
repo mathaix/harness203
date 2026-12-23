@@ -153,7 +153,7 @@
     <section id="hooks-view" hidden>
       <div class="viewhead"><h2>Hooks</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
       <div id="hook-home">
-        <p class="hint">A hook is a message that remembers when to run.</p>
+        <p class="hint">Run a prompt or skill when a page opens, a skill finishes or a scheduled time arrives.</p>
         <button type="button" id="new-hook" class="primary"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>New hook</button>
         <p id="hook-saved" class="hint" role="status"></p>
         <div id="skill-hooks-error" role="alert"></div>
@@ -171,7 +171,8 @@
       </div>
       <form id="hook-edit" hidden>
         <p id="hook-site"></p>
-        <label>When<select id="hook-when"></select></label>
+        <label><span>When <span id="hook-event" aria-hidden="true"></span></span><select id="hook-when"></select></label>
+        <label id="hook-also"><input type="checkbox" id="hook-navigate" />Also when the path changes without a reload</label>
         <label id="hook-source-row" hidden>Which skill<select id="hook-source"></select></label>
         <div id="hook-schedule-row" hidden>
           <label>Page to open<input type="url" id="hook-page" maxlength="2000" /></label>
@@ -180,14 +181,18 @@
             <label id="hook-at-row" hidden>At<input type="time" id="hook-at" value="09:00" required /></label>
           </div>
         </div>
-        <label for="hook-do">Do</label>
-        <div class="hook-box">
-          <div id="hook-chips"></div>
-          <textarea id="hook-do" rows="4" maxlength="4000"></textarea>
-          <select id="hook-skill" aria-label="Add a skill"></select>
-        </div>
+        <label>Do<select id="hook-skill"></select></label>
+        <div id="hook-chips"></div>
+        <textarea id="hook-do" rows="3" maxlength="4000" aria-label="Prompt"></textarea>
         <details id="hook-skill-text" hidden><summary>Read what this skill does</summary><pre id="hook-skill-body"></pre></details>
-        <ul id="hook-facts"></ul>
+        <div id="hook-send" hidden>
+          <label><span id="hook-send-label"></span><select id="hook-destination"></select></label>
+          <p id="hook-permission"></p>
+        </div>
+        <div>
+          <ul id="hook-facts"></ul>
+          <details id="hook-more"><summary>More about this hook</summary><ul></ul></details>
+        </div>
         <div id="hook-problem" role="status"></div>
         <div id="hook-test-row">
           <button type="button" id="hook-test" aria-describedby="hook-test-cost">Test on this page</button>
@@ -259,7 +264,7 @@
       <details class="doc-item" id="doc-skill-hooks">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-hook" /></svg>Suggest or run a skill on a site</summary>
         <div class="doc-body">
-          <p>In <b>Hooks</b>, choose <b>New hook</b>. Pick <b>When</b>: a page opens, the address changes or a skill finishes. Then write what to <b>Do</b>, like a message in Chat, or add a skill. <b>Test on this page</b> tries it before you save.</p>
+          <p>In <b>Hooks</b>, choose <b>New hook</b>. Under <b>When</b>, choose a page event, a skill finishing or a schedule. Under <b>Do</b>, choose a prompt or skill. <b>Test on this page</b> tries it before you save.</p>
           <p>A hook that uses your model runs while Harness203 is open in the tab, and the answer appears in Chat. Hooks shows when each one last ran. Open a hook to see why it was skipped or failed.</p>
           <p>In Chat, <b>/hook</b> followed by a request fills in the editor for you. Use it for one section of a site, or for a button that waits for you.</p>
           <button type="button" class="link" id="doc-skill-hooks-open">Open Hooks</button>
@@ -313,7 +318,7 @@
         <div class="doc-body">
           <ul>
             <li><b>Tables.</b> Ask for any list on a page (even ones that load as you scroll). Open the full table to search, sort or choose preview columns. <b>Copy</b>, <b>CSV</b> and <b>Send</b> in chat include every row.</li>
-            <li><b>Destinations.</b> Set up a webhook or HTTPS endpoint under <b>Settings → Extras → Destinations</b> to send table rows with one click. Nothing leaves your computer until you press <b>Send</b>.</li>
+            <li><b>Destinations.</b> Set up a webhook or HTTPS endpoint under <b>Settings → Extras → Destinations</b> to send table rows with one click. You can also choose a destination when creating a hook that sends data.</li>
             <li><b>Look.</b> Type <b>/look</b> (or ask about a chart/layout) to let a vision model inspect what’s currently on screen.</li>
             <li><b>Save a screenshot.</b> Type <b>/snap</b> to save what is showing to <b>Downloads/harness203/screenshots</b>. To save one part, press <b>Select area</b>, click it and press <b>Snap</b>. It does not use your model.</li>
             <li><b>Save pictures.</b> Ask to save images from the page or a selection. Always asks first; saves to <b>Downloads/harness203</b>.</li>
@@ -534,7 +539,7 @@
       <h3>Extras</h3>
       <details class="group" id="destinations-group">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-out" /></svg>Destinations<span class="count" id="destinations-count"></span></summary>
-        <p class="hint">A destination is somewhere to send the tables you collect: a webhook, an automation service, your own server, or a database with a web API. Nothing is sent until you press Send on a table.</p>
+        <p class="hint">A destination is somewhere to send the tables you collect: a webhook, an automation service, your own server, or a database with a web API. Send tables manually or choose this destination in a hook to allow automatic delivery.</p>
         <div id="destinations-list"></div>
         <button id="add-destination" type="button" class="add"><svg class="icon small" aria-hidden="true"><use href="#i-plus" /></svg>Add a destination</button>
         <form id="destination-form" hidden autocomplete="off">
@@ -568,7 +573,7 @@
       <p class="fineprint">
         Keys and tokens are kept on this device in Chrome's extension storage. They are encrypted, and web pages cannot read them. Someone who can use or copy your whole Chrome profile may still be able to.
         Your messages, and the parts of pages the model reads, are sent to the provider you choose.
-        Tables go to a destination only when you press Send. Notes and traces stay on this device.
+        Tables go to a destination when you press Send. Approved hooks can send data automatically. Notes and traces stay on this device.
         Lawful use only — provided “AS IS” under the Apache License 2.0.
         <a class="link" href="terms.html" target="_blank" rel="noreferrer noopener">Terms of Service</a> ·
         <a class="link" href="privacy.html" target="_blank" rel="noreferrer noopener">Privacy Policy</a>

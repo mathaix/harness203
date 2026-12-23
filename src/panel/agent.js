@@ -145,8 +145,8 @@ export function onAgentEvent(ev) {
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
     if (state.trace) {
-      // Unaccepted suggestions belong only in the live chat.
-      const args = ev.toolName === 'remember' ? { scope: ev.args?.scope === 'everywhere' ? 'everywhere' : 'site' } : ev.args;
+      // Keep memory proposals and prepared webhook payloads out of traces.
+      const args = ev.toolName === 'send_data' ? {} : ev.toolName === 'remember' ? { scope: ev.args?.scope === 'everywhere' ? 'everywhere' : 'site' } : ev.args;
       const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: args ?? {} });
       tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
     }

@@ -61,7 +61,7 @@
         <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
         <li><strong>Memory, routines &amp; skills:</strong> Notes you save, including ones the model suggests, recorded routines, and added <code>SKILL.md</code> files.</li>
         <li><strong>Saved styles</strong> include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.</li>
-        <li><strong>Hooks</strong> store the selected event, site, path, action, skill names, your prompt and a fingerprint of the approved configuration. Each hook also keeps its last ten results: the time, the outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text. A hook on a schedule also keeps the address of the page it opens, and with each result a short message and value taken from that page.</li>
+        <li><strong>Hooks</strong> store the selected event, site, path, action, skill names, your prompt and a fingerprint of the approved configuration. Each hook keeps up to ten results, including the most recent successful delivery for its current schedule. Results include the time, outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text. A hook on a schedule also keeps the address of the page it opens, and with each result a short message and value taken from that page.</li>
         <li><strong>History and traces.</strong> Chrome can keep up to 500 history entries and 50 traces, subject to size limits. They may include page addresses, titles, prompts, answers, actions, tool inputs and results, including those from automatic skill runs. These can contain sensitive page content. Review exports before sharing.</li>
         <li><strong>Feedback.</strong> Chrome can store up to 200 feedback notes, subject to size limits, even when trace recording is off. Notes can include the site origin and a reference to the chat’s trace. Trace exports can include these notes. Clearing traces also deletes the notes.</li>
       </ul>
@@ -79,7 +79,7 @@
         <li><strong>Direct Notion connections</strong> use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.</li>
         <li><strong>Google Docs and Sheets.</strong> Builds configured for Google sign-in request read and edit access separately for each app you connect. Chrome manages sign-in tokens. Harness203 stores manually pasted tokens locally. Content read in chat goes to your chosen model provider.</li>
         <li><strong>Google Sheets export</strong> sends the spreadsheet ID and range when you compare. Appending sends the previewed rows and, for an empty sheet, column headings.</li>
-        <li><strong>Webhook destinations</strong> receive table rows and, in batch mode, the source page address and title when you choose to send the table.</li>
+        <li><strong>Webhook destinations</strong> receive table rows and, in batch mode, the source page address and title when you choose to send the table. If you choose a destination for a hook and save it, the skill can automatically send data there, including information from the page and earlier results. Batch delivery includes the page address, title, hook name, event and time. Test on this page previews the data. Send this once delivers that preview.</li>
       </ul>
       <p>When you record a routine, the extension captures clicks, selections and field entries. It masks recognized password and payment fields. When you finish, your model can receive the steps, starting address and title to draft the routine. Review the steps for sensitive values.</p>
       <p>When you navigate, fill in forms or load external resources, the sites involved receive the corresponding requests. A file upload uses Chrome’s file picker so you choose the file.</p>
@@ -104,7 +104,7 @@
 
       <h2>5. Your Controls and Data Deletion</h2>
       <ul>
-        <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in Settings.</li>
+        <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in <strong>Settings</strong>.</li>
         <li>Clear a hook’s activity in Hooks. Deleting the hook also deletes it.</li>
         <li>Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
         <li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>

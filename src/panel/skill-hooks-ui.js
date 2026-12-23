@@ -2,13 +2,14 @@
 import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { $, h } from './dom.js';
-import { changeSkillHook, isAttachableUrl, matchesHookTrigger, validSkillHook } from './grants.js';
+import { changeSkillHook, hookDestination, isAttachableUrl, matchesHookTrigger, validSkillHook } from './grants.js';
 import { hookRuns, lastText, markRead, resultText } from './hook-activity.js';
 import { drawActivity, openHook, wireHookEditor } from './hook-editor.js';
 import { describeRule, namesOf, suggests } from './hook-plan.js';
 import { hookRow, placeRows } from './hook-row.js';
 import { openRun, isScheduled } from './schedule.js';
 import { hookAnswer, hookRunning } from './skill-hooks.js';
+import { fixedTab } from './tab.js';
 import { state } from './state.js';
 import { read } from './store.js';
 import { hostOf } from './urls.js';
@@ -36,6 +37,24 @@ async function turnOn(rule, ready) {
   return changeSkillHook(rule, { ...rule, enabled: true }, skillsOn().find((s) => s.name === rule.skill));
 }
 
+// A panel can stay alive behind another tab, window or editor. A row must
+// actually come into view before its current batch of news counts as seen.
+const unread = new Map();
+const visible = new Set();
+let observer;
+async function acknowledge() {
+  const turn = draw;
+  if (!visible.size || document.hidden || !inView('hooks') || $('hook-home').hidden) return;
+  // A side panel belongs to its pinned tab. A panel opened as a standalone
+  // extension page has a tab of its own.
+  const tab = await chrome.tabs.getCurrent() ?? (fixedTab && await chrome.tabs.get(fixedTab).catch(() => null));
+  if (!tab?.active) return;
+  const win = await chrome.windows.get(tab.windowId).catch(() => null);
+  if (!win?.focused || win.state === 'minimized' || turn !== draw || document.hidden || !inView('hooks') || $('hook-home').hidden) return;
+  const seen = new Set([...visible].flatMap(row => unread.get(row) ?? []));
+  if (seen.size) await markRead(seen);
+}
+
 export async function renderSkillHooks() {
   const turn = ++draw;
   const [list, runs] = await Promise.all([read('skillHooks', []), hookRuns()]);
@@ -47,6 +66,9 @@ export async function renderSkillHooks() {
   $('hooks-site').textContent = open ? hostOf(state.tab.url) : 'This site';
   $('hooks-here').querySelector('.none').textContent = open ? 'Nothing set up here yet.' : 'Open a web page to set up hooks for it.';
   $('new-hook').disabled = !open;
+  observer?.disconnect();
+  visible.clear();
+  unread.clear();
   placeRows('skill', rules, rules.map((rule, i) => {
     const list = Array.isArray(runs[rule.id]) ? runs[rule.id] : [];
     const [last] = list;
@@ -56,19 +78,26 @@ export async function renderSkillHooks() {
     const on = ready[i] && rule.enabled;
     const answer = hookAnswer(rule.id, last);
     const running = hookRunning(rule.id);
-    return hookRow(rule, { ...describeRule(rule), on: rule.enabled, good: on && last?.outcome === 'ok',
-      status: !rule.enabled ? 'Off' : !on ? 'Paused: ' + (suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
+    const description = describeRule(rule);
+    if (rule.destination && ready[i]) {
+      description.title = description.title.replace(/^Run /, '');
+      description.detail += ' · Can send to ' + (hookDestination(rule.destination)?.name ?? 'destination');
+    }
+    const row = hookRow(rule, { ...description, on: rule.enabled, good: on && last?.outcome === 'ok',
+      status: !rule.enabled ? 'Off' : !on ? 'Paused: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
         running ? 'Running now' : suggests(rule) ? 'On' : lastText(last),
       news: news && resultText(news), isNew: fresh.has(news?.run),
-      link: on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule.id) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
+      link: on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
         showView('chat');
         answer.scrollIntoView({ block: 'start' });
       } }),
       toggle: () => attempt(() => rule.enabled ? changeSkillHook(rule, { enabled: false }) : turnOn(rule, ready[i])),
       open: () => attempt(() => openHook({ rule })) });
+    if (news?.unread) unread.set(row.querySelector('.hook-news') ?? row, list.filter(entry => entry.unread).map(entry => entry.run));
+    return row;
   }), $('skill-hook-list'));
   drawActivity();
-  if (inView('hooks') && Object.values(runs).flat().some((entry) => entry?.unread)) markRead();
+  for (const row of unread.keys()) observer.observe(row);
 }
 
 // Matching is local, even when a skill needs a connected service. Selecting
@@ -103,6 +132,16 @@ export async function showSkillShortcuts(fill, events) {
 }
 
 export function wireSkillHooks(setBusy) {
+  observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && unread.has(target) && target.checkVisibility()) visible.add(target);
+      else visible.delete(target);
+    }
+    acknowledge();
+  });
+  document.addEventListener('visibilitychange', acknowledge);
+  chrome.tabs.onActivated.addListener(acknowledge);
+  chrome.windows.onFocusChanged.addListener(acknowledge);
   onView('hooks', renderSkillHooks);
   $('new-hook').onclick = () => attempt(() => openHook());
   $('doc-skill-hooks-open').onclick = () => showView('hooks');

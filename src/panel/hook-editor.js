@@ -3,12 +3,14 @@ import { matchesStyle } from '../style-hooks.js';
 import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { $, h, icon, markdown } from './dom.js';
-import { changeSkillHook, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
-import { ago, clearRuns, hookRuns, outcomeText, resultText, spentText, whyText } from './hook-activity.js';
+import { changeSkillHook, deliveryLabel, destinationPrint, hookDestination, requestsDelivery, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
+import { deliver, deliveryText } from './hook-delivery.js';
+import { ago, previousResults, clearRuns, hookRuns, outcomeText, resultText, spentText, whyText } from './hook-activity.js';
 import { hookName, isOwn, namesOf, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
 import { sayHookSaved } from './hook-row.js';
 import { isScheduled, nextRun, OFTEN, oftenKey, oftenText, runsPerDay, scheduleText } from './schedule.js';
+import { openDestinationForm } from './settings.js';
 import { current, state } from './state.js';
 import { currentTab, page } from './tab.js';
 import { hostOf } from './urls.js';
@@ -18,6 +20,7 @@ const field = (name) => $('hook-' + name);
 const IMPORT = ':file'; // no skill name has a colon
 
 let base; // the rule being edited, the request being reviewed, or an empty one
+let destination; // selected by the person, never by a chat draft
 let saved; // the stored rule when editing
 let live; // whether it can run once saved
 let guard; // the page a Chat request was made on
@@ -61,6 +64,7 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   prints = await printsNow();
   base = start;
   saved = rule;
+  destination = hookDestination(rule?.destination);
   live = !rule || rule.enabled || turnOn;
   guard = expected && !isScheduled(start) && { expected, tabId };
   chips = [...(start.skills ?? [])];
@@ -68,11 +72,13 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   const title = rule ? 'Edit hook' : 'Create a hook';
   field('edit').dataset.title = title;
   field('edit').setAttribute('aria-label', title);
-  // Only a saved or requested hook can already be limited to loads. Only a new one can still move to or from a schedule.
+  // "both" is the stored form of a load with the path checkbox on.
   const either = !rule && !plan;
   field('when').replaceChildren(...Object.entries(sources).filter(([, events]) => either || events.some((event) => isScheduled({ event })) === isScheduled(start)).map(([label, events]) => h('optgroup', { label },
-    ...events.filter((value) => value !== 'page:load' || start.event === value).map((value) => h('option', { value, text: triggers[value] })))));
-  field('when').value = start.event;
+    ...events.filter((value) => value !== 'both').map((value) => h('option', { value, text: triggers[value] })))));
+  field('when').value = start.event === 'both' ? 'page:load' : start.event;
+  field('navigate').checked = start.event === 'both';
+  field('more').open = field('skill-text').open = false;
   field('page').value = start.page ?? '';
   field('often').value = isScheduled(start) ? oftenKey(start) : '60';
   field('at').value = start.at ?? '09:00';
@@ -94,7 +100,7 @@ const drawSources = () => field('source').replaceChildren(...skillsOn().map((s) 
 
 export function closeHook() {
   dropTest();
-  base = saved = guard = null;
+  base = saved = guard = destination = null;
   field('edit').hidden = true;
   field('home').hidden = false;
 }
@@ -102,9 +108,11 @@ export function closeHook() {
 // The rule as it is written now.
 function written() {
   const text = button() ? '' : field('do').value.trim();
-  const event = field('when').value;
+  const trigger = field('when').value;
+  const event = trigger === 'page:load' && field('navigate').checked ? 'both' : trigger;
   const rule = { version: 2, origin: origin(), path: scheduled() ? '/' : base.path, event, source: event === 'skill:complete' ? field('source').value : '',
     action: button() ? 'suggest' : 'run', skills: [...chips] };
+  if (!button() && requestsDelivery(skillsOn().find(s => s.name === chips[0]))) rule.destination = destination?.id || '';
   if (text) rule.instructions = text;
   if (scheduled()) {
     const often = OFTEN.get(field('often').value);
@@ -127,15 +135,39 @@ function problem(rule) {
   return '';
 }
 
+function drawDestination(rule) {
+  field('send').hidden = rule.destination === undefined;
+  if (field('send').hidden) return;
+  field('send-label').textContent = deliveryLabel;
+  const options = state.destinations.filter(d => hookDestination(d.id));
+  if (destination && !options.some(d => d.id === destination.id)) options.push(destination);
+  field('destination').replaceChildren(h('option', { value: '', text: 'Choose a destination' }),
+    ...options.map(d => h('option', { value: d.id, text: d.name })),
+    h('option', { value: ':add', text: 'Add a destination…' }));
+  field('destination').value = rule.destination;
+  field('permission').hidden = !destination;
+  if (destination) {
+    const data = destination.format === 'rows' ? 'a row' : 'data with the page address and title';
+    field('permission').textContent = 'This skill can send ' + data + ' to ' + hostOf(destination.url) + ' without asking again.';
+  }
+}
+
 function draw() {
   const rule = written();
   const on = skillsOn();
   const timed = isScheduled(rule);
+  drawDestination(rule);
   field('site').textContent = site();
+  field('site').hidden = timed;
+  field('event').textContent = field('when').value;
+  field('also').hidden = field('when').value !== 'page:load';
+  // Hidden URL/time fields must not prevent an unrelated visit hook from saving.
+  field('page').disabled = !timed;
+  field('at').disabled = !rule.days;
   field('source-row').hidden = rule.event !== 'skill:complete';
   field('schedule-row').hidden = !timed;
   field('at-row').hidden = !rule.days;
-  field('chips').replaceChildren(...chips.map((name) => h('span', { class: 'chip skill-chip' }, icon('skill', 'small'),
+  field('chips').replaceChildren(...(button() ? chips : []).map((name) => h('span', { class: 'chip skill-chip' }, icon('skill', 'small'),
     h('span', { class: 'chip-label', text: skillTitle(name) }),
     h('button', { type: 'button', 'aria-label': 'Remove skill ' + skillTitle(name), onclick: () => {
       chips = chips.filter((c) => c !== name);
@@ -143,13 +175,17 @@ function draw() {
       field('do').focus();
     } }, icon('x', 'small')))));
   field('do').hidden = button();
+  field('do').rows = timed || chips.length ? 2 : 3;
+  field('do').setAttribute('aria-label', chips.length ? 'Additional instructions (optional)' : 'Prompt');
   field('do').placeholder = chips.length ? 'Additional instructions (optional)' : timed ? 'Tell me when there is a new notice.' : 'Summarize the article in three bullet points.';
   const add = field('skill');
-  const free = on.filter((s) => !chips.includes(s.name) && s.name !== rule.source && (button() || hookSkillAvailable(s)));
-  add.hidden = !button() && chips.length > 0; // one skill runs by itself
-  add.replaceChildren(h('option', { value: '', text: '+ Skill' }), ...free.map((s) => h('option', { value: s.name, text: skillTitle(s.name) })),
+  const free = on.filter((s) => button() ? !chips.includes(s.name) : hookSkillAvailable(s) && s.name !== rule.source);
+  const selected = !button() && chips[0];
+  if (selected && !free.some(s => s.name === selected)) free.unshift({ name: selected });
+  add.replaceChildren(h('option', { value: '', text: button() ? '+ Skill' : 'A prompt' }),
+    h('optgroup', { label: 'Skills' }, ...free.map((s) => h('option', { value: s.name, text: skillTitle(s.name) }))),
     h('option', { value: IMPORT, text: 'Add a skill from a file…' }));
-  add.value = '';
+  add.value = selected || '';
   field('skill-text').hidden = !chips.length;
   field('skill-body').textContent = chips.map((name) => on.find((s) => s.name === name)?.body ?? '').join('\n\n');
 
@@ -157,20 +193,24 @@ function draw() {
   const where = rule.path === '/' ? site() : site() + rule.path + ' and its subpages';
   const facts = timed ? [!problem(rule) ? scheduleText(rule) + '. ' + firstTime(rule) : 'On a schedule'] : [rule.source ? 'Each time ' + skillTitle(rule.source) + ' finishes on ' + where : rule.path === '/' ? 'Every page on ' + where : 'Only ' + where];
   if (!live) facts.unshift('This hook is off. Saving keeps it off.');
+  const more = [];
   if (button()) facts.push('Shows a button in Chat. It runs only when you press it and send.', 'Showing it uses no model.');
   else if (timed) {
-    facts.push('Opens the page in a background tab, reads it and closes the tab. The panel can be closed. Chrome must be open and the computer awake.',
-      'The page opens with your own sign-in to that site.');
-    if (model) facts.push('Uses your model ' + (rule.every ? 'up to ' + runsPerDay(rule) + ' times a day' : 'once each time') + '. Page text goes to ' + hostOf(model.baseUrl) + ' (' + model.modelId + ').');
-    facts.push('It can only read the page. The last ten results stay in Hooks, and the toolbar button shows a number when there is news.');
+    facts.push('Uses your sign-in. Keep Chrome open and the computer awake.');
+    if (model) facts.push('Uses your model ' + (rule.every ? 'up to ' + runsPerDay(rule) + ' times a day' : 'once each time') + '. Page text goes to ' + hostOf(model.baseUrl) + '.');
+    more.push('Each check opens and closes a background tab. If no regular Chrome window is open, missed checks run once when you open one.', rule.destination ? 'Hooks keeps up to ten results, including the last successful send.' : 'The last ten results stay in Hooks. The toolbar shows a count when there is news.');
   } else {
     facts.push('Runs while Harness203 is open in this tab.');
     if (model) facts.push('Uses your model when it runs. Page text goes to ' + hostOf(model.baseUrl) + ' (' + model.modelId + ').');
-    facts.push('It can read the page and change its look, nothing else. The answer appears in Chat.');
+    more.push('It can read the page and change its look. The answer appears in Chat.');
   }
-  field('facts').replaceChildren(...facts.map((text) => h('li', { text })));
+  if (timed && model) more.push('Model · ' + model.modelId);
+  const items = lines => lines.map((text) => h('li', { text }));
+  field('facts').replaceChildren(...items(facts));
+  field('more').hidden = !more.length;
+  field('more').querySelector('ul').replaceChildren(...items(more));
   const wrong = problem(rule);
-  const empty = button() ? !chips.length : !chips.length && !rule.instructions;
+  const empty = button() ? !chips.length : rule.destination === '' || (!chips.length && !rule.instructions);
   field('problem').textContent = wrong;
   field('create').disabled = !!wrong || empty;
   field('test-row').hidden = button();
@@ -194,20 +234,38 @@ function drawTest(blocked = field('create').disabled) {
   field('test').textContent = running ? 'Stop' : 'Test on this page';
   field('test').disabled = !running && (blocked || state.busy);
   field('test-cost').textContent = running ? 'Testing…' :
-    state.busy && !tested ? 'Wait for the current task to finish or stop it in Chat.' : 'Uses your model. Saves nothing.';
+    state.busy && !tested ? 'Wait for the current task to finish or stop it in Chat.' : field('send').hidden ? 'Preview only.' : 'No data sent to your destination.';
 }
 export const hookBusy = () => base && drawTest();
 
 function dropTest() {
   const old = tested;
   tested = null;
-  if (old?.running) old.stop.abort();
+  old?.stop.abort();
   if (old?.run) undo(old);
   field('result').replaceChildren();
 }
 const undo = ({ run, tabId }) => page({ type: 'hook:undo', run }, { tabId }).catch(() => {});
 
 const line = (ok, text) => h('li', { class: ok ? 'yes' : 'no' }, icon(ok ? 'check' : 'x', 'small'), h('span', { text }));
+
+function showPreview(mine, context, body) {
+  const host = hostOf(destination.url);
+  const button = h('button', { type: 'button', class: 'link', text: 'Send this once' });
+  const answer = h('span', { role: 'status' });
+  button.onclick = async () => {
+    if (tested !== mine || button.disabled) return;
+    button.disabled = true;
+    answer.textContent = 'Sending…';
+    const result = await deliver({ ...context, signal: mine.stop.signal }, body);
+    if (tested === mine) answer.textContent = deliveryText(result);
+  };
+  field('result').append(h('strong', { text: 'Would send to ' + destination.name + ' · ' + host }),
+    h('details', { class: 'send-preview', ontoggle: (ev) => {
+      if (ev.currentTarget.open) button.scrollIntoView({ block: 'nearest' });
+    } }, h('summary', { text: 'See the data' }),
+      h('pre', { id: 'hook-preview', text: JSON.stringify(JSON.parse(body), null, 2) })), button, answer);
+}
 
 async function test(anyway = false) {
   if (tested?.running) return tested.stop.abort();
@@ -240,8 +298,12 @@ async function test(anyway = false) {
     }
     const skill = hookSkill(rule, skillsOn());
     const timed = isScheduled(rule);
-    if (timed && url !== rule.page) checks.append(line(true, 'Used the page you have open, not the address above'));
-    const result = await runHook({ rule: { ...rule, id: 'test' }, skill, expected, tabId: tab.id, signal, ...(timed && { earlier: [] }) });
+    if (timed && url.split('#')[0] !== rule.page) checks.append(line(false, 'Testing the open tab. The scheduled page has a different address.'));
+    rule.binding = await planBinding(rule, skillsOn(), destination ? [destination] : []);
+    const earlier = timed ? await previousResults(url.split('#')[0] === rule.page ? saved?.id : null, rule.binding) : undefined;
+    signal.throwIfAborted();
+    const context = { rule: { ...rule, id: 'test' }, preview: true, skill, expected, tabId: tab.id, title: tab.title, signal, earlier };
+    const result = await runHook(context);
     mine.run = result.run;
     if (tested !== mine) return undo(mine); // closed or changed while it ran
     if (result.outcome !== 'ok') undo(mine); // half a change shows nothing useful
@@ -256,10 +318,17 @@ async function test(anyway = false) {
       markdown(result.text, answer);
       field('result').append(answer);
     }
+    if (result.preview) showPreview(mine, context, result.preview);
+    if (result.delivery) field('result').append(h('p', { text: deliveryText(result.delivery) }));
     field('result').append(h('p', { class: 'hint', text: spentText(result) }));
   } catch (error) {
     if (tested === mine) checks.append(line(false, error.message));
   } finally {
+    if (tested === mine) {
+      const result = field('result');
+      const tall = result.offsetHeight > $('hooks-view').clientHeight - 150;
+      (tall ? field('test') : field('create')).scrollIntoView({ block: tall ? 'start' : 'nearest' });
+    }
     mine.running = false;
     setBusy(false);
   }
@@ -277,9 +346,12 @@ export async function drawActivity() {
   field('runs').replaceChildren(...runs.map((entry) => h('li', {},
     h('strong', { text: outcomeText(entry) + ' ' + ago(entry.at) }),
     entry.said && h('span', { class: 'hook-news', text: resultText(entry) }),
+    entry.delivery && h('span', { text: deliveryText(entry.delivery) }),
     whyText(entry) && h('span', { text: whyText(entry) }),
     entry.outcome !== 'skipped' && h('span', { text: spentText(entry) }))));
-  field('kept').textContent = isScheduled(rule) ? 'The last ten checks and what they found, kept on this device.' : 'The last ten runs, kept on this device. No addresses or page text.';
+  field('kept').textContent = !isScheduled(rule) ? 'The last ten runs, kept on this device. No addresses or page text.' :
+    rule.destination ? 'Up to ten checks, including the last successful send, kept on this device.' :
+      'The last ten checks and what they found, kept on this device.';
   field('no-runs').hidden = runs.length > 0;
   field('clear').hidden = !runs.length;
 }
@@ -294,7 +366,9 @@ async function save() {
     }
     const news = lookAgain(await printsNow());
     if (news) throw new Error(news);
-    rule.binding = await planBinding(rule, skillsOn());
+    if (rule.destination && (!destination || await destinationPrint(destination) !== await destinationPrint(hookDestination(rule.destination))))
+      throw new Error('The destination changed. Choose it again.');
+    rule.binding = await planBinding(rule, skillsOn(), destination ? [destination] : []);
     await changeSkillHook(saved, live ? { ...rule, enabled: true } : rule);
     closeHook();
     sayHookSaved(!live ? 'off' : isScheduled(rule) ? 'schedule' : rule.source ? 'after' : rule.action);
@@ -308,16 +382,38 @@ export function wireHookEditor(busy) {
   setBusy = busy;
   field('often').replaceChildren(...[['Repeat', (o) => o.every], ['At a time', (o) => o.days]].map(([label, fits]) => h('optgroup', { label },
     ...[...OFTEN].filter(([, o]) => fits(o)).map(([value, o]) => h('option', { value, text: oftenText(o) })))));
-  field('when').onchange = field('source').onchange = field('do').oninput = field('page').oninput = field('often').onchange = field('at').oninput = edited;
+  field('navigate').onchange = field('when').onchange = field('source').onchange = field('do').oninput = field('page').oninput = field('often').onchange = field('at').oninput = edited;
+  field('destination').onchange = () => {
+    const input = field('destination');
+    if (input.value === ':add') {
+      input.value = destination?.id || '';
+      const draft = base;
+      showView('settings');
+      $('destinations-group').open = true;
+      openDestinationForm(null, (added) => {
+        if (!base || base !== draft) return;
+        if (added) destination = added;
+        showView('hooks');
+        edited();
+        input.focus();
+      });
+      return;
+    }
+    destination = hookDestination(input.value);
+    edited();
+  };
   field('skill').onchange = () => {
     const { value } = field('skill');
     if (value === IMPORT) {
       // Reuse the normal review. Importing a skill never turns on a hook.
-      field('skill').value = '';
+      field('skill').value = button() ? '' : chips[0] || '';
       showView('skills');
       return $('agentskill-add').click();
     }
-    chips.push(value);
+    destination = null;
+    if (button()) chips.push(value);
+    else chips = value ? [value] : [];
+    field('skill-text').open = false;
     edited();
     if (!button()) field('do').focus();
   };
@@ -346,6 +442,11 @@ export function wireHookEditor(busy) {
 // Skills or the model changed while the editor is open.
 export async function hookPartsChanged() {
   if (!base) return;
+  const selected = destination;
+  if (selected && await destinationPrint(selected) !== await destinationPrint(hookDestination(selected.id)) && selected === destination) {
+    destination = null;
+    dropTest();
+  }
   const now = await printsNow();
   if (!base) return;
   // Keep the skill waited for. If it is gone, ask again and never fall back to another.

@@ -3,9 +3,11 @@
 // the thing it was given for: a skill by a fingerprint of its words, files and servers, a tool server by a
 // fingerprint of the tools it offers. Change either, or put something else under the same
 // name, and the grant no longer applies, whichever screen made the change.
+import sendTool from '../../tools/send-data/tool.json' with { type: 'json' };
+import { checkDestination } from './destinations.js';
 import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js';
 import { current, saveSettings, state } from './state.js';
-import { read, store } from './store.js';
+import { changedLists, read, store } from './store.js';
 import { compilePlan, isOwn, ownSkill, sources, suggests, triggers } from './hook-plan.js';
 import { isScheduled } from './schedule.js';
 import { siteOf } from './urls.js';
@@ -140,9 +142,34 @@ export async function hookBinding(skill, event) {
   return sha(JSON.stringify([await skillPrint(skill), state.active?.providerId, profile.api, profile.baseUrl, profile.modelId]));
 }
 
+// A declared tool is a request. Only an explicit destination in a reviewed plan enables sending.
+// Older hooks, including ones whose skill already named the tool, never inherit this permission.
+export const requestsDelivery = (skill) => String(skill?.header?.['allowed-tools'] ?? '').split(/[,\s]+/).includes(sendTool.name);
+export const deliveryLabel = sendTool.hook.needs.destination.label;
+export function hookDestination(id, list = state.destinations) {
+  const dest = id && list.find(d => d.id === id);
+  if (!dest) return null;
+  try {
+    const url = checkDestination(dest);
+    return url.username || url.password ? null : dest;
+  } catch {
+    return null;
+  }
+}
+
+export const destinationPrint = d => d && sha(JSON.stringify([sendTool, d.id, d.name, d.url, d.format, d.headers]));
+
+// Only a change to the approved destination interrupts the current run.
+// deliveryTarget also checks the live grant immediately before sending.
+export async function destinationChanged(id, change) {
+  const lists = await changedLists('destinations', change);
+  const [before, after] = await Promise.all(lists.map(list => destinationPrint(hookDestination(id, list))));
+  return !after || before !== after;
+}
+
 // Bind every participating skill, including the trigger, to the reviewed plan.
 // Only an automatic task binds the destination model.
-export async function planBinding(plan, skills) {
+export async function planBinding(plan, skills, destinations = state.destinations) {
   const active = skills.filter(s => !state.agentSkillsOff.includes(s.name));
   const catalog = active.map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
   const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
@@ -151,12 +178,18 @@ export async function planBinding(plan, skills) {
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
     name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
+  if (plan.destination !== undefined) {
+    const dest = hookDestination(plan.destination, destinations);
+    if (!dest || plan.action !== 'run' || !requestsDelivery(active.find(s => s.name === plan.skills[0]))) return null;
+    prints.push(await destinationPrint(dest));
+  }
   if (isOwn(plan)) prints.push(await hookBinding(ownSkill(plan), plan.event));
   return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
 }
 
 const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
   r.version === 2 ? [r.source, r.action, r.skills, ...(r.instructions ? [r.name, r.instructions] : []),
+    ...(r.destination !== undefined ? [r.destination] : []),
     ...(isScheduled(r) ? [{ page: r.page, every: r.every, at: r.at, days: r.days }] : [])] : r.skill, r.binding, r.enabled]));
 
 async function disabledHook(rule) {
@@ -165,11 +198,12 @@ async function disabledHook(rule) {
   return off;
 }
 
-export async function validSkillHook(rule, skills) {
+export async function validSkillHook(rule, skills, destinations) {
   try {
+    if (rule?.destination !== undefined && rule.version !== 2) return false;
     if (rule?.version === 2) {
       return rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
-        !!rule.binding && rule.binding === await planBinding(rule, skills) && rule.sha256 === await hookPrint(rule);
+        !!rule.binding && rule.binding === await planBinding(rule, skills, destinations) && rule.sha256 === await hookPrint(rule);
     }
     const skill = skills.find(s => s.name === rule?.skill);
     return rule?.type === 'skill' && rule.version === 1 && typeof rule.enabled === 'boolean' &&
@@ -179,6 +213,18 @@ export async function validSkillHook(rule, skills) {
   } catch {
     return false;
   }
+}
+
+// Re-read the saved revision and credentials at the point of delivery. A draft can only
+// post its exact preview by an explicit button click, never by running the model.
+export async function deliveryTarget(rule, preview = false) {
+  const data = await store.get(['skillHooks', 'destinations', 'settings', 'agentSkills', 'agentSkillsOff']);
+  const active = [...state.builtinSkills, ...(data.agentSkills ?? [])].filter(s => !data.agentSkillsOff?.includes(s.name));
+  const dest = hookDestination(rule.destination, data.destinations ?? []);
+  if (!dest || !data.settings?.termsAccepted || !rule.binding) return null;
+  if (preview) return rule.binding === await planBinding(rule, active, [dest]) ? dest : null;
+  if (!rule.enabled || !data.skillHooks?.some(r => r.id === rule.id && r.sha256 === rule.sha256)) return null;
+  return await validSkillHook(rule, active, [dest]) ? dest : null;
 }
 
 // The offline checker can test routing. Only a live panel can check the grant.
@@ -235,7 +281,7 @@ export function changeSkillHook(previous, fields, skill) {
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
         next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled,
-          origin, path, event, source, action, skills, binding, ...(instructions ? { name, instructions } : {}),
+          origin, path, event, source, action, skills, binding, ...(fields.destination ? { destination: fields.destination } : {}), ...(instructions ? { name, instructions } : {}),
           ...(isScheduled(fields) ? { page, ...(every ? { every } : { at, days }) } : {}) };
       } else {
         const { origin, path, event, binding } = fields;

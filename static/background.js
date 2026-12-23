@@ -1,6 +1,7 @@
 // The worker never needs a model, provider settings or an open side panel.
 import { styleAllowed } from '../src/panel/grants.js';
-import { onHookAlarm, showBadge, syncAlarms } from '../src/panel/schedule.js';
+import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
+import { openScheduledPage, runnerClosed } from '../src/panel/scheduled-tabs.js';
 import { read, sealSaved } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
@@ -62,6 +63,9 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
 });
 
 // Scheduled hooks. Chrome may drop alarms when it restarts or the extension updates, so set them again then.
+chrome.runtime.onMessage.addListener(openScheduledPage);
+chrome.tabs.onRemoved.addListener(id => runnerClosed(id).catch(() => {}));
+chrome.windows.onCreated.addListener(windowOpened);
 chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;

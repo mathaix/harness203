@@ -310,13 +310,14 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, hookSetup, hookReport, live = () => ({}) }) {
+export function folderTools(entries, { bindTarget, callPage, approve, has = {}, hookSetup, hookReport, hookSend, live = () => ({}) }) {
   const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
     throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
   };
   return entries
-    .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup : m.applies === 'hookReport' ? !!hookReport : !hookSetup && !hookReport && (!m.applies || has[m.applies]))
+    .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup :
+      m.applies === 'hookReport' ? !!hookReport : m.applies === 'hookSend' ? !!hookSend : !hookSetup && !hookReport && !hookSend && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
@@ -344,6 +345,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
         if (m.applies === 'hookSetup') return run(args, hookSetup);
+        if (m.applies === 'hookSend') return run(args, hookSend);
         if (m.applies === 'hookReport') return run(args, hookReport);
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));

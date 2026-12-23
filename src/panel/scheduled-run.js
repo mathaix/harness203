@@ -4,16 +4,18 @@ import { onAgentEvent } from './agent.js';
 import { skillsOn } from './agentskills-ui.js';
 import { addNote } from './chat.js';
 import { $ } from './dom.js';
-import { scheduledHookAllowed } from './grants.js';
-import { hookRuns, recordRun, takeTurn } from './hook-activity.js';
-import { titleOf } from './hook-plan.js';
+import { destinationChanged, scheduledHookAllowed } from './grants.js';
+import { previousResults, recordRun, takeTurn } from './hook-activity.js';
+import { namesOf, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
+import { withScheduledTabs } from './scheduled-tabs.js';
 import { loadStore, modelInfo, state } from './state.js';
 import { read } from './store.js';
 import { page } from './tab.js';
 import { beginTrace, endTrace, traceStep } from './traces.js';
 
-export const scheduledId = new URLSearchParams(globalThis.location?.search ?? '').get('hook');
+const params = new URLSearchParams(globalThis.location?.search ?? '');
+export const scheduledId = params.get('hook');
 const LONGEST = 4 * 60_000;
 const wait = (ms, signal) => new Promise((done) => {
   if (signal.aborted) return done();
@@ -29,43 +31,57 @@ export async function runScheduled() {
     // “Check now” pressed twice, or as the alarm goes off, is one check.
     await navigator.locks.request('harness203:hook:' + scheduledId, { ifAvailable: true }, (mine) =>
       // One at a time, so several hooks set for nine o'clock do not open several pages at once.
-      mine && navigator.locks.request('harness203:scheduled', () => check(scheduledId)));
+      mine && withScheduledTabs(scheduledId, params.get('revision'), (run, openPage) =>
+        navigator.locks.request('harness203:scheduled', () => check(scheduledId, run, openPage))));
   } finally {
     const { id } = await chrome.tabs.getCurrent();
     await chrome.tabs.remove(id);
   }
 }
 
-async function check(id) {
+function skillChanged(rule, changes) {
+  const names = namesOf(rule);
+  const differs = (change, matches) => {
+    const selected = list => JSON.stringify((Array.isArray(list) ? list : []).filter(matches));
+    return change && selected(change.oldValue) !== selected(change.newValue);
+  };
+  return differs(changes.agentSkills, s => names.includes(s.name)) ||
+    differs(changes.agentSkillsOff, name => names.includes(name));
+}
+
+async function check(id, run, openPage) {
   const stop = new AbortController();
   const { signal } = stop;
   let why = 'slow';
   let rule;
-  // Listen before reading anything, so no change can fall between the check and the run.
-  chrome.storage.onChanged.addListener((items, area) => {
-    if (area !== 'local') return;
-    const same = !items.skillHooks || !rule || items.skillHooks.newValue?.some((r) => r?.id === id && r.sha256 === rule.sha256);
-    const terms = !items.settings || items.settings.newValue?.termsAccepted;
-    if (same && terms && !['providers', 'activeModel', 'agentSkills', 'agentSkillsOff'].some((key) => items[key])) return;
+  const revision = params.get('revision');
+  // Listen before reading the grant, including while this tab is loading its settings.
+  chrome.storage.onChanged.addListener(async (items, area) => {
+    if (area !== 'local' || signal.aborted) return;
+    const removed = items.skillHooks && !items.skillHooks.newValue?.some(r => r?.id === id && r.sha256 === revision);
+    const revoked = items.settings && !items.settings.newValue?.termsAccepted;
+    if (!removed && !revoked && !items.providers && !items.activeModel && !(rule && skillChanged(rule, items))) {
+      if (!items.destinations || !rule?.destination) return;
+      if (!await destinationChanged(rule.destination, items.destinations).catch(() => true)) return;
+    }
+    if (signal.aborted) return;
     why = 'changed';
     stop.abort();
   });
-  // This page may have waited behind another check. Take the skills and model as they are now.
-  await loadStore();
   const rules = await read('skillHooks', []);
-  rule = (Array.isArray(rules) ? rules : []).find((r) => r?.id === id);
-  if (!rule?.enabled) return;
+  rule = (Array.isArray(rules) ? rules : []).find(r => r?.id === id);
+  if (!rule?.enabled || rule.sha256 !== revision) return;
+  await loadStore();
   const skills = skillsOn();
-  // The random ID ties news to what is on screen in Hooks.
-  const note = (result) => recordRun(id, { run: crypto.randomUUID(), watched: true, ...result });
+  const note = result => recordRun(id, { ...result, run, watched: true, binding: rule.binding });
   const skip = (reason) => note({ outcome: 'skipped', reason });
   if (!await scheduledHookAllowed(rule, skills)) return skip('paused');
   const timer = setTimeout(() => stop.abort(), LONGEST);
 
-  let tab;
+  let tabId;
   // Closing the page is how a person says no to this check.
   chrome.tabs.onRemoved.addListener((closed) => {
-    if (closed !== tab?.id || signal.aborted) return;
+    if (closed !== tabId || signal.aborted) return;
     why = 'you';
     stop.abort();
   });
@@ -73,28 +89,27 @@ async function check(id) {
     let place;
     while ((place = await takeTurn(() => !signal.aborted)) === 'limit') await wait(15_000, signal);
     if (place !== 'ok' || signal.aborted) return await skip(why);
-    tab = await chrome.tabs.create({ url: rule.page, active: false });
-    const expected = await opened(tab.id, signal);
+    tabId = await openPage();
+    const expected = await opened(tabId, signal);
     if (!expected) return await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'unopened' });
     // A sign-in page on another site is not the page that was agreed to.
     if (new URL(expected.url).origin !== rule.origin) return await note({ outcome: 'failed', reason: 'moved' });
+    if (rule.destination && expected.url.split('#')[0] !== rule.page) return await note({ outcome: 'failed', reason: 'address' });
 
     const skill = hookSkill(rule, skills);
     const trace = state.trace = beginTrace({ kind: 'hook', prompt: titleOf(rule) + ' · On a schedule', event: rule.event, skill: skill.name,
       page: { url: expected.url, title: '' }, model: modelInfo() });
-    const earlier = (await hookRuns(id)).filter((entry) => entry.said).slice(0, 5);
-    const result = await runHook({ rule, skill, expected, tabId: tab.id, signal, earlier, onEvent: onAgentEvent });
+    const earlier = await previousResults(id, rule.binding);
+    const title = rule.destination ? (await chrome.tabs.get(tabId)).title : '';
+    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, onEvent: onAgentEvent });
     if (signal.aborted) traceStep(trace, { stop: 'aborted' });
     state.trace = null;
     await endTrace(trace, result.failure, !!state.settings.traces);
     await note({ ...result, ...(signal.aborted && { reason: why }) });
   } catch {
-    await note({ outcome: 'failed', reason: 'work' });
+    await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'work' });
   } finally {
     clearTimeout(timer);
-    // Leave it open if the person has started looking at it.
-    const now = tab && await chrome.tabs.get(tab.id).catch(() => null);
-    if (now && !now.active) await chrome.tabs.remove(now.id);
   }
 }
 

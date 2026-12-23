@@ -145,7 +145,8 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,security-check,skill-builder,summarize-page,translate' &&
+  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate' &&
+    bundled.find(s => s.name === 'log-a-price')?.header?.['allowed-tools'] === 'send_data' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
@@ -4346,19 +4347,19 @@ try {
     await editor.click('#new-hook');
     await editor.waitForSelector('#hook-edit:visible');
     check('a new hook starts as an empty message, and says when it runs and which model it uses',
-      await editor.inputValue('#hook-when') === 'both' && await editor.inputValue('#hook-do') === '' && await editor.isDisabled('#hook-create') &&
+      await editor.inputValue('#hook-when') === 'page:load' && await editor.isChecked('#hook-navigate') && await editor.inputValue('#hook-do') === '' && await editor.isDisabled('#hook-create') &&
       await editor.isDisabled('#hook-test') && /Every page on .*Runs while Harness203 is open in this tab.*Uses your model when it runs\. Page text goes to 127\.0\.0\.1:\d+ \(\w+-model\)/s.test(await editor.innerText('#hook-facts')) &&
-      (await editor.locator('#hook-when option').allTextContents()).join() === 'A page opens,The address changes,A skill finishes,On a schedule',
+      (await editor.locator('#hook-when option').allTextContents()).join() === 'A page opens or reloads,The path changes without a reload,A skill finishes,On a schedule',
       await editor.innerText('#hook-edit'));
     const choices = await editor.locator('#hook-skill option').allTextContents();
     check('automatic skills exclude connected apps and the skill builder',
       choices.includes('Summarize page') && !choices.includes('Find creators') && !choices.includes('Skill builder'));
     await editor.selectOption('#hook-skill', 'summarize-page');
-    check('a skill joins the message as a chip that can be removed, and leaves room for more words',
-      (await editor.innerText('#hook-chips')).includes('Summarize page') && !await editor.isVisible('#hook-skill') &&
+    check('a selected skill can be changed directly and leaves room for more words',
+      await editor.inputValue('#hook-skill') === 'summarize-page' && await editor.isVisible('#hook-skill') &&
       (await editor.getAttribute('#hook-do', 'placeholder')).startsWith('Additional instructions'));
-    await editor.click('#hook-chips button');
-    check('removing the chip brings the choice back', await editor.isVisible('#hook-skill') && await editor.isDisabled('#hook-create'));
+    await editor.selectOption('#hook-skill', '');
+    check('switching back to a prompt clears the skill', !await editor.isVisible('#hook-skill-text') && await editor.isVisible('#hook-skill') && await editor.isDisabled('#hook-create'));
     await editor.click('#hooks-view [data-back]');
     check('Back closes the editor and stays in Hooks', await editor.isVisible('#hook-home') && !(await getHooks()).length);
 
@@ -4426,7 +4427,7 @@ try {
     await ask('Exactly {"event":"page:load","path":"/fixture.html","action":"run","skills":["summarize-page"]}');
     calls++;
     check('a section from Chat is shown before saving', (await editor.innerText('#hook-facts')).includes('/fixture.html and its subpages') &&
-      await editor.inputValue('#hook-when') === 'page:load' && !(await getHooks()).length);
+      await editor.inputValue('#hook-when') === 'page:load' && !await editor.isChecked('#hook-navigate') && !(await getHooks()).length);
     await saveHook();
     const [approved] = await getHooks();
     check('enabling a hook records the chosen event without sending a prompt',
@@ -4464,7 +4465,6 @@ try {
     await editor.click('#hook-clear');
     await editor.waitForSelector('#hook-no-runs:visible');
     check('Clear activity removes it from storage', !(await activity())[approved.id]);
-    await editor.click('#hook-chips button');
     await editor.selectOption('#hook-skill', custom.name);
     await editor.selectOption('#hook-when', 'page:navigate');
     await saveHook();
@@ -4670,7 +4670,7 @@ try {
     // A request no skill covers is compiled into an event and instructions, shown in full before saving.
     const asked = await review('a job listing opens', 'tell me the pay and the deadline');
     const compiled = await editor.inputValue('#hook-do');
-    check('a described hook shows its event and every instruction before saving', asked === 1 && await editor.inputValue('#hook-when') === 'both' &&
+    check('a described hook shows its event and every instruction before saving', asked === 1 && await editor.inputValue('#hook-when') === 'page:load' && await editor.isChecked('#hook-navigate') &&
       compiled.includes('If it is not a job listing') && compiled.includes('Tell the user the pay') &&
       (await editor.innerText('#hook-facts')).includes('Uses your model when it runs') && !(await getHooks()).length, compiled);
     await saveHook();

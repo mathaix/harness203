@@ -136,6 +136,7 @@ try {
     await route.fulfill({ json: { jsonrpc: '2.0', id, result } });
   });
   await panel.goto('chrome-extension://' + new URL(sw.url()).host + '/panel.html?tab=' + id);
+  await panel.waitForSelector('#empty'); // drawn once the buttons work
   await panel.click('#nav-tools');
   await shot('library-light');
   await panel.setViewportSize({ width: 320, height: 780 });

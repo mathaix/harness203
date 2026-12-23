@@ -591,8 +591,8 @@ async function onStored(changes, area) {
   }
   if (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff) refreshShortcuts();
   if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
-      changes.providers || changes.activeModel)) renderSkillHooks();
-  if (changes.agentSkills || changes.agentSkillsOff || changes.providers || changes.activeModel) hookPartsChanged();
+      changes.providers || changes.activeModel || changes.destinations)) renderSkillHooks();
+  if (changes.agentSkills || changes.agentSkillsOff || changes.providers || changes.activeModel || changes.destinations) hookPartsChanged();
   if (changes.hookRuns && inView('hooks')) renderSkillHooks();
   if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();

@@ -18,6 +18,17 @@ export const store = {
   remove: (keys) => write(() => chrome.storage.local.remove(keys)),
 };
 
+// Temporary tab ownership must not survive a browser restart and tab ID reuse.
+export const session = {
+  read: async key => (await chrome.storage.session.get(key))[key],
+  set: items => chrome.storage.session.set(items),
+  remove: key => chrome.storage.session.remove(key),
+};
+
+// Rewriting a list gives its saved credentials new ciphertext even when they are unchanged.
+export const changedLists = async (key, { oldValue, newValue }) => Promise.all([oldValue, newValue].map(async list =>
+  (await unseal({ [key]: Array.isArray(list) ? list : [] }))[key]));
+
 // Encrypt what an earlier version saved as plain text. Runs in the worker, before a panel is open.
 export const sealSaved = () => write(async () => {
   const names = await plainItems(await chrome.storage.local.get(null));

@@ -7,7 +7,7 @@ import { checkSchedule, isScheduled, scheduleText } from './schedule.js';
 export const triggers = {
   both: 'A page opens',
   'page:load': 'A page opens or reloads',
-  'page:navigate': 'The address changes',
+  'page:navigate': 'The path changes without a reload',
   'skill:complete': 'A skill finishes',
   schedule: 'On a schedule',
 };

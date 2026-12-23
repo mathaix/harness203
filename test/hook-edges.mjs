@@ -51,7 +51,7 @@ async function start() {
 
 // What the scheduled cases share: the results kept, waiting for something, and an alarm brought forward.
 const schedule = ({ ctx, site, worker }) => {
-  const settle = async (test, tries = 100) => { for (let i = 0; i < tries && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+  const settle = async (test, tries = 100) => { for (let i = 0; i < tries && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
   return {
     settle,
     runs: () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat()),
@@ -69,6 +69,390 @@ const schedule = ({ ctx, site, worker }) => {
 };
 
 const cases = {
+  async 'closing the runner records one stop and removes only a background page'(app) {
+    const { fake, worker, panel, describe } = app;
+    const { runs, settle, ring, runners, tabTo, badge } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/never', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    for (const active of [false, true]) {
+      await ring();
+      await settle(() => tabTo('/never'));
+      const id = await tabTo('/never');
+      if (active) await worker.evaluate(id => chrome.tabs.update(id, { active: true }), id);
+      await runners()[0].close();
+      await settle(async () => (await runs()).length === (active ? 2 : 1), 20);
+      assert.deepEqual((await runs()).map(r => r.reason), active ? ['you', 'you'] : ['you']);
+      assert.equal(await badge(), '');
+      await settle(async () => (await tabTo('/never')) === (active ? id : undefined));
+    }
+  },
+
+  async 'a paused check alerts once after a stopped check'(app) {
+    const { fake, worker, panel, describe, save } = app;
+    const { runs, settle, ring, runners, tabTo, badge } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/never', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    await ui.click('#nav-chat');
+    await ring();
+    await settle(() => tabTo('/never'));
+    await worker.evaluate(id => chrome.tabs.remove(id), await tabTo('/never'));
+    await settle(() => !runners().length);
+    await save({ providers: [] });
+    await ring();
+    await settle(async () => (await runs())[0]?.reason === 'paused');
+    assert.equal((await runs())[0].unread, true);
+    await ui.click('#nav-hooks');
+    await settle(async () => !(await runs())[0].unread);
+    await ui.click('#nav-chat');
+    const previous = (await runs())[0].run;
+    await ring();
+    await settle(async () => (await runs())[0].run !== previous);
+    assert.equal((await runs())[0].unread, undefined);
+    assert.equal(await badge(), '');
+  },
+
+  async 'unrelated skill edits leave a scheduled skill running until that skill is disabled'(app) {
+    const { fake, save, panel, describe, site } = app;
+    const { runs, settle, ring, tabTo } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/never', every: 60, action: 'run', skills: ['summarize-page'] });
+    await ring();
+    await settle(() => tabTo('/never'));
+    await save({ agentSkills: [{ name: 'unrelated', body: 'Read this.' }], agentSkillsOff: ['translate'] });
+    await site.waitForTimeout(600);
+    assert.equal((await runs()).length, 0);
+    await save({ agentSkillsOff: ['translate', 'summarize-page'] });
+    await settle(async () => (await runs())[0]?.reason === 'changed');
+    await settle(async () => !await tabTo('/never'));
+  },
+
+  async 'reply eight can finish a check but never asks for a ninth reply'(app) {
+    const { fake, url, panel, describe } = app;
+    const { runs, settle, ring, runners } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: url, every: 60, action: 'run', name: 'Check', instructions: 'Report on reply eight' });
+    for (const finish of [true, false]) {
+      fake.stats.keepReading = !finish;
+      const before = fake.stats.chat;
+      await ring();
+      await settle(async () => (await runs()).length === (finish ? 1 : 2));
+      const [last] = await runs();
+      assert.equal(fake.stats.chat - before, 8);
+      assert.equal(last.requests, 8);
+      assert.equal(last.outcome, finish ? 'ok' : 'failed');
+      assert.equal(finish ? last.said : last.reason, finish ? 'Done on eight.' : 'long');
+      await settle(() => !runners().length);
+    }
+  },
+
+  async 'recovered reads allow a page send and an intentional scheduled skip'(app) {
+    const { fake, site, panel, save } = app;
+    const { runs, settle, ring } = schedule(app);
+    await save({ destinations: [{ id: 'log', name: 'Log', url: fake.origin + '/hook/log', format: 'batch' }] });
+    const ui = await panel();
+    for (const timed of [false, true]) {
+      await ui.click('#nav-hooks');
+      await ui.click('#new-hook');
+      if (timed) await ui.selectOption('#hook-when', 'schedule');
+      await ui.selectOption('#hook-skill', 'log-a-price');
+      await ui.selectOption('#hook-destination', 'log');
+      await ui.fill('#hook-do', 'Recover the read');
+      await ui.click('#hook-create');
+      await ui.waitForSelector('#hook-home:visible');
+      await ui.click('#nav-chat');
+      if (timed) await ring();
+      else await site.reload();
+      await settle(async () => (await runs()).length === (timed ? 2 : 1));
+      assert.equal(fake.stats.hooks.length, 1);
+    }
+    assert.deepEqual((await runs()).map(r => [r.outcome, r.delivery]).sort(), [['ok', 'sent'], ['ok', 'skipped']]);
+  },
+
+  async 'a malformed send is a failure even when the model reports a result'(app) {
+    const { fake, panel, describe, save } = app;
+    const { settle, ring, runs } = schedule(app);
+    await save({ destinations: [{ id: 'log', name: 'Log', url: fake.origin + '/hook/log', format: 'batch' }] });
+    const ui = await panel();
+    await describe(ui, 'Every hour, log this price', false);
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.fill('#hook-do', 'Invalid payload');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    const [last] = await runs();
+    assert.deepEqual([last.outcome, last.delivery, fake.stats.hooks.length], ['failed', 'invalid', 0]);
+  },
+
+  async 'the last sent reading stays in five results and ten activity entries until cleared'(app) {
+    const { fake, panel, save, describe, worker } = app;
+    const { runs, settle, ring } = schedule(app);
+    await save({ destinations: [{ id: 'log', name: 'Log', url: fake.origin + '/hook/log', format: 'batch' }] });
+    const ui = await panel();
+    await describe(ui, 'Every hour, log this price', false);
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.fill('#hook-do', 'Skip this price');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const [rule] = await worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks);
+    const history = Array.from({ length: 10 }, (_, i) => ({ at: Date.now() - (i + 1) * 60000, run: 'old' + i,
+      binding: i ? rule.binding : 'another', said: 'Reading-' + i, delivery: i === 9 || !i ? 'sent' : 'skipped', outcome: 'ok' }));
+    await save({ hookRuns: { [rule.id]: history } });
+    await ring();
+    await settle(async () => (await runs())[0].run !== 'old0');
+    const input = JSON.stringify(fake.stats.lastChat.messages);
+    assert.deepEqual(input.match(/Reading-\d/g), ['Reading-1', 'Reading-2', 'Reading-3', 'Reading-4', 'Reading-9']);
+    assert.equal((await runs()).length, 10);
+    assert.equal((await runs()).at(-1).said, 'Reading-9');
+    await ui.locator('.hook-open').click();
+    await ui.click('#hook-clear');
+    await settle(async () => !(await runs()).length);
+  },
+
+  async 'adding another destination lets both the active hook and the next one finish'(app) {
+    const { fake, panel, site, describe, save } = app;
+    const { runs, settle } = schedule(app);
+    const dest = { id: 'log', name: 'Log', url: fake.origin + '/hook/log', format: 'batch' };
+    await save({ destinations: [dest] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', 'log-a-price');
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await describe(ui, { event: 'page:load', path: '/', action: 'run', skills: ['summarize-page'] });
+    await ui.click('#nav-chat');
+    // Saving in Settings re-encrypts the first destination even though it has not changed.
+    await ui.click('#nav-settings');
+    await ui.click('#destinations-group summary');
+    await ui.click('#add-destination');
+    await ui.fill('#destination-form input[name=name]', 'Other');
+    await ui.fill('#destination-form input[name=url]', fake.origin + '/hook/other');
+    let calls = 0, held;
+    await ui.route('**/v1/chat/completions', route => {
+      if (++calls === 2) held = route;
+      else return route.continue();
+    });
+    await site.reload();
+    await settle(() => held);
+    assert.ok(held.request().postDataJSON().tools.some(t => t.function.name === 'send_data'));
+    await ui.click('#destination-form button[type=submit]');
+    await ui.waitForFunction(() => document.querySelector('#destinations-count').textContent === '2');
+    await held.continue().catch(() => {});
+    await settle(async () => (await runs()).length === 2, 35);
+    assert.ok((await runs()).every(r => r.outcome === 'ok'));
+    assert.deepEqual(fake.stats.hooks.map(h => h.path), ['/hook/log']);
+  },
+
+  async 'without a window alarms leave one pending check, resumed once when a normal window opens'(app) {
+    const { worker, panel, describe, fake, url } = app;
+    const { ring, runs } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: url, every: 60, action: 'run', name: 'Check heading', instructions: 'Check heading' });
+    const before = fake.stats.chat;
+    // No page is alive to wait on while all browser windows are closed.
+    await worker.evaluate(async () => {
+      for (const window of await chrome.windows.getAll()) await chrome.windows.remove(window.id);
+    });
+    const until = async (test) => {
+      for (let i = 0; i < 100; i++) {
+        if (await test()) return;
+        await new Promise(done => setTimeout(done, 100));
+      }
+      assert.fail('Timed out waiting for the scheduled check');
+    };
+    const alarms = () => worker.evaluate(() => chrome.alarms.getAll());
+    for (let n = 0; n < 2; n++) {
+      const previous = (await runs())[0]?.run;
+      await ring();
+      await until(async () => (await alarms())[0]?.scheduledTime > Date.now() + 30 * 60_000);
+      await until(async () => (await runs())[0]?.run !== previous);
+    }
+    assert.deepEqual((await runs()).map(r => r.reason), ['window']);
+    assert.equal(await worker.evaluate(async () => (await chrome.windows.getAll()).length), 0);
+    assert.equal(fake.stats.chat, before);
+    await worker.evaluate(() => chrome.windows.create({ type: 'popup', url: 'about:blank' }));
+    await new Promise(done => setTimeout(done, 300));
+    assert.equal(schedule(app).runners().length, 0, 'a popup is not a regular Chrome window');
+    await worker.evaluate(() => chrome.windows.create({ url: 'about:blank' }));
+    await until(async () => (await runs())[0]?.outcome === 'ok');
+    await worker.evaluate(() => chrome.windows.create({ url: 'about:blank' }));
+    await new Promise(done => setTimeout(done, 1000));
+    assert.equal(fake.stats.chat, before + 2, 'one read and one report');
+    assert.equal((await alarms()).length, 1);
+    assert.equal((await runs()).length, 2);
+  },
+
+  async 'a hidden Hooks panel and an editor leave news unread until the list becomes visible'(app) {
+    const { site, panel, describe, url, worker } = app;
+    const { ring, runs, badge, settle } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: url, every: 60, action: 'run', name: 'Check heading', instructions: 'Check heading' });
+    await site.bringToFront();
+    await ring();
+    await settle(async () => (await runs()).length > 0);
+    await ui.locator('.hook-news').waitFor({ state: 'attached' });
+    await site.waitForTimeout(400);
+    assert.equal(await badge(), '1');
+    assert.equal((await runs())[0].unread, true);
+    await ui.bringToFront();
+    await settle(async () => await badge() === '');
+    await ui.click('#new-hook');
+    await worker.evaluate(async () => {
+      const { hookRuns } = await chrome.storage.local.get('hookRuns');
+      Object.values(hookRuns)[0][0].unread = true;
+      await chrome.storage.local.set({ hookRuns });
+    });
+    await site.waitForTimeout(400);
+    assert.equal(await badge(), '1');
+    await ui.click('#hook-cancel');
+    await settle(async () => await badge() === '');
+  },
+
+  async 'adding a delivery destination returns to the draft without activating it'({ panel, fake, worker }) {
+    const ui = await panel();
+    await ui.setViewportSize({ width: 320, height: 740 });
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-when', 'schedule');
+    await ui.selectOption('#hook-skill', 'log-a-price');
+    await ui.fill('#hook-do', 'Only a price drop.');
+    await ui.selectOption('#hook-destination', ':add');
+    await ui.click('#destination-cancel');
+    await ui.waitForSelector('#hook-edit:visible');
+    assert.equal(await ui.inputValue('#hook-destination'), '');
+    assert.ok(await ui.isDisabled('#hook-create'));
+    await ui.selectOption('#hook-destination', ':add');
+    await ui.fill('#destination-form input[name=name]', 'Price log');
+    await ui.fill('#destination-form input[name=url]', fake.origin + '/hook/log');
+    await ui.click('#destination-form button[type=submit]');
+    await ui.waitForSelector('#hook-create:enabled');
+    assert.equal(await ui.inputValue('#hook-when'), 'schedule');
+    assert.equal(await ui.inputValue('#hook-do'), 'Only a price drop.');
+    assert.equal(await ui.locator('#hook-destination option:checked').textContent(), 'Price log');
+    assert.equal(await ui.locator('#hook-edit').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    assert.equal((await worker.evaluate(() => chrome.storage.local.get('skillHooks'))).skillHooks, undefined);
+    assert.equal(fake.stats.hooks.length, 0);
+    await ui.selectOption('#hook-skill', '');
+    assert.equal(await ui.inputValue('#hook-do'), 'Only a price drop.');
+    assert.ok(await ui.isHidden('#hook-destination'));
+    await ui.click('#hook-test');
+    await ui.locator('#hook-result').getByText('The heading is Original heading.').waitFor();
+    assert.ok(!fake.stats.lastChat.tools.some(t => t.function.name === 'send_data'));
+  },
+
+  async 'delivery stops if the approved destination changes during the model call'(app) {
+    const { panel, fake, save, site } = app;
+    const dest = { id: 'log', name: 'Log', url: fake.origin + '/hook/log', format: 'batch' };
+    await save({ destinations: [dest] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', 'log-a-price');
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await app.describe(ui, { event: 'page:load', path: '/', action: 'run', skills: ['summarize-page'] });
+    let waiting;
+    const held = new Promise(resolve => { waiting = resolve; });
+    let calls = 0;
+    await ui.route('**/v1/chat/completions', route => ++calls === 3 ? waiting(route) : route.continue());
+    await site.reload();
+    const { settle, runs } = schedule(app);
+    await settle(() => calls === 3);
+    await save({ destinations: [{ ...dest, headers: 'X-Revision: 2' }] });
+    await ui.locator('#skill-hook-list').getByText(/Paused/).waitFor();
+    await (await held).continue().catch(() => {});
+    await settle(async () => (await runs()).length === 2);
+    const { skillHooks, hookRuns } = await app.worker.evaluate(() => chrome.storage.local.get(['skillHooks', 'hookRuns']));
+    assert.equal(hookRuns[skillHooks.find(r => r.destination).id][0].outcome, 'stopped');
+    assert.equal(hookRuns[skillHooks.find(r => !r.destination).id][0].outcome, 'ok', 'the unrelated hook still runs');
+    assert.equal(fake.stats.hooks.length, 0);
+  },
+
+  async 'delivery requires a choice, previews the exact body, sends once and pauses after a change'(app) {
+    const { panel, fake, url, save, describe, worker } = app;
+    const dest = { id: 'log', name: 'Price log', url: fake.origin + '/hook/log', format: 'batch' };
+    await save({ destinations: [dest] });
+    const ui = await panel();
+    await describe(ui, 'Every hour, log this price', false);
+    assert.equal(await ui.inputValue('#hook-page'), url);
+    assert.equal(await ui.inputValue('#hook-often'), '60');
+    assert.equal(await ui.inputValue('#hook-skill'), 'log-a-price');
+    assert.ok(JSON.stringify(fake.stats.lastChat).includes('log-a-price'));
+    assert.ok(!JSON.stringify(fake.stats.lastChat).includes('/hook/log'));
+    await ui.fill('#hook-do', 'Twice');
+    assert.ok(await ui.isDisabled('#hook-create'));
+    assert.equal(await ui.inputValue('#hook-destination'), '');
+    await ui.selectOption('#hook-destination', 'log');
+    assert.ok((await ui.innerText('#hook-permission')).includes(new URL(dest.url).host));
+    await ui.click('#hook-test');
+    const once = ui.getByRole('button', { name: 'Send this once' });
+    await once.waitFor();
+    const preview = JSON.parse(await ui.textContent('#hook-preview'));
+    assert.deepEqual(preview.data, { price: '$42', in_stock: true });
+    assert.equal(preview.page.url, url);
+    assert.equal(fake.stats.hooks.length, 0);
+    await once.click();
+    await ui.getByText('Sent to destination.').waitFor();
+    assert.deepEqual(fake.stats.hooks[0].body, preview);
+    assert.equal(fake.stats.hooks[0].path, '/hook/log');
+    assert.ok(await once.isDisabled());
+    await ui.click('#hook-create');
+    const { runs, settle, ring } = schedule(app);
+    await ui.waitForSelector('#hook-home:visible');
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    assert.equal((await runs())[0].delivery, 'sent');
+    assert.equal(fake.stats.hooks.length, 2);
+    assert.equal(fake.stats.hooks[1].path, '/hook/log');
+    assert.ok(!JSON.stringify(fake.stats.lastChat).includes('/hook/log'));
+    const stored = await worker.evaluate(() => chrome.storage.local.get(['skillHooks', 'hookRuns']));
+    assert.ok(!JSON.stringify(stored).includes('/hook/log'));
+    assert.ok(!JSON.stringify(stored).includes('in_stock'));
+    await ui.locator('.hook-open').click();
+    await ui.click('#hook-test');
+    await once.waitFor();
+    assert.match(JSON.stringify(fake.stats.lastChat), /Earlier results.*It costs/);
+    await save({ destinations: [{ ...dest, url: fake.origin + '/hook/other' }] });
+    await once.waitFor({ state: 'detached' });
+    assert.equal(await ui.inputValue('#hook-destination'), '');
+    await ui.click('#hook-cancel');
+    await ui.locator('#skill-hook-list').getByText(/Paused/).waitFor();
+    await ring();
+    await settle(async () => (await runs()).length === 2);
+    assert.equal((await runs())[0].reason, 'paused');
+    assert.equal(fake.stats.hooks.length, 2);
+  },
+
+  async 'load-only delivery keeps its trigger, reports a refused post and never retries'(app) {
+    const { panel, fake, site, save, worker } = app;
+    await save({ destinations: [{ id: 'log', name: 'Log', url: fake.origin + '/hook/broken', format: 'rows' }] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.uncheck('#hook-navigate');
+    await ui.selectOption('#hook-skill', 'log-a-price');
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const [rule] = await worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks);
+    assert.equal(rule.event, 'page:load');
+    await ui.locator('.hook-open').click();
+    assert.ok(!await ui.isChecked('#hook-navigate'));
+    await ui.click('#hook-cancel');
+    await site.evaluate(() => history.pushState({}, '', '/another'));
+    await site.waitForTimeout(SETTLED);
+    assert.equal(fake.stats.hooks.length, 0);
+    await site.goto(app.url);
+    await ui.getByText(/Not sent/).waitFor();
+    assert.equal(fake.stats.hooks.length, 1);
+    assert.deepEqual(fake.stats.hooks[0].body, [{ price: '$42', in_stock: true }]);
+    await ui.locator('.hook-open').click();
+    await ui.locator('#hook-runs').getByText(/HTTP 500/).waitFor();
+  },
+
   async 'a scheduled check whose tab is closed, or whose hook is turned off while the page loads, was stopped and is no news'(app) {
     const { fake, worker, panel, describe } = app;
     const { runs, settle, ring, runners, tabTo, badge } = schedule(app);
@@ -139,7 +523,7 @@ const cases = {
 
   async 'a scheduled hook checks its approval after waiting for its turn, not before'({ ctx, url, site, fake, worker, panel, save, describe }) {
     const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat());
-    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
     const ui = await panel();
     await describe(ui, { event: 'schedule', page: url, every: 60, action: 'run', name: 'Check it', instructions: 'Check it' });
     await settle(() => worker.evaluate(async () => (await chrome.alarms.getAll()).length === 1));
@@ -166,7 +550,7 @@ const cases = {
     const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat());
     const alarms = () => worker.evaluate(() => chrome.alarms.getAll());
     const badge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
-    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
     // The alarm Chrome holds, brought forward.
     const ring = async () => {
       const [{ name }] = await alarms();
@@ -225,7 +609,7 @@ const cases = {
 
   async 'a scheduled hook stops at another site, and after a change of model, and says so once'({ ctx, site, fake, worker, panel, save, describe }) {
     const runs = () => worker.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat());
-    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test()); };
+    const settle = async (test) => { for (let i = 0; i < 100 && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
     const ring = () => worker.evaluate(async () => {
       const [{ name }] = await chrome.alarms.getAll();
       await chrome.alarms.create(name, { when: Date.now() });

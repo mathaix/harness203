@@ -1,6 +1,7 @@
 // When a scheduled hook runs next, and the alarms that start it. Used by the worker and the panel,
 // so nothing here needs a page, a model or an open panel.
-import { read } from './store.js';
+import { recordRun } from './hook-activity.js';
+import { read, store } from './store.js';
 
 const MINUTE = 60_000;
 export const EVERY = [30, 60, 180, 360, 720]; // minutes
@@ -55,6 +56,7 @@ const inTurn = (job) => navigator.locks.request('harness203:alarms', job);
 
 export const syncAlarms = (now = Date.now()) => inTurn(async () => {
   const [missing, runs, alarms] = await Promise.all([scheduled(), read('hookRuns', {}), chrome.alarms.getAll()]);
+  await startWaiting(missing);
   for (const { name } of alarms) {
     if (name.startsWith('hook:') && !missing.delete(name)) await chrome.alarms.clear(name);
   }
@@ -65,17 +67,58 @@ export const syncAlarms = (now = Date.now()) => inTurn(async () => {
   }
 });
 
-export async function onHookAlarm({ name }) {
-  const rule = await inTurn(async () => {
-    const found = (await scheduled()).get(name);
-    if (found) await chrome.alarms.create(name, { when: nextRun(found, Date.now()) });
-    return found;
-  });
-  if (rule) await openRun(rule.id);
+// Chrome can keep running without a window. Keep just the revision of each missed
+// check under the alarm lock. Repeated alarms coalesce and edits invalidate the wait.
+async function startWaiting(rules, due) {
+  const saved = await read('hookWaiting', []);
+  const waiting = new Set((Array.isArray(saved) ? saved : []).filter(name => rules.has(name)));
+  if (due) waiting.add(due);
+  if (!waiting.size) {
+    if (saved.length) await store.remove(['hookWaiting']);
+    return;
+  }
+
+  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  const target = windows.find(w => w.focused && !w.incognito) ?? windows.find(w => !w.incognito);
+  for (const name of waiting) {
+    const rule = rules.get(name);
+    if (target) {
+      try {
+        await openRun(rule, target.id);
+        waiting.delete(name);
+        continue;
+      } catch {
+        // The window may have closed between listing it and adding the runner.
+        if (await chrome.windows.get(target.id).catch(() => null)) {
+          waiting.delete(name);
+          await recordRun(rule.id, { run: crypto.randomUUID(), watched: true, outcome: 'failed', reason: 'runner' });
+          continue;
+        }
+      }
+    }
+    if (name === due) await recordRun(rule.id, { run: crypto.randomUUID(), outcome: 'skipped', reason: 'window' });
+  }
+  if (waiting.size) await store.set({ hookWaiting: [...waiting] });
+  else if (saved.length) await store.remove(['hookWaiting']);
 }
 
+export const windowOpened = (win) => {
+  if (win.type === 'normal' && !win.incognito) return inTurn(async () => startWaiting(await scheduled()));
+};
+
+export const onHookAlarm = ({ name }) => inTurn(async () => {
+  const rules = await scheduled();
+  const rule = rules.get(name);
+  if (!rule) return;
+  await chrome.alarms.create(name, { when: nextRun(rule, Date.now()) });
+  await startWaiting(rules, name);
+});
+
 // The model loop needs a real page: Chrome stops a worker that waits long for a reply. This one closes itself.
-export const openRun = (id) => chrome.tabs.create({ url: chrome.runtime.getURL('panel.html?hook=' + encodeURIComponent(id)), active: false });
+export function openRun(rule, windowId) {
+  const params = new URLSearchParams({ hook: rule.id, revision: rule.sha256 });
+  return chrome.tabs.create({ url: chrome.runtime.getURL('panel.html?' + params), active: false, windowId });
+}
 
 // How many results the person has not seen, on the toolbar button.
 export async function showBadge() {

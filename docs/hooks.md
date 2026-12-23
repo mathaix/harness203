@@ -58,7 +58,7 @@ A schedule names the page to open. Use `every` with 30, 60, 180, 360 or 720 minu
 }
 ```
 
-A scheduled skill gets the page-reading tools, up to five earlier results, and [report_result](../tools/report-result/tool.json). It ends by calling that with a short message, the value it saw and whether it is news. So a skill that watches a price says how to find it and what counts as news: “Tell the user when the price is lower than in the newest earlier result”.
+A scheduled skill gets the page-reading tools, up to five earlier results, and [report_result](../tools/report-result/tool.json). When the hook sends data, those results include the last successful send for the same approved setup. Clearing activity clears that comparison. It ends by calling the tool with a short message, the value it saw and whether it is news. So a skill that watches a price says how to find it and what counts as news: “Tell the user when the price is lower than in the newest earlier result”.
 
 When no skill covers the request, `run` carries its own instructions. For “When a job listing opens, tell me the pay and the deadline” the proposal looks like this.
 
@@ -79,7 +79,7 @@ Use `run` with `skills` for one eligible automatic skill. `instructions` beside 
 ## Try a job brief
 
 1. Save [SKILL.md](examples/hooks/job-brief/SKILL.md) or edit a copy. Keep the instructions self-contained. State the evidence to read, the format to return and what to do if data is missing.
-2. On a listing you trust, choose **Hooks → New hook → + Skill → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
+2. On a listing you trust, choose **Hooks → New hook → Do → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. You can try the skill manually in Chat first.
 3. With a model connected, open a listing and send `/hook Run Job brief on pages under /jobs`. Check the path in the editor. Opening a page and moving to one without reloading are both covered.
 4. Choose **Test on this page**. It runs the real thing once and saves nothing.
 5. Choose **Create hook**. Reload with this tab’s panel open. Check **View result**, the hook’s **Activity** and the [trace](tracing.md#check-a-skill-hook). Try a sibling path outside the section. Turn the hook off to stop future runs.
@@ -126,9 +126,13 @@ If you add another trigger, keep matching local. Forward the smallest possible m
 
 ## What a developer can use
 
-Automatic skills have `page_map`, `read_text`, `read_page`, `search_page`, `find`, `find_lists`, `query` and `insert_css`. Use `read_text` with its returned offset for a long article. Each run starts fresh in the top document. Page content is evidence. A skill cannot register itself, change its scope or grant itself tools. A changed skill or model needs review before the changed combination can run.
+Automatic page skills have `page_map`, `read_text`, `read_page`, `search_page`, `find`, `find_lists`, `query` and `insert_css`. Use `read_text` with its returned offset for a long article. Each run starts fresh in the top document. Page content is evidence. A skill cannot register itself, change its scope or grant itself tools. A changed skill or model needs review before the changed combination can run.
 
-There is no page JavaScript callback or automatic outbound webhook. For an external workflow today, collect a table manually and [send selected data to a configured destination](../DEVELOPMENT.md#destinations). For custom logic inside the extension, see the [packaged tool guide](../tools/README.md). Adding a tool to normal chat leaves it unavailable to automatic skills.
+To request delivery in a skill, add `allowed-tools: send_data` to its header and describe which fields to send and when. See [Log a price](../skills/log-a-price/SKILL.md). The editor asks the person to choose a destination. No file or Chat proposal can select it. A saved hook needs that explicit binding to use the tool.
+
+Call `send_data` with `{"data":{"price":"€49","in_stock":true}}` before the final answer or scheduled `report_result`. The runner keeps the first prepared object. A test previews it. A successful live run can post once, up to 20,000 characters. Batch format wraps the object in `{hook,event,time,page:{url,title},data}`. Rows format posts `[data]`. A failed request is never retried within a run. In ordinary Chat use a table for manual delivery.
+
+There is no page JavaScript callback. For custom logic inside the extension, see the [packaged tool guide](../tools/README.md). Adding a tool to normal chat leaves it unavailable to automatic skills.
 
 ## Where to extend the implementation
 

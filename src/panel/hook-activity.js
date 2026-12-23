@@ -18,7 +18,10 @@ const REASONS = {
   changed: 'The hook or the model was changed while it ran.',
   slow: 'It took longer than four minutes.',
   paused: 'The skill or model changed. Open this hook, check it and save it.',
+  address: 'The page opened at another address. Check the saved page before sending.',
   moved: 'The page sent Harness203 to another site, such as a sign-in page.',
+  window: 'No regular Chrome window was open. Missed checks run once when a window opens.',
+  runner: 'Chrome could not open the check. Try Check now.',
   unopened: 'The page did not open. Check its address and your connection.',
   limit: 'Five hooks had already run in the last minute.',
   busy: 'Harness203 was busy with something else in this tab.',
@@ -34,29 +37,56 @@ export async function hookRuns(id) {
   return id === undefined ? runs : Array.isArray(runs[id]) ? runs[id] : [];
 }
 
+// Quiet checks must not displace the last confirmed send. Reserve one slot
+// within both limits and discard that exception when the approved setup changes.
+function keepResults(entries, limit, binding) {
+  const kept = entries.slice(0, limit);
+  if (binding && entries.length > limit) {
+    const sent = entries.find(entry => entry.binding === binding && entry.delivery === 'sent' && entry.said);
+    if (sent && !kept.includes(sent)) kept[limit - 1] = sent;
+  }
+  return kept;
+}
+
+// Compare only readings from this page, skill, provider and destination. A test never writes one.
+export async function previousResults(id, binding) {
+  if (!id || !binding) return [];
+  return keepResults((await hookRuns(id)).filter(entry => entry.said && entry.binding === binding), 5, binding);
+}
+
 const change = (job) => navigator.locks.request('harness203:' + RUNS, async () => {
   const rules = await read('skillHooks', []);
-  const live = new Set((Array.isArray(rules) ? rules : []).map((r) => r?.id));
+  const live = new Map((Array.isArray(rules) ? rules : []).map(r => [r?.id, r]));
   // Activity goes with its hook, whichever way the hook was deleted.
   const runs = Object.fromEntries(Object.entries(await all()).filter(([id]) => live.has(id)));
   job(runs, live);
   await store.set({ [RUNS]: runs });
 });
 
-export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0, report, watched }) => change((runs, live) => {
+export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0, report, watched, binding, delivery }) => change((runs, live) => {
   if (!live.has(id)) return;
-  // The run's random ID only ties this line to its answer in Chat.
+  // The worker can see a closing tab just as the runner finishes recording it.
+  const before = Array.isArray(runs[id]) ? runs[id] : [];
+  if (run && before.some(entry => entry.run === run)) return;
   const entry = { at: Date.now(), ...(run ? { run } : {}), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds,
     // Only a scheduled hook keeps what it found, because nobody was there to read it.
-    ...(report ? { said: report.message, ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
-  const before = Array.isArray(runs[id]) ? runs[id] : [];
-  // A check that stopped working is news once, or nobody would notice the silence.
-  if (watched && outcome !== 'ok' && !['changed', 'you'].includes(reason) && (!before.length || before[0].outcome === 'ok' || before[0].unread)) entry.unread = true;
+    ...(delivery && { delivery }),
+    ...(report ? { binding, said: report.message, ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
+  // Stopping a check is quiet. It does not acknowledge a later pause.
+  const last = before[0];
+  if (watched && outcome !== 'ok' && !['changed', 'you'].includes(reason) &&
+      (!last || last.outcome === 'ok' || last.unread || ['changed', 'you', 'window'].includes(last.reason))) entry.unread = true;
   // Skipping again for the same reason must not push the real runs out of the list.
   if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
-  runs[id] = [entry, ...before].slice(0, KEEP);
+  runs[id] = keepResults([entry, ...before], KEEP, live.get(id)?.binding);
 });
-export const markRead = () => change((runs) => { for (const list of Object.values(runs)) for (const entry of Array.isArray(list) ? list : []) delete entry.unread; });
+// A result that arrived after the list was drawn must keep its badge.
+export const markRead = (seen) => change((runs) => {
+  for (const list of Object.values(runs)) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) if (seen.has(entry.run)) delete entry.unread;
+  }
+});
 export const clearRuns = (id) => change((runs) => { delete runs[id]; });
 
 // A redirect loop or many open tabs must not create an unlimited stream of model calls.
@@ -84,7 +114,8 @@ export function ago(at, now = Date.now()) {
 export const resultText = (entry) => entry.said ? found(entry) : whyText(entry);
 const found = ({ value, said }) => (value && !said.includes(value) ? value + ' · ' : '') + said;
 const SAID = { ok: 'Ran', failed: 'Could not finish', stopped: 'Stopped', skipped: 'Skipped' };
-export const outcomeText = (entry) => SAID[entry.outcome] ?? 'Ran';
+export const outcomeText = (entry) => entry.delivery === 'sent' ? 'Sent' :
+  entry.delivery === 'unknown' ? 'Delivery unconfirmed' : entry.delivery && entry.delivery !== 'skipped' ? 'Not sent' : SAID[entry.outcome] ?? 'Ran';
 export const lastText = (entry) => entry ? outcomeText(entry) + ' ' + ago(entry.at) : 'Has not run yet';
 
 // Requests are counted apart from runs: one run can make several.

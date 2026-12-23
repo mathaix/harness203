@@ -6,7 +6,7 @@ import { skillsOn } from './agentskills-ui.js';
 import { addNote, addUser, clearThinking, showThinking } from './chat.js';
 import { $ } from './dom.js';
 import { createAgent, textOf } from './engine.js';
-import { hookSkillAvailable, isAttachableUrl } from './grants.js';
+import { hookSkillAvailable, isAttachableUrl, requestsDelivery } from './grants.js';
 import { compilePlan } from './hook-plan.js';
 import { replyError } from './model-stream.js';
 import { explain, state } from './state.js';
@@ -29,7 +29,9 @@ Use style for fixed local CSS on both events.
 To check a page by itself at times (every hour, each morning, weekdays at nine) use schedule with run. Give every in minutes,
 or at as 24-hour HH:MM with days, 0 for Sunday. Omit page for the page the user has open, or give its full address. Its
 instructions also get the results of earlier checks and end by calling report_result, so say what counts as news.
-Hooks cannot click, type, open other tabs or sites, save, send, or notice a change while a page
+To log a price to a destination use run with log-a-price if enabled. Only skills marked send can send data.
+Never choose a destination. The person chooses it in the editor. For other requests to send, explain that a skill declaring send_data is needed.
+Hooks cannot click, type, open other tabs or sites, save files, or notice a change while a page
 stays open. If the request needs one of these, or is unclear, do not draft it: say briefly what a hook could do instead.
 Do not claim the hook is enabled.`;
 
@@ -40,7 +42,7 @@ async function compileHook(request, signal) {
   const expected = isAttachableUrl(tab?.url) ? await page({ type: 'ping' }, { tabId: tab.id }) : null;
   const url = expected?.url;
   const address = url ? tameTabAddress(new URL(url).origin) : 'No current website. Specify an origin.';
-  const catalog = skillsOn().map(s => ({ name: s.name, automatic: hookSkillAvailable(s) }));
+  const catalog = skillsOn().map(s => ({ name: s.name, automatic: hookSkillAvailable(s), ...(requestsDelivery(s) && { send: true }) }));
   const hookSetup = { draft: fields => compilePlan(fields, url, catalog) };
   const agent = createAgent({ conn, tools: folderTools(TOOLS, { hookSetup }), singleTurn: true, systemPrompt: instructions });
   const drafts = [];

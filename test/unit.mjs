@@ -2645,15 +2645,18 @@ test('the offline hook checker exercises the shipped examples without visiting a
 test('a page capability cannot expose setup tools, and setup receives only its draft tool', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../tools/draft-hook/tool.json', import.meta.url)));
   const { default: run } = await import('../tools/draft-hook/panel.js');
-  const entries = [{ manifest, run }, { manifest: { name: 'ordinary' } }];
-  const normal = folderTools(entries, { has: { hookSetup: true } });
+  const send = JSON.parse(readFileSync(new URL('../tools/send-data/tool.json', import.meta.url)));
+  const entries = [{ manifest, run }, { manifest: send }, { manifest: { name: 'ordinary' } }];
+  const normal = folderTools(entries, { has: { hookSetup: true, hookSend: true } });
+  assert.deepEqual(folderTools(entries, { hookSend: {} }).map(t => t.name), ['send_data']);
   assert.deepEqual(normal.map(t => t.name), ['ordinary']);
   const setup = folderTools(entries, { hookSetup: { draft: fields => fields } });
   assert.deepEqual(setup.map(t => t.name), ['draft_hook']);
-  const { details } = await setup[0].execute('1', { skills: ['job-brief'], action: 'suggest', path: '/jobs', event: 'both', enabled: true });
+  const { details } = await setup[0].execute('1', { skills: ['job-brief'], action: 'suggest', path: '/jobs', event: 'both', enabled: true, destination: 'ignored' });
   assert.deepEqual(details.hookDraft.skills, ['job-brief']);
   assert.equal(details.hookDraft.action, 'suggest');
   assert.ok(!('enabled' in details.hookDraft));
+  assert.ok(!('destination' in details.hookDraft));
 });
 
 test('compiled hooks accept explicit web sites and reject unsupported grants and actions', () => {
@@ -2808,6 +2811,7 @@ test('a missed alarm that goes off while Chrome starts does not start a second c
   globalThis.chrome = {
     storage: { local: { get: async () => ({ skillHooks: [rule], hookRuns: { a: [{ at: Date.now() - 7_200_000 }] } }) } },
     alarms: { getAll: () => slow([...alarms].map(([name]) => ({ name }))), create: async (name, { when }) => { alarms.set(name, when); }, clear: async (name) => alarms.delete(name) },
+    windows: { getAll: async () => [{ id: 1, focused: true }] },
     tabs: { create: async () => {} }, runtime: { getURL: (path) => path },
   };
   try {
@@ -2824,9 +2828,11 @@ test('a schedule refuses the Chrome Web Store, which no extension can read', asy
 });
 
 test('the privacy policy says the same in the extension and in the repository', () => {
-  const plain = (text) => text.replace(/<[^>]+>|[*`]/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').trim();
+  // The policy written as the page writes it.
+  const asPage = (line) => line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
   const file = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-  const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => plain(m[1].replace(/&lt;all_urls&gt;/, 'all_urls')));
-  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => plain(l.slice(2).replace('<all_urls>', 'all_urls')));
+  const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
 });

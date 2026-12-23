@@ -26,7 +26,7 @@ extension allows, and in you reading what it asks.
 | Prompts, relevant notes, page excerpts and any screenshots you or the model take | To your model provider. Choose a local Ollama model to keep inference on your computer. |
 | Keys and tokens | Encrypted in Chrome extension storage, inaccessible to web pages. The encryption key is in the same Chrome profile. Used to authenticate with the configured service. |
 | Hook setup | Sending `/hook` with a request shares the request, site origin, enabled skill names and eligibility for automatic runs with your model. Showing a saved shortcut stays local. |
-| Automatic skill hooks | Enabling an automatic run lets the selected model receive the skill instructions and matching page text while the panel is open. Traces can include these reads. |
+| Automatic skill hooks | Page hooks run while the panel is open. Schedules can run with it closed. The model can receive instructions, page content and earlier scheduled results. Traces can include these reads. A skill can post data automatically only to the destination you approved for that hook. Page content can influence what it sends. |
 | Saved styles | The extension stores the CSS and site scope locally. Matching pages can see the CSS applied to them. Keep secrets out of style rules. |
 | History, memory and traces | Saved locally by default. Each can be switched off in Settings. Traces can include sensitive page content. |
 | Tool calls and table exports | Connected MCP servers receive permitted tool arguments. A webhook gets table data and page details when you press **Send**. |

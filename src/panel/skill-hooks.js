@@ -8,7 +8,7 @@ import { h } from './dom.js';
 import { recordRun, takeTurn } from './hook-activity.js';
 import { completedTurn, isOwn, suggests, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
-import { skillHookAllowed, skillPrint } from './grants.js';
+import { destinationChanged, skillHookAllowed, skillPrint } from './grants.js';
 import { modelInfo, state } from './state.js';
 import { read } from './store.js';
 import { currentTab, fixedTab, page } from './tab.js';
@@ -44,7 +44,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
   showTraceProgress(trace);
   let result = { outcome: 'failed', reason: 'work' };
   try {
-    result = await runHook({ rule, skill, expected, tabId: fixedTab, signal, onEvent: onAgentEvent });
+    result = await runHook({ rule, skill, expected, tabId: fixedTab, title, event, signal, onEvent: onAgentEvent });
   } finally {
     const { run, outcome, failure } = result;
     answers.set(rule.id, { run, marker });
@@ -54,6 +54,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
     const saved = endTrace(trace, failure, !!state.settings.traces);
     note.textContent = outcome === 'failed' ? titleOf(rule) + ' couldn’t finish' :
       (outcome === 'ok' ? 'Ran ' : 'Stopped ') + label;
+    if (result.delivery === 'sent') note.textContent += ' · Sent to destination';
     if (failure) addNote(failure, 'error');
     attachTraceSummary(trace, !!state.settings.traces, saved);
     clearThinking(true);
@@ -201,6 +202,14 @@ export function wireSkillEvents(controls) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.providers || changes.activeModel || changes.agentSkills || changes.agentSkillsOff) return cancel('changed');
+    if (changes.destinations && active?.rule.destination) {
+      const mine = active;
+      destinationChanged(mine.rule.destination, changes.destinations).catch(() => true).then(changed => {
+        if (!changed || active !== mine || mine.controller.signal.aborted) return;
+        mine.revoked = true;
+        stop('changed');
+      });
+    }
     if (!changes.skillHooks) return;
     const { oldValue, newValue } = changes.skillHooks;
     const before = new Map((Array.isArray(oldValue) ? oldValue : []).map(r => [r?.id, r]));

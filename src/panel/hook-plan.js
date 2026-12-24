@@ -14,6 +14,26 @@ export const triggers = {
 // Where an event comes from. The When menu is drawn from this, so a new source is one more line here.
 export const sources = { Browser: ['both', 'page:load', 'page:navigate'], Skills: ['skill:complete'], Schedule: ['schedule'] };
 
+// Tools a hook can call by itself, with no model. One more is one more line here.
+export const calls = { save_screenshot: 'Snap' };
+
+// How a prompt is done on one site: our own tools with exact settings, and what is left for the model.
+// Kept as text, because saved storage does not keep the order of an object's fields.
+export function checkScript({ goal, steps, show, finish }) {
+  if (typeof goal !== 'string' || !goal.trim() || goal.length > 600) throw new Error('Say the goal in one to three sentences.');
+  if (!Array.isArray(steps) || !steps.length || steps.length > 20) throw new Error('Use 1 to 20 steps.');
+  for (const [i, step] of steps.entries()) {
+    if (!/^[a-z_]+$/.test(step?.tool ?? '') || (step.args !== undefined && (!step.args || typeof step.args !== 'object' || Array.isArray(step.args)))) throw new Error('Step ' + (i + 1) + ' needs a tool and its args.');
+    const gone = [step.args?.target, step.args?.rows].find((at) => /^(f\d+:)?e\d+$/.test(at ?? ''));
+    if (gone) throw new Error('Step ' + (i + 1) + ' uses the reference ' + gone + ', which is gone on the next visit. Use a CSS selector.');
+  }
+  if (show !== undefined && !/^t\d+$/.test(show?.table ?? '')) throw new Error('show needs a table such as t1.');
+  if (finish !== undefined && typeof finish !== 'string') throw new Error('Write finish as a sentence.');
+  const script = JSON.stringify({ goal: goal.trim(), steps: steps.map(({ tool, args = {} }) => ({ tool, args })), ...(show && { show }), ...(finish?.trim() && { finish: finish.trim() }) });
+  if (script.length > 8000) throw new Error('Use a shorter script.');
+  return script;
+}
+
 // A hook can carry its own instructions in place of a skill's. They run the same way, with the same tools.
 export const hookName = (text) => String(text ?? '').replace(/[\[\]\s]+/g, ' ').trim().slice(0, 60).trim();
 export const ownSkill = ({ name, instructions }) => ({ name, body: instructions, servers: [] });
@@ -45,7 +65,7 @@ function pageScope({ action, page, every, at, days }, pageUrl) {
   return { origin: url.origin, path: '/', page: url.href, ...checkSchedule({ every, at, days }) };
 }
 
-export function compilePlan({ origin, path, event, source, action, skills, css, name, instructions, page, every, at, days }, pageUrl, catalog) {
+export function compilePlan({ origin, path, event, source, action, skills, tool, css, name, instructions, script, page, every, at, days }, pageUrl, catalog) {
   const scope = isScheduled({ event }) ? pageScope({ action, page, every, at, days }, pageUrl) : siteScope({ origin, path }, pageUrl);
   if (typeof event !== 'string' || !Object.hasOwn(triggers, event)) throw new Error('Use a page load, path change, completed skill or schedule.');
   const available = name => catalog.find(s => s.name === name);
@@ -55,13 +75,18 @@ export function compilePlan({ origin, path, event, source, action, skills, css, 
     checkStyleCss(css);
     return { ...scope, event, action, css };
   }
+  if (script !== undefined && (!instructions || skills?.length || checkScript(JSON.parse(script)) !== script)) throw new Error('A script belongs to a prompt.');
+  if (tool) {
+    if (!Object.hasOwn(calls, tool) || action !== 'run' || css || instructions || skills?.length) throw new Error('Call one tool by itself, such as Snap.');
+    return { ...scope, event, source: source || '', action, skills: [], tool };
+  }
   if (instructions !== undefined && instructions !== '') {
     if (action !== 'run' || css || (name && skills?.length)) throw new Error('Use a prompt, or a skill with added instructions.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 4000) throw new Error('Use up to 4,000 characters of instructions.');
   }
   if (instructions && !skills?.length) {
     if (!name || hookName(name) !== name) throw new Error('Give the instructions a short name.');
-    return { ...scope, event, source: source || '', action, skills: [], name, instructions };
+    return { ...scope, event, source: source || '', action, skills: [], name, instructions, ...(script ? { script } : {}) };
   }
   if (!['suggest', 'run'].includes(action) || css || !Array.isArray(skills) || !skills.length ||
       skills.some(name => !available(name)) || new Set(skills).size !== skills.length) {
@@ -77,15 +102,17 @@ export const suggests = rule => rule.version === 1 ? rule.event === 'suggest' : 
 export const namesOf = rule => rule.version === 1 ? [rule.skill] : rule.skills;
 // Its own prompt, rather than a skill the person may have added a line to.
 export const isOwn = rule => !!rule.instructions && !rule.skills?.length;
-export const titleOf = rule => isOwn(rule) ? rule.name : namesOf(rule).map(skillTitle).join(' and ');
+// A script that leaves nothing to judge runs without a model, until one of its steps breaks.
+export const needsModel = rule => !rule.tool && !(rule.script && !rule.destination && !JSON.parse(rule.script).finish);
+export const titleOf = rule => rule.tool ? calls[rule.tool] : isOwn(rule) ? rule.name : namesOf(rule).map(skillTitle).join(' and ');
 
 // The same rule in the list, where the site is already shown.
 export function describeRule(rule) {
   const run = !suggests(rule);
   const when = isScheduled(rule) ? scheduleText(rule) + ' · ' + clip(new URL(rule.page).pathname, 60) : rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' :
     'When ' + triggers[rule.event === 'suggest' ? 'both' : rule.event].replace(/^./, c => c.toLowerCase());
-  return { title: (isOwn(rule) ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
-    detail: when + (run ? ' · Uses your model' : ' · Runs when you press it') };
+  return { title: (isOwn(rule) || rule.tool ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
+    detail: when + (rule.tool ? ' · Saves to Downloads' : !needsModel(rule) ? ' · Runs its script' : run ? ' · Uses your model' : ' · Runs when you press it') };
 }
 
 // A skill finishes at the end of its turn. A mention, blocked load, failed

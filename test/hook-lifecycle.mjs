@@ -248,7 +248,7 @@ try {
   await ui.click('#style-save');
   await ui.waitForSelector('#style-editor', { state: 'hidden' });
   await ui.locator('#messages .note').filter({ hasText: 'Style saved.' }).getByRole('button', { name: 'Manage hooks' }).click();
-  await ui.locator('#skill-hook-list').getByText('Off', { exact: true }).waitFor();
+  await ui.locator('#skill-hook-list').getByText('Paused', { exact: true }).waitFor();
   const converted = await hooks();
   assert.deepEqual(converted.skillHooks.slice(0, 2), original.slice(0, 2), 'unrelated rules are unchanged');
   assert.equal(converted.skillHooks[2].enabled, false);

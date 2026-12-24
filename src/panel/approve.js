@@ -9,7 +9,7 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, navigationRisk, trustSite } from './grants.js';
+import { allowServer, allowSkill, free, navigationRisk, trustSite, outsideHook } from './grants.js';
 import { state } from './state.js';
 import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
@@ -67,24 +67,27 @@ async function look({ tool, params }, { frameId, tabId, expected, expectOrigin }
 
 // Resolves when the user allows the request (for a routine, with the values they gave);
 // rejects when they decline.
-export async function approve(request, { target: destination, signal = state.runController?.signal } = {}) {
+export async function approve(request, { target: destination, signal = state.runController?.signal, hook } = {}) {
   signal?.throwIfAborted();
   const { kind } = request;
   const acting = kind === 'act';
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
   const tab = destination?.tab;
-  const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) : null;
+  // A hook is told no before it clicks a link off its site, so a tool that clicks a point is looked at too.
+  const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) :
+    hook && request.pointTarget ? await look({ tool: 'click', params: { target: request.pointTarget } }, destination) : null;
   const topSite = siteOf(tab?.url);
   const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
   const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
   const site = frameId ? frameSite : topSite;
   const req = acting ? { ...request, params: routed.params, crossOriginFrame, frameSite, ...(destination.attached ? { tabTitle: destination.entry.title, tabSite: destination.entry.origin } : {}) } : request;
-  const allowed = await free(kind, req, seen, site);
+  const allowed = await free(kind, req, seen, site, hook);
   signal?.throwIfAborted();
   // A skipped card still used the observed risk to get a decision. Keep
   // that observation bound to the element until dispatch.
-  if (allowed) return seen?.binding ? { binding: seen.binding } : undefined;
+  if (allowed) return acting && seen?.binding ? { binding: seen.binding } : undefined;
+  if (hook) throw new Error(outsideHook(hook, kind)); // nobody is there to ask
   const address = kind === 'open' ? request.url : kind === 'routine' ? request.startUrl : '';
   const linkRisk = address && navigationRisk(address);
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';

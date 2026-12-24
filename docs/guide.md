@@ -76,7 +76,9 @@ answers: **Allow** for this once, **Don't ask again on this site** for
 everyday clicks and typing on that one website, and **Decline**. Whatever you
 choose, it always asks before anything that looks like buying, sending or
 deleting, and before typing into a password or card box. Settings lists the
-sites you have stopped being asked on, each with an **Ask again** button.
+sites you have stopped being asked on, each with an **Ask again** button. A [hook you
+created](#suggest-a-skill-on-matching-pages) is the exception: it runs without
+asking.
 
 Ordinary links on the same site open without a question. When the model opens
 an address that looks like it could take an action, Harness203 shows you the
@@ -136,11 +138,13 @@ Under **Do**, choose **A prompt** and type what you want, such as “If this is 
 
 <img src="images/hook-new.png" width="300" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
 
-**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It saves no hook, and anything it changed about the look of the page is put back when you stop the test, change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used.
+**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It does the work for real, such as clicking or saving a file, but posts nothing to your destination. It saves no hook, and styles it added are taken off again when you stop the test, change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used. For a prompt you typed, the test builds the hook. It asks you about anything unclear, tries steps on the page, fixes the ones that fail and shows what it built under **How it does this**. To improve it, write what should change and choose **Change it and test again**. Once saved, the hook runs those steps itself. It uses your model only for parts such as a summary, or when the site has changed and a step stops working. Then its activity says so, and another test repairs it. If a change produces no new steps, the editor says the change was not kept. Choosing another page for a schedule means testing again, because the steps were made for the first page.
 
 **Create hook** turns it on for the scope shown in the editor. Your prompt can depend on what a page says. The hook still runs on each matching page, and each check uses your model.
 
-Page hooks can read a page and change its appearance. They cannot click, type, navigate elsewhere or monitor changes to the text while the page stays open. Sending data requires a skill that requests it and a destination you choose.
+To take a screenshot each time, choose **Snap** in the same menu. It saves what is showing to Downloads and uses no model.
+
+A hook has the built-in tools you have in Chat. It can read, click, type, open pages, change the page, take a screenshot and save pictures. **Creating the hook is your yes**: it does what you wrote without asking again, including buying, sending or deleting if your prompt leads there. Write the prompt with that in mind, and use hooks on sites you trust. **It stays on its own site.** To let it use another one, name that site in the prompt, such as “compare the price with shop.example.com”. Links to anywhere else are refused, and so is adding pictures or styles to a page that load from another website. Hooks you made before this version can still only read and restyle pages. Open one and save it to let it act. It works in its own tab and stops if you leave the page. It cannot notice a change while a page stays open. Sending data to a destination requires a skill that requests it.
 
 **From Chat**, type `/hook` to open Hooks, or send a request with it, such as `/hook Summarize page on pages under /news`. Your model turns the request into a hook once, and the same editor opens filled in for you to check. This sends the request, the current site origin, and enabled skill names and eligibility to your model. Use this for one section of a site, or for a button. Nothing is on until you choose **Create hook**.
 
@@ -152,21 +156,22 @@ Page hooks can read a page and change its appearance. They cannot click, type, n
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
 
-**To check a page on a schedule**, choose **On a schedule**. Give the page to open and how often: from every 30 minutes to every 12 hours, or at a time every day, on weekdays or on one day. Write what to look for, or add a skill, such as “Find the price. Tell me when it drops.”
+**To check a page on a schedule**, choose **On a schedule**. Give the page to open and how often: from every minute to every 12 hours, or at a time every day, on weekdays or on one day. Write what to look for, or add a skill, such as “Find the price. Tell me when it drops.”
 
 <img src="images/hook-schedule.png" width="300" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
 
-- The panel can be closed. Harness203 opens the page in a background tab, reads it and closes the tab. A second tab of its own shows while it works. Close either tab to stop that check. If you’re viewing the site or have pinned it, the site stays open.
-- Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes. If Chrome is running with no regular window open, each hook catches up once when you open a regular window.
+- The panel can be closed. Harness203 opens the page in a background tab, does the work and closes the tab. For a screenshot the page comes to the front for a moment. A second tab of its own shows while it works. Close either tab to stop that check. If you’re viewing the site or have pinned it, the site stays open.
+- Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes. If Chrome is running with no regular window open, each hook catches up once when you open a regular window. If you quit Chrome or it crashes, a repeating hook checks again within a minute of Chrome starting.
 - The page opens with your own sign-in to that site. If the site sends it to another site, such as a sign-in page, the check stops and says so.
-- Each check uses your model and can compare up to five earlier results from the same approved setup. Scheduled hooks cannot change the page.
+- If a hook takes a picture, its page comes to the front for a moment.
+- Each check uses your model and can compare up to five earlier results from the same approved setup. A hook with a script uses your model only when a step breaks or something needs judging.
 - The toolbar number counts unread results. A hook’s results count as read when its news comes into view in **Hooks**. A check that stops working counts as news once. Up to ten results stay on your device. For a hook that sends data, one place is reserved for the last successful send. **Check now** runs it at once.
 
 In Chat, ask for it in your own words: `/hook Every morning at nine, check this page and tell me about new notices`.
 
 **To log prices automatically**, open the product page and try `/hook Every hour, log this price`. Or choose **New hook → On a schedule → Log a price**. Choose **Send to** or add a destination. **Test on this page** shows the data the skill prepared. Only **Send this once** delivers the preview. **Create hook** lets future runs send automatically. **Check now** runs the saved hook for real.
 
-The skill chooses what to send and when. By default, Log a price records the first price and changes to price or availability. Batch format includes the page address and title. Rows format sends the fields as a single row. If delivery is unconfirmed, check your destination before sending again. Changing the destination pauses automatic delivery until you review the hook.
+The skill chooses what to send and when. By default, Log a price records the first price and changes to price or availability. Batch format includes the page address and title. Rows format sends the fields as a single row. If the connection drops or Chrome closes during a send, Activity says **Delivery unconfirmed**. Check your destination. The same data is not sent again until you choose **It did not arrive. Send it on the next run**. New data still goes out. Changing the destination pauses automatic delivery until you review the hook.
 
 **Bring your own skill** with **Do → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. Your draft hook is still there when you go back to Hooks. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 
@@ -174,15 +179,15 @@ The skill chooses what to send and when. By default, Log a price records the fir
 
 In **Hooks**, choose **New hook**, then pick a skill under **Do**. Check the model it will use and choose **Create hook**. Keep this tab’s panel open and reload the page. The answer appears in Chat.
 
-<img src="images/hooks.png" width="300" alt="Hooks for news.example.com: one hook with its switch, when it last ran and View result, and other sites below.">
+<img src="images/hooks.png" width="300" alt="Hooks for news.example.com: one hook with a button to pause it, when it last ran and View result, and other sites below.">
 
-**Did it work?** Each hook shows its last run: **Ran 2 minutes ago**, **Skipped**, **Could not finish** or **Paused**. **View result** goes to the answer while it is still in Chat. Choose the hook to edit it and see its **Activity**, up to ten runs with the reason a run was skipped or failed. Activity stays on your device. Scheduled checks keep their short results. Activity records delivery status without copying the outgoing payload. **Clear activity** removes it, and so does deleting the hook.
+**Did it work?** Each hook shows its last run: **Ran 2 minutes ago**, **Skipped**, **Could not finish**, **Paused** or **Needs a look**. **View result** goes to the answer while it is still in Chat. Choose the hook to edit it and see its **Activity**, up to ten runs with the reason a run was skipped or failed. Activity stays on your device. Scheduled checks keep their short results. Activity records delivery status without copying the outgoing payload. **Clear activity** removes it, and so does deleting the hook.
 
 Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. **A page opens or reloads** with its checkbox on covers both opening a page and moving around inside a web app. Choose **The path changes without a reload** for only the second. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
 
-**Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
+**Each automatic run can use model credits.** A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need other tabs or connected apps, choose a shortcut and send it in Chat.
 
-**Stop** in Chat cancels a run. Use the switch in **Hooks** to stop future runs, even when a hook is paused. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook pauses. Open it and save it to approve the new combination. Editing a hook that is off leaves it off. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
+**Stop**, in Chat or beside a running hook in **Hooks**, ends that run and keeps the hook on. If data is already on its way, it may still arrive, and Activity shows how it ended. **Pause** beside a hook in **Hooks** stops its current run and future ones. **Resume** starts it again. Checks missed while it was paused are not repeated one by one. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook stops and says **Needs a look**. Open it and save it to approve the new combination. Editing a paused hook leaves it paused. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 

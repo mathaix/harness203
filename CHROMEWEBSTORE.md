@@ -70,7 +70,7 @@ Automate repeat work
 Record a supplier search and replay it with a different part number. Harness203 can repeat unchanged steps in Chrome without another model call.
 
 Set up hooks
-Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on. On a page visit they need the panel open. On a schedule they open the page you chose in a background tab while Chrome is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
+Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on, and then do what you set up without asking again, such as clicking, typing or saving a screenshot. On a page visit they need the panel open. On a schedule they open the page you chose in a background tab while Chrome is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
 
 Troubleshoot websites
 Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookie values and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
@@ -83,7 +83,7 @@ No Harness203 account or subscription is required. Hosted models and connected s
 
 Permissions and privacy
 
-By default, Harness203 asks before clicking or typing. Trusted sites and approved routines can skip individual prompts. Undo can restore page edits, but it can’t reverse purchases, sent messages or submitted forms.
+By default, Harness203 asks before clicking or typing. Trusted sites and approved routines can skip individual prompts. Hooks you create run without asking. Undo can restore page edits, but it can’t reverse purchases, sent messages or submitted forms.
 
 Chrome requests access to websites so Harness203 can work across tabs. Harness203 requests Chrome’s debugger permission at installation for two optional features. Real mouse and keyboard input is off until you enable it for a site. Diagnostics start only when you turn on /watch.
 

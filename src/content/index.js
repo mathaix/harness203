@@ -46,6 +46,18 @@ const approvalFacts = (el, options) => {
     risk: riskOf(el, options),
   });
 };
+// The addresses this click or key could open: a link, or where a form is sent. Pages can move by script too,
+// so whoever must stay on a site also checks where it is afterwards.
+const leadsOf = (el, { typing, press_enter, activates }) => {
+  if (typing && !press_enter && !activates) return [];
+  const link = deepClosest(el, 'a[href], area[href]');
+  const button = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
+  const submits = button ? !['button', 'reset'].includes(button.type) : press_enter;
+  const form = submits && (button?.form ?? el.form ?? deepClosest(el, 'form'));
+  // A click on an embedded frame acts on whatever site the frame shows.
+  const to = [el.localName === 'iframe' && el.getAttribute('src'), link?.getAttribute('href'), form && (button?.getAttribute('formaction') || form.getAttribute('action'))];
+  return to.filter(Boolean).map((address) => safely(() => new URL(address, el.ownerDocument.baseURI).href)).filter((address) => /^https?:/.test(address ?? ''));
+};
 const bindApproval = (el, options) => {
   const token = randomId();
   approvalBindings.set(token, { ref: new WeakRef(el), fingerprint: approvalFacts(el, options), options });
@@ -195,7 +207,7 @@ const HANDLERS = {
     try {
       const options = { typing, press_enter, activates };
       const el = approvalElement(target);
-      return { text: human(el), risk: riskOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
+      return { text: human(el), risk: riskOf(el, options), leads: leadsOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
     } catch {
       return { text: 'something on this page', origin: location.origin, url: location.href };
     }

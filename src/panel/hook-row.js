@@ -20,7 +20,7 @@ export function sayHookSaved(kind) {
     schedule: 'It runs by itself while Chrome is open. Results appear here.',
     after: 'It happens the next time that skill finishes.',
     style: 'It applies now and on every visit.',
-    off: 'It is still off. Turn it on with its switch.',
+    off: 'It is still paused. Press Resume to start it again.',
   }[kind];
 }
 
@@ -29,7 +29,7 @@ export function hookRow(rule, { title, detail, status, good, on, toggle, open, r
   return h('div', { class: 'saved-style' },
     h('div', { class: 'hook-top' },
       open ? h('button', { type: 'button', class: 'hook-open', onclick: open }, h('strong', { text: title })) : h('strong', { text: title }),
-      h('input', { type: 'checkbox', role: 'switch', checked: on, 'aria-label': title, onchange: toggle })),
+      h('button', { type: 'button', class: 'ghost', 'aria-label': (on ? 'Pause ' : 'Resume ') + title, text: on ? 'Pause' : 'Resume', onclick: toggle })),
     h('span', { text: section + detail }),
     news && h('span', { class: 'hook-news' + (isNew ? ' new' : ''), text: (isNew ? 'New: ' : '') + news }),
     h('div', { class: 'hook-status' },

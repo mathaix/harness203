@@ -36,7 +36,7 @@ async function styleRow(rule) {
   const valid = await validStyle(rule);
   const applied = valid && rule.enabled && active.includes(rule.sha256);
   const status = !valid ? 'Changed outside the editor. Remove and save again.' :
-    !rule.enabled ? 'Off' : applied ? 'Applied to this page' : 'On';
+    !rule.enabled ? 'Paused' : applied ? 'Applied to this page' : 'On';
   return hookRow(rule, { title: rule.name, detail: 'Changes how the page looks · Works with the panel closed', status, on: valid && rule.enabled, good: applied,
     toggle: () => valid ? update(rule, { enabled: !rule.enabled }) : renderStyles(),
     open: valid && (() => editStyle(rule)), remove: !valid && (() => update(rule, null)) });
@@ -97,7 +97,7 @@ function editStyle(rule, draft, afterSave) {
     dialog.close();
     update(rule, null);
   };
-  $('style-info').textContent = rule && !rule.enabled ? 'This hook is off. Choose Turn on after saving to apply it.' :
+  $('style-info').textContent = rule && !rule.enabled ? 'This hook is paused. Press Resume after saving to apply it.' :
     'Chrome applies this style on every visit, even with the panel closed.';
   const defaultName = sources.length === 1 ? titleOf(sources[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
   $('style-name').value = rule?.name ?? defaultName;

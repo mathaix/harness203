@@ -184,6 +184,7 @@
         <label>Do<select id="hook-skill"></select></label>
         <div id="hook-chips"></div>
         <textarea id="hook-do" rows="3" maxlength="4000" aria-label="Prompt"></textarea>
+        <details id="hook-script" hidden><summary>How it does this</summary><p id="hook-script-goal"></p><ol id="hook-script-steps"></ol></details>
         <details id="hook-skill-text" hidden><summary>Read what this skill does</summary><pre id="hook-skill-body"></pre></details>
         <div id="hook-send" hidden>
           <label><span id="hook-send-label"></span><select id="hook-destination"></select></label>
@@ -191,6 +192,7 @@
         </div>
         <div>
           <ul id="hook-facts"></ul>
+          <div id="hook-can" hidden><strong>What this hook can do</strong><ul></ul></div>
           <details id="hook-more"><summary>More about this hook</summary><ul></ul></details>
         </div>
         <div id="hook-problem" role="status"></div>
@@ -334,6 +336,7 @@
             <li><b>Runs right away:</b> reading the page and reversible visual edits.</li>
             <li><b>Asks first:</b> clicking, typing, external tool servers, and loading outside images or styles.</li>
             <li><b>Always asks:</b> buying, sending, deleting, passwords/cards, and navigating to another site—even on trusted sites.</li>
+            <li><b>Never asks:</b> a hook you created. It does what you set up.</li>
           </ul>
           <p class="keys">Manage trusted sites, skills, and servers under <b>Settings</b>, <b>Skills</b>, and <b>Tools</b>.</p>
         </div>
@@ -502,7 +505,7 @@
       </form>
 
       <h3>Permissions</h3>
-      <label class="switch"><input type="checkbox" id="ask" /><span><b>Ask before the model clicks or types</b><small>Recommended. Whatever you choose here, it always asks before anything that looks like buying, sending or deleting.</small></span></label>
+      <label class="switch"><input type="checkbox" id="ask" /><span><b>Ask before the model clicks or types</b><small>Recommended. Whatever you choose here, Chat always asks before anything that looks like buying, sending or deleting. Hooks you create do not ask.</small></span></label>
       <div id="trusted" hidden>
         <p class="hint">Sites where you chose not to be asked about everyday clicks and typing:</p>
         <div id="trusted-list"></div>

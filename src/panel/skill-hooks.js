@@ -27,7 +27,7 @@ export const hookAnswer = (id, last) => {
 };
 export const hookRunning = (id) => runningId === id;
 
-async function runSkill({ rule, skill, expected, title, event }, { setBusy, refreshTab, refreshHooks }) {
+async function runSkill({ rule, skill, expected, title, event, place }, { setBusy, refreshTab, refreshHooks }) {
   setBusy(true);
   const { signal } = state.runController;
   const label = titleOf(rule) + (event === 'skill:complete' ? ' · After ' + skillTitle(rule.source) :
@@ -44,7 +44,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
   showTraceProgress(trace);
   let result = { outcome: 'failed', reason: 'work' };
   try {
-    result = await runHook({ rule, skill, expected, tabId: fixedTab, title, event, signal, onEvent: onAgentEvent });
+    result = await runHook({ rule, skill, expected, tabId: fixedTab, title, event, signal, place, onEvent: onAgentEvent });
   } finally {
     const { run, outcome, failure } = result;
     answers.set(rule.id, { run, marker });
@@ -54,6 +54,7 @@ async function runSkill({ rule, skill, expected, title, event }, { setBusy, refr
     const saved = endTrace(trace, failure, !!state.settings.traces);
     note.textContent = outcome === 'failed' ? titleOf(rule) + ' couldn’t finish' :
       (outcome === 'ok' ? 'Ran ' : 'Stopped ') + label;
+    if (rule.tool && outcome === 'ok') note.textContent += ' · ' + result.text;
     if (result.delivery === 'sent') note.textContent += ' · Sent to destination';
     if (failure) addNote(failure, 'error');
     attachTraceSummary(trace, !!state.settings.traces, saved);
@@ -111,7 +112,7 @@ export function wireSkillEvents(controls) {
         const tab = await currentTab();
         if (tab.id !== fixedTab || new URL(tab.url).pathname !== visit.path) return;
         if (!await skillHookAllowed(rule, skills, visit, tab.url)) continue;
-        const own = isOwn(rule);
+        const own = isOwn(rule) || !!rule.tool;
         const skill = hookSkill(rule, skills);
         // A chain may visit each skill only once, including the skill that started it.
         const chain = visit.source ? [...visit.chain ?? [], visit.source] : [];
@@ -122,8 +123,8 @@ export function wireSkillEvents(controls) {
         if (generation !== turn || state.busy || state.rec) return;
         // It may have been turned off a moment ago.
         const wanted = () => generation === turn && !state.busy && !state.rec && !changed.has(rule.id);
-        const place = await takeTurn(wanted);
-        if (place === 'limit') {
+        const slot = await takeTurn(wanted);
+        if (slot === 'limit') {
           if (!paused) addNote('Hooks paused after five runs in a minute.');
           paused = true;
           await recordRun(rule.id, { outcome: 'skipped', reason: 'limit' });
@@ -132,10 +133,11 @@ export function wireSkillEvents(controls) {
         paused = false;
         if (generation !== turn || state.busy || state.rec) return;
         // Asked again last, with nothing awaited before the run.
-        if (place === 'gone' || !wanted()) continue;
+        if (slot === 'gone' || !wanted()) continue;
         ran.add(rule.id);
         const event = rule.event === 'page:load' ? 'page:load' : visit.event;
-        const mine = active = { rule, why: 'you', done: runSkill({ rule, skill, expected, title: info.title, event }, controls) };
+        const place = { until: 0 };
+        const mine = active = { rule, why: 'you', place, done: runSkill({ rule, skill, expected, title: info.title, event, place }, controls) };
         mine.controller = state.runController; // made as the run began
         let result;
         try {
@@ -185,6 +187,12 @@ export function wireSkillEvents(controls) {
     if (!fixedTab || sender.id !== chrome.runtime.id || sender.tab?.id !== fixedTab ||
         sender.frameId !== 0 || msg?.type !== 'hook:visit' || !msg.documentId) return;
     if (!['page:load', 'page:navigate'].includes(msg.event)) return;
+    // The running hook opened this page itself. That neither ends its run nor starts others, so hooks cannot chase each other.
+    if (active && Date.now() < active.place.until) {
+      active.place.here = null;
+      events.page = { event: msg.event, path: msg.path, documentId: msg.documentId };
+      return clear();
+    }
     // Preserve a pending load only across redirects in the same document.
     // Require a match on both the loaded path and the settled path.
     const loadPath = msg.event === 'page:load' ? msg.path :

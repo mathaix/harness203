@@ -22,7 +22,7 @@ function page(title, rows, offset, render = row => row, headings) {
 
 function column(table, name) {
   const i = table.columns.indexOf(name);
-  if (i === -1 || table.columns.lastIndexOf(name) !== i) throw new Error('Choose a unique column name from list_datasets.');
+  if (i === -1 || table.columns.lastIndexOf(name) !== i) throw new Error('Choose a unique column name. This table has: ' + clip(tameTabText(table.columns.join(', ')), 300) + '.');
   return i;
 }
 
@@ -30,8 +30,15 @@ function column(table, name) {
 // units and ambiguous grouping instead of guessing from a numeric prefix.
 function amount(value) {
   if (typeof value === 'number') return { unit: '', n: value };
-  const match = String(value).trim().match(/^([$£€]?)\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)$/);
-  if (match) return { unit: match[1], n: Number(match[2].replaceAll(',', '')) };
+  // 12.3K and 4M are how sites write large counts. A lower-case m is as likely minutes or metres.
+  const match = String(value).trim().match(/^([$£€]?)\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([KkMB]?)$/);
+  if (match) return { unit: match[1], n: Number(match[2].replaceAll(',', '')) * { '': 1, k: 1e3, K: 1e3, M: 1e6, B: 1e9 }[match[3]] };
+}
+
+// "446 comments" and "12345 Likes. Like" sort by their one number. Two numbers in a cell stay text.
+function counted(value) {
+  const found = String(value ?? '').match(/[$£€]?\s?\d[\d,]*(?:\.\d+)?[KkMB]?(?![\w])/g);
+  return amount(value) ?? (found?.length === 1 ? amount(found[0]) : undefined);
 }
 
 function numeric() {
@@ -47,13 +54,21 @@ function numeric() {
   };
 }
 
+// The rows a hook's script gives as its answer, one line each, for the user to read.
+export function answerRows(table, { limit = 10, ...args }) {
+  const { matches, cols } = query(table, { ...args, op: 'pick' });
+  const cell = (value) => /^https?:\/\/[^\s()<>]+$/.test(value) ? '[' + clip(value.replace(/^https?:\/\/(www\.)?/, '').replace(/[\[\]]/g, ''), 60) + '](' + value + ')' :
+    clip(tameTabText(String(value ?? '')).replace(/[`*\[\]]/g, '').replace(/\s+/g, ' ').trim(), 300);
+  return matches.slice(0, Math.min(Math.max(Number(limit) || 10, 1), 50)).map((i, n) => (n + 1) + '. ' + cols.map((c) => cell(table.rows[i][c])).filter(Boolean).join(' · ')).join('\n');
+}
+
 function query(table, { op = 'rows', column: field, group_by, filter, test = 'eq', value, sort, descending, select, offset }) {
   if (!filter && (value !== undefined || test !== 'eq')) throw new Error('Choose a filter column.');
   const parse = numeric();
   const f = filter ? column(table, filter) : -1;
   const group = group_by ? column(table, group_by) : -1;
-  if (op !== 'rows' && (select?.length || sort)) throw new Error('Use sort and select with rows only.');
-  const measure = ['rows', 'count'].includes(op) ? -1 : column(table, field);
+  if (!['rows', 'pick'].includes(op) && (select?.length || sort)) throw new Error('Use sort and select with rows only.');
+  const measure = ['rows', 'pick', 'count'].includes(op) ? -1 : column(table, field);
   const order = sort ? column(table, sort) : -1;
   const cols = select?.length ? select.map(c => column(table, c)) : table.columns.map((_, i) => i);
   if (new Set(cols).size !== cols.length) throw new Error('Choose each column once.');
@@ -76,21 +91,23 @@ function query(table, { op = 'rows', column: field, group_by, filter, test = 'eq
     matches.push(index);
   }
   const prefix = table.partial ? 'Partial dataset. Only retained rows are included. ' : '';
-  if (op === 'rows') {
+  if (op === 'rows' || op === 'pick') {
     if (group >= 0) throw new Error('Choose an aggregate operation for grouping.');
     if (order >= 0) {
       const collator = new Intl.Collator('en', { numeric: true });
       // Group numbers by unit and keep text separate so mixed columns
       // have a consistent order even for negative and decimal values.
-      const keys = new Map(matches.map(i => [i, amount(table.rows[i][order])]));
+      const keys = new Map(matches.map(i => [i, (op === 'pick' ? counted : amount)(table.rows[i][order])]));
       const direction = descending ? -1 : 1;
       matches.sort((a, b) => {
         const left = keys.get(a), right = keys.get(b);
         if (left && right) return direction * (collator.compare(left.unit, right.unit) || left.n - right.n);
-        if (left || right) return left ? -direction : direction;
+        // In an answer, a row with no number is never the top one, whichever way it is sorted.
+        if (left || right) return left ? (op === 'pick' ? -1 : -direction) : (op === 'pick' ? 1 : direction);
         return direction * collator.compare(table.rows[a][order], table.rows[b][order]);
       });
     }
+    if (op === 'pick') return { matches, cols };
     return page(prefix + matches.length + ' matching rows. First field is the zero-based row number.',
       matches, offset, i => [i, ...cols.map(c => small(table.rows[i][c]))],
       ['#', ...cols.map(i => small(table.columns[i]))]);

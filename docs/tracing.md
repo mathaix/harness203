@@ -47,7 +47,7 @@ A saved shortcut simply appears above the composer. For an automatic run, open *
 
 A failed skill skips its follow-ups. Other matching hooks can still run. **Stop** cancels the remaining runs for this visit.
 
-If nothing ran, check the hook’s site, path, event and model. Keep this tab’s panel open. A chat or recording already in progress takes priority. Rapid path changes settle for 750 milliseconds before a run starts. A panel starts at most five automatic runs per minute, with up to eight model replies per run.
+If nothing ran, check the hook’s site, path, event and model. Keep this tab’s panel open. A chat or recording already in progress takes priority. Rapid path changes settle for 750 milliseconds before a run starts. A panel starts at most five automatic runs per minute, with up to 20 model replies per run, or 40 when you test a typed prompt.
 
 [Set up a skill hook →](guide.md#run-a-skill-automatically)
 

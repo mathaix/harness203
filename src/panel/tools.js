@@ -71,10 +71,10 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       }
       // A hook has no access to the chat's research tools. Never append its
       // reads to the chat's evidence or to an existing creator search.
-      if (isolated) return { result: clip(res.result, 6000), summary: res.summary };
+      if (isolated && !res.table) return { result: clip(res.result, 6000), summary: res.summary };
       // A successful read belongs to the document checked by callPage.
       // Tracing can be disabled and the panel's source tab may be unrelated.
-      const run = state.creatorRun;
+      const run = !isolated && state.creatorRun;
       if (run && ['read_page', 'read_text', 'search_page', 'query', 'find', 'extract', 'page_map'].includes(name)) {
         run.scripts.observeLinks(run.links, res.result);
         const address = run.scripts.publicLink(target.expected?.url);
@@ -227,7 +227,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         fields: {
           type: 'object',
           description:
-            'Human-readable column name to where its value sits inside a row. Rename any CSS class names from the brief (like normal_case) into clean titles (like Time). Each value is a CSS selector relative to the row, optionally followed by @attribute. Examples: {"Name": ".name", "Link": "a@href", "ID": "@data-id"}. Use "" for the row\'s own text. Leave fields out to get one column with each row\'s text.',
+            'Human-readable column name to where its value sits inside a row. Rename any CSS class names from the brief (like normal_case) into clean titles (like Time). Each value is a CSS selector relative to the row, optionally followed by @attribute. Examples: {"Name": ".name", "Link": "a@href", "ID": "@data-id"}. Use "" for the row\'s own text, and start with + to look in the element right after the row, such as "+ .count". Leave fields out to get one column with each row\'s text.',
           additionalProperties: { type: 'string' },
         },
         scroll: { type: 'boolean', description: 'Set true when the list loads more as it scrolls. The list is scrolled from top to bottom and every row is collected once.' },
@@ -310,14 +310,15 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, hookSetup, hookReport, hookSend, live = () => ({}) }) {
+export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}), ...own }) {
+  // What applies to a hook is given by name to that hook alone, and never appears beside the ordinary tools.
+  const hooks = (m) => /^hook/.test(m.applies ?? '');
   const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
     throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
   };
   return entries
-    .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup :
-      m.applies === 'hookReport' ? !!hookReport : m.applies === 'hookSend' ? !!hookSend : !hookSetup && !hookReport && !hookSend && (!m.applies || has[m.applies]))
+    .filter(({ manifest: m }) => hooks(m) ? !!own[m.applies] : !Object.keys(own).length && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
@@ -344,9 +345,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       };
       return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
-        if (m.applies === 'hookSetup') return run(args, hookSetup);
-        if (m.applies === 'hookSend') return run(args, hookSend);
-        if (m.applies === 'hookReport') return run(args, hookReport);
+        if (hooks(m)) return run(args, own[m.applies]);
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));
         const target = await bindTarget(m.name, args, signal);

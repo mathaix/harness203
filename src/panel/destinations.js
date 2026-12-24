@@ -83,11 +83,13 @@ export function buildPayload(dest, table, source) {
 }
 
 // Do not expose a webhook response (which may echo credentials) to the model or Activity.
-export async function postHook(dest, body, signal) {
+// The key names this delivery, so a destination that supports it can turn away a second copy.
+export async function postHook(dest, body, key) {
   checkDestination(dest);
+  const headers = new Headers({ 'content-type': 'application/json', ...parseHeaders(dest.headers) });
+  if (!headers.has('idempotency-key')) headers.set('idempotency-key', key);
   const res = await fetchDirect(dest.url, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...parseHeaders(dest.headers) },
-    body, signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    method: 'POST', headers, body, signal: AbortSignal.timeout(25_000), // Chrome stops a worker after 30
   });
   return res.status;
 }

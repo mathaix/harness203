@@ -10,14 +10,15 @@
     "path": { "type": "string", "description": "Default / for the whole site. Only narrow to a specified section, or . for the current page and subpages." },
     "event": { "type": "string", "enum": ["page:load", "page:navigate", "both", "skill:complete", "schedule"] },
     "page": { "type": "string", "description": "schedule only. Full address of the page to open. Omit for the page the user has open." },
-    "every": { "type": "integer", "enum": [30, 60, 180, 360, 720], "description": "schedule only. Minutes between checks. Not with at." },
+    "every": { "type": "integer", "enum": [1, 5, 15, 30, 60, 180, 360, 720], "description": "schedule only. Minutes between checks. Not with at." },
     "at": { "type": "string", "description": "schedule only. Clock time as HH:MM." },
     "days": { "type": "array", "items": { "type": "integer" }, "description": "With at. Every day, Monday to Friday, or one day." },
     "source": { "type": "string", "description": "Exact enabled skill name for skill:complete only." },
     "action": { "type": "string", "enum": ["suggest", "run", "style"], "description": "suggest offers skills as buttons. run starts one skill, or your instructions, by itself. style is fixed local CSS." },
     "skills": { "type": "array", "items": { "type": "string" }, "description": "Enabled skill names to suggest, or exactly one to run. Omit with instructions." },
+    "tool": { "type": "string", "enum": ["save_screenshot"], "description": "With run only. Call this one tool by itself, with no skill or instructions." },
     "name": { "type": "string", "description": "With instructions only. What it does in under 60 characters, such as Show pay and deadline." },
-    "instructions": { "type": "string", "description": "Only for run without a skill. Numbered steps for the page-reading tools and insert_css." },
+    "instructions": { "type": "string", "description": "Only for run without a skill. Numbered steps for the built-in tools." },
     "css": { "type": "string", "description": "Only for style. Local CSS without links or imports, used on both loads and path changes." }
   },
   "required": ["path", "event", "action"]

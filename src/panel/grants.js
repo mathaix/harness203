@@ -121,9 +121,6 @@ export function securityToolAllowed(name, params) {
     (name === 'use_skill' && params?.name === SECURITY_CHECK);
 }
 
-// Automatic turns have no access to the normal agent or its approvals.
-const HOOK_TOOLS = new Set(['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css']);
-export const hookToolAllowed = (name) => HOOK_TOOLS.has(name);
 export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
   // Hooks have neither a Watch approval nor a search connection.
   !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
@@ -184,12 +181,34 @@ export async function planBinding(plan, skills, destinations = state.destination
     prints.push(await destinationPrint(dest));
   }
   if (isOwn(plan)) prints.push(await hookBinding(ownSkill(plan), plan.event));
+  // A tool called directly uses no model, so there is no model to bind.
   return prints.every(Boolean) ? sha(JSON.stringify([normalized, prints])) : null;
 }
 
+// What a hook may use, by name and version. A hook keeps the lists it was saved with, so an update that adds a tool
+// never hands it to a hook nobody agreed to give it. Never change a list: add the next version, which a hook
+// gets when the person opens and saves it.
+const READ = ['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css'];
+const PROFILES = {
+  'read-v1': READ,
+  'automation-v2': [...READ, 'edit', 'insert_html', 'extract', 'scroll', 'wait', 'click', 'hover', 'press_key', 'type', 'click_at',
+    'open_page', 'go_back', 'look', 'read_table', 'add_columns', 'make_table', 'show_html', 'save_images', 'save_screenshot',
+    'video'],
+  'delivery-v1': [sendTool.name],
+};
+// Hooks saved before version 3 were agreed to when a hook could only read and restyle a page.
+const hookCapabilities = (rule) => rule.version >= 3 ? rule.capabilities : ['read-v1', ...(rule.destination ? ['delivery-v1'] : [])];
+// A new or edited hook gets the current lists. One that calls a single tool gets that tool and nothing else.
+export const newCapabilities = (rule) => suggests(rule) || rule.tool ? [] : ['automation-v2', ...(rule.destination ? ['delivery-v1'] : [])];
+export const hookMay = (rule, tool) => rule.tool ? rule.tool === tool : hookCapabilities(rule).some((name) => PROFILES[name].includes(tool));
+export const readsOnly = (rule) => !!rule && !suggests(rule) && !rule.tool && !hookMay(rule, 'click');
+const knownCapabilities = (rule) => rule.version < 3 ? rule.capabilities === undefined :
+  Array.isArray(rule.capabilities) && rule.capabilities.every((name) => Object.hasOwn(PROFILES, name)) &&
+    rule.capabilities.includes('delivery-v1') === !!rule.destination;
+
 const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
-  r.version === 2 ? [r.source, r.action, r.skills, ...(r.instructions ? [r.name, r.instructions] : []),
-    ...(r.destination !== undefined ? [r.destination] : []),
+  r.version >= 2 ? [r.source, r.action, r.skills, ...(r.capabilities ? [{ capabilities: r.capabilities }] : []), ...(r.instructions ? [r.name, r.instructions] : []), ...(r.script ? [{ script: r.script }] : []),
+    ...(r.destination !== undefined ? [r.destination] : []), ...(r.tool ? [{ tool: r.tool }] : []),
     ...(isScheduled(r) ? [{ page: r.page, every: r.every, at: r.at, days: r.days }] : [])] : r.skill, r.binding, r.enabled]));
 
 async function disabledHook(rule) {
@@ -200,9 +219,9 @@ async function disabledHook(rule) {
 
 export async function validSkillHook(rule, skills, destinations) {
   try {
-    if (rule?.destination !== undefined && rule.version !== 2) return false;
-    if (rule?.version === 2) {
-      return rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
+    if (rule?.destination !== undefined && rule.version < 2) return false;
+    if (rule?.version === 2 || rule?.version === 3) {
+      return knownCapabilities(rule) && rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
         !!rule.binding && rule.binding === await planBinding(rule, skills, destinations) && rule.sha256 === await hookPrint(rule);
     }
     const skill = skills.find(s => s.name === rule?.skill);
@@ -225,6 +244,24 @@ export async function deliveryTarget(rule, preview = false) {
   if (preview) return rule.binding === await planBinding(rule, active, [dest]) ? dest : null;
   if (!rule.enabled || !data.skillHooks?.some(r => r.id === rule.id && r.sha256 === rule.sha256)) return null;
   return await validSkillHook(rule, active, [dest]) ? dest : null;
+}
+
+// The panel checks the whole approval just before it hands a send to the worker. The worker has no model or skills
+// loaded, so it checks what can have changed since: this hook, still on, and this destination, still the same.
+export async function sendTarget({ rule, preview, print }) {
+  const data = await store.get(['skillHooks', 'destinations', 'settings']);
+  const dest = hookDestination(rule.destination, data.destinations ?? []);
+  if (!dest || !data.settings?.termsAccepted || print !== await destinationPrint(dest)) return null;
+  const saved = data.skillHooks?.find(r => r.id === rule.id && r.sha256 === rule.sha256);
+  return preview || (saved?.enabled && saved.destination === rule.destination && hookMay(saved, sendTool.name)) ? dest : null;
+}
+
+// Recognises the same data for the same destination, whatever order its fields came in. The time and the page
+// around it differ on each run. The destination's headers go in too, so a key there also hides what was sent.
+export async function sendPrint(id, dest, body) {
+  const sent = JSON.parse(body);
+  const sorted = (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value;
+  return sha(JSON.stringify([id, await destinationPrint(dest), Array.isArray(sent) ? sent[0] : sent.data], sorted));
 }
 
 // The offline checker can test routing. Only a live panel can check the grant.
@@ -270,18 +307,19 @@ export function changeSkillHook(previous, fields, skill) {
       if (previous && (fields.origin !== previous.origin || !matchesStyle(previous, fields.origin + fields.path))) {
         throw new Error('To use this on more of the site, make a new hook.');
       }
-      if (previous && suggests(previous) !== (fields.version === 2 ? fields.action === 'suggest' : fields.event === 'suggest')) {
+      if (previous && suggests(previous) !== (fields.version >= 2 ? fields.action === 'suggest' : fields.event === 'suggest')) {
         throw new Error('To change between a button and a hook that runs by itself, make a new hook.');
       }
       // Changing a hook that is off is not a yes to running it.
       const enabled = !previous || previous.enabled || fields.enabled === true;
       let next;
-      if (fields.version === 2) {
-        const { origin, path, event, source, action, skills, binding, name, instructions, page, every, at, days } = fields;
+      if (fields.version >= 2) {
+        if (!knownCapabilities(fields)) throw new Error('Open the hook again and save it.');
+        const { version, capabilities, origin, path, event, source, action, skills, tool, binding, name, instructions, script, page, every, at, days } = fields;
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
-        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version: 2, enabled,
-          origin, path, event, source, action, skills, binding, ...(fields.destination ? { destination: fields.destination } : {}), ...(instructions ? { name, instructions } : {}),
+        next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version, ...(capabilities && { capabilities }), enabled,
+          origin, path, event, source, action, skills, binding, ...(tool ? { tool } : {}), ...(fields.destination ? { destination: fields.destination } : {}), ...(instructions ? { name, instructions } : {}), ...(script ? { script } : {}),
           ...(isScheduled(fields) ? { page, ...(every ? { every } : { at, days }) } : {}) };
       } else {
         const { origin, path, event, binding } = fields;
@@ -502,7 +540,40 @@ const FREE = {
 export const routineSites = (routine) =>
   new Set([routine.startUrl, ...(routine.imported ? [] : (routine.recorded ?? []).map((r) => r.url))].map(siteOf).filter(Boolean));
 
-export const free = async (kind, request, seen, site) => !!(await FREE[kind](request, seen, site));
+// The sites a hook may be on: its own, and any the person named in its prompt. A page it reads can hold a stranger's
+// words, and those must not take it into another site the person is signed in to, or put what it read in an address.
+const bare = (host) => host.replace(/^www\./, '');
+export function hookSites(rule) {
+  const named = String(rule.instructions ?? '').split(/[\s"'“”‘’<>()\[\],;]+/).flatMap((word) => {
+    try {
+      if (/^https?:\/\//i.test(word)) return [new URL(word).host];
+      const [, host] = word.match(/^((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?)(?=[/?#.:!]|$)/u) ?? [];
+      return host ? [new URL('https://' + host).host] : [];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set([new URL(rule.origin).host, ...named].map(bare))];
+}
+export function hookSite(rule, url) {
+  const site = siteOf(url);
+  // A secure site is never swapped for its plain copy.
+  return !!site && (site.startsWith('https:') || rule.origin.startsWith('http:')) && hookSites(rule).includes(bare(new URL(site).host));
+}
+
+// Creating a hook is the yes to what it does, so its run asks nothing (owner decision, 2026-12-23). What nobody
+// asked for is refused instead: leaving its sites, and putting something on a page that loads from elsewhere.
+const HOOK = {
+  open: (rule, { url }) => hookSite(rule, url),
+  act: (rule, { crossOriginFrame }, seen) => !crossOriginFrame && (seen?.leads ?? []).every((url) => hookSite(rule, url)),
+  tool: (rule, _request, seen) => (seen?.leads ?? []).every((url) => hookSite(rule, url)),
+  load: () => false,
+};
+export const outsideHook = (rule, kind) => kind === 'load' ? 'A hook cannot add anything to a page that loads from another website. Do it without that.' :
+  'This hook works only on ' + hookSites(rule).join(' and ') + '. Do not look for another way there. If the task needs another site, say that the user can name it in the prompt.';
+
+// Only hook-run.js passes `hook`, the rule it runs; nothing a page or a model writes can.
+export const free = async (kind, request, seen, site, hook) => !!(await (hook ? HOOK[kind]?.(hook, request, seen) : FREE[kind](request, seen, site)));
 
 // A server whose tools are not the ones the user last saw goes back to asking first.
 // Returns the server's saved entry, changed if it needs saving, else null.

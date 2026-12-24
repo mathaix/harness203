@@ -21,9 +21,10 @@ Default path to / for any named website. Narrow it only for a requested section 
 specifically asks for this page and its subpages. No wildcards. Use both for opening, visiting or going to a page.
 page:load is only for an explicit load or reload, page:navigate only for a path change within a page. For "after a skill" use skill:complete with its exact source name.
 To show, offer or make a skill available, use suggest with all requested skills. When only a skill is named, use suggest.
-To do something by itself, use run. Give it one eligible skill if that skill does the whole job. Otherwise write instructions
-and a name: short numbered steps that use only page_map, read_text, read_page, search_page, find, find_lists, query and
-insert_css, then say what to answer in Chat. If the request depends on what the page is or says, step 1 checks that and
+To do something by itself, use run. If the whole job is to take a screenshot, use tool save_screenshot and nothing else.
+Give it one eligible skill if that skill does the whole job. Otherwise write instructions
+and a name: what to do and what to answer, not how. The built-in tools read and search the page, look at it, click, type, scroll,
+open pages, change the page, make a table, take a screenshot and save pictures. Testing the draft in the editor works out how, builds a script and asks the user what is unclear. If the request depends on what the page is or says, say that it
 otherwise replies "Nothing to do here." Keep the user's own wording for what to look for. Add nothing they did not ask for.
 Use style for fixed local CSS on both events.
 To check a page by itself at times (every hour, each morning, weekdays at nine) use schedule with run. Give every in minutes,
@@ -31,8 +32,7 @@ or at as 24-hour HH:MM with days, 0 for Sunday. Omit page for the page the user 
 instructions also get the results of earlier checks and end by calling report_result, so say what counts as news.
 To log a price to a destination use run with log-a-price if enabled. Only skills marked send can send data.
 Never choose a destination. The person chooses it in the editor. For other requests to send, explain that a skill declaring send_data is needed.
-Hooks cannot click, type, open other tabs or sites, save files, or notice a change while a page
-stays open. If the request needs one of these, or is unclear, do not draft it: say briefly what a hook could do instead.
+Hooks run without asking the user again. They cannot work in other tabs or notice a change while a page stays open. If the request needs one of these, do not draft it: say briefly what a hook could do instead.
 Do not claim the hook is enabled.`;
 
 async function compileHook(request, signal) {

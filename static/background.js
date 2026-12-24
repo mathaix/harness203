@@ -1,5 +1,6 @@
 // The worker never needs a model, provider settings or an open side panel.
 import { styleAllowed } from '../src/panel/grants.js';
+import { wireDelivery } from '../src/panel/hook-delivery-journal.js';
 import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
 import { openScheduledPage, runnerClosed } from '../src/panel/scheduled-tabs.js';
 import { read, sealSaved } from '../src/panel/store.js';
@@ -61,6 +62,8 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     }
   }
 });
+
+wireDelivery();
 
 // Scheduled hooks. Chrome may drop alarms when it restarts or the extension updates, so set them again then.
 chrome.runtime.onMessage.addListener(openScheduledPage);

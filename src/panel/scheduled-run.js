@@ -11,7 +11,7 @@ import { hookSkill, runHook } from './hook-run.js';
 import { withScheduledTabs } from './scheduled-tabs.js';
 import { loadStore, modelInfo, state } from './state.js';
 import { read } from './store.js';
-import { page } from './tab.js';
+import { page, workOnTab } from './tab.js';
 import { beginTrace, endTrace, traceStep } from './traces.js';
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
@@ -89,7 +89,7 @@ async function check(id, run, openPage) {
     let place;
     while ((place = await takeTurn(() => !signal.aborted)) === 'limit') await wait(15_000, signal);
     if (place !== 'ok' || signal.aborted) return await skip(why);
-    tabId = await openPage();
+    workOnTab(tabId = await openPage());
     const expected = await opened(tabId, signal);
     if (!expected) return await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'unopened' });
     // A sign-in page on another site is not the page that was agreed to.
@@ -101,7 +101,7 @@ async function check(id, run, openPage) {
       page: { url: expected.url, title: '' }, model: modelInfo() });
     const earlier = await previousResults(id, rule.binding);
     const title = rule.destination ? (await chrome.tabs.get(tabId)).title : '';
-    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, onEvent: onAgentEvent });
+    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, run, onEvent: onAgentEvent });
     if (signal.aborted) traceStep(trace, { stop: 'aborted' });
     state.trace = null;
     await endTrace(trace, result.failure, !!state.settings.traces);

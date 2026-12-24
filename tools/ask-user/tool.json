@@ -1,0 +1,13 @@
+{
+  "sdk": 1,
+  "name": "ask_user",
+  "label": "Ask the user",
+  "description": "Ask the user one short question while building their hook, when the answer changes the result and the page cannot tell you. Never ask for permission.",
+  "applies": "hookAsk",
+  "permission": null,
+  "parameters": {
+    "question": { "type": "string", "description": "One plain question, at most 200 characters." },
+    "choices": { "type": "array", "items": { "type": "string" }, "description": "Two to four short answers to pick from. The user can also type their own." }
+  },
+  "required": ["question"]
+}

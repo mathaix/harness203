@@ -11,8 +11,12 @@ import { hostOf, pageUrl, shortAddress, siteOf } from './urls.js';
 // background worker opens it. Without that it follows the tab in front.
 export const fixedTab = Number(new URLSearchParams(globalThis.location?.search ?? '').get('tab')) || null;
 
+// A scheduled check has a page of its own, opened after its panel page loaded.
+let checkedTab = null;
+export const workOnTab = (id) => (checkedTab = id);
+
 export async function currentTab() {
-  if (fixedTab) return chrome.tabs.get(fixedTab);
+  if (fixedTab ?? checkedTab) return chrome.tabs.get(fixedTab ?? checkedTab);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
 }
@@ -568,7 +572,7 @@ async function runRealInputAction(target, name, clean, targetSite, binding, sign
 // Run a page tool, routing to an attached tab when `tab` is given, to a
 // cross-origin embedded frame when `frame` or a `f<id>:` ref is given, and augmenting
 // top-level searches/maps with visible cross-origin frames.
-export async function callPageTool(name, params, { target, signal, allow, binding, domOnly = false }) {
+export async function callPageTool(name, params, { target, signal, allow, binding, domOnly = false, hook }) {
   const { tabId, frameId, entry, expected, expectOrigin } = target;
   const { params: clean } = resolveFrameTarget(params);
   delete clean.tab;
@@ -577,7 +581,7 @@ export async function callPageTool(name, params, { target, signal, allow, bindin
   checkAttachment(target, signal);
   const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal);
   checkAttachment(target, signal);
-  const res = real ?? await page({ type: 'tool', name, args: clean, allow, binding, expected, expectOrigin }, { tabId, frameId });
+  const res = real ?? await page({ type: 'tool', name, args: clean, allow, binding, expected, expectOrigin, hook }, { tabId, frameId });
   // Actions may navigate. thenSettle checks the actual landing for those.
   if (name !== 'click' && name !== 'type' && name !== 'press_key') await assertTarget(target, signal);
   if (entry) {
@@ -808,6 +812,7 @@ async function photograph(tab, options) {
   // A side panel belongs to its tab and has no tab of its own to come back to, so it never
   // pulls its tab to the front while the user is looking at another one.
   if (!tab.active && !mine?.id) return null;
+  const [front] = tab.active ? [] : await chrome.tabs.query({ active: true, windowId: tab.windowId });
   if (!tab.active) {
     await chrome.tabs.update(tab.id, { active: true });
     await pause(250);
@@ -819,7 +824,8 @@ async function photograph(tab, options) {
   } catch (e) {
     throw new Error(/cannot be|permission|chrome:\/\/|not allowed/i.test(String(e?.message)) ? OFF_LIMITS : `Could not take a picture of the page: ${e?.message || e}`, { cause: e });
   } finally {
-    if (mine?.id) await chrome.tabs.update(mine.id, { active: true }).catch(() => {});
+    // Back to what the user was looking at, which for a scheduled check is some other tab.
+    if (front?.id) await chrome.tabs.update(front.id, { active: true }).catch(() => {});
   }
 }
 

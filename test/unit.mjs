@@ -7,13 +7,13 @@ import test from 'node:test';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { compilePlan, completedTurn, describeRule, hookName } from '../src/panel/hook-plan.js';
+import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { changeSkillHook, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { changeSkillHook, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -2500,6 +2500,8 @@ test('local queries sort decimal prices numerically and labels naturally', async
   assert.match(sorted('price'), /item1".*item10".*item2"/s);
   assert.match(sorted('price', true), /item2".*item10".*item1"/s);
   assert.match(sorted('label'), /item1".*item2".*item10"/s);
+  table.rows = [['9'], ['12.3K'], ['1,204'], ['1.1M']];
+  assert.match(sorted('price'), /9".*1,204".*12\.3K".*1\.1M"/s);
   table.rows = [['£1.5'], ['£1.25'], ['£1,000.12']];
   assert.match(sorted('price'), /£1\.25.*£1\.5.*£1,000\.12/s);
 });
@@ -2602,7 +2604,7 @@ test('a style grant covers its complete revision, event, payload and scope', asy
 });
 
 
-test('a skill hook matches only its selected visits and offers local page tools', () => {
+test('a skill hook matches only its selected visits, and creating it is the only yes', async () => {
   const origin = 'https://jobs.example';
   const rule = { origin, path: '/jobs', event: 'both' };
   for (const event of ['page:load', 'page:navigate']) {
@@ -2612,7 +2614,44 @@ test('a skill hook matches only its selected visits and offers local page tools'
   }
   assert.ok(!matchesHookVisit(rule, 'tool:after', origin + '/jobs'));
   assert.ok(!matchesHookVisit({ ...rule, event: 'page:navigate' }, 'page:load', origin + '/jobs'));
-  for (const name of ['click', 'type', 'extract', 'open_page', 'look', 'use_skill', 'read_evidence']) assert.ok(!hookToolAllowed(name));
+  // The same request asks in Chat and not in a hook's run. Only a real true counts.
+  for (const [kind, request] of [['act', { tool: 'click', params: {} }], ['open', { url: 'https://other.example/' }], ['load', { sites: [] }], ['tool', { ask: 'Save?' }]]) {
+    assert.equal(await free(kind, request, { risk: 'pay' }, origin), false);
+  }
+  const own = { origin, instructions: 'Compare with www.other.example, then "https://shop.example/a?b". Mail bob@mail.example. See e.g. page 2.' };
+  assert.deepEqual(hookSites(own), ['jobs.example', 'other.example', 'shop.example']);
+  const may = (kind, request, seen) => free(kind, request, { risk: 'pay', ...seen }, origin, own);
+  for (const url of [origin + '/delete?id=1', 'https://www.jobs.example/', 'https://other.example/x']) {
+    assert.equal(await may('open', { url }), true, url);
+    assert.equal(await may('act', { tool: 'click' }, { leads: [url] }), true, url);
+  }
+  // Refused, never asked: a look-alike, a site nobody named, a plain copy of a secure site, and any part of a mixed click.
+  for (const url of ['https://mail.example/', 'https://jobs.example.evil.example/', 'https://evil.example/?u=jobs.example', 'http://jobs.example/', 'https://jobs.example@evil.example/', 'https://jobs.example:8443/', 'javascript:alert(1)', '']) {
+    assert.equal(await may('open', { url }), false, url);
+    assert.equal(await may('act', { tool: 'click' }, { leads: [origin + '/', url] }), false, url);
+    assert.equal(await may('tool', { ask: 'Click?' }, { leads: [url] }), false, url);
+  }
+  assert.equal(await may('act', { tool: 'click' }), true);
+  assert.equal(await may('act', { tool: 'click', crossOriginFrame: true }), false);
+  assert.equal(await may('load', { sites: ['https://other.example'] }), false);
+  const asked = { origin, path: '/', event: 'both', action: 'run', name: 'Top', instructions: 'Find the top three' };
+  const { answerRows } = await import('../src/panel/datasets.js');
+  const counts = { columns: ['Title', 'Info'], rows: [['A', '9 comments'], ['B', '1,204 Likes. Like'], ['C [x](http://a.example)', '12.3K views'], ['D', 'discuss']] };
+  assert.equal(answerRows(counts, { sort: 'Info', descending: true, select: ['Title'], limit: 3 }), '1. C x(http://a.example)\n2. B\n3. A');
+  const draft = { goal: 'The most liked articles', steps: [{ tool: 'extract', args: { rows: 'article' } }], show: { table: 't1', limit: 3 } };
+  const script = checkScript(draft);
+  assert.equal(compilePlan({ ...asked, script }, origin + '/', []).script, script);
+  assert.equal(needsModel({ ...asked, script }), false);
+  assert.ok(needsModel(asked) && needsModel({ ...asked, script, destination: 'd' }) && needsModel({ ...asked, script: checkScript({ ...draft, finish: 'Summarize them' }) }));
+  for (const bad of [{ goal: '' }, { steps: [] }, { steps: Array(21).fill(draft.steps[0]) }, { steps: [{ tool: 'click', args: { target: 'e12' } }] }, { steps: [{ tool: 'extract', args: { rows: 'e12' } }] }, { steps: [{ tool: 'click', args: [] }] }, { show: { table: 'x' } }, { goal: 'x', steps: [{ tool: 'type', args: { text: 'x'.repeat(8000) } }] }])
+    assert.throws(() => checkScript({ ...draft, ...bad }), JSON.stringify(bad).slice(0, 80));
+  assert.ok(!('script' in compilePlan(asked, origin + '/', [])));
+  for (const bad of [{ script: '{}' }, { script: script + ' ' }, { script, instructions: '' }]) assert.throws(() => compilePlan({ ...asked, ...bad }, origin + '/', []));
+  const snap = { origin, path: '/', event: 'both', action: 'run', tool: 'save_screenshot' };
+  assert.deepEqual(compilePlan(snap, origin + '/', []), { ...snap, source: '', skills: [] });
+  for (const bad of [{ tool: 'click' }, { tool: 'constructor' }, { action: 'suggest' }, { instructions: 'Also', name: 'Also' }, { skills: ['x'] }]) {
+    assert.throws(() => compilePlan({ ...snap, ...bad }, origin + '/', [{ name: 'x', automatic: true }]));
+  }
   const job = parseSkill(readFileSync(new URL('../docs/examples/hooks/job-brief/SKILL.md', import.meta.url), 'utf8'));
   assert.ok(hookSkillAvailable(job));
   assert.ok(!hookSkillAvailable({ ...job, servers: ['crm'] }));
@@ -2683,6 +2722,33 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
     { source: 'translate' }, { skills: ['missing'] }, { event: 'both', action: 'style', skills: [], css: '@import "/else";' }]) {
     assert.throws(() => plan(bad));
   }
+});
+
+test('a hook keeps the tools it was saved with, and a new tool needs a new list', async () => {
+  const { hookMay, newCapabilities, readsOnly } = await import('../src/panel/grants.js');
+  const old = { version: 2, action: 'run', skills: ['translate'] };
+  const now = { ...old, version: 3 };
+  now.capabilities = newCapabilities(now);
+  assert.deepEqual(now.capabilities, ['automation-v2']);
+  assert.deepEqual(newCapabilities({ ...now, destination: 'log' }), ['automation-v2', 'delivery-v1']);
+  // What a hook could do before it could act. This list must never grow.
+  const reads = ['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css'];
+  for (const tool of reads) assert.ok(hookMay(old, tool) && hookMay({ version: 1, event: 'both', skill: 'x' }, tool));
+  for (const tool of ['click', 'type', 'open_page', 'save_screenshot', 'extract', 'send_data', 'run_script']) assert.ok(!hookMay(old, tool), tool);
+  assert.ok(hookMay({ ...old, destination: 'log' }, 'send_data') && !hookMay(now, 'send_data'));
+  assert.ok(readsOnly(old) && !readsOnly(now));
+  const snap = { ...now, skills: [], tool: 'save_screenshot' };
+  assert.deepEqual([newCapabilities(snap), hookMay(snap, 'save_screenshot'), hookMay(snap, 'click')], [[], true, false]);
+  // Every built-in tool is either in the list or left out on purpose. A tool added later fails here
+  // until someone decides: add automation-v3, never change v2.
+  const { browserTools, pageTools, panelTools } = await import('../src/panel/tools.js');
+  const names = [...pageTools({ isolated: true }), ...browserTools({}), ...panelTools({})].map((t) => t.name)
+    .concat(readdirSync('tools', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => JSON.parse(readFileSync('tools/' + d.name + '/tool.json', 'utf8')))
+      .filter((m) => !/^(hook|evidence|records|comparison)/.test(m.applies ?? '')).map((m) => m.name));
+  assert.ok(names.length > 25);
+  // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
+  // troubleshooting in Chat, where reading it asks first.
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['read_console', 'read_network', 'read_security', 'upload_file']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {
@@ -2790,17 +2856,18 @@ test('a schedule finds its next time, and refuses what the editor could not show
   const at = (...parts) => new Date(...parts).getTime();
   const wednesday = at(2026, 11, 23, 9, 0);
   assert.equal(nextRun({ every: 60 }, wednesday), wednesday + 3_600_000);
+  assert.equal(nextRun(checkSchedule({ every: 1 }), wednesday), wednesday + 60_000);
   const daily = { at: '09:00', days: [0, 1, 2, 3, 4, 5, 6] };
   assert.equal(nextRun(daily, wednesday - 1), wednesday);
   assert.equal(nextRun(daily, wednesday), at(2026, 11, 24, 9, 0), 'never the same moment twice');
   assert.equal(nextRun({ at: '09:00', days: [1, 2, 3, 4, 5] }, at(2026, 11, 25, 10, 0)), at(2026, 11, 28, 9, 0), 'Friday to Monday');
   assert.equal(nextRun({ at: '09:00', days: [3] }, wednesday), at(2026, 11, 30, 9, 0));
-  for (const wrong of [{}, { every: 1 }, { every: 60, at: '09:00' }, { at: '24:00', days: [1] }, { at: '9:00', days: [1] }, { at: '09:00' }, { at: '09:00', days: [] }, { at: '09:00', days: [1, 3] }]) assert.throws(() => checkSchedule(wrong));
+  for (const wrong of [{}, { every: 2 }, { every: 0 }, { every: 60, at: '09:00' }, { at: '24:00', days: [1] }, { at: '9:00', days: [1] }, { at: '09:00' }, { at: '09:00', days: [] }, { at: '09:00', days: [1, 3] }]) assert.throws(() => checkSchedule(wrong));
 
   const plan = (fields) => compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60, ...fields }, 'https://shop.example/kettle?size=2#top', []);
   assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2']);
   assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle · Uses your model');
-  for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 5 }]) assert.throws(() => plan(wrong));
+  for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 2 }]) assert.throws(() => plan(wrong));
 });
 
 test('a missed alarm that goes off while Chrome starts does not start a second check', async () => {

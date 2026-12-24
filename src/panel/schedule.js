@@ -4,7 +4,7 @@ import { recordRun } from './hook-activity.js';
 import { read, store } from './store.js';
 
 const MINUTE = 60_000;
-export const EVERY = [30, 60, 180, 360, 720]; // minutes
+export const EVERY = [1, 5, 15, 30, 60, 180, 360, 720]; // minutes
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
 
@@ -26,7 +26,7 @@ export function checkSchedule({ every, at, days }) {
 
 const whichDays = (days) => days.length === 7 ? 'Every day' : days.join() === WEEKDAYS.join() ? 'Weekdays' : 'Every ' + DAYS[days[0]];
 export function scheduleText({ every, at, days }) {
-  if (every) return every < 60 ? 'Every ' + every + ' minutes' : every === 60 ? 'Every hour' : 'Every ' + every / 60 + ' hours';
+  if (every) return every === 1 ? 'Every minute' : every < 60 ? 'Every ' + every + ' minutes' : every === 60 ? 'Every hour' : 'Every ' + every / 60 + ' hours';
   return whichDays(days) + ' at ' + at;
 }
 

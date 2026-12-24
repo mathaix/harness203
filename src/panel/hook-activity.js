@@ -11,8 +11,9 @@ const PER_MINUTE = 5;
 
 const REASONS = {
   model: 'The model did not answer. Check the connection in Settings.',
-  long: 'It stopped after eight requests to the model. Ask for less in one run.',
+  long: 'It ran out of model replies before it had an answer. Test the hook to build it a script, or ask for less.',
   work: 'It could not finish on this page. Test the hook to see more.',
+  repaired: 'A step no longer worked, so your model did the job this time. Test the hook to repair its script.',
   you: 'You stopped it.',
   left: 'The page changed before it finished.',
   changed: 'The hook or the model was changed while it ran.',
@@ -66,8 +67,14 @@ const change = (job) => navigator.locks.request('harness203:' + RUNS, async () =
 export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0, report, watched, binding, delivery }) => change((runs, live) => {
   if (!live.has(id)) return;
   // The worker can see a closing tab just as the runner finishes recording it.
-  const before = Array.isArray(runs[id]) ? runs[id] : [];
-  if (run && before.some(entry => entry.run === run)) return;
+  let before = Array.isArray(runs[id]) ? runs[id] : [];
+  const early = run && before.find(entry => entry.run === run);
+  if (early && !early.sending) return;
+  // The worker noted the send first, and it is the one that knows how that ended.
+  if (early) {
+    before = before.filter(entry => entry !== early);
+    delivery = early.delivery;
+  }
   const entry = { at: Date.now(), ...(run ? { run } : {}), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds,
     // Only a scheduled hook keeps what it found, because nobody was there to read it.
     ...(delivery && { delivery }),
@@ -79,6 +86,15 @@ export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, 
   // Skipping again for the same reason must not push the real runs out of the list.
   if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
   runs[id] = keepResults([entry, ...before], KEEP, live.get(id)?.binding);
+});
+// How a send ended, from the worker. The panel that started it may be gone, or may have given up waiting.
+export const recordDelivery = (id, run, delivery) => change((runs, live) => {
+  if (!live.has(id)) return;
+  const before = Array.isArray(runs[id]) ? runs[id] : [];
+  const entry = before.find(e => e.run === run);
+  if (entry) entry.delivery = delivery;
+  else runs[id] = keepResults([{ at: Date.now(), run, outcome: delivery === 'sent' ? 'ok' : 'failed', delivery, sending: true,
+    ...(delivery !== 'sent' && live.get(id).event === 'schedule' && { unread: true }) }, ...before], KEEP, live.get(id).binding);
 });
 // A result that arrived after the list was drawn must keep its badge.
 export const markRead = (seen) => change((runs) => {

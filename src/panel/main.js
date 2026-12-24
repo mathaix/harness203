@@ -582,6 +582,7 @@ function newChat() {
 
 // Saved settings changed, here or in another panel: take them in and redraw what shows them.
 async function onStored(changes, area) {
+  if (area === 'session' && inView('hooks')) renderSkillHooks(); // a scheduled check began or ended
   if (area !== 'local') return;
   if (['providers', 'activeModel', 'servers', 'destinations', 'settings', 'routines', 'agentSkills', 'agentSkillsOff'].some((k) => changes[k])) await loadStore();
   const settings = inView('settings');

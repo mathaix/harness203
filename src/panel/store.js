@@ -21,6 +21,7 @@ export const store = {
 // Temporary tab ownership must not survive a browser restart and tab ID reuse.
 export const session = {
   read: async key => (await chrome.storage.session.get(key))[key],
+  all: () => chrome.storage.session.get(null),
   set: items => chrome.storage.session.set(items),
   remove: key => chrome.storage.session.remove(key),
 };

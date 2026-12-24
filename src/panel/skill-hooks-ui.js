@@ -9,6 +9,7 @@ import { describeRule, namesOf, suggests } from './hook-plan.js';
 import { hookRow, placeRows } from './hook-row.js';
 import { openRun, isScheduled } from './schedule.js';
 import { hookAnswer, hookRunning } from './skill-hooks.js';
+import { checksRunning, stopCheck } from './scheduled-tabs.js';
 import { fixedTab } from './tab.js';
 import { state } from './state.js';
 import { read } from './store.js';
@@ -28,10 +29,10 @@ async function attempt(job) {
   }
 }
 
-// Turning a hook back on needs a new look only when its skill or model changed since.
+// Resuming a hook needs a new look only when its skill or model changed since.
 async function turnOn(rule, ready) {
   if (!ready) {
-    renderSkillHooks(); // the switch stays as it was until the review is saved
+    renderSkillHooks(); // it stays paused until the review is saved
     return openHook({ rule, turnOn: true });
   }
   return changeSkillHook(rule, { ...rule, enabled: true }, skillsOn().find((s) => s.name === rule.skill));
@@ -57,7 +58,7 @@ async function acknowledge() {
 
 export async function renderSkillHooks() {
   const turn = ++draw;
-  const [list, runs] = await Promise.all([read('skillHooks', []), hookRuns()]);
+  const [list, runs, checks] = await Promise.all([read('skillHooks', []), hookRuns(), checksRunning()]);
   const skills = skillsOn();
   const rules = (Array.isArray(list) ? list : []).filter((r) => r?.id);
   const ready = await Promise.all(rules.map((rule) => validSkillHook(rule, skills)));
@@ -77,17 +78,19 @@ export async function renderSkillHooks() {
     if (news?.unread) fresh.add(news.run);
     const on = ready[i] && rule.enabled;
     const answer = hookAnswer(rule.id, last);
-    const running = hookRunning(rule.id);
+    const here = hookRunning(rule.id);
+    const running = here || checks.has(rule.id);
     const description = describeRule(rule);
     if (rule.destination && ready[i]) {
       description.title = description.title.replace(/^Run /, '');
       description.detail += ' · Can send to ' + (hookDestination(rule.destination)?.name ?? 'destination');
     }
     const row = hookRow(rule, { ...description, on: rule.enabled, good: on && last?.outcome === 'ok',
-      status: !rule.enabled ? 'Off' : !on ? 'Paused: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
+      status: !rule.enabled ? 'Paused' : !on ? 'Needs a look: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
         running ? 'Running now' : suggests(rule) ? 'On' : lastText(last),
       news: news && resultText(news), isNew: fresh.has(news?.run),
-      link: on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
+      link: running ? h('button', { type: 'button', class: 'link', text: 'Stop', 'aria-label': 'Stop ' + description.title,
+        onclick: () => attempt(() => here ? state.runController?.abort() : stopCheck(checks.get(rule.id))) }) : on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
         showView('chat');
         answer.scrollIntoView({ block: 'start' });
       } }),

@@ -123,6 +123,8 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 ### Watch videos together
 
+When Chat suggests **Show 6 YouTube time-lapses in split view**, choose it to see six cities in a grid.
+
 Choose **Video workspace** from the `/` menu and ask “Find two videos
 about growing tomatoes on a balcony and show them side by side.”
 Review the proposed addresses. After the views open, use **Play all** or
@@ -253,8 +255,7 @@ Text and HTML edits stay temporary.
 ## Getting lists out of a page
 
 On a store page, select **Extract these 6 products into a table** to get
-one row per product. The Chat suggestion changes with the page. It can name products, job listings or stories. Other lists
-use **items**.
+one row per product. The Chat suggestion changes with the page. It can name products, job listings or stories.
 
 The count reflects the rows Harness203 detected when Chat opened. The
 extraction tool copies fields directly from the page and can collect more

@@ -106,7 +106,7 @@ The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to a
 
 [The renderer](src/panel/control-strip.js) arranges panel-owned buttons and selectors above the composer. Detach moves those same elements to a script-free extension window. Closing it restores the controls. Closing the original panel ends the controller. The skill supplies no code, target IDs or model tools.
 
-The controller uses CSS spring curves for button feedback, docking and folding. Collapsed rows become inert immediately. After the last tab leaves, the panel disconnects the listeners before the strip folds away. Reduced motion skips the transitions. Playback and tab actions never wait for animation.
+The controller uses CSS spring curves for button feedback, docking and folding. Collapsed rows become inert immediately. After the last tab leaves, the panel disconnects the listeners before the strip folds away. A controller window that finishes opening during that exit closes immediately. Reduced motion skips the transitions. Playback and tab actions never wait for animation.
 
 A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
 
@@ -190,7 +190,7 @@ A tool is a function the model can call. The panel [describes its arguments](src
 
 ### The page index
 
-[`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggestions use the list category and count in a prompt written by the extension.
+[`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggests extracting products, job listings or stories using the detected count. Other lists get a fixed example that asks for six YouTube time-lapses in a grid. “What can Harness203 do?” asks the model for examples suited to the page, including a side-by-side view.
 
 By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default.
 

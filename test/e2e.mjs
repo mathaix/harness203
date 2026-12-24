@@ -246,7 +246,9 @@ try {
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
   await panel.click('#provider-cancel');
   await panel.click('#nav-chat');
-  check('the opening suggestions include the detected item count', !!(await until(async () => (await ideas()).some((t) => /^Extract these \d+ items into a table$/.test(t.trim())))), (await ideas()).join(' | '));
+  check('a generic list offers six time-lapse videos in split view', await until(async () =>
+    (await ideas())[2] === 'Show 6 YouTube time-lapses in split view'), (await ideas()).join(' | '));
+  check('the opening suggestions still offer help after the page is detected', (await ideas()).includes('What can Harness203 do?'));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──
   check('chat run finished with the model reply shown', await say('restyle please'));
@@ -2247,6 +2249,15 @@ try {
   const secondRemote = await detachController();
   await secondRemote.close();
   check('closing the popup restores the panel controls', await until(async () => !!await panel.locator('.view-title').count()));
+  // Enter the strip's exit state while Chrome is still opening the popup.
+  const opening = context.waitForEvent('page');
+  await panel.locator('.view-controls').evaluate(strip => {
+    strip.querySelector('.view-dock').click();
+    strip.inert = true;
+  });
+  const lateController = await opening;
+  check('a controller that opens after the strip becomes inactive closes immediately', await until(() => lateController.isClosed()));
+  await panel.locator('.view-controls').evaluate(strip => { strip.inert = false; });
   const finalRemote = await detachController();
   await clips[1].evaluate(() => {
     // No source. Chrome can clear paused while play() is still pending.

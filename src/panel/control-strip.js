@@ -61,7 +61,7 @@ function detachButton(root, body, title, message) {
       for (let i = 0; i < 60; i++) {
         const view = chrome.extension.getViews({ windowId: win.id }).find(v => v.location.href === url && v.document.readyState === 'complete');
         if (view) {
-          if (!root.isConnected) return view.close();
+          if (!root.isConnected || root.inert) return view.close();
           popup = view;
           popup.addEventListener('pagehide', restore);
           window.addEventListener('pagehide', dispose);

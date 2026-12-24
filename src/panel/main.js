@@ -533,12 +533,16 @@ function renderEmpty(about) {
   }
   // The suggestions fit the page: a long read, a list of some size, a video.
   const { rows, kind } = about?.offer ?? {};
-  const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind] ?? 'items';
+  const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind];
+  const listIdea = noun
+    ? ['table', `Extract these ${rows} ${noun} into a table`]
+    : ['play', 'Show 6 YouTube time-lapses in split view', 'Find 6 YouTube time-lapses of different cities and show them in a grid with shared playback controls.'];
   const chars = about?.offer?.chars ?? 0;
   const ideas = [
     ['chat', chars > 6000 ? 'Summarize this page in five points' : 'What is this page about?'],
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
-    rows >= 3 ? ['table', `Extract these ${rows} ${noun} into a table`] : ['read', 'Explain the key terms on this page'],
+    rows >= 3 ? listIdea : ['read', 'Explain the key terms on this page'],
+    ['book', 'What can Harness203 do?', 'What can Harness203 do? Give me three example prompts for this page, including one for viewing pages side by side.'],
   ];
   if (!about) {
     const mine = ++emptyTurn;
@@ -554,7 +558,7 @@ function renderEmpty(about) {
       'div',
       { id: 'empty', class: 'branded' },
       h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }),
-      h('div', { class: 'ideas' }, ideas.map(([glyph, t]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow')))),
+      h('div', { class: 'ideas' }, ideas.map(([glyph, label, prompt = label]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(prompt) }, icon(glyph), h('span', { text: label }), icon('out', 'small arrow')))),
       firstTime(),
     ),
   );

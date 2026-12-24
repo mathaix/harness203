@@ -1,7 +1,9 @@
 // One look for every saved hook. It answers three questions: what happens, is it on, did it work.
 // Everything else is behind the hook itself.
 import { $, h, plural } from './dom.js';
+import { ago, resultText } from './hook-activity.js';
 import { state } from './state.js';
+import { tableCard } from './tables.js';
 import { hostOf } from './urls.js';
 
 export function onThisSite(rule) {
@@ -24,14 +26,39 @@ export function sayHookSaved(kind) {
   }[kind];
 }
 
-export function hookRow(rule, { title, detail, status, good, on, toggle, open, remove, link, news, isNew }) {
+// What a hook found, with the value first. `entry` is one kept result, `was` an earlier one that differed.
+export const reading = (entry, was, isNew) => [
+  entry.value && h('b', { class: 'hook-value', text: entry.value }),
+  was && h('span', { text: 'Was ' + was.value + ' ' + ago(was.at) }),
+  (isNew || !shown(entry)) && h('span', { class: 'hook-news' + (isNew ? ' new' : ''), text: shown(entry) ? 'New' : (isNew ? 'New: ' : '') + brief(entry) }),
+];
+const shown = (entry) => entry.table?.answer || entry.value === resultText(entry); // the table or the value already says it
+// Rows are shown as a table, so the line cut from them says only how many there are.
+const brief = (entry) => entry.table?.answer ? plural(entry.table.total, 'row') : resultText(entry);
+
+// What it collected, as the same table Chat gives: some rows here, all of them in a window, to copy or save.
+// The hook chose the order of its columns, so the first ones show.
+export const rowsCard = (table, source, most = 10) => table && h('div', { class: 'hook-rows' }, tableCard(table, null, table.columns.slice(0, 3), { most, ...(source && { source }) }),
+  table.total > table.rows.length && h('span', { text: 'Kept the first ' + table.rows.length + ' of ' + plural(table.total, 'row') + '.' }));
+
+// Every value it kept, newest first, without opening the hook.
+const opened = new Set(); // the list is drawn again after each run
+function earlier(id, results) {
+  return h('details', { class: 'hook-values', open: opened.has(id), ontoggle: (ev) => opened[ev.currentTarget.open ? 'add' : 'delete'](id) },
+    h('summary', { text: 'All results (' + results.length + ')' }),
+    h('ol', {}, results.map((entry) => h('li', {}, h('b', { text: entry.value || brief(entry) }), h('span', { text: ago(entry.at) })))));
+}
+
+export function hookRow(rule, { title, detail, status, good, on, toggle, open, remove, link, news, isNew, results = [] }) {
   const section = rule.path === '/' ? '' : 'Under ' + rule.path + ' · ';
   return h('div', { class: 'saved-style' },
     h('div', { class: 'hook-top' },
       open ? h('button', { type: 'button', class: 'hook-open', onclick: open }, h('strong', { text: title })) : h('strong', { text: title }),
       h('button', { type: 'button', class: 'ghost', 'aria-label': (on ? 'Pause ' : 'Resume ') + title, text: on ? 'Pause' : 'Resume', onclick: toggle })),
     h('span', { text: section + detail }),
-    news && h('span', { class: 'hook-news' + (isNew ? ' new' : ''), text: (isNew ? 'New: ' : '') + news }),
+    ...(news ? reading(news, news.value && results.slice(results.indexOf(news) + 1).find((entry) => entry.value && entry.value !== news.value), isNew) : []),
+    rowsCard(news?.table, { url: rule.page, title: '' }, 5),
+    results.length > 1 && earlier(rule.id, results),
     h('div', { class: 'hook-status' },
       h('span', { class: good ? 'good' : '', text: status }), link,
       remove && h('button', { type: 'button', class: 'link', text: 'Delete', onclick: remove })));

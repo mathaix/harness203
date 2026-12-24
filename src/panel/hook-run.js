@@ -7,8 +7,8 @@ import { approve } from './approve.js';
 import { createAgent, textOf } from './engine.js';
 import { deliver, deliveryText, hookPayload } from './hook-delivery.js';
 import { state } from './state.js';
-import { hookMay, hookSite, hookSites, outsideHook } from './grants.js';
-import { ago } from './hook-activity.js';
+import { hookMay, hookSite, hookSites, outsideHook, sha } from './grants.js';
+import { ago, keptRows } from './hook-activity.js';
 import { calls, checkScript, isOwn, namesOf, ownSkill } from './hook-plan.js';
 import { builder, runner } from './hook-prompt.js';
 import { scriptRunner } from './hook-script.js';
@@ -81,6 +81,11 @@ export async function runHook(context) {
         out.reason = 'left'; // every later step would be refused too, so the run ends here
         throw new Error('The page changed.');
       }
+      // An app can move the person to another part of itself without a new document. In a tab they took over, that is theirs.
+      if (now && place.here && context.taken?.() && Date.now() > place.until && now.url !== place.here.url) {
+        out.reason = 'left';
+        throw new Error('The page changed.');
+      }
       place.here = now ?? place.here;
       if (now && !hookSite(rule, now.url) && !RETURNS.has(tool.name)) throw new Error(astray());
       const moves = MOVES.has(tool.name);
@@ -109,6 +114,8 @@ export async function runHook(context) {
     };
   }
   const out = { run: hook.run, requests: 0, tokens: 0, text: '' };
+  // The rows it collected, for the person to look through. The last table is the one it ended up with.
+  const collectedRows = () => state.tableSeq >= firstTable ? state.tables.get('t' + state.tableSeq)?.table : undefined;
   if (rule.tool) {
     try {
       const { details } = await tools.find((tool) => tool.name === rule.tool).execute('hook', {}, signal);
@@ -127,17 +134,23 @@ export async function runHook(context) {
   let collected = '', broke = '';
   if (script) {
     try {
-      const { shown, did, said } = await runScript(script);
+      const { shown, did, said, answer } = await runScript(script);
       if (!script.finish && !rule.destination) {
         // Nothing is left to judge, so no model is asked.
         out.text = shown === '' ? 'No rows matched.' : (shown ?? did) || 'Done.';
         out.outcome = 'ok';
+        const rows = answer ?? collectedRows();
+        out.table = keptRows(rows, !!answer);
         if (earlier) {
           const message = line(out.text);
-          out.report = { value: '', message, alert: earlier[0]?.said !== message };
+          // The message is cut short, so what is compared is the whole answer. Older results have only the message.
+          const print = await sha(JSON.stringify(rows ?? out.text));
+          const [last] = earlier;
+          out.report = { value: '', message, print, alert: last?.print ? last.print !== print : last?.said !== message };
         }
         onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: out.text }], stopReason: 'stop' } });
         out.at = place.here?.url;
+        out.moved = place.until > 0;
         out.seconds = Math.round((Date.now() - started) / 100) / 10;
         return out;
       }
@@ -150,9 +163,12 @@ export async function runHook(context) {
     }
   }
   let body;
-  if (rule.destination && hookMay(rule, 'send_data')) tools.push(...folderTools(TOOLS, { hookSend: { prepare(data) {
+  if (rule.destination && hookMay(rule, 'send_data')) tools.push(...folderTools(TOOLS, { hookSend: { async prepare(data) {
+    // The page the data came from, which need not be the one the run began on.
+    const at = await page({ type: 'ping' }, { tabId }).catch(() => null);
     if (body) throw new Error('Already prepared. Only one send per run.');
-    body = hookPayload(rule, skill, event, expected.url, context.title ?? '', data);
+    const { url, title } = at && hookSite(rule, at.url) ? at : { url: expected.url, title: context.title };
+    body = hookPayload(rule, skill, event, url, title ?? '', data);
   } } }));
   if (building) tools.push(...folderTools(TOOLS, { hookScript: { async runScript(draft) {
     const script = checkScript(draft);
@@ -244,7 +260,9 @@ export async function runHook(context) {
       }
     }
   }
+  out.table = keptRows(collectedRows());
   out.at = place.here?.url; // where it ended up, for the next test
+  out.moved = place.until > 0;
   out.seconds = Math.round((Date.now() - started) / 100) / 10;
   return out;
 }

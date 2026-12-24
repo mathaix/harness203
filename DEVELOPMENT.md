@@ -446,7 +446,10 @@ conversion to saved CSS and an actual back/forward cache restore. It uses a disp
 Playwright normally disables. Run `node test/style-prerender.mjs` separately to
 test activation of a prerendered page. Run `node test/hook-edges.mjs` for highlighted
 links, inline redirects, cross-tab edits, scope changes, busy and paused controls,
-a rebuilt page head, recording, model errors, delivery and slash-command name clashes. Add part of a check's name to run only that one.
+a rebuilt page head, recording, model errors, delivery and slash-command name clashes. Run `node test/hook-journeys.mjs` for hooks from start to
+finish: created, run, edited, paused and deleted, every choice of schedule, and a restart of
+Chrome. For either, add part of a check's name to run only that one. Both get their browser and
+helpers from `test/hook-app.mjs`.
 
 ## Agent skills
 

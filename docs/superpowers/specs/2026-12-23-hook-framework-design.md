@@ -26,7 +26,7 @@ Status · Built on `feature/hook-schedule`. This describes what the code does. I
 
 - Later runs do the script. No model is used unless something needs judging or a step breaks. If a step breaks, the model does the job for that run and Activity says so.
 - **Change it and test again** builds a new script that includes the change. If none is made, the model is asked once more. If there is still none, the editor says that the change was not kept.
-- A script belongs to its prompt and, on a schedule, to its page. Changing either leaves it out.
+- A script belongs to its prompt and to where it was tested: page visits, or one scheduled page. Changing either leaves it out, and putting it back brings the script back.
 - The next test starts on the page where the last one started, even if that test clicked its way elsewhere.
 
 ## The editor

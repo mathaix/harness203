@@ -158,11 +158,12 @@ export function makeTable({ columns, rows, preview_columns }, updateId) {
 }
 
 // The table as the user gets it in the chat: a preview, with buttons to copy, send and download all of it.
-export function tableCard(table, id, preview) {
+// `most` rows show at once. `source` is where they came from, when that is not the page on screen.
+export function tableCard(table, id, preview, { most = 4, source = { url: state.tab?.url ?? '', title: state.tab?.title ?? '' } } = {}) {
   const skill = state.previewColumns;
   const host = (() => {
     try {
-      return new URL(state.tab?.url).hostname.replace(/^www\./, '');
+      return new URL(source.url).hostname.replace(/^www\./, '');
     } catch {
       return 'page';
     }
@@ -196,8 +197,6 @@ export function tableCard(table, id, preview) {
       flash(csv, 'Saved');
     },
   });
-  // Where the rows came from, noted now: the user may switch tabs before sending.
-  const source = { url: state.tab?.url ?? '', title: state.tab?.title ?? '' };
   const status = h('div', { class: 'datastatus', role: 'status', 'aria-live': 'polite', hidden: true });
   const say = (text, bad, extra = null) => {
     status.hidden = false;
@@ -277,11 +276,11 @@ export function tableCard(table, id, preview) {
     const total = plural(table.rows.length, 'row');
     count.textContent = total;
     cols.textContent = plural(table.columns.length, 'column');
-    view.textContent = table.rows.length > 4 ? 'View all ' + total : 'View table';
+    view.textContent = table.rows.length > most ? 'View all ' + total : 'View table';
     const indexes = pick();
     scroll.replaceChildren(h('table', { 'aria-label': 'Table preview' },
       h('thead', {}, h('tr', {}, indexes.map(i => h('th', { scope: 'col', text: table.columns[i] })))),
-      h('tbody', {}, table.rows.slice(0, 4).map(row => h('tr', {}, indexes.map(i => {
+      h('tbody', {}, table.rows.slice(0, most).map(row => h('tr', {}, indexes.map(i => {
         const full = String(row[i] ?? '');
         if (/^https?:\/\/\S+$/i.test(full)) {
           return h('td', {}, h('a', { class: 'cell-link', href: full, target: '_blank', rel: 'noopener noreferrer', title: full, text: shortAddress(full) }));

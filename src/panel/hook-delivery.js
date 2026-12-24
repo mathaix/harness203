@@ -37,6 +37,7 @@ export function deliveryText(status) {
     changed: 'Nothing sent. Check the page, hook and destination.',
     unknown: 'Delivery unconfirmed. Check the destination. The same data is not sent again by itself.',
     held: 'Not sent again. An earlier send of the same data was never confirmed. Check the destination.',
+    full: 'Nothing sent. 100 earlier sends were never confirmed. Check the destination.',
     offline: 'No internet connection. Nothing sent.',
     invalid: 'Could not prepare the data. Nothing sent.',
   }[status] || '';

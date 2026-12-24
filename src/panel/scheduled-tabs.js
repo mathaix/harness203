@@ -64,6 +64,13 @@ const cleanUp = (id, interrupted) => inTurn(id, async name => {
 // Hook ID to the tab checking for it now. Closing that tab stops the check: the worker notes it and closes the page.
 export const checksRunning = async () => new Map(Object.entries(await session.all())
   .filter(([name]) => name.startsWith('scheduledTab:')).map(([name, check]) => [check.id, Number(name.slice('scheduledTab:'.length))]));
-export const stopCheck = tabId => chrome.tabs.remove(tabId);
+// Someone may have gone to another page in that tab. It is theirs then, and only the check ends.
+const isRunner = url => url.startsWith(chrome.runtime.getURL('panel.html?hook='));
+export async function stopCheck(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab && isRunner(tab.pendingUrl || tab.url || '')) await chrome.tabs.remove(tabId);
+  else await runnerClosed(tabId);
+}
 
 export const runnerClosed = id => cleanUp(id, true);
+export const runnerMoved = (id, { url }) => url && !isRunner(url) ? runnerClosed(id) : undefined;

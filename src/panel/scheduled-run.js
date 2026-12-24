@@ -8,7 +8,7 @@ import { destinationChanged, scheduledHookAllowed } from './grants.js';
 import { previousResults, recordRun, takeTurn } from './hook-activity.js';
 import { namesOf, onPage, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
-import { withScheduledTabs } from './scheduled-tabs.js';
+import { stopCheck, withScheduledTabs } from './scheduled-tabs.js';
 import { loadStore, modelInfo, state } from './state.js';
 import { read } from './store.js';
 import { page, posing, workOnTab } from './tab.js';
@@ -35,7 +35,7 @@ export async function runScheduled() {
         navigator.locks.request('harness203:scheduled', () => check(scheduledId, run, openPage, keepPage))));
   } finally {
     const { id } = await chrome.tabs.getCurrent();
-    await chrome.tabs.remove(id);
+    await stopCheck(id);
   }
 }
 
@@ -93,15 +93,27 @@ async function check(id, run, openPage, keepPage) {
     taken = true;
     keepPage().catch(() => {});
   });
+  // The address can change inside one document too. A change the hook's own step made is the hook's.
+  const where = { until: Infinity };
+  chrome.tabs.onUpdated.addListener((id, { url }) => {
+    if (id !== tabId || !url || signal.aborted || url === where.here?.url) return;
+    if (Date.now() <= where.until) where.here = null; // read again before the next step
+    else if (taken) {
+      why = 'left';
+      stop.abort();
+    }
+  });
   try {
     let place;
     while ((place = await takeTurn(() => !signal.aborted)) === 'limit') await wait(15_000, signal);
     if (place !== 'ok' || signal.aborted) return await skip(why);
     workOnTab(tabId = await openPage());
-    const expected = await opened(tabId, signal);
-    if (!expected) return await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'unopened' });
+    const { status, ...expected } = await opened(tabId, signal) ?? {};
+    if (!expected.url) return await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'unopened' });
     // A sign-in page on another site is not the page that was agreed to.
     if (new URL(expected.url).origin !== rule.origin) return await note({ outcome: 'failed', reason: 'moved' });
+    // An error page has nothing to check, so no model is paid to read it. Some apps answer 404 for pages that work.
+    if (status >= 400 && status !== 404) return await note({ outcome: 'failed', reason: 'refused' });
     if (taken && !onPage(rule.page, expected.url)) return await note({ outcome: 'stopped', reason: 'left' });
     if (rule.destination && !onPage(rule.page, expected.url)) return await note({ outcome: 'failed', reason: 'address' });
 
@@ -110,7 +122,8 @@ async function check(id, run, openPage, keepPage) {
       page: { url: expected.url, title: '' }, model: modelInfo() });
     const earlier = await previousResults(id, rule.binding);
     const title = rule.destination ? (await chrome.tabs.get(tabId)).title : '';
-    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, run, taken: () => taken, onEvent: onAgentEvent });
+    where.until = 0;
+    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, run, place: where, taken: () => taken, onEvent: onAgentEvent });
     if (result.reason === 'left') result.outcome = 'stopped';
     if (signal.aborted) traceStep(trace, { stop: 'aborted' });
     state.trace = null;
@@ -133,6 +146,6 @@ async function opened(tabId, signal) {
   // ponytail: a fixed pause. A slower page gives "could not read"; wait for its own text if that turns out common.
   await wait(2000, signal);
   if (signal.aborted) return null;
-  const { documentId, url } = await page({ type: 'ping' }, { tabId }).catch(() => ({}));
-  return documentId ? { documentId, url } : null;
+  const { documentId, url, status } = await page({ type: 'ping' }, { tabId }).catch(() => ({}));
+  return documentId ? { documentId, url, status } : null;
 }

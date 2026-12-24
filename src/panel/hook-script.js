@@ -1,7 +1,7 @@
 // Runs a hook's saved script: a list of calls to the tools the hook already has, with no model in between.
 // It holds no permission of its own. The runner hands it the hook's own tools, with every check already on them.
 import { clip } from '../lib.js';
-import { answerRows } from './datasets.js';
+import { answerRows, answerTable } from './datasets.js';
 import { textOf } from './engine.js';
 import { state } from './state.js';
 import { tameTabText } from './tame.js';
@@ -62,6 +62,6 @@ export function scriptRunner({ tools, here, start, run, signal, onEvent }) {
     const rows = show && state.tables.get(named(show).table)?.table;
     if (show && !rows) throw new Error('The table ' + show.table + ' is gone.');
     const shown = show && answerRows(rows, show);
-    return { shown, did, said: said.join('\n') };
+    return { shown, did, said: said.join('\n'), answer: show && answerTable(rows, show) };
   };
 }

@@ -2620,6 +2620,10 @@ test('a skill hook matches only its selected visits, and creating it is the only
   }
   const own = { origin, instructions: 'Compare with www.other.example, then "https://shop.example/a?b". Mail bob@mail.example. See e.g. page 2.' };
   assert.deepEqual(hookSites(own), ['jobs.example', 'other.example', 'shop.example']);
+  const named = (instructions) => hookSites({ origin, instructions }).slice(1);
+  assert.deepEqual(named('Read summary.md, report.zip and Node.js. Save clip.mov or a.mp4. Wait.Then stop. See https://notes.md/x and Shop.example.'), ['notes.md', 'shop.example']);
+  assert.deepEqual(named("Never open facebook.com. Don't go to x.example or y.example, but use z.example."), ['z.example']);
+  assert.deepEqual(named('Open x.example. Do not post on x.example.'), ['x.example']);
   const may = (kind, request, seen) => free(kind, request, { risk: 'pay', ...seen }, origin, own);
   for (const url of [origin + '/delete?id=1', 'https://www.jobs.example/', 'https://other.example/x']) {
     assert.equal(await may('open', { url }), true, url);
@@ -2629,10 +2633,15 @@ test('a skill hook matches only its selected visits, and creating it is the only
   for (const url of ['https://mail.example/', 'https://jobs.example.evil.example/', 'https://evil.example/?u=jobs.example', 'http://jobs.example/', 'https://jobs.example@evil.example/', 'https://jobs.example:8443/', 'javascript:alert(1)', '']) {
     assert.equal(await may('open', { url }), false, url);
     assert.equal(await may('act', { tool: 'click' }, { leads: [origin + '/', url] }), false, url);
-    assert.equal(await may('tool', { ask: 'Click?' }, { leads: [url] }), false, url);
+    assert.equal(await may('tool', { ask: 'Click?', pointTarget: 'e1' }, { leads: [url] }), false, url);
   }
-  assert.equal(await may('act', { tool: 'click' }), true);
-  assert.equal(await may('act', { tool: 'click', crossOriginFrame: true }), false);
+  assert.equal(await may('act', { tool: 'click' }, { leads: [] }), true);
+  assert.equal(await may('act', { tool: 'click', crossOriginFrame: true }, { leads: [] }), false);
+  // What could not be looked at is refused. A tool that clicks nothing has nothing to look at.
+  assert.equal(await may('act', { tool: 'click' }), false);
+  assert.equal(await may('tool', { ask: 'Click?', pointTarget: 'e1' }), false);
+  assert.equal(await may('tool', { ask: 'Save?' }), true);
+  assert.equal(await may('tool', { ask: 'Click?', crossOriginFrame: true }), false);
   assert.equal(await may('load', { sites: ['https://other.example'] }), false);
   const asked = { origin, path: '/', event: 'both', action: 'run', name: 'Top', instructions: 'Find the top three' };
   const { answerRows } = await import('../src/panel/datasets.js');

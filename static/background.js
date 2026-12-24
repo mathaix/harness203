@@ -2,7 +2,7 @@
 import { styleAllowed } from '../src/panel/grants.js';
 import { wireDelivery } from '../src/panel/hook-delivery-journal.js';
 import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
-import { openScheduledPage, runnerClosed } from '../src/panel/scheduled-tabs.js';
+import { openScheduledPage, runnerClosed, runnerMoved } from '../src/panel/scheduled-tabs.js';
 import { read, sealSaved } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
@@ -68,6 +68,7 @@ wireDelivery();
 // Scheduled hooks. Chrome may drop alarms when it restarts or the extension updates, so set them again then.
 chrome.runtime.onMessage.addListener(openScheduledPage);
 chrome.tabs.onRemoved.addListener(id => runnerClosed(id).catch(() => {}));
+chrome.tabs.onUpdated.addListener((id, info) => runnerMoved(id, info)?.catch(() => {}));
 chrome.windows.onCreated.addListener(windowOpened);
 chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}));
 chrome.storage.onChanged.addListener((changes, area) => {

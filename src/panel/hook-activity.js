@@ -1,6 +1,7 @@
 // What each hook did lately, and how many hooks ran in the last minute, for all panels together.
 // This must never become a browsing history: no address, page title or page text is kept,
 // except the short result a scheduled hook was made to keep.
+import { clip } from '../lib.js';
 import { plural } from './dom.js';
 import { read, store } from './store.js';
 
@@ -23,11 +24,26 @@ const REASONS = {
   moved: 'The page sent Harness203 to another site, such as a sign-in page.',
   window: 'No regular Chrome window was open. Missed checks run once when a window opens.',
   runner: 'Chrome could not open the check. Try Check now.',
+  refused: 'The site answered with an error. Your model was not used.',
   unopened: 'The page did not open. Check its address and your connection.',
   limit: 'Five hooks had already run in the last minute.',
   busy: 'Harness203 was busy with something else in this tab.',
 };
 export const whyText = (entry) => REASONS[entry.reason] ?? '';
+
+// Rows for the person to look through later: enough to be useful, without filling the storage.
+export function keptRows(table, answer = false) {
+  if (!table?.rows?.length) return undefined;
+  const rows = [];
+  let size = 0;
+  for (const row of table.rows.slice(0, 200)) {
+    const cells = table.columns.map((_, i) => clip(String(row[i] ?? ''), 500));
+    size += JSON.stringify(cells).length;
+    if (size > 20_000) break;
+    rows.push(cells);
+  }
+  return { columns: [...table.columns], rows, total: table.rows.length, ...(answer && { answer }) };
+}
 
 const all = async () => {
   const runs = await read(RUNS, {});
@@ -64,7 +80,7 @@ const change = (job) => navigator.locks.request('harness203:' + RUNS, async () =
   await store.set({ [RUNS]: runs });
 });
 
-export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0, report, watched, binding, delivery }) => change((runs, live) => {
+export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, seconds = 0, report, table, watched, binding, delivery }) => change((runs, live) => {
   if (!live.has(id)) return;
   // The worker can see a closing tab just as the runner finishes recording it.
   let before = Array.isArray(runs[id]) ? runs[id] : [];
@@ -78,7 +94,7 @@ export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, 
   const entry = { at: Date.now(), ...(run ? { run } : {}), outcome, ...(reason ? { reason } : {}), requests, tokens, seconds,
     // Only a scheduled hook keeps what it found, because nobody was there to read it.
     ...(delivery && { delivery }),
-    ...(report ? { binding, said: report.message, ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
+    ...(report ? { binding, said: report.message, ...(report.print ? { print: report.print } : {}), ...(table ? { table } : {}), ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
   // Stopping a check is quiet. It does not acknowledge a later pause.
   const last = before[0];
   if (watched && outcome !== 'ok' && !['changed', 'you', 'left'].includes(reason) &&
@@ -134,8 +150,7 @@ export function ago(at, now = Date.now()) {
   return 'on ' + new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 }
 
-export const resultText = (entry) => entry.said ? found(entry) : whyText(entry);
-const found = ({ value, said }) => (value && !said.includes(value) ? value + ' · ' : '') + said;
+export const resultText = (entry) => entry.said || whyText(entry);
 const SAID = { ok: 'Ran', failed: 'Could not finish', stopped: 'Stopped', skipped: 'Skipped' };
 export const outcomeText = (entry) => entry.delivery === 'sent' ? 'Sent' :
   entry.delivery === 'unknown' ? 'Delivery unconfirmed' : entry.delivery && entry.delivery !== 'skipped' ? 'Not sent' : SAID[entry.outcome] ?? 'Ran';

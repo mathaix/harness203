@@ -87,7 +87,7 @@ export async function approve(request, { target: destination, signal = state.run
   // A skipped card still used the observed risk to get a decision. Keep
   // that observation bound to the element until dispatch.
   if (allowed) return acting && seen?.binding ? { binding: seen.binding } : undefined;
-  if (hook) throw new Error(outsideHook(hook, kind)); // nobody is there to ask
+  if (hook) throw new Error(seen?.missing ?? outsideHook(hook, kind)); // nobody is there to ask
   const address = kind === 'open' ? request.url : kind === 'routine' ? request.startUrl : '';
   const linkRisk = address && navigationRisk(address);
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';

@@ -19,7 +19,7 @@ export function requestCompanionAccess() {
   return chrome.permissions.request({ permissions: ['nativeMessaging'] });
 }
 
-const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 export const skillPrint = (s) => {
   const fields = [s.name, s.description, s.body, s.servers ?? [], s.optional ?? []];
@@ -543,12 +543,20 @@ export const routineSites = (routine) =>
 // The sites a hook may be on: its own, and any the person named in its prompt. A page it reads can hold a stranger's
 // words, and those must not take it into another site the person is signed in to, or put what it read in an address.
 const bare = (host) => host.replace(/^www\./, '');
+// “report.zip” and “Wait.Then” are not sites. Some of these are real endings too, so such a site is named with https://.
+const FILE = /\.(?:[a-z]+\d|\p{Lu}\p{Ll}+|7z|c|cc|cpp|css|csv|docx?|gif|gz|html?|ini|jpe?g|js|json|jsx|log|md|mov|pdf|php|pl|png|pptx?|ps|py|rar|rs|rtf|sh|sql|svg|tar|toml|ts|tsv|tsx|txt|wav|webp|xlsx?|xml|ya?ml|zip)$/u;
+// “Never open facebook.com” names a site to stay away from.
+// ponytail: English words a few places before it, in the same clause. The editor lists the sites, so a wrong guess shows.
+const NOT = /\b(?:not|never|don['’]?t|avoid|except|without|skip|ignore|exclude|excluding)\b[^.,;:!?\n]{0,40}$/i;
 export function hookSites(rule) {
-  const named = String(rule.instructions ?? '').split(/[\s"'“”‘’<>()\[\],;]+/).flatMap((word) => {
+  const text = String(rule.instructions ?? '');
+  const named = [...text.matchAll(/[^\s"'“”‘’<>()\[\],;]+/g)].flatMap(({ 0: word, index }) => {
     try {
+      // A dot inside an address does not end the clause.
+      if (NOT.test(text.slice(0, index).replace(/\.(?=\S)/g, '·'))) return [];
       if (/^https?:\/\//i.test(word)) return [new URL(word).host];
       const [, host] = word.match(/^((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?)(?=[/?#.:!]|$)/u) ?? [];
-      return host ? [new URL('https://' + host).host] : [];
+      return host && !FILE.test(host) ? [new URL('https://' + host).host] : [];
     } catch {
       return [];
     }
@@ -563,10 +571,12 @@ export function hookSite(rule, url) {
 
 // Creating a hook is the yes to what it does, so its run asks nothing (owner decision, 2026-12-23). What nobody
 // asked for is refused instead: leaving its sites, and putting something on a page that loads from elsewhere.
+// A target whose links could not be read is refused too.
+const staysOn = (rule, seen) => Array.isArray(seen?.leads) && seen.leads.every((url) => hookSite(rule, url));
 const HOOK = {
   open: (rule, { url }) => hookSite(rule, url),
-  act: (rule, { crossOriginFrame }, seen) => !crossOriginFrame && (seen?.leads ?? []).every((url) => hookSite(rule, url)),
-  tool: (rule, _request, seen) => (seen?.leads ?? []).every((url) => hookSite(rule, url)),
+  act: (rule, { crossOriginFrame }, seen) => !crossOriginFrame && staysOn(rule, seen),
+  tool: (rule, { pointTarget, crossOriginFrame }, seen) => !crossOriginFrame && (!pointTarget || staysOn(rule, seen)),
   load: () => false,
 };
 export const outsideHook = (rule, kind) => kind === 'load' ? 'A hook cannot add anything to a page that loads from another website. Do it without that.' :

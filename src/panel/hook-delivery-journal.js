@@ -7,7 +7,8 @@ import { recordDelivery } from './hook-activity.js';
 import { read, store } from './store.js';
 
 const KEY = 'hookDeliveries';
-const KEEP = 20; // for each hook
+const KEEP = 20; // for each hook, besides the unanswered ones
+const UNANSWERED = 100; // a destination that never answers must not fill the storage
 
 // { hook id: [{ id, run, at, state: 'pending' | 'sent' | 'failed' | 'unknown', status?, digest, held?, again? }] }, newest first.
 const change = (job) => navigator.locks.request('harness203:' + KEY, async () => {
@@ -49,17 +50,22 @@ async function send({ rule, run, preview, print, body }) {
     const same = list.find((e) => e.state === 'unknown' && e.digest === digest);
     if (same && !same.again) {
       same.held = run; // the run whose activity offers the way out
-      return null;
+      return 'held';
+    }
+    const waiting = list.filter((e) => ['pending', 'unknown'].includes(e.state));
+    if (!same && waiting.length >= UNANSWERED) {
+      waiting.at(-1).held = run; // each one the person settles lets one more out
+      return 'full';
     }
     // Sent again under its old ID, so a destination that got it the first time can tell.
     const next = { id: same?.id ?? crypto.randomUUID(), run, at: Date.now(), state: 'pending', digest };
     const kept = [next, ...list.filter((e) => e !== same)];
-    // The settled ones go first, or a long run of them would push out one that still holds something back.
-    while (kept.length > KEEP) kept.splice(Math.max(kept.findLastIndex((e) => !['pending', 'unknown'].includes(e.state)), 0) || kept.length - 1, 1);
-    journal[rule.id] = kept;
+    // One without an answer is never dropped, because it is what holds the same data back.
+    let settled = 0;
+    journal[rule.id] = kept.filter((e) => ['pending', 'unknown'].includes(e.state) || ++settled <= KEEP);
     return next;
   });
-  if (!entry) return 'held';
+  if (typeof entry === 'string') return entry;
   const result = await post(dest, body, entry.id);
   await change((journal) => {
     const saved = journal[rule.id]?.find((e) => e.id === entry.id);

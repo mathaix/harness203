@@ -3,7 +3,7 @@ import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { $, h } from './dom.js';
 import { changeSkillHook, hookDestination, isAttachableUrl, matchesHookTrigger, validSkillHook } from './grants.js';
-import { hookRuns, lastText, markRead, resultText } from './hook-activity.js';
+import { hookRuns, lastText, markRead } from './hook-activity.js';
 import { drawActivity, openHook, wireHookEditor } from './hook-editor.js';
 import { describeRule, namesOf, suggests } from './hook-plan.js';
 import { hookRow, placeRows } from './hook-row.js';
@@ -88,7 +88,7 @@ export async function renderSkillHooks() {
     const row = hookRow(rule, { ...description, on: rule.enabled, good: on && last?.outcome === 'ok',
       status: !rule.enabled ? 'Paused' : !on ? 'Needs a look: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
         running ? 'Running now' : suggests(rule) ? 'On' : lastText(last),
-      news: news && resultText(news), isNew: fresh.has(news?.run),
+      news, results: list.filter((entry) => entry.said), isNew: fresh.has(news?.run),
       link: running ? h('button', { type: 'button', class: 'link', text: 'Stop', 'aria-label': 'Stop ' + description.title,
         onclick: () => attempt(() => here ? state.runController?.abort() : stopCheck(checks.get(rule.id))) }) : on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {
         showView('chat');

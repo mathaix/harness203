@@ -1065,6 +1065,16 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .hook-times { display: flex; gap: 10px; }
 .hook-times label:first-child { flex: 1; min-width: 0; }
 .hook-news { color: var(--text) !important; }
+.hook-value { display: block; font-size: 20px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.hook-values ol { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.hook-values li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.hook-values li b { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.hook-values li span { flex: none; color: var(--muted); }
+.hook-values summary { display: list-item; color: var(--accent); cursor: pointer; font-size: 13px; }
+.hook-rows { display: grid; gap: 4px; min-width: 0; margin: 6px 0; }
+.hook-data { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 14px; }
+.hook-data dt { color: var(--muted); }
+.hook-data dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
 .hook-news.new { font-weight: 600; }
 #hook-result { display: grid; gap: 8px; }
 #hook-result p, #hook-activity p { margin: 0; font-size: 13px; }

@@ -12,7 +12,8 @@ export default async function ({ x, y, double_click = false } = {}, { approve, c
   const cx = Math.round(Number(x));
   const cy = Math.round(Number(y));
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cy < 0) throw new Error('x and y must be non-negative viewport coordinates.');
-  const info = (await cdp.pointInfo(cx, cy).catch(() => null)) || {};
+  const seen = await cdp.pointInfo(cx, cy).catch(() => null);
+  const info = seen || {};
   if (info.own) throw new Error(info.own);
   const crossFrame = !!info.iframeOrigin && !!topOrigin && info.iframeOrigin !== topOrigin;
   const verb = double_click ? 'double-click' : 'click';
@@ -25,6 +26,8 @@ export default async function ({ x, y, double_click = false } = {}, { approve, c
   await approve(`${why}Allow a real ${verb} ${where}?`, {
     ...(info.risk ? { risk: info.risk } : {}),
     ...(info.ref ? { pointTarget: info.ref } : {}),
+    // A hook, which has nobody to ask, does not click there. Nor where the point could not be looked at.
+    ...(crossFrame || !seen ? { crossOriginFrame: true } : {}),
   });
   await cdp.clickAt(cx, cy, { clickCount: double_click ? 2 : 1, expected: info });
   const doneVerb = double_click ? 'Double-clicked' : 'Clicked';

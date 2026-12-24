@@ -54,12 +54,17 @@ function numeric() {
   };
 }
 
-// The rows a hook's script gives as its answer, one line each, for the user to read.
-export function answerRows(table, { limit = 10, ...args }) {
+// The rows a hook's script gives as its answer.
+export function answerTable(table, { limit = 10, ...args }) {
   const { matches, cols } = query(table, { ...args, op: 'pick' });
+  return { columns: cols.map((c) => table.columns[c]), rows: matches.slice(0, Math.min(Math.max(Number(limit) || 10, 1), 50)).map((i) => cols.map((c) => table.rows[i][c] ?? '')) };
+}
+
+// The same, one line each, for the user to read in Chat.
+export function answerRows(table, show) {
   const cell = (value) => /^https?:\/\/[^\s()<>]+$/.test(value) ? '[' + clip(value.replace(/^https?:\/\/(www\.)?/, '').replace(/[\[\]]/g, ''), 60) + '](' + value + ')' :
     clip(tameTabText(String(value ?? '')).replace(/[`*\[\]]/g, '').replace(/\s+/g, ' ').trim(), 300);
-  return matches.slice(0, Math.min(Math.max(Number(limit) || 10, 1), 50)).map((i, n) => (n + 1) + '. ' + cols.map((c) => cell(table.rows[i][c])).filter(Boolean).join(' · ')).join('\n');
+  return answerTable(table, show).rows.map((row, n) => (n + 1) + '. ' + row.map(cell).filter(Boolean).join(' · ')).join('\n');
 }
 
 function query(table, { op = 'rows', column: field, group_by, filter, test = 'eq', value, sort, descending, select, offset }) {

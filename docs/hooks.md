@@ -46,7 +46,7 @@ For “After Summarize page finishes on this site, suggest Translate” the acti
 }
 ```
 
-A schedule names the page to open. Use `every` with 30, 60, 180, 360 or 720 minutes, or `at` with `days`, where 0 is Sunday.
+A schedule names the page to open. Use `every` with 1, 5, 15, 30, 60, 180, 360 or 720 minutes, or `at` with `days`, where 0 is Sunday.
 
 ```json
 {

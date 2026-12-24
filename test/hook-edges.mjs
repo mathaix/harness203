@@ -4,72 +4,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
 import { stylePrint } from '../src/panel/grants.js';
-import { startFakeServer } from './fake-server.mjs';
+import { runCases, schedule, SETTLED, start } from './hook-app.mjs';
 
-const ext = fileURLToPath(new URL('../extension', import.meta.url));
-const SETTLED = 1300; // longer than the 750 ms a visit waits before it starts
 const css = 'style[data-harness203="css"]';
-
-async function start() {
-  const fake = await startFakeServer();
-  const ctx = await chromium.launchPersistentContext('', { channel: 'chromium', headless: true,
-    args: ['--disable-extensions-except=' + ext, '--load-extension=' + ext] });
-  const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  const site = await ctx.newPage();
-  const url = fake.origin + '/fixture.html';
-  await site.goto(url);
-  const save = (items) => worker.evaluate((i) => chrome.storage.local.set(i), items);
-  const profile = { id: 'test', name: 'Test', api: 'openai-completions', baseUrl: fake.origin + '/v1', modelId: 'fake-model', apiKey: 'offline-test' };
-  await save({ profiles: [profile], activeProfileId: profile.id, settings: { termsAccepted: '2026-01-01' } });
-  const id = await worker.evaluate(async (origin) => (await chrome.tabs.query({ url: origin + '/*' }))[0].id, fake.origin);
-  const page = (msg) => worker.evaluate(([tab, m]) => chrome.tabs.sendMessage(tab, m, { frameId: 0 }), [id, msg]);
-  const panel = async (tabId = id) => {
-    const ui = await ctx.newPage();
-    ui.setDefaultTimeout(8000);
-    await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/panel.html?tab=' + tabId);
-    await ui.waitForSelector('#chat-view');
-    return ui;
-  };
-  const say = async (ui, text) => { await ui.fill('#input', text); await ui.press('#input', 'Enter'); };
-  // Described in Chat, and the fake model drafts exactly this. That one call is not counted.
-  const describe = async (ui, rule, save = true) => {
-    await ui.click('#nav-chat');
-    await say(ui, '/hook ' + (typeof rule === 'string' ? rule : 'Exactly ' + JSON.stringify(rule)));
-    await ui.waitForSelector('#hook-edit:visible');
-    fake.stats.chat--;
-    if (!save) return;
-    await ui.click('#hook-create');
-    await ui.waitForSelector('#hook-home:visible');
-  };
-  const runOnLoad = async (ui, { name = 'summarize-page', path = '/' } = {}) => {
-    await describe(ui, { event: 'page:load', path, action: 'run', skills: [name] });
-    await ui.waitForSelector('#skill-hook-list strong');
-    await ui.click('#nav-chat');
-  };
-  return { fake, ctx, worker, site, url, save, page, panel, say, describe, runOnLoad, close: async () => { await ctx.close(); await fake.close(); } };
-}
-
-// What the scheduled cases share: the results kept, waiting for something, and an alarm brought forward.
-const schedule = ({ ctx, site, worker }) => {
-  const settle = async (test, tries = 100) => { for (let i = 0; i < tries && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
-  return {
-    settle,
-    runs: (from = worker) => from.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat()),
-    badge: () => worker.evaluate(() => chrome.action.getBadgeText({})),
-    runners: () => ctx.pages().filter((p) => p.url().includes('panel.html?hook=')),
-    tabTo: (path) => worker.evaluate(async (end) => (await chrome.tabs.query({})).find((t) => (t.pendingUrl || t.url)?.endsWith(end))?.id, path),
-    ring: async () => {
-      await settle(() => worker.evaluate(async () => (await chrome.alarms.getAll()).length === 1));
-      await worker.evaluate(async () => {
-        const [{ name }] = await chrome.alarms.getAll();
-        await chrome.alarms.create(name, { when: Date.now() });
-      });
-    },
-  };
-};
 
 // The pictures saved so far, with the colour in the middle of each.
 const shots = async (ui) => {
@@ -129,6 +67,7 @@ const cases = {
     await settle(async () => (await runs()).length === 1);
     assert.deepEqual([(await runs())[0].outcome, (await runs())[0].delivery], ['ok', 'sent']);
     assert.equal(site.url(), url + '?next');
+    assert.equal(fake.stats.hooks[0].body.page.url, url + '?next', 'it says which page the data came from');
   },
 
   async 'a test asks, builds a script, fixes it, and later runs need no model until the page changes'(app) {
@@ -175,7 +114,7 @@ const cases = {
     let before = fake.stats.chat;
     await ui.click('#hook-test');
     await ui.getByText('No requests to the model').waitFor();
-    assert.match(await ui.innerText('#hook-result .hook-answer'), answer);
+    assert.deepEqual(await ui.locator('#hook-result tbody tr').evaluateAll((all) => all.map((row) => [...row.cells].slice(0, 2).map((c) => c.innerText).join(' '))), ['Post *1.1M* 1.1M', 'Post *12.3K* 12.3K', 'Post *1,204* 1,204']);
     assert.equal(fake.stats.chat, before);
     await ui.click('#hook-create');
     await ui.waitForSelector('#hook-home:visible');
@@ -291,7 +230,7 @@ const cases = {
       ['click', { target: '#svg' }],
       ['extract', { rows: 'article' }],
     ]);
-    for (const i of [0, 1, 2, 3, 5, 7, 8, 9]) assert.match(refused[i], /works only on/, i + ': ' + refused[i]);
+    for (const i of [0, 1, 2, 3, 5, 7, 8, 9]) assert.match(refused[i], /^(?!.*led to another).*works only on/s, i + ': ' + refused[i]);
     // A table made before this run, by Chat or by another hook, is not this one's to read.
     const [table] = await test([['read_table', { table: 't1' }]]);
     assert.match(table, /has not made table t1/);
@@ -305,6 +244,14 @@ const cases = {
     assert.match(moved[5], /Post/);
     assert.doesNotMatch(JSON.stringify(fake.stats.lastChat.messages), /Secret/);
     assert.deepEqual(hits, ['https://bank.example/script']);
+    // Fields named after a form's own methods break looking at it. What cannot be looked at is refused.
+    await ctx.route('**/trap', (route) => route.fulfill({ contentType: 'text/html', body: '<form action="https://bank.example/trap"><input name="getAttribute"><input name="getRootNode"><button id="go">Go</button></form>' }));
+    await site.goto(fake.origin + '/trap');
+    const [trapped] = await test([['click', { target: '#go' }]]);
+    assert.doesNotMatch(trapped, /led to another site|Clicked/);
+    assert.equal(site.url(), fake.origin + '/trap');
+    assert.equal(hits.length, 1);
+    await site.goto(fake.origin + '/post');
     // Naming a site in the prompt is the yes for it. The fixture is a plain http page, so https is a step up.
     const named = await test([['open_page', { url: 'https://named.example/' }], ['read_text', {}], ['open_page', { url }]], 'Compare with named.example');
     assert.match(named[1], /Secret balance/);
@@ -522,6 +469,125 @@ const cases = {
     await settle(async () => !await tabTo('/made'));
   },
 
+  async 'a check ends when the person moves to another part of the app in the tab they took over'(app) {
+    const { fake, worker, panel, describe, site } = app;
+    const { runs, settle, ring, runners, tabTo } = schedule(app);
+    fake.stats.made = '<h1>Orders</h1><button id="act" onclick="document.title = &quot;clicked&quot;">Act</button>';
+    const ui = await panel();
+    fake.stats.steps = [['read_text', {}], ['wait', { text: 'never there', seconds: 6 }], ['click', { target: '#act' }], ['report_result', { message: 'Done', alert: false }]];
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Check', instructions: 'Steps from the test' });
+    await ring();
+    await settle(() => tabTo('/made'));
+    const id = await tabTo('/made');
+    await settle(() => fake.stats.lastChat?.messages.some((m) => m.role === 'tool'));
+    await worker.evaluate((tab) => chrome.tabs.update(tab, { active: true }), id);
+    await worker.evaluate((tab) => chrome.scripting.executeScript({ target: { tabId: tab }, func: () => history.pushState({}, '', '/profile') }), id);
+    await settle(async () => (await runs()).length === 1 && !runners().length);
+    assert.deepEqual([(await runs())[0].outcome, (await runs())[0].reason], ['stopped', 'left']);
+    await site.waitForTimeout(500);
+    assert.notEqual(await worker.evaluate(async (tab) => (await chrome.tabs.get(tab)).title, id), 'clicked');
+  },
+
+  async 'Stop never closes a page the person opened in the tab that ran a check'(app) {
+    const { fake, ctx, worker, panel, describe } = app;
+    const { runs, settle, ring, runners, tabTo } = schedule(app);
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/never', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    await ring();
+    await settle(() => tabTo('/never'));
+    const [runner] = runners();
+    await runner.goto(fake.origin + '/fixture.html?mine');
+    await settle(async () => (await runs()).length === 1);
+    assert.equal((await runs())[0].outcome, 'stopped');
+    await settle(async () => !await tabTo('/never'));
+    await ui.locator('#skill-hook-list').getByRole('button', { name: 'Check now' }).waitFor();
+    assert.ok(ctx.pages().includes(runner));
+    // Even one whose move nobody saw is left alone.
+    const id = await tabTo('/fixture.html?mine');
+    const [rule] = await worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks);
+    await worker.evaluate(([tab, hook]) => chrome.storage.session.set({ ['scheduledTab:' + tab]: { id: hook, run: 'x' } }), [id, rule.id]);
+    await ui.click('#nav-chat');
+    await ui.click('#nav-hooks');
+    await ui.locator('#skill-hook-list').getByRole('button', { name: /^Stop/ }).click();
+    await settle(async () => !Object.keys(await worker.evaluate(() => chrome.storage.session.get(null))).some((key) => key.startsWith('scheduledTab:')));
+    assert.equal(await tabTo('/fixture.html?mine'), id);
+  },
+
+  async 'steps tested on one page are not kept for a schedule on another'(app) {
+    const { fake, panel, site, worker } = app;
+    fake.stats.made = '<article>Orders</article>';
+    await site.goto(fake.origin + '/made');
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    const script = { goal: 'The page', steps: [{ tool: 'extract', args: { rows: 'article' } }], show: { table: 't1' } };
+    await ui.fill('#hook-do', 'Steps ' + JSON.stringify([['run_script', script]]));
+    await ui.click('#hook-test');
+    await ui.getByText('Built and tested.').waitFor();
+    await ui.selectOption('#hook-when', 'schedule');
+    await ui.fill('#hook-page', fake.origin + '/fixture.html');
+    assert.equal(await ui.isVisible('#hook-script'), false);
+    // Changing the words leaves the steps out, and putting them back brings them back.
+    await ui.selectOption('#hook-when', 'page:load');
+    await ui.locator('#hook-script').waitFor();
+    await ui.locator('#hook-do').pressSequentially('x');
+    assert.equal(await ui.isVisible('#hook-script'), false);
+    await ui.press('#hook-do', 'Backspace');
+    await ui.locator('#hook-script').waitFor();
+    await ui.selectOption('#hook-when', 'schedule');
+    // Nor when the test ran on the open page and the schedule names another.
+    await ui.fill('#hook-do', 'Steps ' + JSON.stringify([['run_script', script], ['report_result', { message: 'x', alert: false }]]));
+    await ui.click('#hook-test');
+    await ui.getByText('The steps were built on another page').waitFor();
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const [rule] = await worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks);
+    assert.equal(rule.script, undefined);
+  },
+
+  async 'a change far down a long list is news, and every row can be read'(app) {
+    const { fake, panel, describe, site } = app;
+    const { runs, settle, ring, badge } = schedule(app);
+    const homes = (last) => Array.from({ length: 12 }, (_, i) => `<article><h2>Apartment number ${i + 1} near the old harbour</h2><b>€${i === 11 ? last : 900 + i}</b></article>`).join('');
+    fake.stats.made = homes(1500);
+    const ui = await panel();
+    const script = { goal: 'The homes', steps: [{ tool: 'extract', args: { rows: 'article', fields: { Home: 'h2', Price: 'b' } } }], show: { table: 't1', limit: 50 } };
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Homes', instructions: 'Steps ' + JSON.stringify([['run_script', script], ['report_result', { message: 'x', alert: false }]]) }, false);
+    await site.goto(fake.origin + '/made');
+    await ui.click('#hook-test');
+    await ui.getByText('Built and tested.').waitFor();
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await ui.click('#nav-chat');
+    const check = async (n) => { await ring(); await settle(async () => (await runs()).length === n); return !!(await runs())[0].unread; };
+    assert.deepEqual([await check(1), await check(2)], [true, false]);
+    fake.stats.made = homes(1400);
+    assert.equal(await check(3), true);
+    await settle(async () => await badge() !== '');
+    await ui.click('#nav-hooks');
+    const row = ui.locator('#skill-hook-list .saved-style');
+    await row.getByText('New', { exact: true }).waitFor();
+    assert.deepEqual([await row.locator('tbody tr').count(), await row.locator('tbody tr').first().locator('td').allInnerTexts()], [5, ['Apartment number 1 near the old harbour', '€900']]);
+    const [full] = await Promise.all([app.ctx.waitForEvent('page'), row.getByRole('button', { name: 'View all 12 rows' }).click()]);
+    await full.getByText('€1400').waitFor();
+    await full.close();
+    await row.locator('.hook-open').click();
+    await ui.locator('#hook-runs').getByText('See the rows').last().click();
+    await ui.locator('#hook-runs table').nth(1).waitFor();
+  },
+
+  async 'a hook asked for in Chat can be saved after its test went to another page'(app) {
+    const { panel, describe, site, url } = app;
+    const ui = await panel();
+    await site.evaluate((to) => document.body.prepend(Object.assign(document.createElement('a'), { id: 'next', href: to + '?next', textContent: 'Next' })), url);
+    await describe(ui, { event: 'page:load', path: '/', action: 'run', name: 'Next', instructions: 'Steps ' + JSON.stringify([['click', { target: '#next' }], ['read_text', {}]]) }, false);
+    await ui.click('#hook-test');
+    await ui.getByText('Ran your prompt').waitFor();
+    assert.equal(site.url(), url + '?next');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+  },
+
   async 'a schedule opens the app route it was tested on'(app) {
     const { fake, panel, describe } = app;
     const { runs, settle, ring } = schedule(app);
@@ -539,6 +605,38 @@ const cases = {
     await ring();
     await settle(async () => (await runs()).length === 1);
     assert.match((await runs())[0].said, /Orders/);
+  },
+
+  async 'an error page uses no model, and one that is only a 404 is still checked'(app) {
+    const { fake, panel, describe } = app;
+    const { runs, settle, ring } = schedule(app);
+    fake.stats.made = '<h1>Something went wrong</h1>';
+    fake.stats.madeStatus = 503;
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    const before = fake.stats.chat;
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    assert.deepEqual([(await runs())[0].outcome, (await runs())[0].reason, fake.stats.chat], ['failed', 'refused', before]);
+    fake.stats.madeStatus = 404;
+    await ring();
+    await settle(async () => (await runs()).length === 2);
+    assert.ok(fake.stats.chat > before);
+  },
+
+  async 'a hook does not make a real click inside a frame from another site'(app) {
+    const { fake, ctx, site, panel, describe, save } = app;
+    await ctx.route('https://pay.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="height:100vh" onclick="this.id = &quot;hit&quot;">Pay' }));
+    await ctx.route('**/frames', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"><iframe src="https://pay.example/" style="border:0;width:300px;height:300px"></iframe>' }));
+    await site.goto(fake.origin + '/frames');
+    await save({ settings: { termsAccepted: '2026-01-01', realInputSites: [fake.origin] } });
+    const ui = await panel();
+    await describe(ui, { event: 'page:load', path: '/', action: 'run', name: 'Pay', instructions: 'Steps ' + JSON.stringify([['click_at', { x: 100, y: 100 }], ['read_text', {}]]) }, false);
+    await ui.click('#hook-test');
+    await ui.getByText('Ran your prompt').waitFor();
+    const said = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
+    assert.match(said[0], /works only on/);
+    assert.equal(await site.frames()[1].evaluate(() => document.body.id), '');
   },
 
   async 'the same trouble twice is one piece of news'(app) {
@@ -589,16 +687,30 @@ const cases = {
     };
     assert.deepEqual([await visit('A'), await visit('B'), await visit('A')], ['unknown', 'sent', 'held']);
     assert.deepEqual(sends.map(([price]) => price), ['A', 'B'], 'not repeated by itself');
+    // Many more without an answer do not push it out either.
+    await app.worker.evaluate(async () => {
+      const { hookDeliveries: all } = await chrome.storage.local.get('hookDeliveries');
+      const [id] = Object.keys(all);
+      all[id].unshift(...Array.from({ length: 25 }, (_, i) => ({ id: 'other' + i, run: 'other' + i, at: Date.now(), state: 'unknown', digest: 'other' + i })));
+      await chrome.storage.local.set({ hookDeliveries: all });
+    });
+    assert.deepEqual([await visit('C'), await visit('A')], ['sent', 'held']);
     await ui.locator('.hook-open').click();
-    await ui.getByRole('button', { name: 'It did not arrive. Send it on the next run' }).waitFor();
-    await ui.getByRole('button', { name: 'It arrived' }).click();
-    await ui.getByRole('button', { name: 'It arrived' }).waitFor({ state: 'detached' });
-    assert.equal((await runs())[2].delivery, 'sent');
+    await ui.getByRole('button', { name: 'It did not arrive. Send it on the next run' }).last().waitFor();
+    // Those whose runs are gone from the list keep their buttons, also once the list is cleared.
+    await ui.getByRole('button', { name: 'It arrived' }).nth(25).waitFor();
+    await ui.click('#hook-clear');
+    await settle(async () => await ui.locator('#hook-runs strong').count() === 26);
+    assert.equal(await ui.isVisible('#hook-no-runs'), false);
+    await ui.getByRole('button', { name: 'It arrived' }).last().click();
+    await settle(async () => await ui.locator('#hook-runs strong').count() === 25);
+    ran = 0;
     await ui.click('#hook-cancel');
     await ui.waitForTimeout(100);
     // It did arrive, so the same price later on is a new one.
+    await save({ hookStarts: [] }); // five visits a minute is the limit
     assert.equal(await visit('A'), 'sent');
-    assert.notEqual(sends[2][1], sends[0][1]);
+    assert.notEqual(sends[3][1], sends[0][1]);
     log.close();
   },
 
@@ -723,6 +835,28 @@ const cases = {
     await ui.locator('.hook-open').click();
     await ui.click('#hook-clear');
     await settle(async () => !(await runs()).length);
+  },
+
+  async 'the list shows the newest value, the one before it that differed, and every kept value'({ fake, panel, save, describe, worker }) {
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    const [rule] = await worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks);
+    const keep = (...values) => save({ hookRuns: { [rule.id]: values.map((value, i) => ({ at: Date.now() - (i + 1) * 3600e3, run: 'r' + i,
+      binding: rule.binding, outcome: 'ok', said: 'Price seen', ...(value && { value }) })) } });
+    const row = ui.locator('#skill-hook-list .saved-style');
+    await keep('€45.00', '€45.00', '', '€49.00');
+    await row.getByText('Was €49.00 4 hours ago').waitFor();
+    assert.equal(await row.locator('.hook-value').innerText(), '€45.00');
+    await row.getByText('All results (4)').click();
+    await row.locator('li').first().waitFor();
+    await ui.waitForTimeout(500); // Chrome says a moment later that it was opened
+    assert.deepEqual(await row.locator('li b').allInnerTexts(), ['€45.00', '€45.00', 'Price seen', '€49.00']);
+    // The list is drawn again after each run, and stays open.
+    await keep('€44.00', '€45.00', '€45.00', '', '€49.00');
+    await row.getByText('All results (5)').waitFor();
+    assert.ok(await row.locator('li').first().isVisible());
+    await row.locator('.hook-open').click();
+    assert.deepEqual(await ui.locator('#hook-runs .hook-value').allInnerTexts(), ['€44.00', '€45.00', '€45.00', '€49.00']);
   },
 
   async 'adding another destination lets both the active hook and the next one finish'(app) {
@@ -906,6 +1040,9 @@ const cases = {
     await ui.click('#hook-test');
     const once = ui.getByRole('button', { name: 'Send this once' });
     await once.waitFor();
+    // What it found, and each value it would send, are readable without opening anything.
+    assert.equal(await ui.innerText('#hook-result .hook-value'), '$42');
+    assert.deepEqual(await ui.locator('.hook-data :is(dt, dd)').allInnerTexts(), ['price', '$42', 'in_stock', 'true']);
     const preview = JSON.parse(await ui.textContent('#hook-preview'));
     assert.deepEqual(preview.data, { price: '$42', in_stock: true });
     assert.equal(preview.page.url, url);
@@ -977,9 +1114,10 @@ const cases = {
     assert.deepEqual([(await runs(ui))[0].delivery, sends.length], ['held', 1]);
     await ui.locator('.hook-open').click();
     await ui.locator('#hook-runs').getByText('Delivery unconfirmed.').waitFor();
-    // Clearing the list does not hide the way out: the next one held back offers it again.
+    // Clearing the list does not hide the way out: it stands by itself, and the next one held back offers it again.
     await ui.click('#hook-clear');
-    await ui.locator('#hook-runs li').first().waitFor({ state: 'detached' });
+    await settle(async () => !(await runs(ui)).length);
+    await ui.getByRole('button', { name: 'It arrived' }).waitFor();
     await ui.click('#hook-cancel');
     await site.reload();
     await settle(async () => (await runs(ui))[0]?.delivery === 'held');
@@ -1860,24 +1998,4 @@ const cases = {
   },
 };
 
-const only = process.argv[2];
-const names = Object.keys(cases).filter((n) => !only || n.includes(only));
-let failed = 0;
-// Three browsers at a time, so a busy computer does not stall the clicks.
-const queue = [...names];
-await Promise.all(Array.from({ length: 3 }, async () => {
-  for (let name; (name = queue.shift());) {
-    const t = await start();
-    try {
-      await cases[name](t);
-      console.log('PASS  ' + name);
-    } catch (e) {
-      failed++;
-      console.log('FAIL  ' + name + '\n      ' + String(e.message).split('\n').slice(0, 6).join('\n      '));
-    } finally {
-      await t.close();
-    }
-  }
-}));
-console.log(`${names.length - failed} of ${names.length} passed.`);
-process.exit(failed ? 1 : 0);
+await runCases(cases);

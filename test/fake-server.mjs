@@ -20,7 +20,7 @@ const forged = readFileSync(new URL('./forged.html', import.meta.url));
 const defined = readFileSync(new URL('./defined.html', import.meta.url));
 
 export function startFakeServer() {
-  const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [], mcpKeyHeaders: [] };
+  const stats = { chat: 0, mcpCalls: 0, lastChat: null, lastAuth: null, hooks: [], pages: [], mcpKeyHeaders: [] };
 
   // The "model": picks its next move from the user's keyword and how many tool results it has seen.
   function nextMove(body) {
@@ -769,7 +769,14 @@ TIDY-RECIPE-BODY: Read the recipe. Call make_table with Ingredient, Amount, Sect
       return res.end(JSON.stringify({ object: 'list', data: [{ id: 'other-model', architecture: { input_modalities: ['text'] } }, { id: 'third-model', architecture: { input_modalities: ['text', 'image'] } }] }));
     }
     // A page a check writes itself. Routes in the browser do not reach the tab of a scheduled hook.
-    if (req.method === 'GET' && req.url === '/made') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(stats.made);
+    if (req.method === 'GET' && req.url === '/made') return res.writeHead(stats.madeStatus ?? 200, { 'content-type': 'text/html; charset=utf-8' }).end(stats.made);
+    // Pages for scheduled checks. One needs a sign-in and one moves to another address on the same site.
+    if (req.method === 'GET' && ['/members', '/checked', '/product'].includes(req.url)) {
+      stats.pages.push(req.url);
+      if (req.url === '/product') return res.writeHead(302, { location: '/fixture.html' }).end();
+      const open = req.url !== '/members' || /session=yes/.test(req.headers.cookie ?? '');
+      return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(open ? fixture : '<h1>Sign in</h1>');
+    }
     if (req.method === 'GET' && req.url.startsWith('/fixture.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(fixture);

@@ -47,7 +47,9 @@ const approvalFacts = (el, options) => {
   });
 };
 // The addresses this click or key could open: a link, or where a form is sent. Pages can move by script too,
-// so whoever must stay on a site also checks where it is afterwards.
+// so whoever must stay on a site also checks where it is afterwards. One that cannot be read is given as '', which no
+// site matches. A form's own fields can hide its methods (a field named getAttribute), so those come from the prototype.
+const attr = (el, name) => el && Element.prototype.getAttribute.call(el, name);
 const XLINK = 'http://www.w3.org/1999/xlink';
 const leadsOf = (target, { typing, press_enter, activates }) => {
   if (typing && !press_enter && !activates) return [];
@@ -57,12 +59,12 @@ const leadsOf = (target, { typing, press_enter, activates }) => {
     let button = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
     const form = (button ? !['button', 'reset'].includes(button.type) : press_enter) && (button?.form ?? el.form ?? deepClosest(el, 'form'));
     // Enter in a field presses the form's first submit button, which can send the form somewhere of its own.
-    if (form) button ??= [...form.getRootNode().querySelectorAll('button, input')].find((b) => b.form === form && ['submit', 'image'].includes(b.type) && !b.disabled);
+    if (form) button ??= [...Node.prototype.getRootNode.call(form).querySelectorAll('button, input')].find((b) => b.form === form && ['submit', 'image'].includes(b.type) && !b.disabled);
     // A click on an embedded frame acts on whatever site the frame shows.
-    return [el.localName === 'iframe' && el.getAttribute('src'), link?.getAttribute('href'), link?.getAttributeNS(XLINK, 'href'),
-      form && (button?.getAttribute('formaction') || form.getAttribute('action'))];
+    return [el.localName === 'iframe' && attr(el, 'src'), attr(link, 'href'), link?.getAttributeNS(XLINK, 'href'),
+      form && (attr(button, 'formaction') || attr(form, 'action'))];
   });
-  return to.filter(Boolean).map((address) => safely(() => new URL(address, target.ownerDocument.baseURI).href)).filter((address) => /^https?:/.test(address ?? ''));
+  return to.filter(Boolean).map((address) => safely(() => new URL(address, target.baseURI).href) ?? '').filter((address) => !address || /^https?:/.test(address));
 };
 const bindApproval = (el, options) => {
   const token = randomId();
@@ -96,6 +98,7 @@ const HANDLERS = {
     url: location.href,
     origin: location.origin,
     title: document.title,
+    status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0,
     isTop,
     ...(wanted
       ? {
@@ -210,12 +213,13 @@ const HANDLERS = {
   },
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter, activates }) => {
+    let el;
     try {
       const options = { typing, press_enter, activates };
-      const el = approvalElement(target);
+      el = approvalElement(target);
       return { text: human(el), risk: riskOf(el, options), leads: leadsOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
-    } catch {
-      return { text: 'something on this page', origin: location.origin, url: location.href };
+    } catch (error) {
+      return { text: 'something on this page', origin: location.origin, url: location.href, ...(!el && { missing: error.message }) };
     }
   },
   // While the user is asked about a click or typing, what it would act on is outlined on the

@@ -325,12 +325,13 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         return {
         page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
         // The tool writes its own question. Nothing switches this question off; only presentation
-        // hints (risk warning and page outline) may be passed, never a different approval kind.
+        // hints (risk warning and page outline) and a stricter flag may be passed, never a different approval kind.
         approve: (ask, opts) => {
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
             ...(typeof o.pointTarget === 'string' && o.pointTarget ? { pointTarget: o.pointTarget } : {}),
+            ...(o.crossOriginFrame === true ? { crossOriginFrame: true } : {}),
             ...(typeof o.pointFrame === 'string' && o.pointFrame ? { pointFrame: o.pointFrame } : {}),
             kind: 'tool',
             ask: String(ask),

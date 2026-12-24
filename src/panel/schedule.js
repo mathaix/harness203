@@ -46,15 +46,16 @@ export function nextRun(rule, now) {
 
 // The approval's fingerprint is part of the name, so an edited hook gets a new alarm and the old one goes.
 const alarmName = (rule) => 'hook:' + rule.id + ':' + rule.sha256;
-const scheduled = async () => {
-  const rules = await read('skillHooks', []);
-  return new Map((Array.isArray(rules) ? rules : []).filter((r) => r?.enabled && isScheduled(r)).map((r) => [alarmName(r), r]));
-};
+const listed = (rules) => new Map((Array.isArray(rules) ? rules : []).filter((r) => r?.enabled && isScheduled(r)).map((r) => [alarmName(r), r]));
+const scheduled = async () => listed(await read('skillHooks', []));
 
 // One change at a time. As Chrome starts, an alarm that was missed goes off while the alarms are being set again.
 const inTurn = (job) => navigator.locks.request('harness203:alarms', job);
 
-export const syncAlarms = (now = Date.now()) => inTurn(async () => {
+// `before` is the hooks as they were, when one was just saved. One that was not on the list in this form is new to the
+// person who saved it, however lately an earlier form ran. Without it, Chrome is starting and only lost alarms are missing.
+export const syncAlarms = (now = Date.now(), before) => inTurn(async () => {
+  const known = before && listed(before);
   const [missing, runs, alarms] = await Promise.all([scheduled(), read('hookRuns', {}), chrome.alarms.getAll()]);
   await startWaiting(missing);
   for (const { name } of alarms) {
@@ -62,7 +63,8 @@ export const syncAlarms = (now = Date.now()) => inTurn(async () => {
   }
   for (const [name, rule] of missing) {
     // A repeating hook starts soon after it is saved, so there is something to compare the next one with.
-    const when = rule.every ? Math.max(now + 30_000, (runs[rule.id]?.[0]?.at ?? 0) + rule.every * MINUTE) : nextRun(rule, now);
+    const last = known && !known.has(name) ? 0 : runs[rule.id]?.[0]?.at ?? 0;
+    const when = rule.every ? Math.max(now + 30_000, last + rule.every * MINUTE) : nextRun(rule, now);
     await chrome.alarms.create(name, { when });
   }
 });

@@ -49,7 +49,7 @@ A skill gives one JSON object. Our code adds the page and time and picks the des
 
 - One send at most in a run, up to 20,000 characters, with no retry.
 - The background worker writes each send down before it makes it: pending, sent, failed or unknown.
-- While a send is unknown, the same data to the same place is held until the user says that it did not arrive.
+- While a send is unknown, the same data to the same place is held, however many others went out since, until the user says whether it arrived.
 - A test shows the data. Only **Send this once** delivers it.
 
 ## Safety
@@ -61,7 +61,7 @@ A skill gives one JSON object. Our code adds the page and time and picks the des
 
 ## Limits
 
-Five starts a minute across all tabs. 20 replies in a run and 40 in a test that builds. Four minutes for a scheduled check. Page hooks need the panel open. A scheduled page comes to the front for a moment when a picture is taken.
+Five starts a minute across all tabs. 20 replies in a run and 40 in a test that builds. Four minutes for a scheduled check. A schedule keeps the part of an address after `#`, because it can be an app’s route. Page hooks need the panel open. A scheduled page comes to the front for a moment when a picture is taken.
 
 ## Not decided
 

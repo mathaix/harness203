@@ -81,19 +81,26 @@ export const recordRun = (id, { run, outcome, reason, requests = 0, tokens = 0, 
     ...(report ? { binding, said: report.message, ...(report.value ? { value: report.value } : {}), ...(report.alert ? { unread: true } : {}) } : {}) };
   // Stopping a check is quiet. It does not acknowledge a later pause.
   const last = before[0];
-  if (watched && outcome !== 'ok' && !['changed', 'you'].includes(reason) &&
-      (!last || last.outcome === 'ok' || last.unread || ['changed', 'you', 'window'].includes(last.reason))) entry.unread = true;
+  if (watched && outcome !== 'ok' && !['changed', 'you', 'left'].includes(reason) &&
+      (!last || last.outcome === 'ok' || last.unread || ['changed', 'you', 'left', 'window'].includes(last.reason))) {
+    entry.unread = true;
+    // The same trouble is one piece of news, and it moves along to the newest check that has it.
+    for (const old of before) {
+      if (old.outcome === 'ok') break;
+      delete old.unread;
+    }
+  }
   // Skipping again for the same reason must not push the real runs out of the list.
   if (outcome === 'skipped' && before[0]?.outcome === outcome && before[0].reason === reason) before.shift();
   runs[id] = keepResults([entry, ...before], KEEP, live.get(id)?.binding);
 });
 // How a send ended, from the worker. The panel that started it may be gone, or may have given up waiting.
-export const recordDelivery = (id, run, delivery) => change((runs, live) => {
+export const recordDelivery = (id, run, delivery, known = false) => change((runs, live) => {
   if (!live.has(id)) return;
   const before = Array.isArray(runs[id]) ? runs[id] : [];
   const entry = before.find(e => e.run === run);
   if (entry) entry.delivery = delivery;
-  else runs[id] = keepResults([{ at: Date.now(), run, outcome: delivery === 'sent' ? 'ok' : 'failed', delivery, sending: true,
+  else if (!known) runs[id] = keepResults([{ at: Date.now(), run, outcome: delivery === 'sent' ? 'ok' : 'failed', delivery, sending: true,
     ...(delivery !== 'sent' && live.get(id).event === 'schedule' && { unread: true }) }, ...before], KEEP, live.get(id).binding);
 });
 // A result that arrived after the list was drawn must keep its badge.

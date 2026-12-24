@@ -16,7 +16,10 @@ export async function withScheduledTabs(id, revision, job) {
       const page = await chrome.runtime.sendMessage({ type: 'schedule:open', run });
       if (!page) throw new Error('The check could not open the page.');
       return page;
-    });
+    }, () => inTurn(runner.id, async name => {
+      const check = await session.read(name);
+      if (check) await session.set({ [name]: { ...check, taken: true } }); // the worker may be the one that cleans up
+    }));
   } finally {
     await cleanUp(runner.id, false);
   }
@@ -53,7 +56,7 @@ async function closePage(id) {
 const cleanUp = (id, interrupted) => inTurn(id, async name => {
   const check = await session.read(name);
   if (!check) return;
-  if (check.page) await closePage(check.page);
+  if (check.page && !check.taken) await closePage(check.page);
   if (interrupted) await recordRun(check.id, { run: check.run, outcome: 'stopped', reason: 'you' });
   await session.remove(name);
 });

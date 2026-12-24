@@ -805,6 +805,7 @@ export async function navigateTab(tabId, url, { attachment = null, repin = false
 }
 
 // What is showing in the tab now, as a data address, or null when the user is looking at another tab.
+export let posing = 0; // the tab brought forward for a picture, which is not the person choosing it
 async function photograph(tab, options) {
   // Chrome only photographs the tab that is showing. When the panel is open as a tab of
   // its own, bring the page forward for a moment.
@@ -814,6 +815,7 @@ async function photograph(tab, options) {
   if (!tab.active && !mine?.id) return null;
   const [front] = tab.active ? [] : await chrome.tabs.query({ active: true, windowId: tab.windowId });
   if (!tab.active) {
+    posing = tab.id;
     await chrome.tabs.update(tab.id, { active: true });
     await pause(250);
   }
@@ -826,6 +828,7 @@ async function photograph(tab, options) {
   } finally {
     // Back to what the user was looking at, which for a scheduled check is some other tab.
     if (front?.id) await chrome.tabs.update(front.id, { active: true }).catch(() => {});
+    posing = 0;
   }
 }
 

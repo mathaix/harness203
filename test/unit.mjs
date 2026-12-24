@@ -10,7 +10,7 @@ import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.
 import { readFileSync, readdirSync } from 'node:fs';
 import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel } from '../src/panel/hook-plan.js';
+import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
 import { changeSkillHook, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
@@ -2865,18 +2865,24 @@ test('a schedule finds its next time, and refuses what the editor could not show
   for (const wrong of [{}, { every: 2 }, { every: 0 }, { every: 60, at: '09:00' }, { at: '24:00', days: [1] }, { at: '9:00', days: [1] }, { at: '09:00' }, { at: '09:00', days: [] }, { at: '09:00', days: [1, 3] }]) assert.throws(() => checkSchedule(wrong));
 
   const plan = (fields) => compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60, ...fields }, 'https://shop.example/kettle?size=2#top', []);
-  assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2']);
-  assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle · Uses your model');
+  assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2#top']);
+  assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle#top · Uses your model');
+  // The part after # can be the page itself.
+  assert.equal(plan({ page: 'https://shop.example/app#/orders' }).page, 'https://shop.example/app#/orders');
+  assert.equal(plan({ page: 'https://shop.example/app#' }).page, 'https://shop.example/app');
+  assert.ok(onPage('https://a.example/app#/orders', 'https://a.example/app#/orders') && !onPage('https://a.example/app#/orders', 'https://a.example/app#/login'));
+  assert.ok(onPage('https://a.example/x', 'https://a.example/x#part') && !onPage('https://a.example/x', 'https://a.example/y'));
   for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 2 }]) assert.throws(() => plan(wrong));
 });
 
 test('a missed alarm that goes off while Chrome starts does not start a second check', async () => {
   const before = globalThis.chrome;
   const rule = { id: 'a', sha256: 'b', enabled: true, event: 'schedule', every: 60 };
+  let runs = [{ at: Date.now() - 7_200_000 }];
   const alarms = new Map(); // empty: Chrome removes an alarm as it goes off
   const slow = (value) => new Promise((done) => setTimeout(done, 20, value));
   globalThis.chrome = {
-    storage: { local: { get: async () => ({ skillHooks: [rule], hookRuns: { a: [{ at: Date.now() - 7_200_000 }] } }) } },
+    storage: { local: { get: async () => ({ skillHooks: [rule], hookRuns: { a: runs } }) } },
     alarms: { getAll: () => slow([...alarms].map(([name]) => ({ name }))), create: async (name, { when }) => { alarms.set(name, when); }, clear: async (name) => alarms.delete(name) },
     windows: { getAll: async () => [{ id: 1, focused: true }] },
     tabs: { create: async () => {} }, runtime: { getURL: (path) => path },
@@ -2884,6 +2890,20 @@ test('a missed alarm that goes off while Chrome starts does not start a second c
   try {
     await Promise.all([syncAlarms(), onHookAlarm({ name: 'hook:a:b' })]);
     assert.ok(alarms.get('hook:a:b') > Date.now() + 59 * 60_000, 'the next one is in an hour, not in 30 seconds');
+    // An edit is checked soon, however lately the hook ran. Chrome starting again keeps the pace, and a save of another hook changes nothing.
+    const soon = () => alarms.get('hook:a:b') < Date.now() + 60_000;
+    runs = [{ at: Date.now() }];
+    alarms.clear();
+    await syncAlarms(Date.now(), [{ ...rule, sha256: 'older' }]);
+    assert.ok(soon(), 'edited');
+    alarms.clear();
+    await syncAlarms(Date.now(), [{ ...rule, enabled: false }]);
+    assert.ok(soon(), 'resumed');
+    for (const known of [undefined, [rule]]) {
+      alarms.clear();
+      await syncAlarms(Date.now(), known);
+      assert.ok(!soon());
+    }
   } finally {
     globalThis.chrome = before;
   }

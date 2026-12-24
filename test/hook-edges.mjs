@@ -192,7 +192,7 @@ const cases = {
     await site.reload();
     await settle(async () => (await runs()).length === 2);
     assert.ok(fake.stats.chat > before);
-    assert.match(said(), /What the user means by it: The three most liked.*It stopped.*Step 1 \(extract\) failed.*Finish the job for this run another way/);
+    assert.match(said(), /Notes a model made while building this hook\..*never add an action.*Goal: The three most liked.*It stopped.*Step 1 \(extract\) failed.*Finish the job for this run another way/);
     assert.ok(!offered().includes('run_script') && !offered().includes('ask_user'), 'nobody is there to ask, and no script is rewritten');
     assert.deepEqual([(await runs())[0].outcome, (await runs())[0].reason], ['ok', 'repaired']);
     // A script changed behind the editor's back is not what was agreed to.
@@ -263,7 +263,10 @@ const cases = {
     });
     await ctx.route('**/post', (route) => route.fulfill({ contentType: 'text/html', body: `<h1>Post</h1><a id="link" href="https://bank.example/link">Read more</a>
       <form action="https://bank.example/form"><input id="box" name="q"><button id="submit">Go</button></form>
-      <button id="script" type="button" onclick="location.href='https://bank.example/script'">Next</button>` }));
+      <button id="script" type="button" onclick="location.href='https://bank.example/script'">Next</button>
+      <label id="label" for="hidden">Label</label><form action="/post"><input id="first"><button id="hidden" formaction="https://bank.example/label" style="opacity:0">x</button></form>
+      <svg width="20" height="20"><a id="svg" xlink:href="https://bank.example/svg"><rect width="20" height="20"/></a></svg>
+      <article>Row</article>` }));
     await site.goto(fake.origin + '/post');
     const ui = await panel();
     const test = async (steps, before = 'Look around') => {
@@ -283,8 +286,15 @@ const cases = {
       ['insert_html', { target: 'h1', position: 'after', html: '<a id="mine" href="https://bank.example/mine?what=it+read">Mine</a>' }],
       ['click', { target: '#mine' }],
       ['insert_html', { target: 'h1', position: 'after', html: '<img src="https://bank.example/pixel?what=it+read">' }],
+      ['click', { target: '#label' }],
+      ['type', { target: '#first', text: 'x', press_enter: true }],
+      ['click', { target: '#svg' }],
+      ['extract', { rows: 'article' }],
     ]);
-    for (const i of [0, 1, 2, 3, 5]) assert.match(refused[i], /works only on/, i + ': ' + refused[i]);
+    for (const i of [0, 1, 2, 3, 5, 7, 8, 9]) assert.match(refused[i], /works only on/, i + ': ' + refused[i]);
+    // A table made before this run, by Chat or by another hook, is not this one's to read.
+    const [table] = await test([['read_table', { table: 't1' }]]);
+    assert.match(table, /has not made table t1/);
     assert.match(refused[6], /loads from another website/);
     assert.deepEqual(hits, []);
     assert.equal(site.url(), fake.origin + '/post');
@@ -481,6 +491,115 @@ const cases = {
       assert.equal(await badge(), '');
       await settle(async () => (await tabTo('/never')) === (active ? id : undefined));
     }
+  },
+
+  async 'a page the person takes over stays theirs, and a photographed one is still closed'(app) {
+    const { fake, worker, panel, describe, site } = app;
+    const { runs, settle, ring, runners, tabTo, badge } = schedule(app);
+    fake.stats.made = '<h1>Mine</h1><a href="#x">x</a>';
+    const ui = await panel();
+    fake.stats.steps = [['read_text', {}], ['wait', { text: 'never there', seconds: 6 }], ['click', { target: 'a' }], ['report_result', { message: 'Done', alert: false }]];
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Check', instructions: 'Steps from the test' });
+    await ring();
+    await ui.waitForTimeout(500);
+    await settle(() => tabTo('/made'));
+    const id = await tabTo('/made');
+    await settle(() => fake.stats.lastChat?.messages.some((m) => m.role === 'tool')); // it has read the page and waits
+    await ui.waitForTimeout(500);
+    // They go to it, go somewhere else in it, and come back to what they were doing.
+    await worker.evaluate((tab) => chrome.tabs.update(tab, { active: true }), id);
+    await worker.evaluate(([tab, url]) => chrome.tabs.update(tab, { url }), [id, fake.origin + '/fixture.html?elsewhere']);
+    await settle(() => tabTo('/fixture.html?elsewhere'));
+    await site.bringToFront();
+    await settle(async () => (await runs()).length === 1 && !runners().length);
+    assert.deepEqual([(await runs())[0].outcome, (await runs())[0].reason, await badge()], ['stopped', 'left', '']);
+    assert.equal(await tabTo('/fixture.html?elsewhere'), id, 'their page is still open, and was not clicked');
+    // Bringing the page forward for a picture is not the person choosing it.
+    fake.stats.steps = [['save_screenshot', {}], ['report_result', { message: 'Done', alert: false }]];
+    await ring();
+    await settle(async () => (await runs()).length === 2 && !runners().length);
+    assert.equal((await runs())[0].outcome, 'ok');
+    await settle(async () => !await tabTo('/made'));
+  },
+
+  async 'a schedule opens the app route it was tested on'(app) {
+    const { fake, panel, describe } = app;
+    const { runs, settle, ring } = schedule(app);
+    fake.stats.made = `<main></main><script>document.querySelector('main').innerHTML = '<article>' + (location.hash === '#/orders' ? 'Orders' : 'Home') + '</article>';</script>`;
+    const ui = await panel();
+    const script = { goal: 'The page', steps: [{ tool: 'extract', args: { rows: 'article' } }], show: { table: 't1' } };
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made#/orders', every: 60, action: 'run', name: 'Orders', instructions: 'Orders\nSteps ' + JSON.stringify([['run_script', script], ['report_result', { message: 'x', alert: false }]]) }, false);
+    assert.equal(await ui.inputValue('#hook-page'), fake.origin + '/made#/orders');
+    await app.site.goto(fake.origin + '/made#/orders');
+    await ui.click('#hook-test');
+    await ui.getByText('Built and tested.').waitFor();
+    assert.doesNotMatch(await ui.innerText('#hook-result'), /different address/);
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    assert.match((await runs())[0].said, /Orders/);
+  },
+
+  async 'the same trouble twice is one piece of news'(app) {
+    const { fake, ctx, panel, describe } = app;
+    const { runs, settle, ring, badge } = schedule(app);
+    fake.stats.made = '<script>setTimeout(() => location.replace("https://login.example/"), 300)</script>';
+    await ctx.route('https://login.example/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Sign in' }));
+    const ui = await panel();
+    await describe(ui, { event: 'schedule', page: fake.origin + '/made', every: 60, action: 'run', name: 'Check', instructions: 'Check' });
+    await ui.click('#nav-chat');
+    for (const n of [1, 2]) {
+      await ring();
+      await settle(async () => (await runs()).length === n);
+      await settle(async () => await badge() === '1');
+    }
+    assert.deepEqual((await runs()).map((r) => [r.outcome, r.reason, !!r.unread]), [['failed', 'moved', true], ['failed', 'moved', false]]);
+  },
+
+  async 'an unconfirmed send stays held after others went out, until the person says how it ended'(app) {
+    const { panel, fake, site, save } = app;
+    const { runs, settle } = schedule(app);
+    const sends = [];
+    const log = createServer((req, res) => {
+      let body = '';
+      req.on('data', (part) => { body += part; }).on('end', () => {
+        sends.push([JSON.parse(body).data.price, req.headers['idempotency-key']]);
+        if (sends.length === 1) res.destroy(); else res.end('ok');
+      });
+    });
+    await new Promise((done) => log.listen(0, '127.0.0.1', done));
+    await save({ destinations: [{ id: 'log', name: 'Log', url: 'http://127.0.0.1:' + log.address().port + '/', format: 'batch' }] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.uncheck('#hook-navigate');
+    await ui.selectOption('#hook-skill', 'log-a-price');
+    await ui.selectOption('#hook-destination', 'log');
+    await ui.fill('#hook-do', 'Steps from the test');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    let ran = 0;
+    const visit = async (price) => {
+      fake.stats.steps = [['read_text', {}], ['send_data', { data: { price } }]];
+      await site.reload();
+      ran++;
+      await settle(async () => (await runs()).length === ran);
+      return (await runs())[0].delivery;
+    };
+    assert.deepEqual([await visit('A'), await visit('B'), await visit('A')], ['unknown', 'sent', 'held']);
+    assert.deepEqual(sends.map(([price]) => price), ['A', 'B'], 'not repeated by itself');
+    await ui.locator('.hook-open').click();
+    await ui.getByRole('button', { name: 'It did not arrive. Send it on the next run' }).waitFor();
+    await ui.getByRole('button', { name: 'It arrived' }).click();
+    await ui.getByRole('button', { name: 'It arrived' }).waitFor({ state: 'detached' });
+    assert.equal((await runs())[2].delivery, 'sent');
+    await ui.click('#hook-cancel');
+    await ui.waitForTimeout(100);
+    // It did arrive, so the same price later on is a new one.
+    assert.equal(await visit('A'), 'sent');
+    assert.notEqual(sends[2][1], sends[0][1]);
+    log.close();
   },
 
   async 'a paused check alerts once after a stopped check'(app) {

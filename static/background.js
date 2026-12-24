@@ -72,7 +72,7 @@ chrome.windows.onCreated.addListener(windowOpened);
 chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (changes.skillHooks) syncAlarms().catch(() => {});
+  if (changes.skillHooks) syncAlarms(Date.now(), changes.skillHooks.oldValue ?? []).catch(() => {});
   if (changes.hookRuns || changes.skillHooks) showBadge().catch(() => {});
 });
 for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {

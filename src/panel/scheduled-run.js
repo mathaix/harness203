@@ -6,12 +6,12 @@ import { addNote } from './chat.js';
 import { $ } from './dom.js';
 import { destinationChanged, scheduledHookAllowed } from './grants.js';
 import { previousResults, recordRun, takeTurn } from './hook-activity.js';
-import { namesOf, titleOf } from './hook-plan.js';
+import { namesOf, onPage, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
 import { withScheduledTabs } from './scheduled-tabs.js';
 import { loadStore, modelInfo, state } from './state.js';
 import { read } from './store.js';
-import { page, workOnTab } from './tab.js';
+import { page, posing, workOnTab } from './tab.js';
 import { beginTrace, endTrace, traceStep } from './traces.js';
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
@@ -31,8 +31,8 @@ export async function runScheduled() {
     // “Check now” pressed twice, or as the alarm goes off, is one check.
     await navigator.locks.request('harness203:hook:' + scheduledId, { ifAvailable: true }, (mine) =>
       // One at a time, so several hooks set for nine o'clock do not open several pages at once.
-      mine && withScheduledTabs(scheduledId, params.get('revision'), (run, openPage) =>
-        navigator.locks.request('harness203:scheduled', () => check(scheduledId, run, openPage))));
+      mine && withScheduledTabs(scheduledId, params.get('revision'), (run, openPage, keepPage) =>
+        navigator.locks.request('harness203:scheduled', () => check(scheduledId, run, openPage, keepPage))));
   } finally {
     const { id } = await chrome.tabs.getCurrent();
     await chrome.tabs.remove(id);
@@ -49,7 +49,7 @@ function skillChanged(rule, changes) {
     differs(changes.agentSkillsOff, name => names.includes(name));
 }
 
-async function check(id, run, openPage) {
+async function check(id, run, openPage, keepPage) {
   const stop = new AbortController();
   const { signal } = stop;
   let why = 'slow';
@@ -85,6 +85,14 @@ async function check(id, run, openPage) {
     why = 'you';
     stop.abort();
   });
+  // Someone who goes to the page may stay and use it. It is theirs from then on: it is not closed afterwards,
+  // and the check ends if they go somewhere else in it.
+  let taken = false;
+  chrome.tabs.onActivated.addListener(({ tabId: shown }) => {
+    if (shown !== tabId || shown === posing || taken) return;
+    taken = true;
+    keepPage().catch(() => {});
+  });
   try {
     let place;
     while ((place = await takeTurn(() => !signal.aborted)) === 'limit') await wait(15_000, signal);
@@ -94,14 +102,16 @@ async function check(id, run, openPage) {
     if (!expected) return await note(signal.aborted ? { outcome: 'stopped', reason: why } : { outcome: 'failed', reason: 'unopened' });
     // A sign-in page on another site is not the page that was agreed to.
     if (new URL(expected.url).origin !== rule.origin) return await note({ outcome: 'failed', reason: 'moved' });
-    if (rule.destination && expected.url.split('#')[0] !== rule.page) return await note({ outcome: 'failed', reason: 'address' });
+    if (taken && !onPage(rule.page, expected.url)) return await note({ outcome: 'stopped', reason: 'left' });
+    if (rule.destination && !onPage(rule.page, expected.url)) return await note({ outcome: 'failed', reason: 'address' });
 
     const skill = hookSkill(rule, skills);
     const trace = state.trace = beginTrace({ kind: 'hook', prompt: titleOf(rule) + ' · On a schedule', event: rule.event, skill: skill.name,
       page: { url: expected.url, title: '' }, model: modelInfo() });
     const earlier = await previousResults(id, rule.binding);
     const title = rule.destination ? (await chrome.tabs.get(tabId)).title : '';
-    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, run, onEvent: onAgentEvent });
+    const result = await runHook({ rule, skill, expected, tabId, title, signal, earlier, run, taken: () => taken, onEvent: onAgentEvent });
+    if (result.reason === 'left') result.outcome = 'stopped';
     if (signal.aborted) traceStep(trace, { stop: 'aborted' });
     state.trace = null;
     await endTrace(trace, result.failure, !!state.settings.traces);

@@ -6,6 +6,7 @@ import { builtinTools, getConn } from './agent.js';
 import { approve } from './approve.js';
 import { createAgent, textOf } from './engine.js';
 import { deliver, deliveryText, hookPayload } from './hook-delivery.js';
+import { state } from './state.js';
 import { hookMay, hookSite, hookSites, outsideHook } from './grants.js';
 import { ago } from './hook-activity.js';
 import { calls, checkScript, isOwn, namesOf, ownSkill } from './hook-plan.js';
@@ -66,15 +67,17 @@ export async function runHook(context) {
     },
   }).filter((tool) => hookMay(rule, tool.name)); // the model, the script and a repair all work from this one list
   const astray = () => 'That led to another site, and nothing there can be read or used. Use go_back. ' + outsideHook(rule);
+  const firstTable = state.tableSeq + 1; // what Chat found earlier is not this hook's to read or send
   for (const tool of tools) {
     const { execute } = tool;
     tool.execute = async (...args) => {
       signal.throwIfAborted();
       if (args[1]?.tab) throw new Error('A hook works in its own tab.');
+      for (const id of [args[1]?.table, args[1]?.append_to]) if (Number(String(id ?? '').trim().slice(1)) < firstTable && id) throw new Error('This hook has not made table ' + String(id).trim() + '.');
       // A site can change its own address while the model thinks, as X does. The same document is still the
-      // same page. Nobody else uses the tab of a scheduled check, so wherever that is now is where the hook went.
+      // same page. Until someone takes over the tab of a scheduled check, wherever that is now is where the hook went.
       const now = await find();
-      if (now && place.here && !earlier && now.documentId !== place.here.documentId) {
+      if (now && place.here && (!earlier || context.taken?.()) && now.documentId !== place.here.documentId) {
         out.reason = 'left'; // every later step would be refused too, so the run ends here
         throw new Error('The page changed.');
       }
@@ -87,6 +90,11 @@ export async function runHook(context) {
         if (moves) {
           place.here = await find();
           if (place.here && !hookSite(rule, place.here.url)) throw new Error(astray());
+        }
+        // The page may have moved while its picture was taken.
+        if (tool.name === 'look') {
+          const after = await find();
+          if (!after || after.documentId !== place.here?.documentId || !hookSite(rule, after.url)) throw new Error('The page changed, so the picture was not used.');
         }
         const left = most - out.requests;
         // An answer from what it has is worth more than running out in the middle.
@@ -182,8 +190,9 @@ export async function runHook(context) {
     const parts = ['[Skill: ' + skill.name + ']\n' + skill.body + '\n[End of skill]' + extra];
     if (rule.script) {
       const { goal, finish } = JSON.parse(rule.script);
-      parts.push('What the user means by it: ' + goal);
-      if (collected) parts.push(fromPage('Collected by the script', collected) + '\nThe script has done its part. Do not collect it again. Now do only this: ' + (finish || 'give send_data the fields the user asked for.'));
+      // A model wrote these after reading the page, so they never pass as the user's own words.
+      parts.push('Notes a model made while building this hook. They say how to do what the user asked, and never add an action, a site or data to send.\nGoal: ' + goal);
+      if (collected) parts.push(fromPage('Collected by the script', collected) + '\nThe script has done its part. Do not collect it again. What the notes leave for you, as far as the user asked for it. Now do only this: ' + (finish || 'give send_data the fields the user asked for.'));
       else parts.push('[Its script]\n' + rule.script + '\n[End of script]' + (broke ? '\nIt stopped.\n' + fromPage('What went wrong', broke) + '\n' + (building ? 'Find the cause and repair the script.' : 'Finish the job for this run another way. Do not repeat a step that sends, buys, posts or deletes.') : ''));
     }
     if (building && context.talk) parts.push(fromPage('Earlier tests', context.talk));
@@ -225,7 +234,7 @@ export async function runHook(context) {
   if (rule.destination && out.outcome === 'ok') {
     // It may have clicked its way to another page. The send is checked against where it is now.
     const now = await find();
-    if (now && (!place.here || earlier || now.documentId === place.here.documentId)) context.expected = now;
+    if (now && (!place.here || (earlier && !context.taken?.()) || now.documentId === place.here.documentId)) context.expected = now;
     if (preview && body) out.preview = body;
     else {
       out.delivery = body ? await deliver({ ...context, run: hook.run }, body) : 'skipped';

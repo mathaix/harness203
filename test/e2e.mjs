@@ -593,7 +593,7 @@ try {
   const question = () => panel.locator('.approval .ask').last().innerText();
   // Chrome fetches a picture before it is on the page, so what was asked for counts, not only what is shown.
   const leaked = [];
-  site.on('request', (r) => r.url().startsWith('https://leak.invalid') && leaked.push(r.url()));
+  site.on('request', (r) => new URL(r.url()).hostname === 'leak.invalid' && leaked.push(r.url()));
   const smuggle = say('smuggle picture');
   await panel.waitForSelector(`${waiting} .deny`);
   check(

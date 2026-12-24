@@ -9,7 +9,7 @@ import { read, store } from './store.js';
 const KEY = 'hookDeliveries';
 const KEEP = 20; // for each hook
 
-// { hook id: [{ id, run, at, state: 'pending' | 'sent' | 'failed' | 'unknown', status?, digest, again? }] }, newest first.
+// { hook id: [{ id, run, at, state: 'pending' | 'sent' | 'failed' | 'unknown', status?, digest, held?, again? }] }, newest first.
 const change = (job) => navigator.locks.request('harness203:' + KEY, async () => {
   const [rules, all] = await Promise.all([read('skillHooks', []), read(KEY, {})]);
   const live = new Set(rules.map((rule) => rule?.id));
@@ -45,12 +45,18 @@ async function send({ rule, run, preview, print, body }) {
   const digest = await sendPrint(rule.id, dest, body);
   const entry = await change((journal) => {
     const list = journal[rule.id] ?? [];
-    const last = list.find((e) => e.state !== 'failed');
-    const same = last?.state === 'unknown' && last.digest === digest;
-    if (same && !last.again) return null;
+    // However many others went out since, this data is still waiting for an answer.
+    const same = list.find((e) => e.state === 'unknown' && e.digest === digest);
+    if (same && !same.again) {
+      same.held = run; // the run whose activity offers the way out
+      return null;
+    }
     // Sent again under its old ID, so a destination that got it the first time can tell.
-    const next = { id: same ? last.id : crypto.randomUUID(), run, at: Date.now(), state: 'pending', digest };
-    journal[rule.id] = [next, ...list.filter((e) => !same || e !== last)].slice(0, KEEP);
+    const next = { id: same?.id ?? crypto.randomUUID(), run, at: Date.now(), state: 'pending', digest };
+    const kept = [next, ...list.filter((e) => e !== same)];
+    // The settled ones go first, or a long run of them would push out one that still holds something back.
+    while (kept.length > KEEP) kept.splice(Math.max(kept.findLastIndex((e) => !['pending', 'unknown'].includes(e.state)), 0) || kept.length - 1, 1);
+    journal[rule.id] = kept;
     return next;
   });
   if (!entry) return 'held';
@@ -73,12 +79,15 @@ export function wireDelivery() {
   });
 }
 
-// The send that holds back others with the same data, until the person says otherwise.
-export async function unconfirmed(id) {
-  const last = ((await read(KEY, {}))[id] ?? []).find((entry) => entry.state !== 'failed');
-  return last?.state === 'unknown' ? last : null;
+// The sends that hold back others with the same data, until the person says whether they arrived.
+export const unconfirmed = async (id) => ((await read(KEY, {}))[id] ?? []).filter((entry) => entry.state === 'unknown');
+export async function confirmDelivery(id, delivery, arrived) {
+  const run = await change((journal) => {
+    const entry = journal[id]?.find((e) => e.id === delivery && e.state === 'unknown');
+    if (!entry) return null;
+    if (!arrived) entry.again = true;
+    else entry.state = 'sent';
+    return arrived ? entry.run : null;
+  });
+  if (run) await recordDelivery(id, run, 'sent', true);
 }
-export const allowAgain = (id, delivery) => change((journal) => {
-  const entry = journal[id]?.find((e) => e.id === delivery);
-  if (entry) entry.again = true;
-});

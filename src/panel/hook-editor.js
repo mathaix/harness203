@@ -8,9 +8,9 @@ import { $, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
 import { changeSkillHook, deliveryLabel, hookSites, newCapabilities, readsOnly, destinationPrint, hookDestination, requestsDelivery, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
 import { deliver, deliveryText } from './hook-delivery.js';
-import { allowAgain, forgetDeleted, unconfirmed } from './hook-delivery-journal.js';
+import { confirmDelivery, forgetDeleted, unconfirmed } from './hook-delivery-journal.js';
 import { ago, previousResults, clearRuns, hookRuns, outcomeText, resultText, spentText, whyText } from './hook-activity.js';
-import { calls, hookName, isOwn, namesOf, needsModel, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
+import { calls, hookName, isOwn, namesOf, needsModel, onPage, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
 import { hookSkill, repliesFor, runHook } from './hook-run.js';
 import { sayHookSaved } from './hook-row.js';
 import { isScheduled, nextRun, OFTEN, oftenKey, oftenText, runsPerDay, scheduleText } from './schedule.js';
@@ -254,7 +254,7 @@ function draw() {
   drawTest(!!wrong || empty);
 }
 
-const firstTime = (rule) => rule.every ? 'The first check starts within a minute of saving.' :
+const firstTime = (rule) => rule.every ? (saved?.enabled ? 'Saving a change starts a check within a minute.' : 'The first check starts within a minute of saving.') :
   'Next on ' + new Date(nextRun(rule, Date.now())).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }) + '.';
 
 // Any change makes an earlier test say something about a hook that is no longer there.
@@ -388,9 +388,9 @@ async function test(anyway = false, change = '') {
     }
     const skill = hookSkill(rule, skillsOn());
     const timed = isScheduled(rule);
-    if (timed && url.split('#')[0] !== rule.page) checks.append(line(false, 'Testing the open tab. The scheduled page has a different address.'));
+    if (timed && !onPage(rule.page, url)) checks.append(line(false, 'Testing the open tab. The scheduled page has a different address.'));
     rule.binding = await planBinding(rule, skillsOn(), destination ? [destination] : []);
-    const earlier = timed ? await previousResults(url.split('#')[0] === rule.page ? saved?.id : null, rule.binding) : undefined;
+    const earlier = timed ? await previousResults(onPage(rule.page, url) ? saved?.id : null, rule.binding) : undefined;
     signal.throwIfAborted();
     const context = { rule: { ...rule, id: 'test' }, preview: true, skill, expected, tabId: tab.id, title: tab.title, signal, earlier, change, talk: clip(talk.join('\n'), 6000), told: clip(told.join('\n'), 4000), ask: askHere(mine, signal), onEvent: (ev) => {
       if (ev.type === 'tool_execution_start') mine.args = ev.args;
@@ -451,21 +451,22 @@ export async function drawActivity() {
   const rule = saved;
   box.hidden = !rule || suggests(rule);
   if (box.hidden) return;
-  const [runs, waiting] = await Promise.all([hookRuns(rule.id), rule.destination ? unconfirmed(rule.id) : null]);
+  const [runs, waiting] = await Promise.all([hookRuns(rule.id), rule.destination ? unconfirmed(rule.id) : []]);
   if (saved !== rule) return;
-  // On the newest entry it holds back, so clearing the list never hides the way out.
-  const asks = runs.find((entry) => ['unknown', 'held'].includes(entry.delivery));
-  // The person looked at the destination and it is not there. Nothing is sent now, only on the next run.
-  const again = () => waiting.again ? h('span', { text: 'The next run may send it again.' }) :
-    h('button', { type: 'button', class: 'link', text: 'It did not arrive. Send it on the next run', onclick: async () => {
-      await allowAgain(rule.id, waiting.id);
-      drawActivity();
-    } });
+  // On the newest entry each one holds back, so clearing the list never hides the way out.
+  const asks = new Map(waiting.map((sent) => [runs.find((entry) => entry.run && [sent.run, sent.held].includes(entry.run)), sent]));
+  // Only the person can look at the destination. Neither answer sends anything now.
+  const answer = (sent, arrived, text) => h('button', { type: 'button', class: 'link', text, onclick: async () => {
+    await confirmDelivery(rule.id, sent.id, arrived);
+    drawActivity();
+  } });
+  const ask = (sent) => sent.again ? [h('span', { text: 'The next run may send it again.' })] :
+    [answer(sent, false, 'It did not arrive. Send it on the next run'), answer(sent, true, 'It arrived')];
   field('runs').replaceChildren(...runs.map((entry) => h('li', {},
     h('strong', { text: outcomeText(entry) + ' ' + ago(entry.at) }),
     entry.said && h('span', { class: 'hook-news', text: resultText(entry) }),
     entry.delivery && h('span', { text: deliveryText(entry.delivery) }),
-    waiting && entry === asks && again(),
+    ...(asks.has(entry) ? ask(asks.get(entry)) : []),
     whyText(entry) && h('span', { text: whyText(entry) }),
     entry.outcome !== 'skipped' && !entry.sending && h('span', { text: spentText(entry) }))));
   field('kept').textContent = !isScheduled(rule) ? 'The last ten runs, kept on this device. No addresses or page text.' :

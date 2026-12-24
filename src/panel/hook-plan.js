@@ -56,9 +56,11 @@ function siteScope({ origin, path }, pageUrl) {
 export function pageAddress(address) {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error('Enter the address of a web page, starting with https://.');
-  url.hash = '';
+  if (!url.hash) url.hash = ''; // drops a bare #. The rest can be the route of an app, such as #/orders.
   return url;
 }
+// Whether an address is the saved page. One saved without a # part ignores jumps within the page.
+export const onPage = (page, url) => (page.includes('#') ? url : url.split('#')[0]) === page;
 function pageScope({ action, page, every, at, days }, pageUrl) {
   if (action !== 'run') throw new Error('A scheduled hook runs by itself.');
   const url = pageAddress(page || pageUrl);
@@ -109,7 +111,7 @@ export const titleOf = rule => rule.tool ? calls[rule.tool] : isOwn(rule) ? rule
 // The same rule in the list, where the site is already shown.
 export function describeRule(rule) {
   const run = !suggests(rule);
-  const when = isScheduled(rule) ? scheduleText(rule) + ' · ' + clip(new URL(rule.page).pathname, 60) : rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' :
+  const when = isScheduled(rule) ? scheduleText(rule) + ' · ' + clip(new URL(rule.page).pathname + new URL(rule.page).hash, 60) : rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' :
     'When ' + triggers[rule.event === 'suggest' ? 'both' : rule.event].replace(/^./, c => c.toLowerCase());
   return { title: (isOwn(rule) || rule.tool ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
     detail: when + (rule.tool ? ' · Saves to Downloads' : !needsModel(rule) ? ' · Runs its script' : run ? ' · Uses your model' : ' · Runs when you press it') };

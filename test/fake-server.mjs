@@ -107,7 +107,7 @@ export function startFakeServer() {
       if (!step) return call('use_skill', { name: 'summarize-page' });
       return { text: 'Summary finished.' };
     }
-    if (body.tools?.some(t => t.function?.name === 'send_data') && user.includes('[Skill: log-a-price]') && !user.includes('Steps [')) {
+    if (body.tools?.some(t => t.function?.name === 'send_data') && user.includes('[Skill: log-a-price]') && !/Steps (\[|from the test)/.test(user)) {
       if (!step) return call('read_text', {});
       if (user.includes('Invalid payload') && step === 1) return call('send_data', { data: [] });
       if (user.includes('Recover the read') && step === 1) return call('read_text', { tab: 42 });
@@ -129,7 +129,7 @@ export function startFakeServer() {
     const said = msgs[lastUser]?.content;
     const steps = body.tools && (Array.isArray(said) ? said.map((c) => c.text).join('') : said ?? '').match(/^Steps (\[.*\])$/m);
     // Steps kept out of the prompt, for a case where the prompt must not name a site.
-    const hidden = body.tools && /^Steps from the test$/m.test(user.replaceAll('\\n', '\n')) && stats.steps;
+    const hidden = body.tools && user.includes('Steps from the test') && stats.steps;
     if (steps || hidden) {
       const next = (hidden || JSON.parse(steps[1]))[step];
       if (next) return call(...next);

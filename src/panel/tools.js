@@ -1,5 +1,7 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
+import { searchTab } from './tab.js';
+import { manageViews } from './view-controls.js';
 import { research } from './datasets.js';
 import { siteOf } from './urls.js';
 import { executeAction } from './executor.js';
@@ -323,12 +325,20 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
+        ...(m.applies === 'browserLayout' ? { signal, incognito: !!target.tab.incognito,
+          manageViews: (views, audio, urls) => manageViews(views, audio, urls, target.tab.windowId) } : {}),
+        ...(m.applies === 'browserSearch' ? {
+          searchResults: (plan, matches) => searchTab(target, signal, plan, matches),
+          quoteResults: lines => quoted(tameTabText(lines)),
+        } : {}),
         page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
         // The tool writes its own question. Nothing switches this question off; only presentation
         // hints (risk warning and page outline) and a stricter flag may be passed, never a different approval kind.
         approve: (ask, opts) => {
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
+            ...(m.applies === 'browserSearch' ? { detail: o.detail } : {}),
+            ...(m.applies === 'browserLayout' ? { addresses: o.addresses, detail: o.detail } : {}),
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
             ...(typeof o.pointTarget === 'string' && o.pointTarget ? { pointTarget: o.pointTarget } : {}),
             ...(o.crossOriginFrame === true ? { crossOriginFrame: true } : {}),

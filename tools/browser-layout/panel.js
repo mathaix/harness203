@@ -1,0 +1,46 @@
+import { planViews, tiles } from './plan.js';
+
+const sound = {
+  focus: 'Sound follows the view you select.',
+  mute: 'All views start muted.',
+  mix: 'All views can play sound.',
+};
+
+export default async function (args, { approve, signal, incognito, manageViews }) {
+  const { addresses, layout, audio } = planViews(args);
+  const arrangement = layout === 'grid' ? 'in a grid' : 'with the first one larger';
+  await approve(`Open ${addresses.length} windows ${arrangement}?`, { addresses, detail: sound[audio] });
+
+  const bounds = tiles(addresses.length, layout, screen);
+  const views = new Map();
+  try {
+    for (const [i, url] of addresses.entries()) {
+      signal?.throwIfAborted();
+      // Mute before navigating so a playing page cannot briefly start at full volume.
+      const win = await chrome.windows.create({ type: 'popup', url: 'about:blank', focused: true, incognito, ...bounds[i] });
+      const id = win.tabs[0].id;
+      try {
+        if (audio === 'mute' || (audio === 'focus' && i > 0)) await chrome.tabs.update(id, { muted: true });
+        signal?.throwIfAborted();
+        await chrome.tabs.update(id, { url });
+        views.set(id, win.id);
+      } catch (error) {
+        const tab = await chrome.tabs.get(id).catch(() => null);
+        if (tab?.windowId === win.id && tab.url === 'about:blank' && !tab.pendingUrl) await chrome.tabs.remove(id).catch(() => {});
+        throw error;
+      }
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (!views.size) throw new Error('Chrome could not open the views.');
+    return { summary: `Opened ${views.size} of ${addresses.length} views`, result: `Chrome opened only the first ${views.size} views. Do not retry automatically.` };
+  } finally {
+    if (views.size) await manageViews(views, audio, addresses);
+  }
+  // Bring the first tile forward after creation, leaving the source window untouched.
+  await chrome.windows.update(views.values().next().value, { focused: true }).catch(() => {});
+  return {
+    summary: `Opened ${views.size} views`,
+    result: `Opened ${views.size} windows in order (${layout}). ${sound[audio]} Show views brings them forward. Gather tabs returns them to this window. Page loads and playback are unverified.`,
+  };
+}

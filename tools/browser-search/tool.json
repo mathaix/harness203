@@ -1,0 +1,13 @@
+{
+  "sdk": 1,
+  "name": "browser_search",
+  "label": "Search in Chrome",
+  "description": "Search public results in a temporary background tab with approval. Use youtube_channels for channel links and subscriber counts, youtube for videos, or google or bing for web links.",
+  "parameters": {
+    "engine": { "type": "string", "enum": ["youtube_channels", "youtube", "google", "bing"] },
+    "query": { "type": "string", "description": "Public search terms for the user's request. Exclude private information." }
+  },
+  "required": ["engine", "query"],
+  "applies": "browserSearch",
+  "permission": null
+}

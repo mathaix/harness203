@@ -1,0 +1,24 @@
+{
+  "sdk": 1,
+  "name": "browser_layout",
+  "label": "Arrange views",
+  "description": "Show 2–6 distinct live pages at once in new tiled Chrome windows after one approval. Choose pages that serve the user's goal. This does not read the new tabs or start playback.",
+  "parameters": {
+    "urls": {
+      "type": "array", "minItems": 2, "maxItems": 6, "uniqueItems": true,
+      "items": { "type": "string" },
+      "description": "Full web addresses in reading order. Use distinct section links, channels or other relevant pages. Put the main one first."
+    },
+    "layout": {
+      "type": "string", "enum": ["grid", "spotlight"],
+      "description": "Grid for comparison or browsing (default). Spotlight enlarges the first page for a main event with supporting views."
+    },
+    "audio": {
+      "type": "string", "enum": ["focus", "mute", "mix"],
+      "description": "Focus follows the selected view (default). Mute silences all. Mix allows all to play sound only when requested."
+    }
+  },
+  "required": ["urls"],
+  "applies": "browserLayout",
+  "permission": null
+}

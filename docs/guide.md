@@ -42,6 +42,7 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | Ask about the page or change it | Type in the box at the bottom and press Enter |
 | Open commands, skills & routines | Click **`/`** (or type `/`) in the message box |
 | Ask about just one part | Press **Select area**, click what you want or drag across several things, type your question, press Enter. **Less** and **More** change how much is selected |
+| [See several pages at once](#see-several-pages-at-once) | Ask for the pages you want, or describe what you want to follow |
 | Compare open pages | Choose **+ Tabs** below the message box or type `/tabs` |
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
@@ -93,6 +94,45 @@ conversation until you press **New chat**) or **Always allow**. To undo
 "always", press **Ask again** beside the skill under **Skills**, or switch the
 server's **ask first** back on under **Tools**. These choices never cover buying, sending,
 deleting or going to another website.
+
+### Search without leaving the page
+
+Try “Find five popular government contracting YouTube channels and open each in its own view.” Harness203 can search YouTube directly. It shows you the search terms before sending them. The search runs in a temporary tab using your usual website session. Your model receives result links and short excerpts. It can compare subscriber counts where available. The results are a sample and may vary between searches.
+
+You can also ask for videos, Google results or Bing results. No separate search account or API key is needed. If you select the temporary tab, Harness203 stops reading it and leaves it open.
+
+### See several pages at once
+
+On a newspaper homepage, try “I have five minutes before work. Show me
+four different sections of this paper at once. Include business and science.”
+Your model can pick the other two sections from the site’s links. Check the
+addresses and press **Allow** to open the pages in a grid.
+
+You can also say “Keep this stream large and show four other channels from
+this page alongside it.” Each view is a separate Chrome window. You can
+scroll and browse them independently. You may need to press Play.
+
+Return to the original panel to change the sound. **Focus audio** lets the
+last view you selected play sound. Choose **Mute all** for silence or
+**Mix audio** to hear several views together. Keep the panel open for
+automatic switching.
+
+Press **Show 4 views** to bring a group of four back to the front. **Gather
+tabs** brings the pages into the original window with their current mute
+settings. You can then use **+ Tabs** to let the model read them.
+
+### Watch videos together
+
+Choose **Video workspace** from the `/` menu and ask “Find two videos
+about growing tomatoes on a balcony and show them side by side.”
+Review the proposed addresses. After the views open, use **Play all** or
+**Pause all** above the chat box. Some players need a click inside the
+video first. **Mute all** silences the tabs. **Unmute** restores the
+previous audio mode. A player’s own mute switch still applies.
+
+Choose **Detach** to move these controls into a small window. Leave the
+original panel open. Choose **Dock** or close the small window to return
+the controls to Chat. Using the controls does not call your model.
 
 ### More things to try on a page
 

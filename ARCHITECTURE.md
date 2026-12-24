@@ -86,6 +86,30 @@ Each tab has its own chat, even if two tabs show the same site.
 | Visit another site in the same tab | The conversation continues. Permissions granted for that chat expire. |
 | Choose **New chat** or close the panel | The conversation ends and attachments clear. |
 
+### Browser search
+
+[Browser search](tools/browser-search/tool.json) offers Google, Bing, YouTube videos and YouTube channels. The tool builds a search URL from the selected engine and terms. Its standard tool approval shows both before any navigation. [The panel](src/panel/tab.js) opens an inactive tab in the source window, using the browser’s usual website session. It reads only result cards for the approved origin, path, query and filter. It stops on a consent page, challenge or unrelated redirect. A user who selects, pins or moves the temporary tab keeps it. The panel closes its own search tab when finished.
+
+The page reader extracts distinct public links and short excerpts, including subscriber counts when visible. The panel quotes the results as untrusted evidence. The search grants no permission to follow links or read other tabs. When asked to show several results, the model can propose a layout using the selected URLs. The user sees those addresses before they open.
+
+### Live views
+
+Ask “Show me four different sections of this paper at once.” The model can use `query` to inspect navigation links, choose useful destinations and call [browser_layout](tools/browser-layout/tool.json) with 2–6 URLs. A grid suits browsing. Spotlight gives the first page more room. The model chooses the content and layout. [The planner](tools/browser-layout/plan.js) computes the rectangles on the current display. Chrome or the operating system can adjust the actual bounds.
+
+One tool approval shows every normalized HTTP(S) address, its navigation warnings and the audio mode. Each approved page opens in its own Chrome window. Opening pages leaves the source tab intact and grants no read access to the new tabs. The model gets an opening count, without page contents or playback status.
+
+[View controls](src/panel/view-controls.js) track the new tab and window IDs in the original panel. Focus audio follows the last selected view. Mute all and Mix audio change tab muting. Sites still control playback. **Show views** brings the windows forward. **Gather tabs** moves the live tabs to the original window, keeping their current mute states. Closing or moving a tab removes it from the group. Closing the panel ends focus tracking and leaves the windows open.
+
+### Skill controls
+
+The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to a layout. The build validates a packaged [control layout](skills/video-workspace/assets/controls.json) and includes it in the skill fingerprint. The file is visible in Skills and excluded from model resources. At layout creation, `activeViewControls` in `grants.js` matches the enabled built-in against the exact skill approved and loaded in this turn. Automatic hook runs and imported skills cannot supply controls.
+
+[The renderer](src/panel/control-strip.js) arranges panel-owned buttons and selectors above the composer. Detach moves those same elements to a script-free extension window. Closing it restores the controls. Closing the original panel ends the controller. The skill supplies no code, target IDs or model tools.
+
+The controller uses CSS spring curves for button feedback, docking and folding. Collapsed rows become inert immediately. After the last tab leaves, the panel disconnects the listeners before the strip folds away. Reduced motion skips the transitions. Playback and tab actions never wait for animation.
+
+A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
+
 ### Attached tabs
 
 From one pricing page, use **+ Tabs** to attach two others. The model can compare all three plans. It can restyle only the page that owns the chat.

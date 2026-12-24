@@ -23,7 +23,18 @@ export default async function ({ to, play } = {}, { shown, say }) {
       say(`Moved the video to ${clock(want)}`);
     }
   }
-  if (play === true) v.play().catch(() => {});
+  // Chrome clears paused before playback starts. A background player can
+  // stay in that state indefinitely, so only count confirmed starts.
+  let confirmed = true;
+  if (play === true) {
+    confirmed = await Promise.race([
+      v.play().then(() => true, () => false),
+      new Promise(resolve => setTimeout(() => resolve(false), 1500)),
+    ]);
+  }
   if (play === false) v.pause();
-  return `The video is at ${clock(v.currentTime)} of ${Number.isFinite(v.duration) ? clock(v.duration) : 'a live stream'}, ${(play ?? !v.paused) ? 'playing' : 'paused'}.${note}`;
+  const playing = v.paused ? false : confirmed && v.readyState >= 2 && !v.ended ? true : null;
+  const status = playing === null ? 'playback unconfirmed' : playing ? 'playing' : 'paused';
+  const result = `The video is at ${clock(v.currentTime)} of ${Number.isFinite(v.duration) ? clock(v.duration) : 'a live stream'}, ${status}.${note}`;
+  return { result, playing };
 }

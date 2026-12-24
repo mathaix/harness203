@@ -90,7 +90,7 @@ Each tab has its own chat, even if two tabs show the same site.
 
 ### Browser search
 
-[Browser search](tools/browser-search/tool.json) offers Google, Bing, YouTube videos and YouTube channels. The tool builds a search URL from the selected engine and terms. Its standard tool approval shows both before any navigation. [The panel](src/panel/tab.js) opens an inactive tab in the source window, using the browser’s usual website session. It reads only result cards for the approved origin, path, query and filter. It stops on a consent page, challenge or unrelated redirect. A user who selects, pins or moves the temporary tab keeps it. The panel closes its own search tab when finished.
+[Browser search](tools/browser-search/tool.json) offers Google, Bing, YouTube videos and YouTube channels. The tool builds a search URL from the selected engine and terms. Its standard tool approval shows both before any navigation. [The panel](src/panel/tab.js) opens an inactive blank tab in the source window and waits for it to finish loading before navigating to the approved URL, using the browser’s usual website session. It reads only result cards for the approved origin, path, query and filter. It stops on a consent page, challenge or unrelated redirect. A user who selects, pins or moves the temporary tab keeps it. The panel closes its own search tab when finished.
 
 The page reader extracts distinct public links and short excerpts, including subscriber counts when visible. The panel quotes the results as untrusted evidence. The search grants no permission to follow links or read other tabs. When asked to show several results, the model can propose a layout using the selected URLs. The user sees those addresses before they open.
 

@@ -20,7 +20,7 @@ import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
 import { state } from '../src/panel/state.js';
-import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
+import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, searchTab, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
 import { parseSkill, skillMarkdown } from '../src/panel/skill-file.js';
 import { parseControls } from '../src/panel/control-spec.js';
@@ -101,6 +101,62 @@ test('search returns direct web links and only the requested type of YouTube res
   assert.equal(resultLink('bing', 'https://www.bing.com/ck/a?u=a1' + btoa(channel)), channel);
   for (const url of ['javascript:alert(1)', 'https://person:secret@example.org', 'https://www.bing.com/ck/a?u=a1bad']) {
     assert.equal(resultLink('bing', url), undefined);
+  }
+});
+
+test('browser search waits for the blank tab and never navigates it after cancellation or user takeover', async () => {
+  const prevChrome = globalThis.chrome;
+  const source = { id: 1, windowId: 3, url: 'https://example.com/' };
+  const target = { tabId: source.id, tab: source };
+  const plan = searchPlan({ engine: 'youtube_channels', query: 'government contracting' });
+  try {
+    for (const outcome of ['ready', 'ready without URL', 'cancelled', 'selected', 'other navigation']) {
+      const ready = outcome === 'ready' || outcome === 'ready without URL';
+      const controller = new AbortController();
+      const tab = { id: 2, windowId: 3, url: 'about:blank', pendingUrl: 'about:blank', status: 'loading' };
+      const events = () => {
+        const listeners = new Set();
+        return { listeners, addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) };
+      };
+      const onActivated = events(), onDetached = events();
+      let reads = 0;
+      const navigated = [], removed = [];
+      globalThis.chrome = { tabs: {
+        onActivated, onDetached,
+        create: async () => tab,
+        get: async id => {
+          if (id === source.id) return source;
+          if (++reads === 2) {
+            if (outcome === 'cancelled') controller.abort();
+            if (outcome === 'selected') onActivated.listeners.forEach(fn => fn({ tabId: tab.id }));
+            if (outcome === 'other navigation') tab.pendingUrl = 'https://elsewhere.test/';
+            if (ready) {
+              tab.pendingUrl = undefined;
+              tab.status = 'complete';
+              if (outcome === 'ready without URL') delete tab.url;
+            }
+          }
+          return { ...tab };
+        },
+        update: async (id, { url }) => {
+          assert.equal(id, tab.id);
+          assert.equal(tab.status, 'complete');
+          assert.equal(tab.pendingUrl, undefined);
+          navigated.push(url);
+          tab.url = 'https://consent.youtube.com/';
+        },
+        remove: async id => removed.push(id),
+      } };
+      const search = searchTab(target, controller.signal, plan, matchesSearch);
+      if (outcome === 'cancelled') await assert.rejects(search, { name: 'AbortError' });
+      else if (outcome === 'selected') await assert.rejects(search, /tab was selected/);
+      else assert.match((await search).result, /did not return readable results/);
+      assert.deepEqual(navigated, ready ? [plan.address] : []);
+      assert.deepEqual(removed, ready || outcome === 'cancelled' ? [tab.id] : []);
+      assert.equal(onActivated.listeners.size + onDetached.listeners.size, 0);
+    }
+  } finally {
+    globalThis.chrome = prevChrome;
   }
 });
 

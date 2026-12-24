@@ -313,19 +313,26 @@ export async function searchTab(target, signal, { engine, address, label }, matc
   chrome.tabs.onActivated.addListener(activated);
   chrome.tabs.onDetached.addListener(detached);
   const unavailable = { summary: `Couldn’t read ${label} results`, result: `${label} did not return readable results. A traffic check, consent screen or redirect may have interrupted the search. Do not retry automatically or invent results.` };
+  let started = false;
   try {
-    const blank = await inspect();
-    signal?.throwIfAborted();
-    if (released || (blank.url && blank.url !== 'about:blank') || (blank.pendingUrl && blank.pendingUrl !== 'about:blank')) return unavailable;
-    await chrome.tabs.update(id, { url: address });
     const end = Date.now() + 12000;
     let previous = 0;
     while (Date.now() < end) {
       signal?.throwIfAborted();
       const tab = await inspect();
+      signal?.throwIfAborted();
       if (released) throw new Error('Search stopped because the tab was selected, moved or closed.');
-      if (tab.url && tab.url !== 'about:blank' && !matchesSearch(address, tab.url)) return unavailable;
-      if (tab.url && matchesSearch(address, tab.url) && !tab.pendingUrl) {
+      if (!started) {
+        if ((tab.url && tab.url !== 'about:blank') || (tab.pendingUrl && tab.pendingUrl !== 'about:blank')) return unavailable;
+        // Chrome may omit the URL of the blank tab.
+        if (tab.status === 'complete' && !tab.pendingUrl) {
+          started = true;
+          await chrome.tabs.update(id, { url: address });
+          continue;
+        }
+      } else if (tab.url && tab.url !== 'about:blank' && !matchesSearch(address, tab.url)) {
+        return unavailable;
+      } else if (tab.url && matchesSearch(address, tab.url) && !tab.pendingUrl) {
         const data = await page({
           type: 'tool', name: 'browser_search', args: { engine, address }, expectOrigin: siteOf(address),
         }, { tabId: id }).catch(() => null);
@@ -349,7 +356,7 @@ export async function searchTab(target, signal, { engine, address, label }, matc
     chrome.tabs.onDetached.removeListener(detached);
     // A server may redirect the new tab to a consent or traffic check.
     // Do not close an unrelated page if another navigation has started.
-    if (!released && (!tab.pendingUrl || tab.pendingUrl === address) &&
+    if (!released && (!tab.pendingUrl || tab.pendingUrl === address || (!started && tab.pendingUrl === 'about:blank')) &&
         (!tab.url || tab.url === 'about:blank' || matchesSearch(address, tab.url) ||
           /^https:\/\/(?:www\.google\.com\/sorry\/|consent\.(?:youtube|google)\.com\/)/.test(tab.url))) {
       await chrome.tabs.remove(id).catch(() => {});

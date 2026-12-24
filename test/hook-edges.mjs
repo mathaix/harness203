@@ -647,10 +647,12 @@ const cases = {
 
   async 'Chat can click a verified control in an embedded site after Allow'(app) {
     const { fake, site, panel, save, say } = app;
+    const embedded = new URL(fake.origin);
+    embedded.hostname = 'localhost';
     await site.goto(fake.origin + '/advanced.html');
     const control = site.frameLocator('#cross-frame').locator('#cross-btn');
     await control.evaluate((el) => el.addEventListener('click', (e) => { if (e.isTrusted) el.dataset.realClick = 'yes'; }));
-    await save({ settings: { termsAccepted: '2026-01-01', autoApprove: true, realInputSites: [fake.origin.replace('127.0.0.1', 'localhost')] } });
+    await save({ settings: { termsAccepted: '2026-01-01', autoApprove: true, realInputSites: [embedded.origin] } });
     const ui = await panel();
     await say(ui, 'cross-frame-act');
     await ui.locator('.approval').getByText(/inside embedded frame on localhost:/).waitFor();

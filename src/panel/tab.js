@@ -511,7 +511,7 @@ export async function clickAtVerified(x, y, { clickCount = 1, expected = null } 
 
 // Per-site real mouse/keyboard execution for click and type (never runs blind double-click retries).
 // Attaches first and measures + hit-tests immediately before dispatching input.
-async function runRealInputAction(target, name, clean, targetSite, binding, signal) {
+async function runRealInputAction(target, name, clean, targetSite, binding, signal, hook) {
   const { tabId, frameId, expected, expectOrigin } = target;
   if (name !== 'click' && name !== 'type') return null;
   if (!(await isRealInputReadyFor(targetSite))) return null;
@@ -535,6 +535,8 @@ async function runRealInputAction(target, name, clean, targetSite, binding, sign
     if (!fresh.hitOk || fresh.ref !== loc.ref || Math.abs(fresh.x - loc.x) > 1 || Math.abs(fresh.y - loc.y) > 1) {
       throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because it moved while waiting for approval.`);
     }
+    // The target passed, but the click would land in a frame inside it. A hook has nobody to ask about that.
+    if (hook && fresh.unread) throw new Error(`Stopped before clicking ${loc.label} because the click would land in an embedded frame that cannot be checked. A hook does not click there.`);
     return resolveClickCoords(tabId, frameId, fresh);
   };
   if (name === 'click') {
@@ -579,7 +581,7 @@ export async function callPageTool(name, params, { target, signal, allow, bindin
   const meta = frameId ? frameInfo(tabId, frameId) : null;
   const site = frameId ? meta?.origin : siteOf(target.tab.url);
   checkAttachment(target, signal);
-  const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal);
+  const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal, hook);
   checkAttachment(target, signal);
   const res = real ?? await page({ type: 'tool', name, args: clean, allow, binding, expected, expectOrigin, hook }, { tabId, frameId });
   // Actions may navigate. thenSettle checks the actual landing for those.

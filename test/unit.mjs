@@ -965,6 +965,8 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
     () => verifyPointUnchanged({ ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://a.example' }, { ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://b.example' }, 50, 60),
     /embedded frame/,
   );
+  // The same frame, which has moved to another site since.
+  assert.throws(() => verifyPointUnchanged({ ref: 'e1', risk: '', iframeOrigin: 'https://a.example', unread: false }, { ref: 'e1', risk: '', iframeOrigin: 'https://a.example', unread: true }, 50, 60), /embedded frame/);
 
   // folderTools sdk.approve whitelists only risk/pointTarget/pointFrame and never lets a tool override kind: 'tool'.
   const seen = [];

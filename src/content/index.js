@@ -1,5 +1,5 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, opaqueFrame, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isFrame, isOwnUi, kindOf, norm, opaqueFrame, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { watchPageHooks, refreshStyles, undoRun, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, selectionOnScreen, startAreaSelect } from './area-select.js';
@@ -202,16 +202,16 @@ const HANDLERS = {
     const label = el === document.body || el === document.documentElement ? '' : human(el);
     const risk = riskOf(el, { typing: false });
     const targetRef = label ? ref(el) : '';
-    const opaque = opaqueFrame(el);
+    const unread = isFrame(el);
     if (el.tagName === 'IFRAME') {
       try {
         const u = new URL(el.getAttribute('src') || '', document.baseURI);
-        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host, opaque };
+        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host, unread };
       } catch {
-        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', opaque };
+        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', unread };
       }
     }
-    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', opaque };
+    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', unread };
   },
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter, activates }) => {

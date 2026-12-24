@@ -81,8 +81,11 @@ export function hasCrossOriginFrames() {
   return false;
 }
 
+// The hit test goes into every frame it can. One still on top of a point shows another site, or was skipped as an ad
+// or too small and may hold one, so what a real click there would do is unknown.
+export const isFrame = (el) => ['iframe', 'frame', 'object', 'embed'].includes(el?.localName);
 // A frame whose document cannot be read shows another site, whatever address it started with.
-export const opaqueFrame = (el) => ['iframe', 'frame', 'object', 'embed'].includes(el?.localName) && !el.contentDocument;
+export const opaqueFrame = (el) => isFrame(el) && !el.contentDocument;
 
 // The document inside a visible same-origin iframe, or null when cross-origin or hidden.
 export function frameDocOf(el) {
@@ -172,7 +175,7 @@ export function hitCheck(el) {
   }
   const hitOk = inViewport && isHitTargetAllowed(hit, el);
   const blockedBy = !hitOk && hit && !isOwnUi(hit) ? human(hit) : '';
-  return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
+  return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy, unread: isFrame(hit) };
 }
 
 // Our interface is known by the very host elements ui.js made, never by a tag name, id or class: a page can write

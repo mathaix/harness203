@@ -19,6 +19,9 @@ const shots = async (ui) => {
     return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).join();
   }, [...readFileSync(file)])));
 };
+const settleFrames = async (site, count) => {
+  for (let i = 0; i < 40 && site.frames().filter((f) => f.parentFrame() && f.url() !== 'about:blank').length < count; i++) await site.waitForTimeout(100);
+};
 const GREEN = 'position:fixed;inset:0;background:rgb(12,200,90);z-index:9';
 
 const cases = {
@@ -640,6 +643,27 @@ const cases = {
     const said = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
     assert.match(said[0], /works only on/);
     assert.equal(await site.frames()[1].evaluate(() => document.body.id), '');
+  },
+
+  async 'a hook does not reach another site’s frame through the box around it, or through a frame we skip'(app) {
+    const { fake, ctx, site, panel, describe, save } = app;
+    const frame = (src, more = '') => '<iframe ' + more + ' src="' + src + '" style="border:0;width:300px;height:300px"></iframe>';
+    await ctx.route('https://pay.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="height:100vh" onclick="this.id = &quot;hit&quot;">Pay' }));
+    await ctx.route('**/inner', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0">' + frame('https://pay.example/skipped') }));
+    await ctx.route('**/frames', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"><div id="box" role="button" style="width:300px;height:300px">' +
+      frame('https://pay.example/boxed') + '</div>' + frame('/inner', 'aria-hidden="true"') + '<button id="own" style="display:block" onclick="this.textContent = &quot;Pressed&quot;">Own</button>' }));
+    await site.goto(fake.origin + '/frames');
+    await settleFrames(site, 3);
+    await save({ settings: { termsAccepted: '2026-01-01', realInputSites: [fake.origin] } });
+    const ui = await panel();
+    await describe(ui, { event: 'page:load', path: '/', action: 'run', name: 'Pay', instructions: 'Steps ' + JSON.stringify([['click', { target: '#box' }], ['click_at', { x: 100, y: 400 }], ['click', { target: '#own' }], ['read_text', {}]]) }, false);
+    await ui.click('#hook-test');
+    await ui.getByText('Ran your prompt').waitFor();
+    const said = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
+    assert.match(said[0], /embedded frame that cannot be checked/);
+    assert.match(said[1], /works only on/);
+    for (const f of site.frames().filter((f) => f.url().startsWith('https://pay.example'))) assert.equal(await f.evaluate(() => document.body.id), '', f.url());
+    assert.equal(await site.locator('#own').innerText(), 'Pressed', 'the page’s own button still works');
   },
 
   async 'the same trouble twice is one piece of news'(app) {

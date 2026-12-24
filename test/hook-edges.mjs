@@ -698,7 +698,9 @@ const cases = {
     const said = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
     assert.match(said[0], /embedded frame that cannot be checked/);
     assert.match(said[1], /works only on/);
-    for (const f of site.frames().filter((f) => f.url().startsWith('https://pay.example'))) assert.equal(await f.evaluate(() => document.body.id), '', f.url());
+    const embedded = site.frames().filter((f) => new URL(f.url()).origin === 'https://pay.example');
+    assert.equal(embedded.length, 2);
+    for (const f of embedded) assert.equal(await f.evaluate(() => document.body.id), '', f.url());
     assert.equal(await site.locator('#own').innerText(), 'Pressed', 'the page’s own button still works');
   },
 

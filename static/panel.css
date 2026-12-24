@@ -473,6 +473,11 @@ body.busy #send { background: var(--raised); color: var(--text); }
 
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 8px 2px 0; min-height: 26px; font-size: 11.5px; color: var(--muted); }
 .bar button { display: inline-flex; align-items: center; gap: 4px; min-block-size: 26px; padding: 3px 7px; border-radius: 6px; color: var(--muted); font-weight: 500; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
+#mode { field-sizing: content; min-block-size: 26px; padding: 3px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-weight: 500; }
+#mode:hover { color: var(--text); background: var(--raised); }
+#mode option { color: var(--text); background: var(--panel); }
+body.full-access #mode { color: var(--bg); background: var(--bad); }
+body.full-access #composer .box { border-color: var(--bad); }
 .bar button:hover:not(:disabled) { color: var(--text); background: var(--raised); }
 #reset { color: var(--accent); }
 #reset:hover { background: color-mix(in oklab, var(--accent) 12%, transparent); }

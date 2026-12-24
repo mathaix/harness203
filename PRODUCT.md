@@ -87,7 +87,7 @@ Harness203 lets people choose their model, extend the assistant with skills and 
 ## Product Principles
 
 1. **Verifiable beside the source:** Outputs must be easy to check against the live page—copy DOM data verbatim instead of retyping it, show plain-language action trails, and keep page changes reversible and comparable.
-2. **Ask first, default to local:** Never silently spend tokens, send data off-device, click/type on a page, or act on sensitive controls (buying, sending, deleting, credentials, cross-site navigation) without explicit, understandable user consent.
+2. **Ask first, default to local:** Never silently spend tokens, send data off-device, click/type on a page, or act on sensitive controls (buying, sending, deleting, credentials, cross-site navigation) without explicit, understandable user consent. The user can give that consent ahead of time: Auto, Always allow, Full access or a hook.
 3. **Plain words over AI jargon:** Explain capabilities, approvals, errors, and setup in clear, everyday language accessible to non-developers while keeping power features (`/commands`, skills, MCP tools, webhooks, traces) cleanly reachable.
 4. **Stay lean and direct:** Keep the side panel fast, self-contained, and free of heavy UI frameworks or bloat so it feels like a dependable native browser tool rather than a heavy web app crammed into a sidebar.
 5. **Honest about edges:** State real-site limits, prompt-injection risks, and local key storage tradeoffs plainly so users can trust what the extension promises.

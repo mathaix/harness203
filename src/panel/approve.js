@@ -9,7 +9,7 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowServer, allowSkill, free, navigationRisk, trustSite, outsideHook } from './grants.js';
+import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, sitesOf, trustSite, outsideHook, workOn } from './grants.js';
 import { state } from './state.js';
 import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
@@ -74,9 +74,9 @@ export async function approve(request, { target: destination, signal = state.run
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
   const tab = destination?.tab;
-  // A hook is told no before it clicks a link off its site, so a tool that clicks a point is looked at too.
+  // A hook, or a chat with Full access, may not leave its sites by a link, so a tool that clicks a point is looked at too.
   const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) :
-    hook && request.pointTarget ? await look({ tool: 'click', params: { target: request.pointTarget } }, destination) : null;
+    (hook || state.fullAccess) && request.pointTarget && !request.pointFrame ? await look({ tool: 'click', params: { target: request.pointTarget } }, destination) : null;
   const topSite = siteOf(tab?.url);
   const frameSite = acting && frameId ? siteOf(seen?.url || (tab?.id ? frameInfo(tab.id, frameId)?.url : '')) : '';
   const crossOriginFrame = !!(acting && frameId && (!frameSite || frameSite !== topSite));
@@ -148,6 +148,7 @@ export async function approve(request, { target: destination, signal = state.run
         if (destination) await assertTarget(destination, signal);
         if (settled) return;
         if (remember) await remember();
+        workOn(sitesOf(kind, req, seen, site)); // with Full access on, a yes to a new website covers it for this chat
         settle(true, choice);
       } catch (error) {
         settle(false, null, error);
@@ -156,14 +157,15 @@ export async function approve(request, { target: destination, signal = state.run
     // A skill or a tool server can be allowed for this chat, or for good, so it stops asking.
     const skill = kind === 'skill';
     // A tool that says it can change or delete things is asked about every time.
-    const lasting = (skill || kind === 'server') && !request.risky;
+    const keeps = (skill || kind === 'server') && !request.risky;
+    const items = lasting(kind, req, seen, site);
     const forChat = () => (skill ? allowSkill(request.name, 'chat', request.grantPrint) : allowServer(request.serverId, 'chat'));
     const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
     const buttons = h(
       'div',
       { class: 'buttons' },
-      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : lasting ? 'Allow once' : 'Allow', onclick: () => allow('once') }),
-      lasting &&
+      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : keeps || items.length ? 'Allow once' : 'Allow', onclick: () => allow('once') }),
+      keeps &&
         h('button', {
           type: 'button',
           class: 'chat',
@@ -172,7 +174,7 @@ export async function approve(request, { target: destination, signal = state.run
           onclick: () => allow('chat', forChat),
         }),
       // "Always" reuses the switches in Settings: trusted skills, and a server's "ask first".
-      lasting &&
+      keeps &&
         h('button', {
           type: 'button',
           class: 'always',
@@ -183,6 +185,14 @@ export async function approve(request, { target: destination, signal = state.run
             if (skill) await allowSkill(request.name, 'always', request.grantPrint);
             else await allowServer(request.serverId, 'always');
           }),
+        }),
+      items.length > 0 &&
+        h('button', {
+          type: 'button',
+          class: 'always',
+          text: 'Always allow ' + items.map((i) => i.label).join(' and '),
+          title: 'Never ask about this again, in any chat. Undo it in Settings.',
+          onclick: () => allow('always', () => allowAlways(items)),
         }),
       // For everyday clicks and typing, the user can stop being asked on this one site.
       acting &&

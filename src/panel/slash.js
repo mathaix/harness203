@@ -16,6 +16,7 @@ const BUILT_IN = [
   { name: 'look', title: 'Look', about: 'Have the model look at the page as it shows now', icon: 'eye' },
   { name: 'select', title: 'Select area', about: 'Point at one part of the page', icon: 'select' },
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
+  { name: 'compact', title: 'Shorten this chat', about: 'Replace the earlier part with short notes, so there is room to go on', icon: 'files' },
   { name: 'snap', title: 'Save a screenshot', about: 'Save what is showing on the page to Downloads', icon: 'files' },
   { name: 'tabs', title: 'Tabs', about: 'Attach other open tabs to read alongside this one', icon: 'tab' },
   { name: 'hook', title: 'Hooks', about: 'Do something when a page opens or a skill finishes', icon: 'hook' },

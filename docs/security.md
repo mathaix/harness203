@@ -38,9 +38,9 @@ What someone could try, and what the code does about it:
 
 | What a page or a tool server could try | What Harness203 does |
 |---|---|
-| Get the model to click, type or submit | It asks you first, naming what will be clicked. Anything that looks like buying, sending or deleting asks even if you switched asking off |
-| Send what is on your page somewhere else | Opening an address on another website asks unless it is covered by an approved routine. Clicking a link follows your setting for clicks. A page change that would load from another website always asks, and names the site |
-| Use a tool server you connected | By default, each call asks. Approving a skill can allow calls to named servers for that turn. You can also grant access for a chat or longer. Tools marked destructive always ask |
+| Get the model to click, type or submit | It asks you first, naming what will be clicked. In Ask first and Auto, anything that looks like buying, sending or deleting also asks, unless you always allowed that button. Full access does not ask |
+| Send what is on your page somewhere else | Opening an address on another website asks, in Full access too, unless you always allowed that site or an approved routine covers it. Clicking a link follows your setting for clicks. In Full access, a link to a new site asks. A page change that would load from another website asks and names the site, unless Full access covers it |
+| Use a tool server you connected | By default, each call asks. Approving a skill can allow calls to named servers for that turn. You can also grant access for a chat or longer. Tools marked destructive ask every time, except in Full access |
 | Change a tool server's tools after you trusted it | The tool list is fingerprinted. If it changes, the server goes back to asking first, and the Tools view says so |
 | Slip new instructions into a skill you trusted | Saved approval covers the skill’s name, description, instructions, server list, metadata and packaged files. Changing the layout or a bundled script invalidates that approval |
 | Plant something lasting | The model can only suggest a note for a site. Chat shows the site and the text, and nothing is saved until you choose **Save for this site**. Saving a note for every site always asks. A skill is only saved after you have been shown all of it |
@@ -66,10 +66,19 @@ and the [privacy policy](../PRIVACY.md#skills).
 
 ## What is not covered
 
-- **Convenience settings widen the opening.** If you switch off "Ask before
-  the model clicks or types", or choose "Don't ask again" for a site, everyday
-  clicks and typing there go ahead unasked. Harness203 still asks about
-  controls that look like buying, sending or deleting. It can misread a label.
+- **Convenience settings widen the opening.** In Auto, or after "Don't ask
+  again" for a site, everyday clicks and typing go ahead unasked. Harness203
+  still asks about controls that look like buying, sending or deleting. It can
+  misread a label. "Always allow" on a button covers any button with the same
+  words on that site.
+- **Full access removes the last check.** A misleading page could make the
+  model buy, send or delete something, or send data to a tool server you
+  connected, with no question. A script on a page can also move the tab to
+  another site without one. It lasts for one chat and covers only the sites
+  you are working with.
+- **Shortening a chat keeps a summary, not the original.** Your model writes
+  it, so it can be wrong or repeat text from a page. It is marked as
+  information, not instructions.
 - **Web addresses can be misleading.** When the model opens a page,
   Harness203 checks for familiar English action words in the address, even
   on the same site. It can miss an action or flag a harmless page. Only
@@ -93,7 +102,8 @@ and the [privacy policy](../PRIVACY.md#skills).
   most effective. Be wary of pages that show other people's text, such as
   mail, forums, reviews and social media, where anyone can plant
   instructions.
-- Leave "Ask before the model clicks or types" switched on.
+- Leave the choice under the message box on **Ask first**. Use **Full access** only
+  on sites whose content you control.
 - Read each question before you allow it. It says what will happen.
 - Use "Don't ask again" only on sites whose content you control. Do not use
   it on mail, forums, reviews, social media or any site showing other people's

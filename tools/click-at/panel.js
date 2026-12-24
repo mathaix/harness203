@@ -1,5 +1,5 @@
-// Real mouse click at viewport (x, y) coordinates. Always asks explicit approval naming what
-// sits at that point, warning on buying/sending/deleting or cross-origin embedded frames.
+// Real mouse click at viewport (x, y) coordinates. The question names what
+// sits at that point and warns on buying/sending/deleting or cross-origin embedded frames.
 const RISK_SAYS = {
   pay: 'This looks like it spends money. ',
   delete: 'This looks like it deletes something. ',

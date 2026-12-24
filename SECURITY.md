@@ -39,7 +39,7 @@ Anything that gets round a protection listed in [Security risks](docs/security.m
 These are described in [Security risks](docs/security.md) and are not new reports on their own:
 
 - A page can contain text that steers the model. Reports are welcome when the steering leads to an action or a data leak that an approval should have stopped, not when the model merely gives a wrong answer.
-- Convenience settings ("Don't ask again" for a site, "Always allow" for a tool server, asking switched off) reduce protection by design.
+- Convenience settings ("Don't ask again" for a site, "Always allow" for a tool server, Auto and Full access) reduce protection by design.
 - Saved keys are encrypted, but the encryption key is in the same Chrome profile. Someone who can use or copy the whole profile may be able to read them.
 
 ## Supported versions

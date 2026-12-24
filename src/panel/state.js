@@ -24,6 +24,8 @@ export const state = /* @__PURE__ */ (() => ({
   creatorRun: null, // one turn, discarded even on Stop
   skillServers: new Set(), // ids of tool servers an approved skill may call unasked, for this turn only
   chatSkills: new Set(), // agent skills allowed for this chat, while the tab stays on this website
+  fullAccess: false, // the user turned questions off for this chat. Never saved, and New chat ends it
+  workSites: new Set(), // the websites Full access covers in this chat
   chatServers: new Set(), // ids of tool servers allowed for this chat, while the tab stays on this website
   lastTrace: '', // id of the latest run's trace, which feedback is tied to
   pageHas: {}, // what the page holds right now (a video, …), for tools offered only then

@@ -3755,9 +3755,10 @@ try {
     const asked = !!(await until(async () => (await dtPane.locator(`${card} .deny`).count()) > 0, 5000));
     const askText = asked ? (await dtPane.locator(`${card} .ask`).last().innerText()).replace(/\s+/g, ' ').trim() : '';
     const alwaysCount = asked ? await dtPane.locator(`${card} .always`).count() : -1;
+    const always = asked ? await dtPane.locator(`${card} .always`).allInnerTexts() : [];
     if (asked) await dtPane.click(`${card} .deny`);
     await until(async () => (await dtPane.locator('.msg.assistant').count()) > before && !(await dtPane.evaluate(() => document.body.classList.contains('busy'))), 15000);
-    return { asked, askText, alwaysCount };
+    return { asked, askText, alwaysCount, always };
   };
   const buyCard = await askDtCard('#buy-inline-block-btn');
   const deleteCard = await askDtCard('#delete-badge-btn');
@@ -3766,11 +3767,13 @@ try {
   const gluedCard = await askDtCard('#buy-glued-btn');
   // A word with one part highlighted is judged by the part: an extra question, never a missing one.
   const partCard = await askDtCard('#boldbuy-link');
+  // Deleting can be always allowed for that one button only, never for the whole site. Buying never can.
+  const onlyThisButton = (c, name) => c.always.length === 1 && c.always[0].startsWith(`Always allow the button “${name}” on `);
   check('a risky word that is its own element inside a longer word still gets its warning', partCard.askText.startsWith('This looks like it spends money.') && partCard.alwaysCount === 0, JSON.stringify(partCard));
   check(
     'a label that glues the action to what sits beside it still gets its delete or spending warning',
     removeCard.askText === 'This looks like it deletes something. Allow a click on the button “Remove2”?' &&
-      removeCard.alwaysCount === 0 &&
+      onlyThisButton(removeCard, 'Remove2') &&
       gluedCard.askText === 'This looks like it spends money. Allow a click on the button “Buynow”?' &&
       gluedCard.alwaysCount === 0,
     JSON.stringify({ removeCard, gluedCard }),
@@ -3783,7 +3786,7 @@ try {
       buyCard.alwaysCount === 0 &&
       deleteCard.asked &&
       deleteCard.askText === 'This looks like it deletes something. Allow a click on the button “Delete 3”?' &&
-      deleteCard.alwaysCount === 0,
+      onlyThisButton(deleteCard, 'Delete 3'),
     JSON.stringify({ buyCard, deleteCard }),
   );
   // Count what one read of a chain of nested boxes costs: querySelectorAll('*') entries and child-list reads.

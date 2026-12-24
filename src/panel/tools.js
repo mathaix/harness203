@@ -332,12 +332,13 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
           quoteResults: lines => quoted(tameTabText(lines)),
         } : {}),
         page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
-        // The tool writes its own question. Nothing switches this question off; only presentation
+        // The tool writes its own question, and grants.js decides whether it is asked. Only presentation
         // hints (risk warning and page outline) and a stricter flag may be passed, never a different approval kind.
         approve: (ask, opts) => {
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
-            ...(m.applies === 'browserSearch' ? { detail: o.detail } : {}),
+            tool: m.name,
+            ...(m.applies === 'browserSearch' ? { detail: o.detail, scope: String(o.scope) } : {}),
             ...(m.applies === 'browserLayout' ? { addresses: o.addresses, detail: o.detail } : {}),
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
             ...(typeof o.pointTarget === 'string' && o.pointTarget ? { pointTarget: o.pointTarget } : {}),

@@ -2383,6 +2383,19 @@ try {
   await panel.click('.approval .allow');
   check('the approved skill draws controls only after opening the views', await watchVideos &&
     !!await panel.locator('.view-title').count() && !JSON.stringify(fake.stats.lastChat.messages).includes('assets/controls.json'));
+  const clipUrls = [1, 2].map(i => fake.origin + '/fixture.html?clip=' + i);
+  const clips = await until(() => {
+    const pages = context.pages();
+    const matches = clipUrls.map(url => pages.find(page => page.url() === url));
+    return matches.every(Boolean) && matches;
+  }, 30_000);
+  if (!clips) {
+    const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map(({ url, pendingUrl }) => ({ url, pendingUrl })));
+    throw new Error('Expected both local video views. ' + JSON.stringify({
+      expected: clipUrls, pages: context.pages().map(page => page.url()), tabs,
+      layout: await panel.locator('.tool .what').last().innerText(),
+    }));
+  }
   const requests = fake.stats.chat;
   const title = panel.locator('.view-title');
   const rows = panel.locator('.view-rows');
@@ -2398,10 +2411,6 @@ try {
     !el.offsetHeight && !el.parentElement.getAnimations({ subtree: true }).length));
   await title.press('Space');
   await panel.emulateMedia({ reducedMotion: 'no-preference' });
-  const clips = await until(() => {
-    const pages = context.pages().filter(p => p.url().startsWith(fake.origin + '/fixture.html?clip='));
-    return pages.length === 2 && pages;
-  });
   const addPlayer = clip => clip.evaluate(() => {
     const canvas = document.createElement('canvas');
     const video = document.createElement('video');

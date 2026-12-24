@@ -3117,9 +3117,8 @@ test('a shortened chat keeps the user’s words and the last exchange, and marks
 });
 
 test('Full access covers only the sites in this chat, and Always allow only the exact thing named', async () => {
-  const { free, lasting, setFullAccess, sitesOf, workOn } = await import('../src/panel/grants.js');
+  const { free, lasting, setFullAccess, sitesOf, strays, workOn } = await import('../src/panel/grants.js');
   const before = state.settings;
-  const siteBefore = state.site;
   const [shop, other] = ['https://shop.example', 'https://other.example'];
   const click = (risk, leads = [], text = 'the button “Delete draft”') => [{ tool: 'click' }, { risk, leads, text }];
   const may = async (kind, [request, seen], site = shop) => free(kind, request, seen, site);
@@ -3138,10 +3137,11 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     assert.deepEqual(sitesOf('load', { sites: [other] }, shop), []);
     assert.deepEqual(sitesOf('open', { url: other + '/a' }, shop), [other]);
     assert.deepEqual(sitesOf('act', { tool: 'click' }, shop), [shop]); // never where a link leads
+    assert.deepEqual(strays({ leads: [shop + '/a', other + '/x', other + '/y'] }, shop), ['other.example']);
+    assert.deepEqual(strays(null, shop), []);
     // Tool servers go with the site the chat's tab is on.
-    state.site = shop;
-    assert.equal(await may('server', [{ serverId: 'x', risky: true }], ''), true);
-    state.site = other;
+    assert.equal(await may('server', [{ serverId: 'x', risky: true }]), true);
+    assert.equal(await may('server', [{ serverId: 'x' }], other), false);
     assert.equal(await may('server', [{ serverId: 'x' }], ''), false);
     // Always opening a site is not a yes to acting on it, loading from it, or an action in its address.
     state.settings.always = [{ id: 'open:' + other, label: '' }];
@@ -3183,7 +3183,6 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     assert.equal(await may('tool', [{ tool: 'browser_search', scope: 'Bing' }]), false);
   } finally {
     setFullAccess(false);
-    state.site = siteBefore;
     state.settings = before;
   }
 });

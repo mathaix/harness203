@@ -9,9 +9,9 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, newSites, sitesOf, trustSite, outsideHook, workOn } from './grants.js';
+import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, newSites, sitesOf, strays, trustSite, outsideHook, workOn } from './grants.js';
 import { state } from './state.js';
-import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
+import { assertTarget, currentTab, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
 import { currentTracePhase, tracePhase, traceStep } from './traces.js';
 import { hostOf, shortAddress, siteOf } from './urls.js';
@@ -73,7 +73,8 @@ export async function approve(request, { target: destination, signal = state.run
   const acting = kind === 'act';
   const routed = acting ? resolveFrameTarget(request.params) : { frameId: 0, params: request.params };
   const frameId = routed.frameId;
-  const tab = destination?.tab;
+  // state.site can lag behind a page that just moved, so a server or skill looks at the chat's tab as it is now.
+  const tab = destination?.tab ?? (kind === 'server' || kind === 'skill' ? await currentTab().catch(() => null) : null);
   // A hook, or a chat with Full access, may not leave its sites by a link, so a tool that clicks a point is looked at too.
   const seen = acting ? await look({ tool: request.tool, params: routed.params }, destination) :
     (hook || state.fullAccess) && request.pointTarget && !request.pointFrame ? await look({ tool: 'click', params: { target: request.pointTarget } }, destination) : null;
@@ -93,7 +94,8 @@ export async function approve(request, { target: destination, signal = state.run
   const risks = addresses?.map(navigationRisk) ?? [];
   const linkRisk = (address && navigationRisk(address)) || (risks.includes('pay') ? 'pay' : risks.find(Boolean));
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';
-  const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen);
+  const away = strays(seen, site);
+  const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen) + (away.length ? ` It leads to ${away.join(' and ')}.` : '');
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
   const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
   const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
@@ -194,7 +196,7 @@ export async function approve(request, { target: destination, signal = state.run
         h('button', {
           type: 'button',
           class: 'always',
-          text: 'Always allow ' + items.map((i) => i.label).join(' and '),
+          text: 'Always allow ' + (items.length > 1 ? `opening these ${items.length} sites` : items[0].label), // only opening can name several
           title: (acting ? 'Covers any button with these words on this site, in any chat.' : 'Never ask about this again, in any chat.') + ' Undo it in Settings.',
           onclick: () => allow('always', () => allowAlways(items)),
         }),

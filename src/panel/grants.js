@@ -516,7 +516,8 @@ export function mayUseAttachedTab(tool, tabId, liveUrl, attachedTabs = state.att
 
 // Full access is the user's own yes, given in the chat box, to everything this chat does on the websites
 // they work on. It covers no other website: a page's words must not take the chat somewhere the user is
-// signed in, or put what it read in an address, without a question the first time.
+// signed in, or put what it read in an address, without a question the first time. Searching Google, Bing or
+// YouTube is the one exception, as in Auto (owner decision, 2026-12-24): the words go to that engine only.
 export function setFullAccess(on, sites = []) {
   state.fullAccess = on;
   state.workSites = new Set(on ? sites.filter(Boolean) : []);
@@ -532,6 +533,9 @@ const covered = (site) => state.fullAccess && !!site && state.workSites.has(site
 const mayOpen = (site) => !!site && (always('open:' + site) || covered(site));
 // Every address this click or form can lead to is one the chat may open without a question.
 const mayFollow = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => FREE.open({ url }, null, site));
+// The websites behind a link or form that kept Full access from going ahead, for the card to name.
+export const strays = (seen, site) => !state.fullAccess ? [] :
+  [...new Set((seen?.leads ?? []).filter((url) => !FREE.open({ url }, null, site)).map(hostOf))].filter(Boolean);
 const staysHere = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => siteOf(url) === site);
 const buttonId = (seen, site) => 'click:' + JSON.stringify([site, seen.risk, seen.text]);
 // Money, passwords and cards are never covered by a lasting yes. Only Full access skips those.
@@ -581,8 +585,8 @@ const FREE = {
     return !!to && (covered(to) || (!navigationRisk(url) && (to === site || mayOpen(to) || (state.runApproved && state.runOrigins.has(to)))));
   },
   // Neither belongs to a page, so Full access counts only while the chat's own tab is on a covered site.
-  server: (r) => covered(state.site) || serverAllowed(r),
-  skill: (r) => covered(state.site) || skillAllowed(r),
+  server: (r, _seen, site) => covered(site) || serverAllowed(r),
+  skill: (r, _seen, site) => covered(site) || skillAllowed(r),
   // A routine that needs a value, or starts on another page, always shows its card.
   routine: (r, _seen, site) => (state.settings.autoApprove || covered(site)) && !r.blanks?.length && !r.startUrl,
   // It lasts beyond this chat, so Full access, which does not, leaves it to the user.

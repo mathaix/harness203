@@ -95,6 +95,28 @@ await runCases({
     await answer(ui, 'Decline');
   },
 
+  async 'full access names where a link leads, and a server call looks at the tab as it is now'(t) {
+    const ui = await t.panel();
+    const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;
+    await t.save({ servers: [{ id: 'mock', name: 'Mock', url: t.fake.origin + '/mcp', token: 'tok', ask: true }] });
+    await t.site.evaluate((url) => document.body.insertAdjacentHTML('beforeend', `<a id="off" href="${url}">Continue</a>`), other);
+    await ui.reload();
+    await ui.waitForSelector('#chat-view');
+    await ui.selectOption('#mode', 'full');
+    assert.match(await run(t, ui, [['click', { target: '#off' }]]), /Allow a click on the link “Continue”\? It leads to localhost/);
+    await shot(ui, 'link-card');
+    await answer(ui, 'Decline');
+    const echo = ['mock__echo', { text: 'hi' }];
+    assert.equal(await run(t, ui, [echo]), '');
+    assert.equal(t.fake.stats.mcpCalls, 1);
+    assert.match(await run(t, ui, [['click', { target: '#off' }], echo]), /leads to/);
+    // The tab moves, and the panel has not heard of it yet.
+    await ui.evaluate((url) => { const get = chrome.tabs.get.bind(chrome.tabs); chrome.tabs.get = async (id) => ({ ...await get(id), url }); }, other);
+    assert.match(await answer(ui, 'Decline'), /Send this to Mock: echo/);
+    await answer(ui, 'Decline');
+    assert.equal(t.fake.stats.mcpCalls, 1);
+  },
+
   async 'always allow covers the same button, a site and saving, and can be undone'(t) {
     const ui = await t.panel();
     const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;
@@ -117,6 +139,11 @@ await runCases({
     assert.equal(await answer(ui, 'Always allow opening localhost'), '');
     assert.equal(await run(t, ui, [['open_page', { url: t.url }]]).then((q) => q && answer(ui, 'Allow once')), '');
     assert.equal(await run(t, ui, [['open_page', { url: other }]]), '');
+    const many = ['a', 'b', 'c'].map((h) => `https://${h}.example/`);
+    assert.match(await run(t, ui, [['browser_layout', { urls: many, layout: 'grid', audio: 'mute' }]]), /Open 3 windows/);
+    assert.equal(await ui.locator(card + ' .always').innerText(), 'Always allow opening these 3 sites');
+    await shot(ui, 'many-sites');
+    await answer(ui, 'Decline');
     await ui.click('#nav-settings');
     await ui.locator('#always-list').scrollIntoViewIfNeeded();
     assert.equal(await ui.locator('#always-list .row').count(), 3);

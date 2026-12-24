@@ -157,7 +157,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Scheduling, hooks &amp; desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 <a href="docs/guide.md#suggest-a-skill-on-matching-pages">suggests skills in Chat</a> on matching pages or <a href="docs/guide.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Saved CSS works with the panel closed. Routines run on demand. Claude adds scheduled tasks and desktop integration.</td>
+      <td>Harness203 <a href="docs/guide.md#suggest-a-skill-on-matching-pages">suggests skills in Chat</a> on matching pages or <a href="docs/guide.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Scheduled hooks can run while Chrome is open, even with the panel closed. Saved CSS also works with the panel closed. Recorded routines run on demand. Claude offers scheduled tasks and desktop integration.</td>
     </tr>
   </tbody>
   <tbody>

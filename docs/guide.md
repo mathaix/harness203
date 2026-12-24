@@ -236,7 +236,19 @@ For example, if the table has one coffee and the next page lists two
 identical coffees, the table ends up with two. For separate orders that
 look alike, include the order line ID so all three stay distinct.
 
-Use the buttons on the table to take the results with you.
+**View the full table.** On a table card, choose **View table** or **View all**
+with the row count. The table opens in a separate Chrome window.
+
+1. Use **Search all columns** to show only matching rows. Select a column
+   heading to sort by that column. Select it again to reverse the order.
+2. Use **Previous** and **Next** when there is more than one page of results.
+3. Choose **Copy** to paste into a spreadsheet, or **CSV** to download a file.
+   Both include every matching row in the current sort order, not just the
+   page you are on. Clear the search to export all rows.
+
+[See the full table with a search applied](images/table-search.png).
+
+Use the buttons on the card to take the full results with you.
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.

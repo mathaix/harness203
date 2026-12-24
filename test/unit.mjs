@@ -3136,8 +3136,12 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     assert.equal(await may('note', [{ note: 'x' }]), false);
     assert.deepEqual(sitesOf('load', { sites: [other] }, shop), []);
     assert.deepEqual(sitesOf('open', { url: other + '/a' }, shop), [other]);
-    assert.deepEqual(sitesOf('act', { tool: 'click' }, shop), [shop]); // never where a link leads
-    assert.deepEqual(strays({ leads: [shop + '/a', other + '/x', other + '/y'] }, shop), ['other.example']);
+    assert.deepEqual(sitesOf('act', { tool: 'click' }, shop), [shop]); // no named destination
+    const away = strays({ leads: [shop + '/a', other + '/x', other + '/y', ''] }, shop);
+    assert.deepEqual(away, [other]);
+    assert.deepEqual(sitesOf('act', { tool: 'press_key' }, shop, away), [other]);
+    assert.deepEqual(sitesOf('tool', { tool: 'click_at' }, shop, away), [other]);
+    assert.deepEqual(sitesOf('load', { sites: [other] }, shop, away), []);
     assert.deepEqual(strays(null, shop), []);
     // Tool servers go with the site the chat's tab is on.
     assert.equal(await may('server', [{ serverId: 'x', risky: true }]), true);
@@ -3151,7 +3155,20 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     assert.equal(await may('act', click('pay'), other), false);
     assert.equal(await may('load', [{ sites: [other] }]), false);
     state.settings.always = [];
-    workOn([other]);
+    const point = [{ tool: 'click_at', pointTarget: 'ref' }, { leads: [other] }];
+    for (const autoApprove of [false, true]) {
+      state.settings.autoApprove = autoApprove;
+      state.settings.trusted = autoApprove ? [] : [shop];
+      assert.equal(await may('act', click('', [other])), false);
+      assert.equal(await may('tool', point), false);
+    }
+    state.settings.autoApprove = false;
+    workOn(sitesOf('act', { tool: 'click' }, shop, away));
+    assert.equal(await may('tool', point), true);
+    assert.equal(await may('act', click('pay'), other), true);
+    assert.equal(await may('act', click('', ['http://other.example'])), false);
+    assert.equal(await may('act', click('', [other + ':8443'])), false);
+    assert.equal(await may('act', click('', ['https://new.other.example'])), false);
     assert.equal(await may('open', [{ url: other + '/' }]), true);
     setFullAccess(false);
     workOn([shop]);

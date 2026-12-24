@@ -533,9 +533,9 @@ const covered = (site) => state.fullAccess && !!site && state.workSites.has(site
 const mayOpen = (site) => !!site && (always('open:' + site) || covered(site));
 // Every address this click or form can lead to is one the chat may open without a question.
 const mayFollow = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => FREE.open({ url }, null, site));
-// The websites behind a link or form that kept Full access from going ahead, for the card to name.
+// Keep the exact origins together for the card and the grant. Only the display drops the scheme.
 export const strays = (seen, site) => !state.fullAccess ? [] :
-  [...new Set((seen?.leads ?? []).filter((url) => !FREE.open({ url }, null, site)).map(hostOf))].filter(Boolean);
+  [...new Set((seen?.leads ?? []).filter((url) => !FREE.open({ url }, null, site)).map(siteOf).filter(Boolean))];
 const staysHere = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => siteOf(url) === site);
 const buttonId = (seen, site) => 'click:' + JSON.stringify([site, seen.risk, seen.text]);
 // Money, passwords and cards are never covered by a lasting yes. Only Full access skips those.
@@ -556,9 +556,14 @@ export function lasting(kind, r, seen, site) {
   return [];
 }
 export const allowAlways = (items) => saveSettings({ always: [...(state.settings.always ?? []).filter((a) => !items.some((i) => i.id === a.id)), ...items] });
-// The websites a yes on this card covers in Full access: only ones the card names or the user is looking at.
-// Loading a picture from a website does not count, nor does a link the card did not name.
-export const sitesOf = (kind, r, site) => (kind === 'open' ? [r.url] : kind === 'act' ? [site] : r.addresses ?? []).map(siteOf);
+// For a link or form, Full access goes to the destinations named on the card.
+// A resource load, an unreadable address or a later redirect never adds a site.
+export function sitesOf(kind, r, site, away = []) {
+  if (kind === 'open') return [siteOf(r.url)];
+  if (kind === 'act') return away.length ? away : [site];
+  if (kind === 'tool' && r.tool === 'click_at') return away;
+  return (r.addresses ?? []).map(siteOf);
+}
 export const newSites = (sites) => state.fullAccess && sites.some((site) => site && !covered(site));
 
 // Clicks and typing that look like nothing special.
@@ -574,7 +579,8 @@ const FREE = {
   // The destination can be the active tab, an attached tab or a frame.
   // The same recorded origins apply when the model takes over from replay.
   act: ({ crossOriginFrame, tool }, seen, site) => {
-    if (covered(site) && mayFollow(seen, site)) return true;
+    // Auto and trusted sites must not override a destination check in Full access.
+    if (state.fullAccess) return covered(site) && mayFollow(seen, site);
     if (seen?.risk) return tool === 'click' && !!site && always(buttonId(seen, site)) && staysHere(seen, site);
     if (state.settings.autoApprove && !crossOriginFrame) return true;
     return !!site && ((state.runApproved && state.runOrigins.has(site)) || (state.settings.trusted ?? []).includes(site));
@@ -599,7 +605,7 @@ const FREE = {
     // Several windows at once are more than a link: Ask first shows them even when they stay on this site.
     if (r.addresses) return r.addresses.every((url) => FREE.open({ url }, null, site) && (state.settings.autoApprove || mayOpen(siteOf(url))));
     if (covered(site) && !r.crossOriginFrame && !r.pointFrame && (!r.pointTarget || mayFollow(seen, site))) return true;
-    if (r.tool === 'click_at') return !r.risk && !r.crossOriginFrame && everyday(site);
+    if (r.tool === 'click_at') return !state.fullAccess && !r.risk && !r.crossOriginFrame && everyday(site);
     if (r.tool === 'browser_search' || SAVES[r.tool]) return !!state.settings.autoApprove || always(toolId(r));
     return false;
   },

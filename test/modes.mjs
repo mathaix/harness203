@@ -17,8 +17,10 @@ async function next(ui) {
   return await ui.locator(card).count() ? ui.locator(card + ' .ask').innerText() : '';
 }
 async function answer(ui, button) {
+  // The next question may already be on screen when the click returns.
+  const previous = await ui.locator(card).elementHandle();
   await ui.locator(card + ' button', { hasText: button }).first().click();
-  await ui.waitForFunction((c) => !document.querySelector(c), card);
+  await ui.waitForFunction((el) => !el.isConnected, previous);
   return next(ui);
 }
 const setting = (t) => t.worker.evaluate(async () => (await chrome.storage.local.get('settings')).settings);
@@ -93,6 +95,61 @@ await runCases({
     assert.equal(await ui.locator('#mode').inputValue(), 'auto');
     assert.match(await run(t, ui, [['click', { target: '#buy' }]]), /spends money/);
     await answer(ui, 'Decline');
+  },
+
+  async 'full access remembers the approved link destination for this chat, even after Auto'(t) {
+    const ui = await t.panel();
+    const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;
+    const follow = ['click', { target: '#off' }];
+    await t.site.evaluate((url) => {
+      const link = document.createElement('a');
+      Object.assign(link, { id: 'off', href: url, textContent: 'Continue' });
+      document.body.append(link);
+    }, other);
+    await ui.selectOption('#mode', 'auto');
+    await ui.waitForFunction(async () => (await chrome.storage.local.get('settings')).settings.autoApprove);
+    await ui.selectOption('#mode', 'full');
+    assert.match(await run(t, ui, [follow]), /leads to localhost/);
+    await answer(ui, 'Decline');
+    assert.equal(t.site.url(), t.url);
+    // Finish the entire trip in one turn, without a new user prompt granting access on arrival.
+    const trip = [follow, ['open_page', { url: t.url }], ['open_page', { url: other + '?again' }], ['click', { target: '#buy' }]];
+    assert.match(await run(t, ui, trip), /leads to localhost/);
+    assert.equal(await answer(ui, 'Allow with Full access'), '');
+    assert.equal(t.site.url(), other + '?again');
+    assert.equal(await t.site.locator('#buy').getAttribute('data-clicks'), '1');
+    assert.equal((await setting(t)).workSites, undefined);
+    await ui.click('#clear');
+    await t.site.goto(t.url);
+    await ui.locator('.tabinfo-host', { hasText: new URL(t.url).host }).waitFor();
+    await ui.selectOption('#mode', 'full');
+    assert.match(await run(t, ui, [['open_page', { url: other }]]), /Go to localhost/);
+    await answer(ui, 'Decline');
+  },
+
+  async 'allow once on a form leaves the destination out of Full access'(t) {
+    const ui = await t.panel();
+    const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;
+    await t.site.evaluate((url) => {
+      const form = document.createElement('form');
+      form.action = url;
+      const button = document.createElement('button');
+      Object.assign(button, { id: 'send-form', textContent: 'Submit form' });
+      form.append(button);
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        form.dataset.sent = 'yes';
+      };
+      document.body.append(form);
+    }, other);
+    await ui.selectOption('#mode', 'full');
+    const submit = ['click', { target: '#send-form' }];
+    assert.match(await run(t, ui, [submit]), /leads to localhost/);
+    assert.equal(await answer(ui, 'Allow once'), '');
+    assert.equal(await t.site.locator('#send-form').evaluate((b) => b.form.dataset.sent), 'yes');
+    assert.match(await run(t, ui, [submit, ['open_page', { url: other }]]), /leads to localhost/);
+    assert.equal(await answer(ui, 'Allow with Full access'), '');
+    assert.equal(t.site.url(), other);
   },
 
   async 'full access names where a link leads, and a server call looks at the tab as it is now'(t) {

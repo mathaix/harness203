@@ -95,7 +95,7 @@ export async function approve(request, { target: destination, signal = state.run
   const linkRisk = (address && navigationRisk(address)) || (risks.includes('pay') ? 'pay' : risks.find(Boolean));
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';
   const away = strays(seen, site);
-  const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen) + (away.length ? ` It leads to ${away.join(' and ')}.` : '');
+  const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen) + (away.length ? ` It leads to ${away.map(hostOf).join(' and ')}.` : '');
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
   const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
   const pointTarget = acting ? routed.params?.target : toolPoint?.params?.target;
@@ -150,7 +150,7 @@ export async function approve(request, { target: destination, signal = state.run
         if (destination) await assertTarget(destination, signal);
         if (settled) return;
         if (remember) await remember();
-        if (choice === 'once') workOn(sites);
+        if (choice === 'chat' && widens) workOn(sites);
         settle(true, choice);
       } catch (error) {
         settle(false, null, error);
@@ -162,7 +162,7 @@ export async function approve(request, { target: destination, signal = state.run
     const keeps = (skill || kind === 'server') && !request.risky;
     const items = lasting(kind, req, seen, site);
     // With Full access on, a yes to a new website covers it for the rest of the chat, so the button says so.
-    const sites = sitesOf(kind, req, site);
+    const sites = sitesOf(kind, req, site, away);
     const widens = newSites(sites);
     const forChat = () => (skill ? allowSkill(request.name, 'chat', request.grantPrint) : allowServer(request.serverId, 'chat'));
     const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
@@ -170,7 +170,8 @@ export async function approve(request, { target: destination, signal = state.run
       'div',
       { class: 'buttons' },
       h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : widens ? 'Allow with Full access' : keeps || items.length ? 'Allow once' : 'Allow',
-        ...(widens ? { title: 'Harness203 won’t ask again on this site in this chat, even to buy, send or delete.' } : {}), onclick: () => allow('once') }),
+        ...(widens ? { title: `For this chat, allow actions on ${sites.join(' and ')}, even to buy, send or delete.` } : {}), onclick: () => allow(widens ? 'chat' : 'once') }),
+      widens && away.length > 0 && h('button', { type: 'button', class: 'ghost', text: 'Allow once', onclick: () => allow('once') }),
       keeps &&
         h('button', {
           type: 'button',
@@ -202,6 +203,7 @@ export async function approve(request, { target: destination, signal = state.run
         }),
       // For everyday clicks and typing, the user can stop being asked on this one site.
       acting &&
+        !state.fullAccess &&
         !seen?.risk &&
         !!site &&
         h('button', {

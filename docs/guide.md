@@ -78,7 +78,7 @@ finish changing after each click before it carries on.
 |---|---|
 | **Ask first** | Asks before it clicks or types. This is how it starts. |
 | **Auto** | Clicks, types, searches, and saves pictures and screenshots without asking. It still asks before anything that looks like buying, sending or deleting, before typing into a password or card box, and before going to an address on a new site. Clicking an ordinary link can still take the tab to another site. |
-| **Full access** | Asks nothing on the sites you are working with, even to buy, send or delete, or to use a tool server you connected. It still asks before going to a new site. **Allow with Full access** covers that site too, for this chat. The message box turns red while it is on, and **New chat** turns it off. |
+| **Full access** | Asks nothing on the sites you are working with, even to buy, send or delete, or to use a tool server you connected. It still asks before going to a new site. **Allow with Full access** adds the named site to this chat and continues the task. For a link or form, **Allow once** permits just that step. Switching modes or starting a **New chat** clears the list. |
 
 Use Full access only on sites you trust. A page can contain text meant to
 mislead the model, and nothing will stop to check with you. A [hook you

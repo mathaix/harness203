@@ -4,7 +4,7 @@ import { skillTitle } from './agentskills.js';
 import { $, h } from './dom.js';
 import { changeSkillHook, hookDestination, isAttachableUrl, matchesHookTrigger, validSkillHook } from './grants.js';
 import { hookRuns, lastText, markRead } from './hook-activity.js';
-import { drawActivity, openHook, wireHookEditor } from './hook-editor.js';
+import { deleteHook, drawActivity, openHook, wireHookEditor } from './hook-editor.js';
 import { describeRule, namesOf, suggests } from './hook-plan.js';
 import { hookRow, placeRows } from './hook-row.js';
 import { openRun, isScheduled } from './schedule.js';
@@ -95,7 +95,7 @@ export async function renderSkillHooks() {
         answer.scrollIntoView({ block: 'start' });
       } }),
       toggle: () => attempt(() => rule.enabled ? changeSkillHook(rule, { enabled: false }) : turnOn(rule, ready[i])),
-      open: () => attempt(() => openHook({ rule })) });
+      open: () => attempt(() => openHook({ rule })), remove: () => attempt(() => deleteHook(rule)) });
     if (news?.unread) unread.set(row.querySelector('.hook-news') ?? row, list.filter(entry => entry.unread).map(entry => entry.run));
     return row;
   }), $('skill-hook-list'));

@@ -1017,7 +1017,8 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 .hook-top > :first-child { flex: 1; min-width: 0; text-align: left; font-size: 14px; }
 .hook-open { padding: 4px 0; background: none; border: 0; color: var(--text); cursor: pointer; }
 .hook-open:hover strong { color: var(--accent); }
-.hook-status { justify-content: space-between; color: var(--muted); }
+.hook-status { color: var(--muted); }
+.hook-status > :first-child { flex: 1; min-width: 0; }
 .hook-status .good, .hook-checks .yes .icon { color: var(--good); }
 .hook-checks .no { color: var(--bad); }
 #hook-edit { display: grid; gap: 10px; padding: 0; border: 0; margin: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }

@@ -545,18 +545,27 @@ export const routineSites = (routine) =>
 const bare = (host) => host.replace(/^www\./, '');
 // “report.zip” and “Wait.Then” are not sites. Some of these are real endings too, so such a site is named with https://.
 const FILE = /\.(?:[a-z]+\d|\p{Lu}\p{Ll}+|7z|c|cc|cpp|css|csv|docx?|gif|gz|html?|ini|jpe?g|js|json|jsx|log|md|mov|pdf|php|pl|png|pptx?|ps|py|rar|rs|rtf|sh|sql|svg|tar|toml|ts|tsv|tsx|txt|wav|webp|xlsx?|xml|ya?ml|zip)$/u;
-// “Never open facebook.com” names a site to stay away from.
-// ponytail: English words a few places before it, in the same clause. The editor lists the sites, so a wrong guess shows.
-const NOT = /\b(?:not|never|don['’]?t|avoid|except|without|skip|ignore|exclude|excluding)\b[^.,;:!?\n]{0,40}$/i;
+// “Never open facebook.com, x.com or these: …” names sites to stay away from: the first by the words before it in
+// the same clause, and each one listed straight after it.
+// ponytail: English words. The editor lists the sites, so a wrong guess shows.
+const NOT = /\b(?:not|never|don['’]?t|avoid|except|without|skip|ignore|exclude|excluding)\b(?:(?!\b(?:but|instead)\b)[^.,;!?\n])*$/i;
+const LISTED = /^(?:[\s,:;&|()[\]"'“”‘’<>/•*–—-]|\d+[.)]\s|\b(?:or|and|nor)\b)*$/i;
 export function hookSites(rule) {
   const text = String(rule.instructions ?? '');
+  let out = -1; // where the last site to stay away from ends
   const named = [...text.matchAll(/[^\s"'“”‘’<>()\[\],;]+/g)].flatMap(({ 0: word, index }) => {
     try {
-      // A dot inside an address does not end the clause.
-      if (NOT.test(text.slice(0, index).replace(/\.(?=\S)/g, '·'))) return [];
-      if (/^https?:\/\//i.test(word)) return [new URL(word).host];
-      const [, host] = word.match(/^((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?)(?=[/?#.:!]|$)/u) ?? [];
-      return host && !FILE.test(host) ? [new URL('https://' + host).host] : [];
+      const [, bareHost] = word.match(/^((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?)(?=[/?#.:!]|$)/u) ?? [];
+      const url = /^https?:\/\//i.test(word) ? word : bareHost && !FILE.test(bareHost) && 'https://' + bareHost;
+      if (!url) return [];
+      const { host } = new URL(url);
+      // A dot inside an address does not end the clause, and neither does a colon before a list.
+      const before = text.slice(0, index).replace(/\.(?=\S)/g, '·').replace(/:\s*(?:(?:[-•*–]|\d+[.)])\s+)?/g, ': ');
+      if (NOT.test(before) || (out >= 0 && LISTED.test(text.slice(out, index)))) {
+        out = index + word.replace(/[.:!?]+$/, '').length;
+        return [];
+      }
+      return [host];
     } catch {
       return [];
     }

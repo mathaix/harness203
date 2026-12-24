@@ -136,6 +136,25 @@ const cases = {
     assert.equal(await twin.ui.locator('.hook-run').count(), 0);
   },
 
+  async 'Delete in the list removes that hook, its alarm and its results, and leaves the others'(app) {
+    const { url, worker, panel, describe } = app;
+    const { runs, settle, ring, badge } = schedule(app);
+    const ui = await panel();
+    await describe(ui, check({ page: url, name: 'Old one', instructions: 'Old one' }));
+    await ui.click('#nav-chat');
+    await ring();
+    await settle(async () => (await runs()).length === 1);
+    await settle(async () => await badge() === '1');
+    await describe(ui, check({ page: url, name: 'Kept one', instructions: 'Kept one', every: undefined, at: '09:00', days: [0, 1, 2, 3, 4, 5, 6] }));
+    await settle(async () => (await alarms(worker)).length === 2);
+    await ui.getByRole('button', { name: 'Delete Old one' }).click();
+    await settle(async () => (await alarms(worker)).length === 1);
+    assert.deepEqual((await hooks(worker)).map((rule) => rule.name), ['Kept one']);
+    assert.deepEqual([(await runs()).filter((run) => run.said).length, await badge()], [0, '']);
+    await ui.getByRole('button', { name: 'Delete Old one' }).waitFor({ state: 'detached' });
+    await ui.getByRole('button', { name: 'Delete Kept one' }).waitFor();
+  },
+
   // ── what a hook may do ──
   async 'withdrawing the terms stops visits and scheduled checks'(app) {
     const { site, url, save, panel, describe, runOnLoad, fake } = app;

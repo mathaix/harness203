@@ -1,5 +1,5 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, opaqueFrame, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
 import { watchPageHooks, refreshStyles, undoRun, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, selectionOnScreen, startAreaSelect } from './area-select.js';
@@ -60,11 +60,12 @@ const leadsOf = (target, { typing, press_enter, activates }) => {
     const form = (button ? !['button', 'reset'].includes(button.type) : press_enter) && (button?.form ?? el.form ?? deepClosest(el, 'form'));
     // Enter in a field presses the form's first submit button, which can send the form somewhere of its own.
     if (form) button ??= [...Node.prototype.getRootNode.call(form).querySelectorAll('button, input')].find((b) => b.form === form && ['submit', 'image'].includes(b.type) && !b.disabled);
-    // A click on an embedded frame acts on whatever site the frame shows.
-    return [el.localName === 'iframe' && attr(el, 'src'), attr(link, 'href'), link?.getAttributeNS(XLINK, 'href'),
+    return [attr(link, 'href'), link?.getAttributeNS(XLINK, 'href'),
       form && (attr(button, 'formaction') || attr(form, 'action'))];
   });
-  return to.filter(Boolean).map((address) => safely(() => new URL(address, target.baseURI).href) ?? '').filter((address) => !address || /^https?:/.test(address));
+  const addresses = to.filter(Boolean).map((address) => safely(() => new URL(address, target.baseURI).href) ?? '').filter((address) => !address || /^https?:/.test(address));
+  // A click on an embedded frame acts on whatever site it shows by now.
+  return opaqueFrame(target) ? [...addresses, ''] : addresses;
 };
 const bindApproval = (el, options) => {
   const token = randomId();
@@ -201,15 +202,16 @@ const HANDLERS = {
     const label = el === document.body || el === document.documentElement ? '' : human(el);
     const risk = riskOf(el, { typing: false });
     const targetRef = label ? ref(el) : '';
+    const opaque = opaqueFrame(el);
     if (el.tagName === 'IFRAME') {
       try {
         const u = new URL(el.getAttribute('src') || '', document.baseURI);
-        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host };
+        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host, opaque };
       } catch {
-        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', opaque };
       }
     }
-    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', opaque };
   },
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter, activates }) => {

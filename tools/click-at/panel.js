@@ -27,7 +27,7 @@ export default async function ({ x, y, double_click = false } = {}, { approve, c
     ...(info.risk ? { risk: info.risk } : {}),
     ...(info.ref ? { pointTarget: info.ref } : {}),
     // A hook, which has nobody to ask, does not click there. Nor where the point could not be looked at.
-    ...(crossFrame || !seen ? { crossOriginFrame: true } : {}),
+    ...(crossFrame || !seen || seen.opaque ? { crossOriginFrame: true } : {}),
   });
   await cdp.clickAt(cx, cy, { clickCount: double_click ? 2 : 1, expected: info });
   const doneVerb = double_click ? 'Double-clicked' : 'Clicked';

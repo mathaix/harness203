@@ -521,6 +521,13 @@ async function save() {
   }
 }
 
+// Its results and delivery records go with it. A run in progress stops.
+export async function deleteHook(rule) {
+  await changeSkillHook(rule, null);
+  await clearRuns(rule.id);
+  await forgetDeleted();
+}
+
 export function wireHookEditor(busy) {
   setBusy = busy;
   field('often').replaceChildren(...[['Repeat', (o) => o.every], ['At a time', (o) => o.days]].map(([label, fits]) => h('optgroup', { label },
@@ -566,10 +573,7 @@ export function wireHookEditor(busy) {
   field('clear').onclick = () => clearRuns(saved.id).then(drawActivity);
   field('delete').onclick = async () => {
     try {
-      const { id } = saved;
-      await changeSkillHook(saved, null);
-      await clearRuns(id);
-      await forgetDeleted();
+      await deleteHook(saved);
       closeHook();
     } catch (error) {
       field('error').textContent = error.message;

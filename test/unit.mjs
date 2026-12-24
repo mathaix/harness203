@@ -2622,6 +2622,11 @@ test('a skill hook matches only its selected visits, and creating it is the only
   assert.deepEqual(hookSites(own), ['jobs.example', 'other.example', 'shop.example']);
   const named = (instructions) => hookSites({ origin, instructions }).slice(1);
   assert.deepEqual(named('Read summary.md, report.zip and Node.js. Save clip.mov or a.mp4. Wait.Then stop. See https://notes.md/x and Shop.example.'), ['notes.md', 'shop.example']);
+  assert.deepEqual(named('Never open a.com, b.com or https://c.com/x. d.com is fine.'), ['d.com'], 'the whole list is ruled out');
+  assert.deepEqual(named('Do not visit any of these:\n- a.com\n- b.com\n\nCompare with d.com'), ['d.com']);
+  assert.deepEqual(named('Avoid:\n1. a.com\n2. b.com'), []);
+  assert.deepEqual(named('Never open a.com or b.com but use c.com'), ['c.com']);
+  assert.deepEqual(named('If it is not there, check a.com, b.com'), ['a.com', 'b.com'], 'a comma ends an ordinary “not”');
   assert.deepEqual(named("Never open facebook.com. Don't go to x.example or y.example, but use z.example."), ['z.example']);
   assert.deepEqual(named('Open x.example. Do not post on x.example.'), ['x.example']);
   const may = (kind, request, seen) => free(kind, request, { risk: 'pay', ...seen }, origin, own);

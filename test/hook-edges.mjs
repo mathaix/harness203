@@ -627,8 +627,11 @@ const cases = {
   async 'a hook does not make a real click inside a frame from another site'(app) {
     const { fake, ctx, site, panel, describe, save } = app;
     await ctx.route('https://pay.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="height:100vh" onclick="this.id = &quot;hit&quot;">Pay' }));
-    await ctx.route('**/frames', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"><iframe src="https://pay.example/" style="border:0;width:300px;height:300px"></iframe>' }));
+    // The frame starts on the hook's own site and moves on. Its src still names the first address.
+    await ctx.route('**/moves', (route) => route.fulfill({ contentType: 'text/html', body: '<script>location.replace("https://pay.example/")</script>' }));
+    await ctx.route('**/frames', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"><iframe src="/moves" style="border:0;width:300px;height:300px"></iframe>' }));
     await site.goto(fake.origin + '/frames');
+    await site.frameLocator('iframe').getByText('Pay').waitFor();
     await save({ settings: { termsAccepted: '2026-01-01', realInputSites: [fake.origin] } });
     const ui = await panel();
     await describe(ui, { event: 'page:load', path: '/', action: 'run', name: 'Pay', instructions: 'Steps ' + JSON.stringify([['click_at', { x: 100, y: 100 }], ['read_text', {}]]) }, false);

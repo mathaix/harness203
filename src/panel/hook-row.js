@@ -61,7 +61,7 @@ export function hookRow(rule, { title, detail, status, good, on, toggle, open, r
     results.length > 1 && earlier(rule.id, results),
     h('div', { class: 'hook-status' },
       h('span', { class: good ? 'good' : '', text: status }), link,
-      remove && h('button', { type: 'button', class: 'link', text: 'Delete', onclick: remove })));
+      h('button', { type: 'button', class: 'link', text: 'Delete', 'aria-label': 'Delete ' + title, onclick: remove })));
 }
 
 // Hooks for the site on screen come first. The others are folded, one line for each site.

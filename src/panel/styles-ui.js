@@ -39,7 +39,7 @@ async function styleRow(rule) {
     !rule.enabled ? 'Paused' : applied ? 'Applied to this page' : 'On';
   return hookRow(rule, { title: rule.name, detail: 'Changes how the page looks · Works with the panel closed', status, on: valid && rule.enabled, good: applied,
     toggle: () => valid ? update(rule, { enabled: !rule.enabled }) : renderStyles(),
-    open: valid && (() => editStyle(rule)), remove: !valid && (() => update(rule, null)) });
+    open: valid && (() => editStyle(rule)), remove: () => update(rule, null) });
 }
 
 export async function renderStyles() {

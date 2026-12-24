@@ -81,6 +81,9 @@ export function hasCrossOriginFrames() {
   return false;
 }
 
+// A frame whose document cannot be read shows another site, whatever address it started with.
+export const opaqueFrame = (el) => ['iframe', 'frame', 'object', 'embed'].includes(el?.localName) && !el.contentDocument;
+
 // The document inside a visible same-origin iframe, or null when cross-origin or hidden.
 export function frameDocOf(el) {
   if (!el || el.tagName !== 'IFRAME') return null;

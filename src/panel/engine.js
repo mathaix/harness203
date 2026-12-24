@@ -177,6 +177,13 @@ const LOOKS = new Set(['read_page', 'read_text', 'search_page', 'page_map', 'fin
 const KEEP_LOOKS = 1;
 export const LEFT_OUT = '[An earlier look at the page, left out to keep the conversation short. The page may have changed since. Look again if you need it.]';
 
+const isThinking = c => c.type === 'thinking';
+const hasThinking = m => m.role === 'assistant' && Array.isArray(m.content) && m.content.some(isThinking);
+const withoutThinking = content => {
+  const rest = content.filter(c => !isThinking(c));
+  return rest.length || !content.length ? rest : [{ type: 'text', text: '[No visible reply.]' }];
+};
+
 export function trimOldLooks(messages) {
   const start = messages.findLastIndex((m) => m.role === 'user');
   const out = [...messages];
@@ -194,8 +201,7 @@ export function trimOldLooks(messages) {
   if (!trimmed) return messages;
   for (let i = 0; i < start; i++) {
     const m = out[i];
-    if (m.role === 'assistant' && Array.isArray(m.content) && m.content.some((c) => c.type === 'thinking'))
-      out[i] = { ...m, content: m.content.filter((c) => c.type !== 'thinking') };
+    if (hasThinking(m)) out[i] = { ...m, content: withoutThinking(m.content) };
   }
   return out;
 }
@@ -223,7 +229,7 @@ export async function promptChat(agent, context, request, memory) {
 }
 
 const noteCall = c => c.type === 'toolCall' && c.name === 'remember';
-const hadNotes = m => turnNotes.has(m) || (m.role === 'assistant' && m.content.some(noteCall));
+const hadNotes = m => turnNotes.has(m) || (m.role === 'assistant' && Array.isArray(m.content) && m.content.some(noteCall));
 
 // Choose what to shorten from the previous turns only. Keep that choice
 // stable across tool calls, including signed reasoning in the active turn.
@@ -240,17 +246,17 @@ export function contextForModel(messages, model) {
   const previous = messages.slice(0, start);
   const pressure = previous.some(m => m.usage?.totalTokens >= model.contextWindow * 0.7);
   const saved = m => m.role === 'toolResult' && (m.details?.evidence || ['search_evidence', 'read_evidence', 'query_data', 'compare_data', 'list_datasets', 'find_similar', 'read_table'].includes(m.toolName));
-  const tied = tiesReasoning(model) && previous.some(m => m.role === 'assistant' && m.content.some(c => c.type === 'thinking'));
+  const tied = tiesReasoning(model) && previous.some(hasThinking);
   if (!pressure && !tied && trimmed === messages && !previous.some(saved) && !previous.some(hadNotes)) return messages;
 
   // A usage count describes the original prefix. Reusing it after a trim
   // can leave Pi with a one-token output allowance indefinitely.
   return trimmed.map((m, i) => {
     if (i >= start) return m;
-    if (m.role === 'assistant') return {
+    if (m.role === 'assistant' && Array.isArray(m.content)) return {
       ...m, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
       // A removed note could otherwise return via the model's own arguments.
-      content: m.content.filter(c => c.type !== 'thinking').map(c =>
+      content: withoutThinking(m.content).map(c =>
         noteCall(c) ? { ...c, arguments: { note: '[Note omitted]' } } : c),
     };
     if (m.role === 'toolResult' && m.toolName === 'remember') return { ...m, details: {} };

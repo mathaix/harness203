@@ -10,6 +10,7 @@
     "bench": "node bench/run.mjs",
     "bench:report": "node bench/report.mjs",
     "build": "node build.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
     "package": "node scripts/package.mjs",
     "watch": "node build.mjs --watch"
   },

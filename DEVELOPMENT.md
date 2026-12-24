@@ -631,10 +631,12 @@ Two workflows in `.github/workflows/` run on every pull request and on every pus
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | Builds, then runs the unit checks and the browser checks |
+| `ci.yml` | Checks source boundaries and literal panel DOM IDs, builds, then runs the unit and browser checks |
 | `security.yml` | Known flaws in dependencies (`npm audit`), package signatures, new risky dependencies in a pull request, CodeQL analysis of the code and of the workflows, and `scripts/check-bundle.mjs`, which fails if the built extension contains `eval`, `new Function` or a script loaded from the network |
 
 The security workflow also runs weekly. Dependabot opens update pull requests weekly. Neither workflow has secrets; the benchmark is never run on GitHub because it costs money.
+
+Run `npm run check:boundaries` locally before sending a change. It flags direct HTML APIs outside the card sanitizer, storage outside the store and existing worker/listener entry points, fetch calls in page code, and direct trust-setting reads outside grants and the existing settings display controls. It also checks literal DOM lookups and selector IDs in the panel and browser tests against the panel markup, IDs created in panel code, and the relevant fixture markup. It is a source-level guardrail, not a JavaScript analyzer: computed names and selectors still need review.
 
 ## Adding a tool
 

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { boundaryViolations, domIdViolations, panelIds } from '../scripts/check-boundaries.mjs';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
@@ -2419,6 +2420,50 @@ test('Claude gets no reasoning from earlier requests; other models keep theirs',
     assert.equal(out[3], reply); // the request in progress is untouched
   }
   assert.equal(contextForModel(messages, { api: 'openai-completions', id: 'gpt-6', contextWindow: 128000 }), messages);
+});
+
+test('outgoing history keeps a nonempty reply after stripping an earlier thinking-only turn', async () => {
+  const { contextForModel } = await import('../src/panel/engine.js');
+  const user = { role: 'user', content: 'one' };
+  const reply = { role: 'assistant', content: [{ type: 'thinking', thinking: 'unfinished' }], stopReason: 'aborted' };
+  const legacy = { role: 'assistant', content: 'a legacy reply' };
+  const next = { role: 'user', content: 'two' };
+  const model = { api: 'anthropic-messages', contextWindow: 128000 };
+  const legacyHistory = [user, legacy, next];
+  assert.equal(contextForModel(legacyHistory, model), legacyHistory);
+  const out = contextForModel([user, legacy, reply, next, reply], model);
+  assert.equal(out[1], legacy);
+  assert.deepEqual(out[2].content, [{ type: 'text', text: '[No visible reply.]' }]);
+  assert.equal(out[4], reply);
+  assert.equal(reply.content[0].type, 'thinking');
+});
+
+test('the source checker reports each guarded API and keeps exceptions narrow', () => {
+  const source = [
+    'view.innerHTML = input;', 'view["outerHTML"] = input;', 'view.insertAdjacentHTML("beforeend", input);',
+    'document.write(input);', 'chrome.storage.local.get("secret");',
+    'globalThis.fetch(url);', 'if (state.settings?.autoApprove) allow();',
+    'if (settings["trustedSkills"].includes(name)) allow();', 'const { trusted } = options;',
+  ].join('\n');
+  assert.deepEqual(boundaryViolations('tools/demo/page.js', source).map(line => Number(line.split(':')[1])),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(boundaryViolations('src/panel/cards.js', 'view.innerHTML = clean;'), []);
+  assert.deepEqual(boundaryViolations('src/panel/grants.js', 'if (settings.autoApprove) allow();'), []);
+  assert.deepEqual(boundaryViolations('src/panel/settings.js', "  $('ask').checked = !state.settings.autoApprove;"), []);
+  assert.deepEqual(boundaryViolations('src/panel/main.js', 'chrome.storage.onChanged.addListener(onStored);'), []);
+  assert.equal(boundaryViolations('src/panel/main.js', 'chrome.storage.local.get("settings");').length, 1);
+  assert.equal(boundaryViolations('src/panel/settings.js', 'if (settings.autoApprove) allow();').length, 1);
+  assert.equal(boundaryViolations('src/content/example.js', 'fetch(url);').length, 1);
+});
+
+test('the DOM checker accepts static and dynamic IDs and reports missing IDs in compound selectors', () => {
+  const ids = panelIds('<button id="send"></button>', ["h('div', {\n id: 'created'\n})"]);
+  const call = (name, arg) => name + '(' + JSON.stringify(arg) + ')';
+  const source = [call('$', 'send'), call('page.locator', '#created > [href="#section"]'),
+    call('$', 'missing'), call('document.querySelector', '#send, :is(#typo, #created)')].join('\n');
+  assert.deepEqual(domIdViolations('test/example.mjs', source, ids), [
+    'test/example.mjs:3: unknown panel ID #missing', 'test/example.mjs:4: unknown panel ID #typo',
+  ]);
 });
 
 test('long page previews lead through every saved character before the page continuation', async t => {

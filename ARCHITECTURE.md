@@ -34,7 +34,7 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 ### When the model cannot finish
 
-[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. When removing earlier reasoning leaves no visible reply, the outgoing history uses a short placeholder instead of an empty assistant message. The active turn stays intact, including signed reasoning and tool calls.
 
 If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
 

@@ -18,7 +18,7 @@ const BUILT_IN = [
   { name: 'model', title: 'Model', about: 'Choose another model', icon: 'chevron' },
   { name: 'snap', title: 'Save a screenshot', about: 'Save what is showing on the page to Downloads', icon: 'files' },
   { name: 'tabs', title: 'Tabs', about: 'Attach other open tabs to read alongside this one', icon: 'tab' },
-  { name: 'hook', title: 'Set up a hook', about: 'Suggest or run a skill on matching pages', icon: 'hook' },
+  { name: 'hook', title: 'Hooks', about: 'Do something when a page opens or a skill finishes', icon: 'hook' },
   { name: 'watch', title: 'Watch this tab for errors and requests', about: 'Record page problems while you reproduce them', icon: 'trace' },
 ];
 

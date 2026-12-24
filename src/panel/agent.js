@@ -42,22 +42,25 @@ function cdpSdk(target, signal) {
   };
 }
 
-function buildTools() {
-  const tools = pageTools({ bindTarget, callPage: callPageTool, approve, keepTable, tableFor, appendRows, multiTab: state.attachedTabs.size > 0 });
+// The tools that come with Harness203. Chat adds skills, memory and tool servers to them. A hook
+// gets the same ones, with its own yes, and without what belongs to the chat: its attached tabs and saved reads.
+export function builtinTools({ ask = approve, callPage = callPageTool, isolated = false } = {}) {
+  const multiTab = !isolated && state.attachedTabs.size > 0;
+  const tools = pageTools({ bindTarget, callPage, approve: ask, keepTable, tableFor, appendRows, multiTab, isolated });
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
-  tools.push(...browserTools({ openPage, goBack, look: lookAtPage, multiTab: state.attachedTabs.size > 0 }).filter((t) => t.name !== 'look' || canLook));
+  tools.push(...browserTools({ openPage: (args, signal) => openPage(args, signal, ask), goBack, look: lookAtPage, multiTab }).filter((t) => t.name !== 'look' || canLook));
   const realInput = isSiteRealInputEnabled(state.tab?.url);
   const watching = isWatchingTab(state.tab?.id);
   tools.push(
     ...folderTools(FOLDER_TOOLS, {
       bindTarget,
-      callPage: callPageTool,
-      approve,
+      callPage,
+      approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
       // changes the tools partway through an answer, and newer Claude models refuse that.
-      has: { ...state.pageHas, realInput, watching, evidence: true, records: true, comparison: true },
+      has: { ...state.pageHas, realInput, watching, evidence: !isolated, records: !isolated, comparison: !isolated },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
@@ -65,7 +68,17 @@ function buildTools() {
       },
     }),
   );
-  tools.push(...panelTools({ readTable, addColumns, makeTable: presentTable, showHtml }));
+  tools.push(...panelTools({ readTable, addColumns, makeTable: isolated ? makeTable : presentTable, showHtml }));
+  // Nothing looks for embedded frames before a hook runs, so it is not told it can use one.
+  if (isolated) for (const tool of tools) {
+    const { frame: _frame, ...properties } = tool.parameters.properties;
+    tool.parameters = { ...tool.parameters, properties };
+  }
+  return tools;
+}
+
+function buildTools() {
+  const tools = builtinTools();
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
@@ -145,8 +158,8 @@ export function onAgentEvent(ev) {
   } else if (ev.type === 'tool_execution_start') {
     addToolCard(ev);
     if (state.trace) {
-      // Unaccepted suggestions belong only in the live chat.
-      const args = ev.toolName === 'remember' ? { scope: ev.args?.scope === 'everywhere' ? 'everywhere' : 'site' } : ev.args;
+      // Keep memory proposals and prepared webhook payloads out of traces.
+      const args = ev.toolName === 'send_data' ? {} : ev.toolName === 'remember' ? { scope: ev.args?.scope === 'everywhere' ? 'everywhere' : 'site' } : ev.args;
       const step = traceStep(state.trace, { id: ev.toolCallId, tool: ev.toolName, args: args ?? {} });
       tracePhase(state.trace, { kind: 'tool', label: stepFor(ev.toolName)[1], step: state.trace.steps.length - 1, at: step.at });
     }
@@ -180,7 +193,10 @@ async function presentTable(args) {
     more += run.scripts.discoveryHints(run, cards);
   }
   if (!rows.length) {
-    if (run.tableId) state.tables.delete(run.tableId);
+    if (run.tableId) {
+      state.tables.get(run.tableId)?.close?.();
+      state.tables.delete(run.tableId);
+    }
     run.tableId = null;
     return { summary, creatorCards: cards,
       result: `${summary} shown. No creator qualifies for export yet. Keep unverified leads separate. Continue checking the strongest matches within budget.${more}` };
@@ -192,7 +208,7 @@ async function presentTable(args) {
 
 // Resolve the exact destination before asking. The same site can have
 // ordinary links and links that take an action.
-async function openPage({ url, tab: tabRef }, signal) {
+async function openPage({ url, tab: tabRef }, signal, ask = approve) {
   const target = await bindTarget('open_page', { tab: tabRef }, signal);
   const tab = target.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
@@ -204,7 +220,7 @@ async function openPage({ url, tab: tabRef }, signal) {
   }
   if (!/^https?:$/.test(to.protocol)) throw new Error('Only web pages can be opened: an address that starts with https:// or http://.');
   const changesSite = siteOf(to.href) !== siteOf(tab.url);
-  await approve({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) }, { target, signal });
+  await ask({ kind: 'open', url: to.href, ...(target.attached ? { tab: tabRef, tabTitle: target.entry.title, tabSite: target.entry.origin } : {}) }, { target, signal });
   await assertTarget(target, signal);
   const moved = await navigateTab(tab.id, to.href, target.attached ? { attachment: target.entry, repin: changesSite } : undefined);
   if (moved.detached) throw new Error(moved.detached);

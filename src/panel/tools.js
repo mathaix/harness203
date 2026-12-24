@@ -28,6 +28,7 @@ function tool(name, label, description, properties, required, run) {
     },
   };
 }
+const PREVIEW = { type: 'array', items: { type: 'string' }, description: 'Optional. Up to three exact column names most useful for the user’s question, in preview order.' };
 const TARGET = { type: 'string', description: 'An element reference such as e12 (or f42:e12 for an embedded frame), or a CSS selector (first match is used).' };
 const FRAME = { type: 'string', description: 'Optional. Embedded frame ID such as f42 (from the page brief or read_page) to target that frame.' };
 const TAB = { type: 'string', description: 'Optional. Attached tab ID such as t42 (from [Attached tabs]) to use that tab instead of the active tab.' };
@@ -70,10 +71,10 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       }
       // A hook has no access to the chat's research tools. Never append its
       // reads to the chat's evidence or to an existing creator search.
-      if (isolated) return { result: clip(res.result, 6000), summary: res.summary };
+      if (isolated && !res.table) return { result: clip(res.result, 6000), summary: res.summary };
       // A successful read belongs to the document checked by callPage.
       // Tracing can be disabled and the panel's source tab may be unrelated.
-      const run = state.creatorRun;
+      const run = !isolated && state.creatorRun;
       if (run && ['read_page', 'read_text', 'search_page', 'query', 'find', 'extract', 'page_map'].includes(name)) {
         run.scripts.observeLinks(run.links, res.result);
         const address = run.scripts.publicLink(target.expected?.url);
@@ -99,7 +100,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       }
       if (!res.table) return { result: res.result, summary };
       const tableId = keepTable(res.table);
-      return { result: `${res.result}\nThis table is ${tableId}. To add rows from another page or tab, pass append_to: "${tableId}" to extract. Use read_table to read rows and add_columns to add columns.`, summary, table: res.table, tableId };
+      return { result: `${res.result}\nThis table is ${tableId}. To add rows from another page or tab, pass append_to: "${tableId}" to extract. Use read_table to read rows and add_columns to add columns.`, summary, table: res.table, tableId, preview: params.preview_columns };
     });
   };
 
@@ -226,11 +227,12 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         fields: {
           type: 'object',
           description:
-            'Human-readable column name to where its value sits inside a row. Rename any CSS class names from the brief (like normal_case) into clean titles (like Time). Each value is a CSS selector relative to the row, optionally followed by @attribute. Examples: {"Name": ".name", "Link": "a@href", "ID": "@data-id"}. Use "" for the row\'s own text. Leave fields out to get one column with each row\'s text.',
+            'Human-readable column name to where its value sits inside a row. Rename any CSS class names from the brief (like normal_case) into clean titles (like Time). Each value is a CSS selector relative to the row, optionally followed by @attribute. Examples: {"Name": ".name", "Link": "a@href", "ID": "@data-id"}. Use "" for the row\'s own text, and start with + to look in the element right after the row, such as "+ .count". Leave fields out to get one column with each row\'s text.',
           additionalProperties: { type: 'string' },
         },
         scroll: { type: 'boolean', description: 'Set true when the list loads more as it scrolls. The list is scrolled from top to bottom and every row is collected once.' },
         max_rows: { type: 'number', description: 'Optional. Most rows to collect. Default 2000.' },
+        ...(!isolated && { preview_columns: PREVIEW }),
         append_to: { type: 'string', description: 'Existing table name such as t1 for subsequent pages or tabs. Each earlier row can match one incoming row by its original values.' },
         frame: FRAME,
       },
@@ -308,25 +310,28 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, hookSetup, live = () => ({}) }) {
+export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}), ...own }) {
+  // What applies to a hook is given by name to that hook alone, and never appears beside the ordinary tools.
+  const hooks = (m) => /^hook/.test(m.applies ?? '');
   const withoutTab = (args) => {
     if (!args || typeof args !== 'object' || !('tab' in args)) return args;
     throw new Error('This tool cannot be used on an attached tab. Switch to that tab to use it.');
   };
   return entries
-    .filter(({ manifest: m }) => m.applies === 'hookSetup' ? !!hookSetup : !hookSetup && (!m.applies || has[m.applies]))
+    .filter(({ manifest: m }) => hooks(m) ? !!own[m.applies] : !Object.keys(own).length && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
         page: (args) => callPage(m.name, withoutTab(args), { target, signal }),
         // The tool writes its own question. Nothing switches this question off; only presentation
-        // hints (risk warning and page outline) may be passed, never a different approval kind.
+        // hints (risk warning and page outline) and a stricter flag may be passed, never a different approval kind.
         approve: (ask, opts) => {
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
             ...(typeof o.pointTarget === 'string' && o.pointTarget ? { pointTarget: o.pointTarget } : {}),
+            ...(o.crossOriginFrame === true ? { crossOriginFrame: true } : {}),
             ...(typeof o.pointFrame === 'string' && o.pointFrame ? { pointFrame: o.pointFrame } : {}),
             kind: 'tool',
             ask: String(ask),
@@ -341,7 +346,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       };
       return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
-        if (m.applies === 'hookSetup') return run(args, hookSetup);
+        if (hooks(m)) return run(args, own[m.applies]);
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));
         const target = await bindTarget(m.name, args, signal);
@@ -429,6 +434,7 @@ export function panelTools({ readTable, addColumns, makeTable, showHtml }) {
       'Make a table',
       'Show the user a table you made from your own results, such as checks you ran or values you worked out, with copy, CSV and send buttons. It gets a name like extracted tables, so read_table and add_columns work on it. At most 200 rows and 30 columns; cells are plain text, at most 500 characters. To get rows from the page, use extract instead.',
       {
+        preview_columns: PREVIEW,
         columns: { type: 'array', items: { type: 'string' }, description: 'The column names, in order.' },
         rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'The rows, each a list of cell values in column order.' },
       },

@@ -23,6 +23,7 @@ const editors = [
   ['agentskill-review', 'Skill review', '.discard'],
   ['routines-list', 'Edit routine', '.discard'],
   ['routine-import-review', 'Import routine', '.discard'],
+  ['hook-edit', 'Hook', '#hook-cancel'],
 ];
 
 function editor(name) {
@@ -34,7 +35,7 @@ function editor(name) {
     for (const cancel of container.querySelectorAll(selector)) {
       if (!cancel.checkVisibility()) continue;
       if (current) return;
-      current = { title, cancel };
+      current = { title: container.dataset.title ?? title, cancel };
     }
   }
   return current;

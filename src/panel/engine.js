@@ -264,7 +264,7 @@ export function contextForModel(messages, model) {
   });
 }
 
-export function createAgent({ conn, tools, messages, singleTurn = false, systemPrompt = SYSTEM_PROMPT }) {
+export function createAgent({ conn, tools, messages, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
   return new Agent({
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
     transformContext: async all => contextForModel(all, conn.model),
@@ -274,7 +274,7 @@ export function createAgent({ conn, tools, messages, singleTurn = false, systemP
       return watchedStream(signal => conn.models.streamSimple(model, context, { ...options, signal }), options.signal, { baseUrl: model.baseUrl });
     },
     // A draft needs one response. A truncated tool call must never start another round.
-    finishTurn: ({ message }) => singleTurn || message.stopReason === 'length' ? { action: 'end' } : undefined,
+    finishTurn: ({ message }) => singleTurn || done() || message.stopReason === 'length' ? { action: 'end' } : undefined,
     toolExecution: 'parallel',
     identity: null,
   });

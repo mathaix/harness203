@@ -7,12 +7,13 @@ import test from 'node:test';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
-import { readFileSync } from 'node:fs';
-import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { approvalFingerprint, frameContentRect, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
-import { compilePlan, completedTurn } from '../src/panel/hook-plan.js';
+import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
+import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, hookToolAllowed, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { changeSkillHook, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -27,6 +28,7 @@ import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
+import { previewColumns, tableMatches } from '../src/panel/table-view.js';
 import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
 import { clearTraces, subscribeKept } from '../src/panel/traces.js';
 import { contrast, themeFrom } from '../src/panel/theme.js';
@@ -38,6 +40,37 @@ test('approval fingerprints cover every page-controlled fact shown or acted on',
   assert.equal(approvalFingerprint(original), approvalFingerprint({ ...original }));
   for (const field of ['tag', 'type', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
   assert.equal(approvalFingerprint({ tag: 'BODY', label: 'clock 12:00', root: true }), approvalFingerprint({ tag: 'BODY', label: 'clock 12:01', root: true }));
+});
+
+test('frame chains include only iframe targets attached to the active page tree', () => {
+  const tree = { frame: { id: 'root', url: 'https://top.example/' } };
+  const url = 'https://frame.example/form';
+  const target = (id, parentId) => ({ tree: { frame: { id, url } }, parentId });
+  const other = target('other', 'another-tab');
+  const child = target('child', 'root');
+  assert.equal(findFrameChain(tree, url, '', [other]), null);
+  assert.deepEqual(findFrameChain(tree, url, '', [other, child])?.map((f) => f.id), ['root', 'child']);
+  assert.equal(findFrameChain(tree, url, '', [child, target('duplicate', 'root')]), null);
+  assert.equal(findFrameChain(tree, url, '', [target('child', 'child')]), null);
+  assert.equal(findFrameChain(tree, url, '', [child, target('child', 'missing')]), null);
+  const outer = { tree: { frame: { id: 'outer', url: 'https://outer.example/' } }, parentId: 'root' };
+  assert.deepEqual(findFrameChain(tree, url, '', [target('child', 'outer'), outer])?.map((f) => f.id), ['root', 'outer', 'child']);
+});
+
+test('frame hit coordinates account for asymmetric borders and padding', () => {
+  const box = { left: 10, top: 20, width: 200, height: 100 };
+  const insets = { left: 17, right: 9, top: 11, bottom: 19 };
+  assert.deepEqual(frameContentRect(box, 200, 100, insets),
+    { left: 27, top: 31, width: 174, height: 70, sx: 1, sy: 1 });
+  assert.equal(frameContentRect(box, 26, 100, insets), null);
+});
+
+test('scaled frames scale their insets and their content by the same factors', () => {
+  const box = { left: 10, top: 20, width: 300, height: 50 };
+  const insets = { left: 17, right: 9, top: 11, bottom: 19 };
+  assert.deepEqual(frameContentRect(box, 200, 100, insets),
+    { left: 35.5, top: 25.5, width: 261, height: 35, sx: 1.5, sy: 0.5 });
+  assert.equal(frameContentRect({ ...box, width: 0 }, 200, 100, insets), null);
 });
 
 import { actionsText, duration, hasPicture, failedCount, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
@@ -358,6 +391,22 @@ test('a table becomes CSV or tab-separated text, with formulas disarmed', () => 
   const table = { columns: ['name', 'note'], rows: [['Ann', 'said "hi", left'], ['=SUM(A1)', 'two\nlines']] };
   assert.equal(delimited(table, ','), 'name,note\r\nAnn,"said ""hi"", left"\r\n\'=SUM(A1),"two\nlines"');
   assert.equal(delimited(table, '\t'), "name\tnote\nAnn\tsaid \"hi\", left\n'=SUM(A1)\ttwo lines");
+});
+
+test('chat preview ranks exact pins, skill and model hints before short comparable fields', () => {
+  const table = { columns: ['ID', 'Name', 'Notes', 'Price', 'URL', 'Rating'],
+    rows: [['1', 'Tea', 'Breakfast', '$9', 'https://example.org', '5']] };
+  assert.deepEqual(previewColumns(table), [1, 3, 5]);
+  assert.deepEqual(previewColumns(table, ['Rating'], [' Price ', 'missing'], ['Price', 'URL']), [5, 3, 4]);
+  assert.deepEqual(previewColumns(table, null, null, ['Notes', 'Notes', 1]), [2, 1, 3]);
+  assert.deepEqual(previewColumns({ columns: ['a', 'b'], rows: [] }), [0, 1]);
+});
+
+test('filtering and sorting prices leave model row numbers and empty cells intact', () => {
+  const rows = [['Tea', '$1,240'], ['Coffee', '$20'], ['Iced tea', '$9.50'], ['Tea', '']];
+  assert.deepEqual(tableMatches(rows, ' TEA ', 1, 1), [rows[2], rows[0], rows[3]]);
+  assert.deepEqual(tableMatches(rows, '', 1, -1), [rows[0], rows[1], rows[2], rows[3]]);
+  assert.equal(rows[0][1], '$1,240');
 });
 
 test('append aligns by name, preserves repeated lines within a batch and skips a replay', (t) => {
@@ -723,6 +772,8 @@ test('cross-origin iframe grants stay isolated from parent-site trust, and tool 
 
     // Tool-specific approvals (file uploads, console/network diagnostics, coordinate clicks) always ask.
     state.settings.autoApprove = true;
+    state.runApproved = false;
+    assert.equal(await free('act', { tool: 'click', crossOriginFrame: true }, { risk: '' }, 'https://widget.example'), false);
     assert.equal(await free('tool', { ask: 'Upload file?' }, null, 'https://parent.example'), false);
   } finally {
     state.settings = prev;
@@ -947,6 +998,8 @@ test('click_at stops when the target under (x, y) changes after approval, and fo
     () => verifyPointUnchanged({ ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://a.example' }, { ref: 'e1', label: 'an embedded frame', risk: '', iframeOrigin: 'https://b.example' }, 50, 60),
     /embedded frame/,
   );
+  // The same frame, which has moved to another site since.
+  assert.throws(() => verifyPointUnchanged({ ref: 'e1', risk: '', iframeOrigin: 'https://a.example', unread: false }, { ref: 'e1', risk: '', iframeOrigin: 'https://a.example', unread: true }, 50, 60), /embedded frame/);
 
   // folderTools sdk.approve whitelists only risk/pointTarget/pointFrame and never lets a tool override kind: 'tool'.
   const seen = [];
@@ -1383,7 +1436,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
 
   // Manifest adds zero new permissions for multi-tab (static source and built extension manifest).
   const staticManifest = JSON.parse(readFileSync(new URL('../static/manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual([...staticManifest.permissions].sort(), ['identity', 'scripting', 'sidePanel', 'storage']);
+  assert.deepEqual([...staticManifest.permissions].sort(), ['alarms', 'identity', 'scripting', 'sidePanel', 'storage']);
   assert.deepEqual(staticManifest.optional_permissions ?? [], []);
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
   // The Store panel requests access at sign-in. Only the opt-in unpacked
@@ -1391,7 +1444,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
   const companion = panel.includes('com.claramap.harness203');
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
-  const permissions = ['debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
+  const permissions = ['alarms', 'debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
   const storeBuild = panel.includes('chrome.permissions.request({ permissions: ["nativeMessaging"]');
   if (storeBuild) assert.ok(companion && panel.includes('com.claramap.harness203.store'));
   if (companion && !storeBuild) permissions.push('nativeMessaging');
@@ -2482,6 +2535,8 @@ test('local queries sort decimal prices numerically and labels naturally', async
   assert.match(sorted('price'), /item1".*item10".*item2"/s);
   assert.match(sorted('price', true), /item2".*item10".*item1"/s);
   assert.match(sorted('label'), /item1".*item2".*item10"/s);
+  table.rows = [['9'], ['12.3K'], ['1,204'], ['1.1M']];
+  assert.match(sorted('price'), /9".*1,204".*12\.3K".*1\.1M"/s);
   table.rows = [['£1.5'], ['£1.25'], ['£1,000.12']];
   assert.match(sorted('price'), /£1\.25.*£1\.5.*£1,000\.12/s);
 });
@@ -2584,7 +2639,7 @@ test('a style grant covers its complete revision, event, payload and scope', asy
 });
 
 
-test('a skill hook matches only its selected visits and offers local page tools', () => {
+test('a skill hook matches only its selected visits, and creating it is the only yes', async () => {
   const origin = 'https://jobs.example';
   const rule = { origin, path: '/jobs', event: 'both' };
   for (const event of ['page:load', 'page:navigate']) {
@@ -2594,7 +2649,58 @@ test('a skill hook matches only its selected visits and offers local page tools'
   }
   assert.ok(!matchesHookVisit(rule, 'tool:after', origin + '/jobs'));
   assert.ok(!matchesHookVisit({ ...rule, event: 'page:navigate' }, 'page:load', origin + '/jobs'));
-  for (const name of ['click', 'type', 'extract', 'open_page', 'look', 'use_skill', 'read_evidence']) assert.ok(!hookToolAllowed(name));
+  // The same request asks in Chat and not in a hook's run. Only a real true counts.
+  for (const [kind, request] of [['act', { tool: 'click', params: {} }], ['open', { url: 'https://other.example/' }], ['load', { sites: [] }], ['tool', { ask: 'Save?' }]]) {
+    assert.equal(await free(kind, request, { risk: 'pay' }, origin), false);
+  }
+  const own = { origin, instructions: 'Compare with www.other.example, then "https://shop.example/a?b". Mail bob@mail.example. See e.g. page 2.' };
+  assert.deepEqual(hookSites(own), ['jobs.example', 'other.example', 'shop.example']);
+  const named = (instructions) => hookSites({ origin, instructions }).slice(1);
+  assert.deepEqual(named('Read summary.md, report.zip and Node.js. Save clip.mov or a.mp4. Wait.Then stop. See https://notes.md/x and Shop.example.'), ['notes.md', 'shop.example']);
+  assert.deepEqual(named('Never open a.com, b.com or https://c.com/x. d.com is fine.'), ['d.com'], 'the whole list is ruled out');
+  assert.deepEqual(named('Do not visit any of these:\n- a.com\n- b.com\n\nCompare with d.com'), ['d.com']);
+  assert.deepEqual(named('Avoid:\n1. a.com\n2. b.com'), []);
+  assert.deepEqual(named('Never open a.com or b.com but use c.com'), ['c.com']);
+  assert.deepEqual(named('If it is not there, check a.com, b.com'), ['a.com', 'b.com'], 'a comma ends an ordinary “not”');
+  assert.deepEqual(named("Never open facebook.com. Don't go to x.example or y.example, but use z.example."), ['z.example']);
+  assert.deepEqual(named('Open x.example. Do not post on x.example.'), ['x.example']);
+  const may = (kind, request, seen) => free(kind, request, { risk: 'pay', ...seen }, origin, own);
+  for (const url of [origin + '/delete?id=1', 'https://www.jobs.example/', 'https://other.example/x']) {
+    assert.equal(await may('open', { url }), true, url);
+    assert.equal(await may('act', { tool: 'click' }, { leads: [url] }), true, url);
+  }
+  // Refused, never asked: a look-alike, a site nobody named, a plain copy of a secure site, and any part of a mixed click.
+  for (const url of ['https://mail.example/', 'https://jobs.example.evil.example/', 'https://evil.example/?u=jobs.example', 'http://jobs.example/', 'https://jobs.example@evil.example/', 'https://jobs.example:8443/', 'javascript:alert(1)', '']) {
+    assert.equal(await may('open', { url }), false, url);
+    assert.equal(await may('act', { tool: 'click' }, { leads: [origin + '/', url] }), false, url);
+    assert.equal(await may('tool', { ask: 'Click?', pointTarget: 'e1' }, { leads: [url] }), false, url);
+  }
+  assert.equal(await may('act', { tool: 'click' }, { leads: [] }), true);
+  assert.equal(await may('act', { tool: 'click', crossOriginFrame: true }, { leads: [] }), false);
+  // What could not be looked at is refused. A tool that clicks nothing has nothing to look at.
+  assert.equal(await may('act', { tool: 'click' }), false);
+  assert.equal(await may('tool', { ask: 'Click?', pointTarget: 'e1' }), false);
+  assert.equal(await may('tool', { ask: 'Save?' }), true);
+  assert.equal(await may('tool', { ask: 'Click?', crossOriginFrame: true }), false);
+  assert.equal(await may('load', { sites: ['https://other.example'] }), false);
+  const asked = { origin, path: '/', event: 'both', action: 'run', name: 'Top', instructions: 'Find the top three' };
+  const { answerRows } = await import('../src/panel/datasets.js');
+  const counts = { columns: ['Title', 'Info'], rows: [['A', '9 comments'], ['B', '1,204 Likes. Like'], ['C [x](http://a.example)', '12.3K views'], ['D', 'discuss']] };
+  assert.equal(answerRows(counts, { sort: 'Info', descending: true, select: ['Title'], limit: 3 }), '1. C x(http://a.example)\n2. B\n3. A');
+  const draft = { goal: 'The most liked articles', steps: [{ tool: 'extract', args: { rows: 'article' } }], show: { table: 't1', limit: 3 } };
+  const script = checkScript(draft);
+  assert.equal(compilePlan({ ...asked, script }, origin + '/', []).script, script);
+  assert.equal(needsModel({ ...asked, script }), false);
+  assert.ok(needsModel(asked) && needsModel({ ...asked, script, destination: 'd' }) && needsModel({ ...asked, script: checkScript({ ...draft, finish: 'Summarize them' }) }));
+  for (const bad of [{ goal: '' }, { steps: [] }, { steps: Array(21).fill(draft.steps[0]) }, { steps: [{ tool: 'click', args: { target: 'e12' } }] }, { steps: [{ tool: 'extract', args: { rows: 'e12' } }] }, { steps: [{ tool: 'click', args: [] }] }, { show: { table: 'x' } }, { goal: 'x', steps: [{ tool: 'type', args: { text: 'x'.repeat(8000) } }] }])
+    assert.throws(() => checkScript({ ...draft, ...bad }), JSON.stringify(bad).slice(0, 80));
+  assert.ok(!('script' in compilePlan(asked, origin + '/', [])));
+  for (const bad of [{ script: '{}' }, { script: script + ' ' }, { script, instructions: '' }]) assert.throws(() => compilePlan({ ...asked, ...bad }, origin + '/', []));
+  const snap = { origin, path: '/', event: 'both', action: 'run', tool: 'save_screenshot' };
+  assert.deepEqual(compilePlan(snap, origin + '/', []), { ...snap, source: '', skills: [] });
+  for (const bad of [{ tool: 'click' }, { tool: 'constructor' }, { action: 'suggest' }, { instructions: 'Also', name: 'Also' }, { skills: ['x'] }]) {
+    assert.throws(() => compilePlan({ ...snap, ...bad }, origin + '/', [{ name: 'x', automatic: true }]));
+  }
   const job = parseSkill(readFileSync(new URL('../docs/examples/hooks/job-brief/SKILL.md', import.meta.url), 'utf8'));
   assert.ok(hookSkillAvailable(job));
   assert.ok(!hookSkillAvailable({ ...job, servers: ['crm'] }));
@@ -2627,15 +2733,18 @@ test('the offline hook checker exercises the shipped examples without visiting a
 test('a page capability cannot expose setup tools, and setup receives only its draft tool', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../tools/draft-hook/tool.json', import.meta.url)));
   const { default: run } = await import('../tools/draft-hook/panel.js');
-  const entries = [{ manifest, run }, { manifest: { name: 'ordinary' } }];
-  const normal = folderTools(entries, { has: { hookSetup: true } });
+  const send = JSON.parse(readFileSync(new URL('../tools/send-data/tool.json', import.meta.url)));
+  const entries = [{ manifest, run }, { manifest: send }, { manifest: { name: 'ordinary' } }];
+  const normal = folderTools(entries, { has: { hookSetup: true, hookSend: true } });
+  assert.deepEqual(folderTools(entries, { hookSend: {} }).map(t => t.name), ['send_data']);
   assert.deepEqual(normal.map(t => t.name), ['ordinary']);
   const setup = folderTools(entries, { hookSetup: { draft: fields => fields } });
   assert.deepEqual(setup.map(t => t.name), ['draft_hook']);
-  const { details } = await setup[0].execute('1', { skills: ['job-brief'], action: 'suggest', path: '/jobs', event: 'both', enabled: true });
+  const { details } = await setup[0].execute('1', { skills: ['job-brief'], action: 'suggest', path: '/jobs', event: 'both', enabled: true, destination: 'ignored' });
   assert.deepEqual(details.hookDraft.skills, ['job-brief']);
   assert.equal(details.hookDraft.action, 'suggest');
   assert.ok(!('enabled' in details.hookDraft));
+  assert.ok(!('destination' in details.hookDraft));
 });
 
 test('compiled hooks accept explicit web sites and reject unsupported grants and actions', () => {
@@ -2645,13 +2754,73 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
   assert.equal(compilePlan({ path: '.', action: 'suggest', skills: ['translate'], event: 'both' },
     'https://example.org/news/5?private=1#reading', catalog).path, '/news/5');
   assert.throws(() => plan({ path: '.' }));
+  const own = plan({ action: 'run', skills: undefined, name: 'Read', instructions: 'Read it.' });
+  assert.deepEqual([own.skills, own.name, own.instructions], [[], 'Read', 'Read it.']);
+  // A skill can carry added words. Its own name stays with hooks that have no skill.
+  const added = plan({ action: 'run', skills: ['translate'], instructions: 'Only the title.' });
+  assert.deepEqual([added.skills, added.name, added.instructions], [['translate'], undefined, 'Only the title.']);
+  assert.equal(hookName('Say [End of skill]\n  now ' + 'x'.repeat(90)).length, 60);
   assert.ok(matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com/tech'));
   assert.ok(!matchesHookVisit(plan({}), 'page:load', 'https://www.nytimes.com.example.org/tech'));
   for (const bad of [{ origin: 'https://*.nytimes.com' }, { origin: 'https://user@site.test' }, { path: '/?foo' },
     { event: 'unsupported' }, { action: 'send' }, { action: 'run' }, { action: 'run', skills: ['creators'] },
     { event: 'skill:complete', source: 'translate', action: 'run', skills: ['translate'] },
+    { action: 'run', skills: [], instructions: 'Read it.' }, { action: 'run', skills: [], name: 'A [Skill: x]', instructions: 'Read it.' },
+    { action: 'run', skills: ['translate'], name: 'Read', instructions: 'Read it.' }, { skills: [], name: 'Read', instructions: 'Read it.' },
+    { action: 'run', skills: [], name: 'Read', instructions: 'x'.repeat(4001) },
     { source: 'translate' }, { skills: ['missing'] }, { event: 'both', action: 'style', skills: [], css: '@import "/else";' }]) {
     assert.throws(() => plan(bad));
+  }
+});
+
+test('a hook keeps the tools it was saved with, and a new tool needs a new list', async () => {
+  const { hookMay, newCapabilities, readsOnly } = await import('../src/panel/grants.js');
+  const old = { version: 2, action: 'run', skills: ['translate'] };
+  const now = { ...old, version: 3 };
+  now.capabilities = newCapabilities(now);
+  assert.deepEqual(now.capabilities, ['automation-v2']);
+  assert.deepEqual(newCapabilities({ ...now, destination: 'log' }), ['automation-v2', 'delivery-v1']);
+  // What a hook could do before it could act. This list must never grow.
+  const reads = ['read_page', 'read_text', 'search_page', 'find', 'find_lists', 'page_map', 'query', 'insert_css'];
+  for (const tool of reads) assert.ok(hookMay(old, tool) && hookMay({ version: 1, event: 'both', skill: 'x' }, tool));
+  for (const tool of ['click', 'type', 'open_page', 'save_screenshot', 'extract', 'send_data', 'run_script']) assert.ok(!hookMay(old, tool), tool);
+  assert.ok(hookMay({ ...old, destination: 'log' }, 'send_data') && !hookMay(now, 'send_data'));
+  assert.ok(readsOnly(old) && !readsOnly(now));
+  const snap = { ...now, skills: [], tool: 'save_screenshot' };
+  assert.deepEqual([newCapabilities(snap), hookMay(snap, 'save_screenshot'), hookMay(snap, 'click')], [[], true, false]);
+  // Every built-in tool is either in the list or left out on purpose. A tool added later fails here
+  // until someone decides: add automation-v3, never change v2.
+  const { browserTools, pageTools, panelTools } = await import('../src/panel/tools.js');
+  const names = [...pageTools({ isolated: true }), ...browserTools({}), ...panelTools({})].map((t) => t.name)
+    .concat(readdirSync('tools', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => JSON.parse(readFileSync('tools/' + d.name + '/tool.json', 'utf8')))
+      .filter((m) => !/^(hook|evidence|records|comparison)/.test(m.applies ?? '')).map((m) => m.name));
+  assert.ok(names.length > 25);
+  // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
+  // troubleshooting in Chat, where reading it asks first.
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['read_console', 'read_network', 'read_security', 'upload_file']);
+});
+
+test('an edit cannot widen a hook or turn a button into a run', async () => {
+  const prevChrome = globalThis.chrome;
+  const prevLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  const base = { id: 'a', sha256: 's', type: 'skill', version: 2, enabled: true, origin: 'https://a.example', path: '/news', event: 'both', source: '', action: 'suggest', skills: ['translate'] };
+  let skillHooks = [base];
+  globalThis.chrome = { storage: { local: { get: async () => ({ skillHooks }), set: async () => { throw new Error('saved'); } } } };
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (name, job) => job() } });
+  try {
+    for (const wider of [{ path: '/' }, { path: '/news-extra' }, { path: '/sport' }, { origin: 'https://b.example' }]) {
+      await assert.rejects(changeSkillHook(base, { ...base, ...wider, binding: 'b' }), /more of the site/);
+    }
+    await assert.rejects(changeSkillHook(base, { ...base, action: 'run', binding: 'b' }), /runs by itself/);
+    // The old kind of hook is held to the same rule.
+    skillHooks = [{ ...base, version: 1, event: 'suggest', skill: 'translate' }];
+    await assert.rejects(changeSkillHook(skillHooks[0], { ...base, action: 'run', binding: 'b' }), /runs by itself/);
+    // A narrower one passes, and gets as far as the check on its skill.
+    await assert.rejects(changeSkillHook(base, { ...base, path: '/news/today', binding: 'b' }), /enabled skills/);
+  } finally {
+    globalThis.chrome = prevChrome;
+    if (prevLocks) Object.defineProperty(navigator, 'locks', prevLocks);
+    else delete navigator.locks;
   }
 });
 
@@ -2730,4 +2899,76 @@ test('keys, webhook headers and table rows never follow a redirect to another ad
   }
   await assert.rejects(listModels({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up' }), /must use https/);
   assert.throws(() => connect({ api: 'openai-completions', baseUrl: 'http://models.example/v1', apiKey: 'made-up', modelId: 'm' }), /must use https/);
+});
+
+test('a schedule finds its next time, and refuses what the editor could not show', () => {
+  const at = (...parts) => new Date(...parts).getTime();
+  const wednesday = at(2026, 11, 23, 9, 0);
+  assert.equal(nextRun({ every: 60 }, wednesday), wednesday + 3_600_000);
+  assert.equal(nextRun(checkSchedule({ every: 1 }), wednesday), wednesday + 60_000);
+  const daily = { at: '09:00', days: [0, 1, 2, 3, 4, 5, 6] };
+  assert.equal(nextRun(daily, wednesday - 1), wednesday);
+  assert.equal(nextRun(daily, wednesday), at(2026, 11, 24, 9, 0), 'never the same moment twice');
+  assert.equal(nextRun({ at: '09:00', days: [1, 2, 3, 4, 5] }, at(2026, 11, 25, 10, 0)), at(2026, 11, 28, 9, 0), 'Friday to Monday');
+  assert.equal(nextRun({ at: '09:00', days: [3] }, wednesday), at(2026, 11, 30, 9, 0));
+  for (const wrong of [{}, { every: 2 }, { every: 0 }, { every: 60, at: '09:00' }, { at: '24:00', days: [1] }, { at: '9:00', days: [1] }, { at: '09:00' }, { at: '09:00', days: [] }, { at: '09:00', days: [1, 3] }]) assert.throws(() => checkSchedule(wrong));
+
+  const plan = (fields) => compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60, ...fields }, 'https://shop.example/kettle?size=2#top', []);
+  assert.deepEqual([plan().origin, plan().path, plan().page], ['https://shop.example', '/', 'https://shop.example/kettle?size=2#top']);
+  assert.equal(describeRule({ version: 2, ...plan() }).detail, 'Every hour · /kettle#top · Uses your model');
+  // The part after # can be the page itself.
+  assert.equal(plan({ page: 'https://shop.example/app#/orders' }).page, 'https://shop.example/app#/orders');
+  assert.equal(plan({ page: 'https://shop.example/app#' }).page, 'https://shop.example/app');
+  assert.ok(onPage('https://a.example/app#/orders', 'https://a.example/app#/orders') && !onPage('https://a.example/app#/orders', 'https://a.example/app#/login'));
+  assert.ok(onPage('https://a.example/x', 'https://a.example/x#part') && !onPage('https://a.example/x', 'https://a.example/y'));
+  for (const wrong of [{ action: 'suggest' }, { page: 'javascript:alert(1)' }, { page: 'file:///etc/passwd' }, { page: 'https://me:secret@shop.example/' }, { every: 2 }]) assert.throws(() => plan(wrong));
+});
+
+test('a missed alarm that goes off while Chrome starts does not start a second check', async () => {
+  const before = globalThis.chrome;
+  const rule = { id: 'a', sha256: 'b', enabled: true, event: 'schedule', every: 60 };
+  let runs = [{ at: Date.now() - 7_200_000 }];
+  const alarms = new Map(); // empty: Chrome removes an alarm as it goes off
+  const slow = (value) => new Promise((done) => setTimeout(done, 20, value));
+  globalThis.chrome = {
+    storage: { local: { get: async () => ({ skillHooks: [rule], hookRuns: { a: runs } }) } },
+    alarms: { getAll: () => slow([...alarms].map(([name]) => ({ name }))), create: async (name, { when }) => { alarms.set(name, when); }, clear: async (name) => alarms.delete(name) },
+    windows: { getAll: async () => [{ id: 1, focused: true }] },
+    tabs: { create: async () => {} }, runtime: { getURL: (path) => path },
+  };
+  try {
+    await Promise.all([syncAlarms(), onHookAlarm({ name: 'hook:a:b' })]);
+    assert.ok(alarms.get('hook:a:b') > Date.now() + 59 * 60_000, 'the next one is in an hour, not in 30 seconds');
+    // An edit is checked soon, however lately the hook ran. Chrome starting again keeps the pace, and a save of another hook changes nothing.
+    const soon = () => alarms.get('hook:a:b') < Date.now() + 60_000;
+    runs = [{ at: Date.now() }];
+    alarms.clear();
+    await syncAlarms(Date.now(), [{ ...rule, sha256: 'older' }]);
+    assert.ok(soon(), 'edited');
+    alarms.clear();
+    await syncAlarms(Date.now(), [{ ...rule, enabled: false }]);
+    assert.ok(soon(), 'resumed');
+    for (const known of [undefined, [rule]]) {
+      alarms.clear();
+      await syncAlarms(Date.now(), known);
+      assert.ok(!soon());
+    }
+  } finally {
+    globalThis.chrome = before;
+  }
+});
+
+test('a schedule refuses the Chrome Web Store, which no extension can read', async () => {
+  const plan = compilePlan({ event: 'schedule', action: 'run', name: 'Check', instructions: 'Check it', every: 60 }, 'https://chromewebstore.google.com/detail/x', []);
+  await assert.rejects(planBinding(plan, []), /Chrome Web Store/);
+});
+
+test('the privacy policy says the same in the extension and in the repository', () => {
+  // The policy written as the page writes it.
+  const asPage = (line) => line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
+  const file = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+  const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
+  assert.deepEqual(policy.sort(), page.sort());
 });

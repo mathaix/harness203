@@ -1,6 +1,6 @@
 // harness203 content script: answers the panel. Bundled by build.mjs into extension/content.js.
-import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isOwnUi, kindOf, norm, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
-import { watchPageHooks, refreshStyles, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
+import { approvalFingerprint, deepActiveElement, deepClosest, deepElementFromPoint, deepText, describe, hasCrossOriginFrames, hitCheck, human, isFrame, isOwnUi, kindOf, norm, opaqueFrame, queryAllDeep, queryDeep, ref, resolve, riskOf, sayingOf, shown } from './dom.js';
+import { watchPageHooks, refreshStyles, undoRun, undoVisit, styleDraft, keptStyle, styleStatus } from './style-hooks.js';
 import { journal, peeking, quietly, setPeek } from './edits.js';
 import { clearAreaSelect, mark, selectionOnScreen, startAreaSelect } from './area-select.js';
 import { isRecording, startRecording, stopRecording } from './recorder.js';
@@ -44,7 +44,29 @@ const approvalFacts = (el, options) => {
     href: link?.href || '',
     action: formAction ? safely(() => new URL(formAction, el.ownerDocument?.baseURI || document.baseURI).href) || formAction : form?.action || '',
     risk: riskOf(el, options),
+    opaque: opaqueFrame(el),
   });
+};
+// The addresses this click or key could open: a link, or where a form is sent. Pages can move by script too,
+// so whoever must stay on a site also checks where it is afterwards. One that cannot be read is given as '', which no
+// site matches. A form's own fields can hide its methods (a field named getAttribute), so those come from the prototype.
+const attr = (el, name) => el && Element.prototype.getAttribute.call(el, name);
+const XLINK = 'http://www.w3.org/1999/xlink';
+const leadsOf = (target, { typing, press_enter, activates }) => {
+  if (typing && !press_enter && !activates) return [];
+  // A click on a label also presses the control it names.
+  const to = [target, deepClosest(target, 'label')?.control].filter(Boolean).flatMap((el) => {
+    const link = deepClosest(el, 'a, area'); // a link inside a drawing can keep its address in xlink:href
+    let button = deepClosest(el, 'button, input[type="submit"], input[type="image"]');
+    const form = (button ? !['button', 'reset'].includes(button.type) : press_enter) && (button?.form ?? el.form ?? deepClosest(el, 'form'));
+    // Enter in a field presses the form's first submit button, which can send the form somewhere of its own.
+    if (form) button ??= [...Node.prototype.getRootNode.call(form).querySelectorAll('button, input')].find((b) => b.form === form && ['submit', 'image'].includes(b.type) && !b.disabled);
+    return [attr(link, 'href'), link?.getAttributeNS(XLINK, 'href'),
+      form && (attr(button, 'formaction') || attr(form, 'action'))];
+  });
+  const addresses = to.filter(Boolean).map((address) => safely(() => new URL(address, target.baseURI).href) ?? '').filter((address) => !address || /^https?:/.test(address));
+  // A click on an embedded frame acts on whatever site it shows by now.
+  return opaqueFrame(target) ? [...addresses, ''] : addresses;
 };
 const bindApproval = (el, options) => {
   const token = randomId();
@@ -78,6 +100,7 @@ const HANDLERS = {
     url: location.href,
     origin: location.origin,
     title: document.title,
+    status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0,
     isTop,
     ...(wanted
       ? {
@@ -124,13 +147,13 @@ const HANDLERS = {
   tool: ({ name, args, allow, hook }) => runTool(name, args, allow, hook),
   // Locate an element and verify nothing covers it before sending a real mouse/keyboard action.
   // Never clears the field here, so a failed attach never erases the user's text.
-  locate: ({ target, focus, typing, press_enter } = {}) => {
+  locate: ({ target, focus, typing, press_enter, scroll = true, point } = {}) => {
     const el = resolve(target);
     setPeek(false);
     // Instant, whatever the page's CSS scroll-behavior says: a smooth scroll is still moving when we measure the target.
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    if (scroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     if (focus) el.focus?.();
-    const hit = hitCheck(el);
+    const hit = hitCheck(el, point);
     return {
       ...hit,
       tag: el.tagName,
@@ -180,24 +203,26 @@ const HANDLERS = {
     const label = el === document.body || el === document.documentElement ? '' : human(el);
     const risk = riskOf(el, { typing: false });
     const targetRef = label ? ref(el) : '';
+    const unread = isFrame(el);
     if (el.tagName === 'IFRAME') {
       try {
-        const u = new URL(el.getAttribute('src') || '', document.baseURI);
-        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host };
+        const u = new URL(el.getAttribute('src') || '', el.ownerDocument.baseURI);
+        return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host, unread };
       } catch {
-        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+        return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', unread };
       }
     }
-    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '' };
+    return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', unread };
   },
   // What an element is, in plain words, for an approval question.
   describe: ({ target, typing, press_enter, activates }) => {
+    let el;
     try {
       const options = { typing, press_enter, activates };
-      const el = approvalElement(target);
-      return { text: human(el), risk: riskOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
-    } catch {
-      return { text: 'something on this page', origin: location.origin, url: location.href };
+      el = approvalElement(target);
+      return { text: human(el), risk: riskOf(el, options), leads: leadsOf(el, options), binding: bindApproval(el, options), origin: location.origin, url: location.href };
+    } catch (error) {
+      return { text: 'something on this page', origin: location.origin, url: location.href, ...(!el && { missing: error.message }) };
     }
   },
   // While the user is asked about a click or typing, what it would act on is outlined on the
@@ -243,6 +268,7 @@ const HANDLERS = {
   'areaSelect:place': async () => ({ place: await selectionOnScreen() }),
   peek: ({ on }) => (setPeek(on), { peeking }),
   reset: () => ({ undone: undoVisit() }),
+  'hook:undo': ({ run }) => (undoRun(run), {}),
   'styles:draft': () => ({ ...styleDraft(), expected: { documentId, url: location.href } }),
   'styles:kept': keptStyle,
   'styles:refresh': async () => { await refreshStyles(); return {}; },

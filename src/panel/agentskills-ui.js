@@ -140,6 +140,7 @@ export async function useSkill({ name, resource }) {
     for (const client of binding.clients.keys()) state.skillServers.add(client.config.id);
   } else for (const s of servers) state.skillServers.add(s.cfg.id);
   state.loadedSkills.set(skill.name, print);
+  state.previewColumns = skill.header?.metadata?.['harness203-preview-columns']?.split(',', 3);
   const layout = skill.header?.metadata?.['harness203-panel'];
   state.tablePanel = skill.builtin ? skill.panel : layout ? parsePanel(layout) : null;
   const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json');
@@ -629,7 +630,7 @@ export async function loadBuiltinSkills() {
   try {
     const bundled = await (await fetch(chrome.runtime.getURL('skills.json'))).json();
     // An upgrade must not replace an existing user command.
-    state.builtinSkills = bundled.filter((s) => !['summarize-page', 'translate'].includes(s.name) || !findUserSkill(s.name));
+    state.builtinSkills = bundled.filter((s) => !['summarize-page', 'translate', 'log-a-price'].includes(s.name) || !findUserSkill(s.name));
   } catch {
     state.builtinSkills = [];
   }

@@ -1,0 +1,13 @@
+{
+  "sdk": 1,
+  "name": "send_data",
+  "label": "Prepare data",
+  "description": "Prepare one JSON object for the destination chosen by the user. Call at most once, before report_result. Harness203 delivers it after a successful run or previews it in a test.",
+  "applies": "hookSend",
+  "permission": null,
+  "hook": { "label": "Send data", "effect": "send", "call": false, "needs": { "destination": { "type": "destination", "label": "Send to" } } },
+  "parameters": {
+    "data": { "type": "object", "description": "The fields the user wants to record. No destination, headers or delivery instructions." }
+  },
+  "required": ["data"]
+}

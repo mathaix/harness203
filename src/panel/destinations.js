@@ -3,8 +3,7 @@
 // HTTPS POST of JSON, so it works with a webhook, an automation service, your
 // own server, or a database that has a REST API.
 //
-// Only a click in the panel sends data. The model has no tool for it, so a
-// page that manages to steer the model still cannot ship data anywhere.
+// Tables require a click. Hooks can post only to the destination approved for that hook.
 
 export const FORMATS = {
   batch: 'One JSON object with all rows (webhooks, automation tools)',
@@ -81,6 +80,18 @@ export function buildPayload(dest, table, source) {
     count: rows.length,
     rows,
   };
+}
+
+// Do not expose a webhook response (which may echo credentials) to the model or Activity.
+// The key names this delivery, so a destination that supports it can turn away a second copy.
+export async function postHook(dest, body, key) {
+  checkDestination(dest);
+  const headers = new Headers({ 'content-type': 'application/json', ...parseHeaders(dest.headers) });
+  if (!headers.has('idempotency-key')) headers.set('idempotency-key', key);
+  const res = await fetchDirect(dest.url, {
+    method: 'POST', headers, body, signal: AbortSignal.timeout(25_000), // Chrome stops a worker after 30
+  });
+  return res.status;
 }
 
 export async function sendTable(dest, table, source) {

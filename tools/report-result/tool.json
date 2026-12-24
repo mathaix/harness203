@@ -1,0 +1,14 @@
+{
+  "sdk": 1,
+  "name": "report_result",
+  "label": "Report the result",
+  "description": "End a scheduled check with its result. Call it once, last, also when nothing changed or the page could not be read.",
+  "applies": "hookReport",
+  "permission": null,
+  "parameters": {
+    "value": { "type": "string", "description": "What is being watched, exactly as the page writes it, such as €49.00. Omit it if you did not see it." },
+    "message": { "type": "string", "description": "One short sentence for the user, with the old and new value if it changed." },
+    "alert": { "type": "boolean", "description": "true only when what the user asked to hear about has happened, or the page could not be read." }
+  },
+  "required": ["message", "alert"]
+}

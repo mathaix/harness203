@@ -51,11 +51,13 @@ src/panel/                 the side panel:
   grants.js                  what runs without asking, and lasting approvals
   hook-chat.js               compiles prompts in one isolated model turn
   hook-plan.js               validates trigger and action fields
-  hook-form.js               renders When, Do and the local rule preview
-  skill-hooks.js             runs isolated skill turns for matching tab events
-  skill-hooks-ui.js          reviews the skill, event and model before enabling
-  hook-scope.js              shared site and section controls for both hook editors
-  styles-ui.js               creates and manages style hooks from Hooks or Chat
+  hook-editor.js             creates, edits and tests a hook: one When, one Do
+  hook-run.js                one isolated run, shared by real visits and tests
+  hook-activity.js           the last runs of each hook and the shared limit
+  skill-hooks.js             starts runs for matching tab events
+  skill-hooks-ui.js          lists saved hooks, and shows buttons in Chat
+  hook-scope.js              site and section controls for saved styles
+  styles-ui.js               reviews, lists and edits saved styles
   approve.js                 asking before the model acts, by kind of request
   executor.js                interactive actions shared by chat and routine replay
   engine.js                  Pi model connection and prompts
@@ -366,6 +368,15 @@ card updates in place. Copy, CSV and Send use the combined table. A webhook's
 source still describes the tab where the card was created. Starting a new
 chat clears the tables.
 
+For a new table, `extract` and `make_table` accept an optional
+`preview_columns` array of up to three column names. A skill can set
+`metadata.harness203-preview-columns` to a comma-separated string such as
+`"Stay, 3 nights, Pool heat"` in SKILL.md. A user can pin columns under
+**Chat preview** in the full table. Pins come first, then skill preferences,
+then model suggestions. Exact names are matched, ignoring unknown names and
+duplicates. The panel fills any remaining spaces locally. The window’s search,
+sort and export operate on all matching rows, including those on other pages.
+
 ## Destinations
 
 A destination is somewhere to send extracted tables: a webhook, an automation
@@ -435,7 +446,10 @@ conversion to saved CSS and an actual back/forward cache restore. It uses a disp
 Playwright normally disables. Run `node test/style-prerender.mjs` separately to
 test activation of a prerendered page. Run `node test/hook-edges.mjs` for highlighted
 links, inline redirects, cross-tab edits, scope changes, busy and paused controls,
-a rebuilt page head, recording, model errors and slash-command name clashes. Add part of a check's name to run only that one.
+a rebuilt page head, recording, model errors, delivery and slash-command name clashes. Run `node test/hook-journeys.mjs` for hooks from start to
+finish: created, run, edited, paused and deleted, every choice of schedule, and a restart of
+Chrome. For either, add part of a check's name to run only that one. Both get their browser and
+helpers from `test/hook-app.mjs`.
 
 ## Agent skills
 

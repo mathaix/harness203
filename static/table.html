@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Table · Harness203</title>
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="table.css">
+  <script type="module" src="table.js"></script>
+</head>
+<body>
+  <div id="waiting" role="status">Opening table…</div>
+  <main hidden>
+    <div class="toolbar">
+      <h1>Table</h1>
+      <input type="search" id="search" placeholder="Search all columns" aria-label="Search all columns">
+      <span id="matches" role="status"></span>
+      <button popovertarget="preview">Chat preview</button>
+      <button id="copy">Copy</button>
+      <button id="csv">Download CSV</button>
+    </div>
+    <div id="preview" popover>
+      <strong>Show first in chat</strong>
+      <p>Pin up to three columns in the order you want. Other spaces fill automatically.</p>
+      <div id="choices"></div>
+      <button id="reset">Use automatic preview</button>
+    </div>
+    <div class="grid" tabindex="0" role="region" aria-label="Full table">
+      <table>
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="empty" hidden>No rows match your search. <button id="clear">Clear search</button></div>
+    </div>
+    <div class="pager">
+      <span id="range"></span>
+      <button id="prev">Previous</button>
+      <button id="next">Next</button>
+    </div>
+  </main>
+</body>
+</html>

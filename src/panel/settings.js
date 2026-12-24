@@ -63,7 +63,7 @@ export async function renderTraces() {
   $('traces-list').replaceChildren(...(shown.length ? shown.map((trace) => traceView(trace, opened.has(trace.id))) : [h('p', { class: 'hint trace-empty', text: 'No runs match.' })]), ...(more ? [more] : []));
 }
 
-let openDestinationForm = null;
+export let openDestinationForm = null;
 
 export function renderDestinations() {
   $('destinations-count').textContent = state.destinations.length ? String(state.destinations.length) : 'none';
@@ -224,13 +224,19 @@ export function wireSettings() {
   // Destination form
   const df = $('destination-form');
   df.elements.format.replaceChildren(...Object.entries(FORMATS).map(([value, text]) => h('option', { value, text })));
-  const closeDestinationForm = () => {
+  let returnToDraft;
+  const closeDestinationForm = (dest) => {
+    const done = returnToDraft;
+    returnToDraft = null;
     df.dataset.id = '';
     df.hidden = true;
     $('add-destination').hidden = false;
     $('destination-error').textContent = '';
+    done?.(dest);
   };
-  openDestinationForm = (existing = null) => {
+  $('settings-view').addEventListener('viewleave', () => { returnToDraft = null; });
+  openDestinationForm = (existing = null, done) => {
+    returnToDraft = done;
     df.reset();
     df.dataset.id = existing?.id ?? '';
     if (existing) {
@@ -244,7 +250,7 @@ export function wireSettings() {
     df.elements.name.focus();
   };
   $('add-destination').addEventListener('click', () => openDestinationForm(null));
-  $('destination-cancel').addEventListener('click', closeDestinationForm);
+  $('destination-cancel').addEventListener('click', () => closeDestinationForm());
   df.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = (n) => df.elements[n].value.trim();
@@ -258,7 +264,7 @@ export function wireSettings() {
     }
     const next = id ? state.destinations.map((x) => (x.id === id ? dest : x)) : [...state.destinations, dest];
     await saveDestinations(next);
-    closeDestinationForm();
+    closeDestinationForm(dest);
   });
 }
 

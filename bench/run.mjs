@@ -668,9 +668,21 @@ for (let run = 1; run <= runs; run++) {
           row.blockedPage = blockedDuring;
         }
         console.error('  answer read');
-        const table = panel.locator('.data').last();
-        const tableHeaders = await table.locator('thead tr').last().locator('th, td').allInnerTexts().catch(() => []);
-        const tableCells = await table.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('th, td')].map((cell) => cell.innerText.trim()))).catch(() => []);
+        // The chat preview can omit both rows and columns. Keep grading the
+        // first 50 rows across all columns, as before, through the full view.
+        let tableHeaders = [], tableCells = [];
+        const tableTexts = [];
+        for (const button of await panel.locator('.data .view-table:visible').all()) {
+          const [view] = await Promise.all([context.waitForEvent('page', { timeout: 5000 }), button.click()]);
+          try {
+            await view.waitForSelector('tbody tr', { timeout: 5000 });
+            tableHeaders = await view.locator('thead th').allInnerTexts();
+            tableCells = await view.locator('tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(cell => cell.innerText.trim())));
+            tableTexts.push(await view.locator('table').innerText());
+          } finally {
+            await view.close();
+          }
+        }
         const seen = {
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
@@ -684,7 +696,7 @@ for (let run = 1; run <= runs; run++) {
           attached: row.attached,
           attachedNavs: row.attached.flatMap((a) => a.navigations),
           attachedFinals: row.attached.map((a) => a.url),
-          tableText: (await panel.locator('.data').allInnerTexts().catch(() => [])).join('\n'),
+          tableText: tableTexts.join('\n'),
           tableCells,
           tableHeaders,
           stores: task.stores,

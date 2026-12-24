@@ -46,8 +46,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
-| [Run a skill when a page opens](#run-a-skill-automatically) | Describe **When** and **Do** in **Hooks** |
-| [Keep a style on one site](#keep-a-style-on-one-site) | Describe the change in **Hooks** or choose **Keep on this site** after a CSS change in Chat |
+| [Run a skill when a page opens](#run-a-skill-automatically) | Choose **New hook** in **Hooks** |
+| [Keep a style on one site](#keep-a-style-on-one-site) | Choose **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
 | Teach it a task | Press **Routines**, then **Record a new routine** |
 | Repeat a task | Press **Routines** and pick one |
@@ -76,7 +76,9 @@ answers: **Allow** for this once, **Don't ask again on this site** for
 everyday clicks and typing on that one website, and **Decline**. Whatever you
 choose, it always asks before anything that looks like buying, sending or
 deleting, and before typing into a password or card box. Settings lists the
-sites you have stopped being asked on, each with an **Ask again** button.
+sites you have stopped being asked on, each with an **Ask again** button. A [hook you
+created](#suggest-a-skill-on-matching-pages) is the exception: it runs without
+asking.
 
 Ordinary links on the same site open without a question. When the model opens
 an address that looks like it could take an action, Harness203 shows you the
@@ -121,53 +123,86 @@ deleting or going to another website.
 
 ## Suggest a skill on matching pages
 
-Open **Hooks**. Choose **On a news site** to fill in this example, or type your own request.
+A hook runs a prompt or skill for you when something happens, such as a page opening or a set time. Open **Hooks** on a site and choose **New hook**.
 
-| When | Do |
+**When** is what starts it.
+
+| When | It happens |
 | --- | --- |
-| A New York Times page loads | Suggest Summarize page and Translate |
-| Summarize page finishes on this site | Suggest Translate |
-| I move between tickets under /tickets | Suggest Ticket brief |
+| **A page opens or reloads** | You visit or reload a page. Clear the checkbox to skip path changes inside a web app |
+| **The path changes without a reload** | Only when the site switches views without reloading |
+| **A skill finishes** | A skill you choose completes its work |
+| **On a schedule** | At the times you choose, with the panel closed too |
 
-**Review hook** sends the two prompts, the current site origin, and enabled skill names and eligibility to your model once. Check the exact site and action. Choose **Edit** to make a change, or **Save hook** to turn it on. Nothing runs during review.
+Under **Do**, choose **A prompt** and type what you want, such as “If this is a job listing, tell me the pay and the deadline”. Or choose a skill from the same menu and add optional instructions. No model is needed to set up a hook this way.
 
-<img src="images/hooks.png" width="300" alt="The When and Do prompts for the New York Times example."> <img src="images/hook-review.png" width="300" alt="The proposed page load trigger on www.nytimes.com and both shortcuts.">
+<img src="images/hook-new.png" width="300" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
 
-On a matching page, choose a shortcut to fill the message box. Add any details and press **Send**. Showing shortcuts uses no model credits. Skills stay available in the slash menu elsewhere.
+**Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It does the work for real, such as clicking or saving a file, but posts nothing to your destination. It saves no hook, and styles it added are taken off again when you stop the test, change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used. For a prompt you typed, the test builds the hook. It asks you about anything unclear, tries steps on the page, fixes the ones that fail and shows what it built under **How it does this**. To improve it, write what should change and choose **Change it and test again**. Once saved, the hook runs those steps itself. It uses your model only for parts such as a summary, or when the site has changed and a step stops working. Then its activity says so, and another test repairs it. If a change produces no new steps, the editor says the change was not kept. Choosing another page for a schedule means testing again, because the steps were made for the first page.
 
-**After a skill** offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
+**Create hook** turns it on for the scope shown in the editor. Your prompt can depend on what a page says. The hook still runs on each matching page. Each run uses your model, unless its steps do the whole job.
+
+To take a screenshot each time, choose **Snap** in the same menu. It saves what is showing to Downloads and uses no model.
+
+A hook has the built-in tools you have in Chat. It can read, click, type, open pages, change the page, take a screenshot and save pictures. **Creating the hook is your yes**: it does what you wrote without asking again, including buying, sending or deleting if your prompt leads there. Write the prompt with that in mind, and use hooks on sites you trust. **It stays on its own site.** To let it use another one, name that site in the prompt, such as “compare the price with shop.example.com”. Sites you say to stay away from, as in “never open shop.example.com or news.example.com”, are not added. The editor lists the sites under **What this hook can do**. Links to anywhere else are refused, and so is adding pictures or styles to a page that load from another website. Hooks you made before this version can still only read and restyle pages. Open one and save it to let it act. It works in its own tab and stops if you leave the page. It cannot notice a change while a page stays open. Sending data to a destination requires a skill that requests it.
+
+**From Chat**, type `/hook` to open Hooks, or send a request with it, such as `/hook Summarize page on pages under /news`. Your model turns the request into a hook once, and the same editor opens filled in for you to check. This sends the request, the current site origin, and enabled skill names and eligibility to your model. Use this for one section of a site, or for a button. Nothing is on until you choose **Create hook**.
+
+**For a button that waits for you**, ask for one: `/hook Show Summarize page and Translate on this site`. On a matching page, choose the button to fill the message box. Add any details and press **Send**. Showing a button uses no model. Skills stay available in the slash menu elsewhere.
+
+**A skill finishes** starts or offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
 
 <img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
 
-**From Chat**, type `/hook` and a space to see [enabled skills](images/hook-chat.png), or send a request such as `/hook After Summarize page finishes on this site, suggest Translate`. The same review opens in Hooks.
+**To check a page on a schedule**, choose **On a schedule**. Give the page to open and how often: from every minute to every 12 hours, or at a time every day, on weekdays or on one day. Write what to look for, or add a skill, such as “Find the price. Tell me when it drops.”
 
-**Without a model**, choose **More ways to create a hook → Choose a skill manually**. This lets you [configure a single skill](images/skill-hook.png) on the current site. You can also choose **Import a SKILL.md file** to add your own skill, such as Ticket brief. Review it in Skills and choose **Keep this skill**. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
+<img src="images/hook-schedule.png" width="300" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
+
+- The panel can be closed. Harness203 opens the page in a background tab, does the work and closes the tab. For a screenshot the page comes to the front for a moment. A second tab of its own shows while it works. Close either tab to stop that check. If you go to the site’s tab while it works, or pin it, it is yours and stays open. If you then go to another page or another part of the app in it, the check stops.
+- Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes. If Chrome is running with no regular window open, each hook catches up once when you open a regular window. After you save a change to a repeating hook, or resume it, it checks within a minute. If you quit Chrome or it crashes, a repeating hook checks again within a minute of Chrome starting.
+- The page opens with your own sign-in to that site. If the site sends it to another site, such as a sign-in page, the check stops and says so. If the site answers with an error, the check fails without using your model. A 404 page is still checked, because some apps work that way.
+- If a hook takes a picture, its page comes to the front for a moment.
+- Each check can compare up to five earlier results from the same approved setup. A hook with a script uses your model only when a step breaks or something needs judging.
+- The toolbar number counts unread results. A hook’s results count as read when its news comes into view in **Hooks**. A check that stops working counts as news once, however often it fails before it works again. Up to ten results stay on your device. For a hook that sends data, one place is reserved for the last successful send. **Check now** runs it at once.
+
+In Chat, ask for it in your own words: `/hook Every morning at nine, check this page and tell me about new notices`.
+
+**To log prices automatically**, open the product page and try `/hook Every hour, log this price`. Or choose **New hook → On a schedule → Log a price**. Choose **Send to** or add a destination. **Test on this page** shows the data the skill prepared. Only **Send this once** delivers the preview. **Create hook** lets future runs send automatically. **Check now** runs the saved hook for real.
+
+The skill chooses what to send and when. By default, Log a price records the first price and changes to price or availability. Batch format includes the page address and title. Rows format sends the fields as a single row. If the connection drops or Chrome closes during a send, Activity says **Delivery unconfirmed**. Check your destination. The same data is not sent again, even after other data went out, until you say how it ended: **It did not arrive. Send it on the next run**, or **It arrived**. New data still goes out. Changing the destination pauses automatic delivery until you review the hook.
+
+**Bring your own skill** with **Do → Add a skill from a file**. Review it in Skills and choose **Keep this skill**. Your draft hook is still there when you go back to Hooks. Importing alone won’t run anything. [Build and test your own hook →](hooks.md)
 
 ## Run a skill automatically
 
-For **When**, enter “An article loads under /news on this site”. For **Do**, enter “Run Summarize page automatically”. Choose **Review hook**. Check the skill instructions, site, path and model. Choose **Enable automatic run**, keep this tab’s panel open and reload the page. Select **View in Chat** to read the result.
+In **Hooks**, choose **New hook**, then pick a skill under **Do**. Check the model it will use and choose **Create hook**. Keep this tab’s panel open and reload the page. The answer appears in Chat.
 
-Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. For web apps, you can ask for a path change within a page or both loads and path changes. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
+<img src="images/hooks.png" width="300" alt="Hooks for news.example.com: one hook with a button to pause it, when it last ran and View result, and other sites below.">
 
-**Each automatic run can use model credits.** It can read the matching page and apply local CSS. A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need clicks, forms, other tabs or connected apps, choose a shortcut and send it in Chat.
+**Did it work?** Each hook shows its last run: **Ran 2 minutes ago**, **Skipped**, **Could not finish**, **Paused** or **Needs a look**. A value it found, such as a price, stands out, with the earlier value when it changed. Rows it collected appear as a table, with buttons to see them all, copy them, save a CSV file or send them. **All results** lists every one it kept. **View result** goes to the answer while it is still in Chat. Choose the hook to edit it and see its **Activity**, up to ten runs with the reason a run was skipped or failed. Activity stays on your device. Scheduled checks keep their short results. Activity records delivery status without copying the outgoing payload. **Clear activity** removes it, and so does deleting the hook.
 
-**Stop** in Chat cancels a run. Use **Hooks → Turn off** to stop future runs, even when a hook is paused. If **Review hook** or **Save hook** is unavailable, wait for the current task to finish or stop it in Chat. Your draft stays in place. If a skill or the automatic run’s model changes, select **Review and enable** to approve the new combination. [Check what ran →](tracing.md#check-a-skill-hook)
+Opening the panel on an existing tab does not start a load hook. Returning to a cached page with Back or Forward counts as a load. A section covers its subpages. For example, `/news` covers `/news/story` and leaves `/newsletter` alone. **A page opens or reloads** with its checkbox on covers both opening a page and moving around inside a web app. Choose **The path changes without a reload** for only the second. Scrolling, updated page text, query parameters and jumps to headings do not trigger runs.
+
+**Each automatic run can use model credits.** A follow-up runs in a fresh conversation on the same page. It gets no previous transcript. For skills that need other tabs or connected apps, choose a shortcut and send it in Chat.
+
+**Stop**, in Chat or beside a running hook in **Hooks**, ends that run and keeps the hook on. If data is already on its way, it may still arrive, and Activity shows how it ended. **Pause** beside a hook in **Hooks** stops its current run and future ones. **Resume** starts it again. Checks missed while it was paused are not repeated one by one. **Delete** beside a hook removes it at once, with its results and schedule. Hooks start at most five times a minute, counted for all your tabs together. If a skill, a hook’s prompt or its model changes outside the editor, the hook stops and says **Needs a look**. Open it and save it to approve the new combination. Editing a paused hook leaves it paused. An edit can narrow where a hook applies but never widen it, and never turns a button into something that runs by itself. Make a new hook for that. [Check what ran →](tracing.md#check-a-skill-hook)
 
 ## Keep a style on one site
 
-Open an article and select **Hooks** beside **Tools**. A style hook changes the page now and reapplies the same CSS on future visits, even with the panel closed. You can try one without connecting a model.
+A saved style changes the page now and again on every visit, even with the panel closed. It uses no model after you save it.
 
-1. Open **More ways to create a hook** and select **Try larger text**. The editor fills in the name and CSS for you.
-2. Check the site address. Choose **Whole site**, or **One section** to limit the hook to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
-3. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see the larger paragraphs again.
+1. In Chat, ask for the change: “Use CSS to make the paragraphs larger.” Compare with **Hold to see original**.
+2. Choose **Keep on this site** below the message box. You can also ask for the saved style directly: `/hook Use larger paragraphs on this site`.
+3. Check the site address. Choose **Whole site**, or **One section** to limit it to a path. For example, `/news` includes `/news/story` and leaves `/newsletter` alone.
+4. Choose **Save and apply**. Look for **Applied to this page** in Hooks. Reload the article to see it again.
 
-<img src="images/keep-style.png" width="300" alt="Larger paragraphs hook set to the /news section of news.example.com, with the CSS and Save and apply button visible.">
+Text and HTML edits stay temporary.
 
-**Write your own CSS** with **More ways to create a hook → Write your own CSS**. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
+<img src="images/keep-style.png" width="300" alt="A style for the /news section of news.example.com, with the CSS and Save and apply button visible.">
 
-**Start from Chat** by asking “Use CSS to hide the sidebar.” Compare with **Hold to see original**, then choose **Keep on this site** below the message box to review and save the CSS. Text and HTML edits stay temporary.
+**Write your own CSS** in the same window. Remove imports and resource links before saving. For image sets, use simple gradients. Harness203 rejects variables, conditional expressions and custom functions that could supply an image address.
 
 **Keep a skill’s style without running the model again.** If an automatic skill changed the page’s appearance, choose **Keep on this site**. Review the site or section. If you narrow the style to one section, a site-wide skill stays on by default. To stop the skill across its original scope, check **Turn off automatic runs** and choose **Save style**. Chrome reuses the CSS even when the panel is closed. The skill stays available in Chat.
 

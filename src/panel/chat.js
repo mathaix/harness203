@@ -88,6 +88,10 @@ export function addNote(text, kind = 'info') {
 // The page script supplies a more exact sentence when it finishes ("Changed the text of the heading …").
 const STEPS = {
   read_page: ['read', 'Reading the page', 'Read the page', "Couldn't read the page"],
+  read_text: ['read', 'Reading the page', 'Read the page', "Couldn't read the page"],
+  search_page: ['search', 'Searching the page', 'Searched the page', "Couldn't search the page"],
+  page_map: ['read', 'Looking at how the page is built', 'Looked at how the page is built', "Couldn't map the page"],
+  find_lists: ['search', 'Looking for lists', 'Looked for lists', "Couldn't look for lists"],
   find: ['search', 'Looking for it on the page', 'Looked for it on the page', "Couldn't look for that"],
   query: ['search', 'Looking through the page', 'Looked through the page', "Couldn't find that on the page"],
   edit: ['wand', 'Changing the page', 'Changed the page', "Couldn't make that change"],
@@ -103,6 +107,8 @@ const STEPS = {
   hover: ['cursor', 'Pointing at it', 'Pointed at it', "Couldn't point at it"],
   press_key: ['type', 'Pressing a key', 'Pressed a key', "Didn't press the key"],
   type: ['type', 'Typing', 'Typed', "Didn't type"],
+  ask_user: ['note', 'Waiting for your answer', 'Asked you', 'The question was closed'],
+  run_script: ['wand', 'Running its script', 'Ran its script', 'The script did not finish'],
   remember: ['note', 'Preparing a note', 'Suggested a note', "Didn't save the note"],
   list_datasets: ['search', 'Listing saved data', 'Listed saved data', 'Could not list saved data'],
   read_evidence: ['search', 'Reading saved data', 'Read saved data', 'Could not read saved data'],
@@ -227,16 +233,16 @@ export function finishToolCard(ev) {
   const suggestion = ev.result?.details?.siteNote;
   if (!ev.isError && ev.toolName === 'remember' && suggestion) suggestSiteNote(c, suggestion);
   c.out.textContent = clip(output, 6000);
-  const { table, tableId, creatorCards } = ev.result?.details ?? {};
+  const { table, tableId, creatorCards, preview } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;
     const view = state.creatorRun.view ??= creatorView(state.creatorRun);
     const follow = nearBottom(messages());
     if (!view.root.isConnected) append(view.root);
-    view.update(creatorCards, table && tableCard(table, tableId));
+    view.update(creatorCards, table && tableCard(table, tableId, preview));
     if (follow) view.root.scrollIntoView({ block: 'start' });
   } else if (!ev.isError && table?.rows?.length) {
-    const controls = tableCard(table, tableId);
+    const controls = tableCard(table, tableId, preview);
     const spec = ev.toolName === 'make_table' && state.tablePanel;
     append(spec ? tablePanel(spec, table, controls, state.tables.get(tableId)) : controls);
   }

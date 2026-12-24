@@ -1,0 +1,33 @@
+{
+  "sdk": 1,
+  "name": "run_script",
+  "label": "Run the hook's script",
+  "description": "Run the hook's script from its start page, for real, and get back what each step returned. The last script that ran to the end is the one the hook keeps.",
+  "applies": "hookScript",
+  "permission": null,
+  "parameters": {
+    "goal": { "type": "string", "description": "What the user wants, in one to three plain sentences, with everything they answered. It is shown to them and used to repair the hook later." },
+    "steps": {
+      "type": "array",
+      "description": "1 to 20 tool calls, run in order.",
+      "items": { "type": "object", "properties": { "tool": { "type": "string" }, "args": { "type": "object" } }, "required": ["tool"] }
+    },
+    "show": {
+      "type": "object",
+      "description": "Optional. Rows of a table to give as the answer, without a model.",
+      "properties": {
+        "table": { "type": "string", "description": "t1 for the first table the script makes, t2 for the second." },
+        "filter": { "type": "string", "description": "A column to filter on." },
+        "test": { "type": "string", "enum": ["eq", "contains", "lt", "lte", "gt", "gte"] },
+        "value": { "type": "string" },
+        "sort": { "type": "string", "description": "A column. 1,204, 12.3K and 446 comments all sort by their number." },
+        "descending": { "type": "boolean" },
+        "select": { "type": "array", "items": { "type": "string" }, "description": "The columns to show, in order." },
+        "limit": { "type": "number", "description": "How many rows. Default 10, at most 50." }
+      },
+      "required": ["table"]
+    },
+    "finish": { "type": "string", "description": "Optional. The one thing the model must do with what the script collected on every run, such as summarize it. Leave it out when the script alone gives the answer." }
+  },
+  "required": ["goal", "steps"]
+}

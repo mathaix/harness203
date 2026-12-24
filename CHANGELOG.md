@@ -23,6 +23,8 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Changed**
 
+- **Hooks can run on a schedule.** Choose **On a schedule**, the page to open and how often. It opens the page in a background tab, runs your prompt or skill with the panel closed, and shows a number on the toolbar button when there is news. Adds the Chrome permission `alarms`, which shows no install warning.
+- **Hooks** is one simple editor. Choose **When** (a page opens, the address changes or a skill finishes) and write what to **Do** like a message, or add a skill. **Test on this page** tries it before you save and shows the answer with the time, requests and tokens. Each hook shows whether it ran, was skipped or failed, and why. In Chat, `/hook` opens this page, and `/hook` with a request fills in the editor for you. Hooks start at most five times a minute across all tabs together. To save a look, change the page in Chat and choose **Keep on this site**.
 - **Select area** highlights the item under the pointer. Click to select it, or drag across several. The rest of the page stays dimmed while you write, and **Less** and **More** change how much is selected. Translate, Summarize and Explain fill in a question you can edit before sending. Pressing Enter on an empty question no longer attaches the selection; press **Add to chat** instead.
 - An approval now applies only to the control it described. If the page redraws and a different control, or a button with different words, is under the click after you press Allow, nothing is done and the model is told to read the page again. A button whose own words change while you decide, such as a countdown or a cart count, is refused and the model asks again.
 - Finding things by their words and reading long lists is faster on deeply nested pages.
@@ -33,6 +35,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Fixed**
 
+- A message sent the moment the panel opens is no longer lost. It goes as soon as your settings have loaded.
 - While saving pictures or using a video, Chat now says so. It used to say it was asking a tool server.
 - The panel no longer stays on Thinking on pages with very large lists. It now carries on with the tab's title and address after 9 seconds.
 - Real mouse and keyboard can now reach controls below the fold on pages that scroll smoothly.

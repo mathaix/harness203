@@ -109,7 +109,7 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
       <td>Page reading &amp; extraction</td>
       <td align="center"><strong>9.5</strong></td>
       <td align="center">6.5</td>
-      <td>Harness203&nbsp;copies&nbsp;DOM&nbsp;rows directly into tables. Add columns, copy, export CSV or send to a webhook.</td>
+      <td>Harness203&nbsp;copies&nbsp;DOM&nbsp;rows directly into tables. Open the table to search, sort and export matching rows, or send the full table to a webhook.</td>
     </tr>
   </tbody>
   <tbody>
@@ -304,7 +304,7 @@ You choose your model and the tools you connect. The current version of Harness2
 
 **Check the servers a skill names.** Approving a skill can allow calls to those servers for the rest of that turn. Changes to a skill’s instructions, layout, packaged files or server list invalidate saved approval. Imported skills can describe cards but cannot run JavaScript.
 
-**Review actions carefully.** Pages can contain misleading instructions. Harness203 asks before ordinary clicks and typing by default. Site trust, routine approval or turning off prompts can allow those actions without another question. Actions recognized as buying, sending or deleting still require approval. The model can misread a page, and risk detection can miss an important action.
+**Review actions carefully.** Pages can contain misleading instructions. Harness203 asks before ordinary clicks and typing by default. Site trust, routine approval or turning off prompts can allow those actions without another question. A hook you create runs without asking at all. Actions recognized as buying, sending or deleting still require approval. The model can misread a page, and risk detection can miss an important action.
 
 **Stop** cancels pending work. **Undo changes** restores edits made to the page. Neither reverses a submitted form or a purchase. Read the [security risks](docs/security.md), [privacy policy](PRIVACY.md) and [known limits](ARCHITECTURE.md#limits-that-follow-from-the-design). [Report a vulnerability privately](SECURITY.md).
 

@@ -81,6 +81,12 @@ export function hasCrossOriginFrames() {
   return false;
 }
 
+// The hit test goes into every frame it can. One still on top of a point shows another site, or was skipped as an ad
+// or too small and may hold one, so what a real click there would do is unknown.
+export const isFrame = (el) => ['iframe', 'frame', 'object', 'embed'].includes(el?.localName);
+// A frame whose document cannot be read shows another site, whatever address it started with.
+export const opaqueFrame = (el) => isFrame(el) && !el.contentDocument;
+
 // The document inside a visible same-origin iframe, or null when cross-origin or hidden.
 export function frameDocOf(el) {
   if (!el || el.tagName !== 'IFRAME') return null;
@@ -115,6 +121,41 @@ export function containsDeep(ancestor, node) {
   return false;
 }
 
+export function frameContentRect(rect, width, height, { left, right, top, bottom }) {
+  if (!(width > left + right && height > top + bottom && rect.width > 0 && rect.height > 0)) return null;
+  const sx = rect.width / width;
+  const sy = rect.height / height;
+  return {
+    left: rect.left + left * sx,
+    top: rect.top + top * sy,
+    width: (width - left - right) * sx,
+    height: (height - top - bottom) * sy,
+    sx,
+    sy,
+  };
+}
+
+export function frameProjection(el, measure = frameContentRect) {
+  const win = el.ownerDocument.defaultView;
+  for (let node = el; node; node = node.parentElement || node.getRootNode().host) {
+    const { transform, rotate, scale, perspective } = win.getComputedStyle(node);
+    if (rotate !== 'none' || perspective !== 'none' || (scale !== 'none' && scale.split(/\s+/).some((n) => !(Number(n) > 0)))) return null;
+    if (transform !== 'none') {
+      const m = new win.DOMMatrixReadOnly(transform);
+      if (!m.is2D || m.b || m.c || m.a <= 0 || m.d <= 0) return null;
+    }
+  }
+  const style = win.getComputedStyle(el);
+  const px = (key) => Number.parseFloat(style[key]) || 0;
+  const edge = (side) => px(`border${side}Width`) + px(`padding${side}`);
+  const left = edge('Left'), right = edge('Right'), top = edge('Top'), bottom = edge('Bottom');
+  const contentBox = style.boxSizing === 'content-box';
+  return measure(el.getBoundingClientRect(),
+    px('width') + (contentBox ? left + right : 0) || el.offsetWidth,
+    px('height') + (contentBox ? top + bottom : 0) || el.offsetHeight,
+    { left, right, top, bottom });
+}
+
 // Find the topmost element at viewport (x, y), drilling into open shadow roots and same-origin iframes.
 export function deepElementFromPoint(x, y, startDoc = document) {
   let doc = startDoc;
@@ -130,11 +171,13 @@ export function deepElementFromPoint(x, y, startDoc = document) {
         continue;
       }
     }
-    const fd = frameDocOf(el);
+    const fd = el.localName === 'iframe' || el.localName === 'frame' ? el.contentDocument : null;
     if (fd?.elementFromPoint) {
-      const fr = el.getBoundingClientRect();
-      cx -= fr.left;
-      cy -= fr.top;
+      const fr = frameProjection(el);
+      const win = fd.defaultView;
+      if (!fr || !win || cx < fr.left || cx >= fr.left + fr.width || cy < fr.top || cy >= fr.top + fr.height) break;
+      cx = (cx - fr.left) / fr.sx;
+      cy = (cy - fr.top) / fr.sy;
       const inner = fd.elementFromPoint(cx, cy);
       if (inner && inner !== el) {
         doc = fd;
@@ -156,11 +199,11 @@ export function isHitTargetAllowed(hit, target, contains = containsDeep) {
 }
 
 // Compute viewport coordinates and verify nothing covers the target at its click point.
-export function hitCheck(el) {
+export function hitCheck(el, point) {
   const r = viewportRect(el);
-  const x = r.left + r.width / 2;
-  const y = r.top + r.height / 2;
-  const inViewport = r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  const x = point?.x ?? Math.round(r.left + r.width / 2);
+  const y = point?.y ?? Math.round(r.top + r.height / 2);
+  const inViewport = r.width > 0 && r.height > 0 && x >= 0 && x < innerWidth && y >= 0 && y < innerHeight;
   let hit = null;
   if (inViewport) {
     try {
@@ -169,7 +212,7 @@ export function hitCheck(el) {
   }
   const hitOk = inViewport && isHitTargetAllowed(hit, el);
   const blockedBy = !hitOk && hit && !isOwnUi(hit) ? human(hit) : '';
-  return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy };
+  return { x, y, width: r.width, height: r.height, inViewport, hitOk, blockedBy, unread: isFrame(hit) };
 }
 
 // Our interface is known by the very host elements ui.js made, never by a tag name, id or class: a page can write
@@ -219,16 +262,22 @@ export function viewportRect(el) {
   const r = el.getBoundingClientRect();
   let left = r.left;
   let top = r.top;
+  let width = r.width;
+  let height = r.height;
   try {
     let win = el.ownerDocument?.defaultView;
     while (win && win !== window && win.frameElement) {
-      const fr = win.frameElement.getBoundingClientRect();
-      left += fr.left;
-      top += fr.top;
+      const frame = win.frameElement;
+      const fr = frameProjection(frame);
+      if (!fr || !win.innerWidth || !win.innerHeight) break;
+      left = fr.left + left * fr.sx;
+      top = fr.top + top * fr.sy;
+      width *= fr.sx;
+      height *= fr.sy;
       win = win.frameElement.ownerDocument?.defaultView;
     }
   } catch {}
-  return { left, top, right: left + r.width, bottom: top + r.height, width: r.width, height: r.height };
+  return { left, top, right: left + width, bottom: top + height, width, height };
 }
 
 // What is drawn inside an element: its shadow tree (with slots filled in) or same-origin iframe body.
@@ -769,9 +818,9 @@ function directRisk(top) {
 }
 
 // Stable serialization for the page-controlled facts an approval card described.
-export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '', root = false } = {}) {
+export function approvalFingerprint({ tag = '', type = '', role = '', label = '', href = '', action = '', risk = '', opaque = false, root = false } = {}) {
   if (root) return JSON.stringify([tag]);
-  return JSON.stringify([tag, type, role, label, href, action, risk]);
+  return JSON.stringify([tag, type, role, label, href, action, risk, opaque]);
 }
 
 export function outline(root, budget) {

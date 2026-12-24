@@ -29,11 +29,12 @@ import { GLOW_CSS, glow } from '../glow.js';
 import { hostOf, originOf, siteOf } from './urls.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
+import { runScheduled, scheduledId } from './scheduled-run.js';
 import { wireSkillEvents } from './skill-hooks.js';
-import { reviewPlan, wireHookForm } from './hook-form.js';
+import { hookBusy, hookPartsChanged, openHook } from './hook-editor.js';
 import { draftSkillHook } from './hook-chat.js';
 import { renderSkillHooks, showSkillShortcuts, wireSkillHooks } from './skill-hooks-ui.js';
-import { renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
+import { reviewStyle, renderStyles, showStyleActions, wireStyles } from './styles-ui.js';
 import { toggleWatch } from './watch.js';
 import { save as saveScreenshot } from '../../tools/save-screenshot/panel.js';
 
@@ -47,10 +48,9 @@ function syncSendState() {
 }
 
 // Stop also works while gathering the page or replaying steps before a model request.
-function setBusy(on, { preparingHook = false } = {}) {
+function setBusy(on) {
   state.busy = on;
-  $('hook-submit').disabled = on;
-  $('hook-busy').hidden = !on || preparingHook;
+  hookBusy();
   state.runController = on ? new AbortController() : null;
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';
@@ -260,6 +260,7 @@ export async function submit(text, selections = state.selections, routine = null
     finishCreatorCards(state.creatorRun?.view);
     state.creatorRun = null;
     state.tablePanel = null;
+    state.previewColumns = null;
     state.skillServers.clear(); // an agent skill's go-ahead lasts for this turn only
     state.pickedSkills.clear();
     state.securityReview = false;
@@ -284,14 +285,6 @@ export async function submit(text, selections = state.selections, routine = null
 
 const supportsFieldSizing = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
 function syncInputSize() {
-  const setup = $('hook-setup');
-  setup.hidden = !/^\/hook\s+$/i.test($('input').value);
-  if (!setup.hidden) {
-    $('hook-choices').replaceChildren(...skillsOn().map(skill => h('button', {
-      type: 'button', class: 'pill', text: skillTitle(skill.name),
-      onclick: () => fillCommand('hook', 'Suggest ' + skillTitle(skill.name) + ' on this site.'),
-    })));
-  }
   if (supportsFieldSizing) return;
   const el = $('input');
   el.style.height = 'auto';
@@ -472,6 +465,10 @@ async function refreshTab() {
   renderWatch();
   refreshAgent();
   if ($('empty') && url && url !== prevUrl) renderEmpty();
+  if (inView('hooks') && url !== prevUrl) {
+    renderSkillHooks();
+    renderStyles();
+  }
   renderTabInfo();
   let edits = 0;
   let status;
@@ -566,11 +563,10 @@ function renderEmpty(about) {
 function newChat() {
   if (state.busy) return;
   hookRunner.reset();
-  $('skill-hook-result').hidden = true;
-  $('skill-hook-result').replaceChildren();
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
+  for (const entry of state.tables.values()) entry.close?.();
   state.tables = new Map();
   state.tableSeq = 0;
   state.chatSkills = new Set();
@@ -586,6 +582,7 @@ function newChat() {
 
 // Saved settings changed, here or in another panel: take them in and redraw what shows them.
 async function onStored(changes, area) {
+  if (area === 'session' && inView('hooks')) renderSkillHooks(); // a scheduled check began or ended
   if (area !== 'local') return;
   if (['providers', 'activeModel', 'servers', 'destinations', 'settings', 'routines', 'agentSkills', 'agentSkillsOff'].some((k) => changes[k])) await loadStore();
   const settings = inView('settings');
@@ -595,7 +592,9 @@ async function onStored(changes, area) {
   }
   if (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff) refreshShortcuts();
   if (inView('hooks') && (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff ||
-      changes.providers || changes.activeModel)) renderSkillHooks();
+      changes.providers || changes.activeModel || changes.destinations)) renderSkillHooks();
+  if (changes.agentSkills || changes.agentSkillsOff || changes.providers || changes.activeModel || changes.destinations) hookPartsChanged();
+  if (changes.hookRuns && inView('hooks')) renderSkillHooks();
   if (changes.styleHooks && inView('hooks')) renderStyles();
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
@@ -626,11 +625,16 @@ function wire() {
     tabs: openTabsMenu,
     watch: toggleWatch,
     hook: (text, fromDraft) => {
+      // On its own it opens Hooks. A message already being written stays in Chat.
+      if (!text || fromDraft) {
+        if (!fromDraft) $('input').value = '';
+        syncInputSize();
+        return showView('hooks');
+      }
       if (state.busy) return;
-      if (!text || fromDraft) return fillCommand('hook', text);
       if (!current()) return openSettings(true);
       if (state.rec) return addNote('Finish or cancel the recording first.');
-      return draftSkillHook(text, { setBusy, syncInputSize, review: reviewPlan });
+      return draftSkillHook(text, { setBusy, syncInputSize, review: (draft) => draft.plan.action === 'style' ? reviewStyle(draft, refreshTab) : openHook(draft) });
     },
     snap: async (text, fromDraft) => {
       // Finding a named part of the page takes the model. A draft already in the box is left alone.
@@ -779,13 +783,8 @@ function wire() {
   wireProviders();
   wireSettings();
   wireStyles(refreshTab, addNote);
-  wireSkillHooks();
-  wireHookForm(setBusy);
-  $('hook-chat').onclick = () => {
-    showView('chat');
-    fillCommand('hook', $('input').value);
-  };
-  hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts });
+  wireSkillHooks(setBusy);
+  hookRunner = wireSkillEvents({ setBusy, refreshTab, refreshShortcuts, refreshHooks: () => inView('hooks') && renderSkillHooks() });
   wireServers();
   wireRoutines(runRoutine);
   wireTabs({ onChange: onTabsChanged, onDetachNote: (note) => addNote(note) });
@@ -806,8 +805,18 @@ function wire() {
 }
 
 async function start() {
+  // The message box shows before the panel can send. Keep an early Enter or Send until it can.
+  let early = '';
+  const hold = (e) => {
+    if (e.type === 'click' ? !e.target.closest('#send') : e.target !== $('input') || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    early = $('input').value;
+  };
+  for (const type of ['keydown', 'click']) $('composer').addEventListener(type, hold);
   await loadStore();
   await loadBuiltinSkills();
+  if (scheduledId) return runScheduled();
+  for (const type of ['keydown', 'click']) $('composer').removeEventListener(type, hold);
   wire();
   renderEmpty();
   renderModel();
@@ -822,8 +831,11 @@ async function start() {
   if (!state.settings.termsAccepted) showView('terms');
   // The buttons work before this point, so leave a view the user has already opened.
   else if (inView('chat')) {
-    if (current()) showView('chat');
-    else openSettings(true);
+    if (current()) {
+      showView('chat');
+      // Changed since: it was sent already, or is still being written.
+      if (early.trim() && early === $('input').value && !state.busy) $('send').click();
+    } else openSettings(true);
   }
 }
 

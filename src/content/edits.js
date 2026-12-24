@@ -74,13 +74,14 @@ function htmlLoads(body, strip) {
   return [...found];
 }
 
-// Model-written HTML, cleaned: the nodes to put on the page, and the other websites they
-// would load from. The caller must not use `frag` while `outside` holds a website the
-// user has not allowed.
+// Model-written HTML, cleaned: the other websites it would load from, and `frag()`, which makes
+// the nodes to put on the page. The caller must not call it while `outside` holds a website the
+// user has not allowed: Chrome fetches a picture as soon as its node belongs to the page's
+// document, even one that is never shown.
 export function sanitize(html) {
   const body = clean(html);
   const outside = htmlLoads(body, false);
-  return { frag: fragmentOf(body), outside };
+  return { frag: () => fragmentOf(body), outside };
 }
 
 // What is left of `sites` once the websites the user allowed are taken out, in the shape

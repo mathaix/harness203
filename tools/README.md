@@ -60,7 +60,7 @@ also lets the model play or pause the video.
 
 Write a [skill or style hook](../docs/hooks.md) to offer a task on matching pages. A skill shortcut can use a packaged tool through normal Chat after the user sends the message. Adding a tool to this directory never enables it for automatic page visits.
 
-The panel reserves `applies: "hookSetup"` for [draft_hook](draft-hook/tool.json). The Hook form and `/hook` supply only the `draft(fields)` function. It checks the [trigger and action](../docs/hooks.md#what-gets-compiled), exact site, section and enabled skills. The returned object is a proposal for the editor. No page capability can expose this tool in ordinary Chat.
+The panel reserves `applies: "hookSetup"` for [draft_hook](draft-hook/tool.json). The Hook form and `/hook` supply only the `draft(fields)` function. It checks the [trigger and action](../docs/hooks.md#what-gets-compiled), exact site, section and enabled skills. The returned object is a proposal for the editor. No page capability can expose this tool in ordinary Chat. It also reserves `applies: "hookReport"` for [report_result](report-result/tool.json), which only a scheduled hook gets, and `applies: "hookAsk"` and `"hookScript"` for [ask_user](ask-user/tool.json) and [run_script](run-script/tool.json), which only a test of a typed prompt gets. The reserved `hookSend` context exposes [send_data](send-data/tool.json) to a hook with an approved destination or its preview. It can only prepare a JSON object. The runner handles delivery.
 
 ## page.js
 

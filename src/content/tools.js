@@ -80,10 +80,14 @@ function fieldReader(spec) {
   const hasAttr = at >= 0 && /^[\w:-]+$/.test(raw.slice(at + 1));
   const sel = (hasAttr ? raw.slice(0, at) : raw).trim();
   const attr = hasAttr ? raw.slice(at + 1) : '';
-  const own = !sel || sel === '.';
-  if (!own) checkSelector(sel);
-  return (row) => {
-    const el = own ? row : queryDeep(row, sel);
+  // Some lists put one item in two rows, such as a title and the line of counts below it.
+  const next = sel.startsWith('+');
+  const inner = next ? sel.slice(1).trim() : sel;
+  const own = !inner || inner === '.';
+  if (!own) checkSelector(inner);
+  return (item) => {
+    const row = next ? item.nextElementSibling : item;
+    const el = !row || own ? row : queryDeep(row, inner);
     if (!el) return '';
     if (attr === 'src' && el.tagName === 'IMG') return pictureAddress(el);
     if (attr === 'href' || attr === 'src') return String(el[attr] || el.getAttribute(attr) || ''); // full address
@@ -396,7 +400,7 @@ const TOOLS = {
       }
       if (op === 'set_html') {
         const prev = [...el.childNodes];
-        const frag = html.frag;
+        const frag = html.frag();
         const next = [...frag.childNodes];
         markAdded(next);
         el.replaceChildren(frag);
@@ -441,7 +445,7 @@ const TOOLS = {
     const protect = protectControl(pos.startsWith('inside') ? el : el.parentElement);
     const recordChange = entry => record(protect(entry));
     return quietly(() => {
-      const nodes = [...clean.frag.childNodes];
+      const nodes = [...clean.frag().childNodes];
       if (!nodes.length) throw new Error('Nothing to insert: the HTML was empty after sanitizing.');
       markAdded(nodes);
       place(el, pos, nodes);

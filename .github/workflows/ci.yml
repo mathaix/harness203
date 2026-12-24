@@ -28,6 +28,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run check:boundaries
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       # The extension needs a display, so the browser checks run under a virtual one.

@@ -90,7 +90,7 @@ try {
     await Promise.race([ui.getByText(`Answer ${n}.`, { exact: true }).waitFor(), ui.locator('#messages .error').first().waitFor()]).catch(() => {});
     assert.deepEqual(refused, [], `question ${n} was refused: ${await ui.innerText('#messages')}`);
     assert.equal(answers, n);
-    await ui.waitForFunction(() => !document.querySelector('#stop:not([hidden])'));
+    await ui.waitForFunction(() => !document.body.classList.contains('busy'));
   };
   const names = (body) => body.tools.map((t) => t.name).sort().join();
 

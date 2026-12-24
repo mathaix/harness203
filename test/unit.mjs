@@ -15,7 +15,7 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { activeViewControls, changeSkillHook, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -88,7 +88,7 @@ test('browser search binds the selected engine, filter and terms across URL rewr
     address.replace('youtube.com', 'youtube.com.example'), address.split('&sp=')[0]]) assert.equal(matchesSearch(address, other), false);
   for (const engine of ['custom', 'constructor', null]) assert.throws(() => searchPlan({ engine, query: 'q' }));
   assert.throws(() => searchPlan({ engine: 'google', query: '  ' }));
-  assert.equal(hookToolAllowed('browser_search'), false);
+  assert.equal(hookMay({ version: 2, action: 'run', skills: ['translate'] }, 'browser_search'), false);
 });
 
 test('search returns direct web links and only the requested type of YouTube result', () => {
@@ -2836,7 +2836,7 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
 });
 
 test('a hook keeps the tools it was saved with, and a new tool needs a new list', async () => {
-  const { hookMay, newCapabilities, readsOnly } = await import('../src/panel/grants.js');
+  const { newCapabilities, readsOnly } = await import('../src/panel/grants.js');
   const old = { version: 2, action: 'run', skills: ['translate'] };
   const now = { ...old, version: 3 };
   now.capabilities = newCapabilities(now);
@@ -2858,8 +2858,8 @@ test('a hook keeps the tools it was saved with, and a new tool needs a new list'
       .filter((m) => !/^(hook|evidence|records|comparison)/.test(m.applies ?? '')).map((m) => m.name));
   assert.ok(names.length > 25);
   // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
-  // troubleshooting in Chat, where reading it asks first.
-  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['read_console', 'read_network', 'read_security', 'upload_file']);
+  // troubleshooting in Chat, where reading it asks first. Search and live layouts are Chat-only.
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {

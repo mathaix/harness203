@@ -92,6 +92,8 @@ Each tab has its own chat, even if two tabs show the same site.
 
 The page reader extracts distinct public links and short excerpts, including subscriber counts when visible. The panel quotes the results as untrusted evidence. The search grants no permission to follow links or read other tabs. When asked to show several results, the model can propose a layout using the selected URLs. The user sees those addresses before they open.
 
+Browser search and live layouts are Chat-only. Saved hooks cannot call either tool.
+
 ### Live views
 
 Ask “Show me four different sections of this paper at once.” The model can use `query` to inspect navigation links, choose useful destinations and call [browser_layout](tools/browser-layout/tool.json) with 2–6 URLs. A grid suits browsing. Spotlight gives the first page more room. The model chooses the content and layout. [The planner](tools/browser-layout/plan.js) computes the rectangles on the current display. Chrome or the operating system can adjust the actual bounds.

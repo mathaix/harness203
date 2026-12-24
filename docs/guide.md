@@ -123,7 +123,7 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 ### Watch videos together
 
-When Chat suggests **Show 6 YouTube time-lapses in split view**, choose it to see six cities in a grid.
+When Chat suggests **Show 6 YouTube time-lapses in split view**, choose it to ask for six cities in a grid. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
 
 Choose **Video workspace** from the `/` menu and ask “Find two videos
 about growing tomatoes on a balcony and show them side by side.”

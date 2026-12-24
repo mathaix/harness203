@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {

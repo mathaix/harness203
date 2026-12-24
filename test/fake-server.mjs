@@ -40,6 +40,17 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture youtube grid')) {
+      if (step) return { text: 'Done checking YouTube players.' };
+      const urls = ['testVideo01', 'testVideo02'].map(id => 'https://www.youtube.com/watch?v=' + id);
+      return call('browser_layout', { layout: 'video_grid', urls });
+    }
+    if (user.includes('fixture video grid')) {
+      if (step) return { text: 'Done checking Video Grid.' };
+      const labels = ['Tokyo', 'London', 'Toronto', 'Cairo', 'Sydney', 'Lima'];
+      const urls = labels.map((_, i) => 'https://www.tiktok.com/@example/video/123456789012345678' + i);
+      return call('browser_layout', { layout: 'video_grid', urls, labels });
+    }
     if (user.includes('fixture channel discovery')) {
       if (!step) return call('browser_search', { engine: 'youtube_channels', query: 'government contracting' });
       return { text: 'Done checking discovery.' };

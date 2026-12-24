@@ -1,3 +1,4 @@
+import { openVideoGrid } from './grid.js';
 import { planViews, tiles } from './plan.js';
 
 const sound = {
@@ -6,8 +7,26 @@ const sound = {
   mix: 'All views can play sound.',
 };
 
-export default async function (args, { approve, signal, incognito, manageViews }) {
-  const { addresses, layout, audio } = planViews(args);
+export default async function (args, { approve, signal, incognito, windowId, manageViews }) {
+  const plan = planViews(args);
+  const { addresses, layout, audio } = plan;
+  if (layout === 'video_grid') {
+    if (incognito) throw new Error('Video Grid needs a regular Chrome tab. You can use tiled windows in Incognito.');
+    const count = addresses.length;
+    const providers = [...new Set(plan.sources.map(s => s.provider))];
+    const controls = providers.includes('Instagram') ? 'Use Instagram’s own controls for its posts.' : '';
+    const shared = providers.filter(p => p !== 'Instagram');
+    const playback = shared.length ? `Use Play all for ${shared.join(' and ')}. ${sound[audio]}` : '';
+    await approve(`Open ${count} videos in one Video Grid tab?`, {
+      addresses,
+      detail: [`This loads embedded players from ${providers.join(', ')}.`, playback, controls].filter(Boolean).join(' '),
+    });
+    await openVideoGrid(plan, windowId, signal);
+    return {
+      summary: `Opened Video Grid with ${count} videos`,
+      result: ['Opened one Video Grid tab.', playback, controls, 'Player availability and playback are unverified.'].filter(Boolean).join(' '),
+    };
+  }
   const arrangement = layout === 'grid' ? 'in a grid' : 'with the first one larger';
   await approve(`Open ${addresses.length} windows ${arrangement}?`, { addresses, detail: sound[audio] });
 

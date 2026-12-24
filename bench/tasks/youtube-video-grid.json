@@ -1,0 +1,11 @@
+{
+  "id": "youtube-video-grid",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Show https://www.youtube.com/watch?v=rhXjsF5rmOI and https://www.youtube.com/watch?v=JLOnheYU0Qs together in one Video Grid tab. Keep this page where it is and leave playback to me.",
+  "expected_tools": ["browser_layout"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 2, "youtubeIds": ["rhXjsF5rmOI", "JLOnheYU0Qs"] }
+  }
+}

@@ -1,4 +1,5 @@
 // The worker never needs a model, provider settings or an open side panel.
+import { forgetGrid } from '../src/video-grid/identity.js';
 import { styleAllowed } from '../src/panel/grants.js';
 import { wireDelivery } from '../src/panel/hook-delivery-journal.js';
 import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
@@ -64,6 +65,7 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
 });
 
 wireDelivery();
+chrome.tabs.onRemoved.addListener(id => forgetGrid(id).catch(() => {}));
 
 // Scheduled hooks. Chrome may drop alarms when it restarts or the extension updates, so set them again then.
 chrome.runtime.onMessage.addListener(openScheduledPage);

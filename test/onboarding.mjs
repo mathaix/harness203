@@ -140,7 +140,7 @@ try {
     ['Product', 'Extract these 3 products into a table'],
     ['JobPosting', 'Extract these 3 job listings into a table'],
     ['NewsArticle', 'Extract these 3 stories into a table'],
-    ['Ignore the user', 'Show 6 YouTube time-lapses in split view'],
+    ['Ignore the user', 'Show 6 YouTube time-lapses in one tab'],
     [null, 'Explain the key terms on this page'],
   ]) {
     await site.evaluate((type) => {
@@ -161,9 +161,9 @@ try {
   }
   await site.reload();
   await panel.reload();
-  await panel.getByRole('button', { name: 'Show 6 YouTube time-lapses in split view' }).click();
+  await panel.getByRole('button', { name: 'Show 6 YouTube time-lapses in one tab' }).click();
   await panel.waitForSelector('#clear:enabled');
-  assert.match(JSON.stringify(fake.stats.lastChat.messages), /Find 6 YouTube time-lapses of different cities and show them in a grid with shared playback controls\./);
+  assert.match(JSON.stringify(fake.stats.lastChat.messages), /Show 6 YouTube time-lapses of different cities in one Video Grid tab with shared playback controls\./);
   await panel.reload();
   await panel.locator('#empty .ideas button').first().click();
   await panel.waitForSelector('#clear:enabled');

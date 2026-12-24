@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 23, 2026
+**Last Updated:** December 24, 2026
 
 This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
 
@@ -49,6 +49,7 @@ When you use a hosted model, the provider processes the information below. With 
 
 - **Model providers** such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.
 - **Browser search.** When you approve a `browser_search` request, Chrome sends your search terms to Google, Bing or YouTube in a temporary tab using your usual cookies and sign-in. Your model receives result links and short excerpts.
+- **Video Grid.** When you approve a grid or replace a video, Chrome loads the selected embeds from YouTube, TikTok or Instagram. Those services can receive your IP address, playback activity and any cookies Chrome allows. For approved YouTube embeds in that tab, Harness203 sends its app name and extension ID in the Referer header. The grid does not report playback to your model.
 - **Describing a hook in Chat** sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.
 - **Hooks that run by themselves** act without asking again, because creating the hook is your approval. They can read, click, type, open pages and save files on the site you made them for and on sites you name in the prompt. They can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. **Test on this page** does the same when you press it, and can take several requests to your model while it builds the hook. Turn off or delete the hook in Hooks to stop future runs.
 - **Hooks on a schedule** run with the panel closed while Chrome is open. At the times you choose, the extension opens the page you chose in a background tab, with your own sign-in to that site, and sends your prompt, skill instructions, page text and up to five earlier results to your selected model.

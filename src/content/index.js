@@ -44,6 +44,7 @@ const approvalFacts = (el, options) => {
     href: link?.href || '',
     action: formAction ? safely(() => new URL(formAction, el.ownerDocument?.baseURI || document.baseURI).href) || formAction : form?.action || '',
     risk: riskOf(el, options),
+    opaque: opaqueFrame(el),
   });
 };
 // The addresses this click or key could open: a link, or where a form is sent. Pages can move by script too,
@@ -146,13 +147,13 @@ const HANDLERS = {
   tool: ({ name, args, allow, hook }) => runTool(name, args, allow, hook),
   // Locate an element and verify nothing covers it before sending a real mouse/keyboard action.
   // Never clears the field here, so a failed attach never erases the user's text.
-  locate: ({ target, focus, typing, press_enter } = {}) => {
+  locate: ({ target, focus, typing, press_enter, scroll = true, point } = {}) => {
     const el = resolve(target);
     setPeek(false);
     // Instant, whatever the page's CSS scroll-behavior says: a smooth scroll is still moving when we measure the target.
-    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    if (scroll) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     if (focus) el.focus?.();
-    const hit = hitCheck(el);
+    const hit = hitCheck(el, point);
     return {
       ...hit,
       tag: el.tagName,
@@ -205,7 +206,7 @@ const HANDLERS = {
     const unread = isFrame(el);
     if (el.tagName === 'IFRAME') {
       try {
-        const u = new URL(el.getAttribute('src') || '', document.baseURI);
+        const u = new URL(el.getAttribute('src') || '', el.ownerDocument.baseURI);
         return { label, risk, ref: targetRef, iframeOrigin: u.origin, iframeHost: u.host, unread };
       } catch {
         return { label, risk, ref: targetRef, iframeOrigin: '', iframeHost: '', unread };

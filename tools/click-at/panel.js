@@ -29,7 +29,7 @@ export default async function ({ x, y, double_click = false } = {}, { approve, c
     // A hook, which has nobody to ask, does not click there. Nor where the point could not be looked at.
     ...(crossFrame || !seen || seen.unread ? { crossOriginFrame: true } : {}),
   });
-  await cdp.clickAt(cx, cy, { clickCount: double_click ? 2 : 1, expected: info });
+  await cdp.clickAt(cx, cy, { clickCount: double_click ? 2 : 1, expected: seen });
   const doneVerb = double_click ? 'Double-clicked' : 'Clicked';
   return {
     result: `${doneVerb} ${where}.`,

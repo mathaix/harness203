@@ -627,6 +627,40 @@ const cases = {
     assert.ok(fake.stats.chat > before);
   },
 
+  async 'a hook clicks a control in its own scaled frame with a border and padding'(app) {
+    const { fake, ctx, site, panel, describe, save } = app;
+    await ctx.route('**/controls', (route) => route.fulfill({ contentType: 'text/html', body: `
+      <button id="control" style="position:absolute;left:45px;top:55px" onclick="this.textContent = 'Clicked'">Click here</button>` }));
+    await ctx.route('**/framed-controls', (route) => route.fulfill({ contentType: 'text/html', body: `
+      <iframe id="controls" src="/controls" style="border:16px solid;padding:12px;transform-origin:top left;transform:scale(1.5,0.8)"></iframe>` }));
+    await site.goto(fake.origin + '/framed-controls');
+    const control = site.frameLocator('#controls').locator('#control');
+    await control.waitFor();
+    await save({ settings: { termsAccepted: '2026-01-01', realInputSites: [fake.origin] } });
+    const ui = await panel();
+    const steps = [['click', { target: '#controls >>> #control' }]];
+    await describe(ui, { event: 'page:load', path: '/', action: 'run', name: 'Click control', instructions: 'Steps ' + JSON.stringify(steps) }, false);
+    await ui.click('#hook-test');
+    await ui.getByText('Ran your prompt').waitFor();
+    assert.equal(await control.innerText(), 'Clicked');
+  },
+
+  async 'Chat can click a verified control in an embedded site after Allow'(app) {
+    const { fake, site, panel, save, say } = app;
+    await site.goto(fake.origin + '/advanced.html');
+    const control = site.frameLocator('#cross-frame').locator('#cross-btn');
+    await control.evaluate((el) => el.addEventListener('click', (e) => { if (e.isTrusted) el.dataset.realClick = 'yes'; }));
+    await save({ settings: { termsAccepted: '2026-01-01', autoApprove: true, realInputSites: [fake.origin.replace('127.0.0.1', 'localhost')] } });
+    const ui = await panel();
+    await say(ui, 'cross-frame-act');
+    await ui.locator('.approval').getByText(/inside embedded frame on localhost:/).waitFor();
+    assert.equal(await control.getAttribute('data-real-click'), null);
+    await ui.locator('.approval .allow').click();
+    await ui.getByText('Done: cross frame acted.').waitFor();
+    const last = fake.stats.lastChat.messages.filter((m) => m.role === 'tool').at(-1);
+    assert.equal(await control.getAttribute('data-real-click'), 'yes', JSON.stringify(last?.content));
+  },
+
   async 'a hook does not make a real click inside a frame from another site'(app) {
     const { fake, ctx, site, panel, describe, save } = app;
     await ctx.route('https://pay.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="height:100vh" onclick="this.id = &quot;hit&quot;">Pay' }));

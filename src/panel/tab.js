@@ -1,6 +1,6 @@
 // The page in the current tab: talking to its content script (including embedded frames),
 // waiting for it, moving it.
-import { attach, cdpClickAt, cdpTypeText, frameViewportOffset, isRealInputReadyFor, verifyPointUnchanged } from './cdp.js';
+import { attach, cdpClickAt, cdpTypeText, frameViewportPoint, isRealInputReadyFor, verifyPointUnchanged } from './cdp.js';
 import { clip } from '../lib.js';
 import { detachTabMessage, isApprovedTabLanding, isAttachableUrl, mayUseAttachedTab, mayUseAttachedTabFrame } from './grants.js';
 import { current, state } from './state.js';
@@ -461,15 +461,39 @@ const EDIT_TOOLS = new Set(['edit', 'insert_html', 'insert_css']);
 // Resolve top-viewport (x, y) for an element located in frameId (walking Chrome's live frame tree for subframes).
 async function resolveClickCoords(tabId, frameId, loc) {
   if (!frameId) return { x: loc.x, y: loc.y };
-  const off = await frameViewportOffset(tabId, { url: loc.url, origin: loc.origin });
-  if (!off) throw new Error('Could not find that embedded frame’s position on screen.');
-  return { x: loc.x + off.left, y: loc.y + off.top };
+  const point = await frameViewportPoint(tabId, loc);
+  if (!point) throw new Error('Could not verify the click point inside that embedded frame.');
+  return point;
 }
 
 // The tools were offered when the turn began. The tab may have gone to another site since, so
 // real input is checked again against where the tab is now, before the debugger attaches.
 async function requireRealInput(tab) {
   if (!(await isRealInputReadyFor(tab.url))) throw new Error('Real mouse and keyboard control is turned off for this site. Turn it on in Settings first.');
+}
+
+async function clickVerifiedLocation(bound, signal, original, locate) {
+  const { tabId, frameId } = bound;
+  const moved = () => new Error(`Stopped before clicking ${original.label} because it moved while waiting for approval.`);
+  const verify = (loc) => {
+    if (loc.ref !== original.ref || loc.url !== original.url) throw moved();
+    if (loc.unread) throw new Error(`Stopped before clicking ${loc.label} because the click would land in an embedded frame that cannot be checked.`);
+    if (!loc.inViewport) throw new Error(`Could not reach ${loc.label} because it is not visible on screen.`);
+    if (!loc.hitOk) throw new Error(`Stopped before clicking ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
+    return loc;
+  };
+  const check = async () => {
+    const loc = verify(await locate({ scroll: false }));
+    const point = await resolveClickCoords(tabId, frameId, loc);
+    if (point.local) verify(await locate({ scroll: false, point: point.local }));
+    checkAttachment(bound, signal);
+    return point;
+  };
+  const { x, y } = await check();
+  await cdpClickAt(tabId, x, y, { beforePress: async () => {
+    const live = await check();
+    if (live.x !== x || live.y !== y) throw moved();
+  } });
 }
 
 // Click a verified element using real CDP mouse events (used by upload_file).
@@ -479,17 +503,12 @@ export async function clickLocatedElement({ target, frame, found } = {}, bound, 
   const tab = bound.tab;
   if (!tab?.id) throw new Error('There is no tab to work on.');
   const { frameId, params } = resolveFrameTarget({ target, frame });
+  if (!found?.ref || frameId !== bound.frameId) throw new StaleTargetError();
   await requireRealInput(tab);
   await attach(tab.id);
-  const fresh = await page({ type: 'tool', name: 'upload_file', args: { target: params.target }, expected: bound.expected }, { tabId: tab.id, frameId });
-  if (found?.origin && fresh.origin !== found.origin) {
-    throw new Error('Stopped before opening the file picker because the embedded frame changed while waiting for approval.');
-  }
-  if (!fresh?.inViewport) throw new Error(`Stopped before opening the file picker because ${fresh?.label || 'the field'} moved off screen.`);
-  if (!fresh?.hitOk) throw new Error(`Stopped before clicking ${fresh.label || 'that element'} because ${fresh.blockedBy || 'another element'} is covering it.`);
-  const { x, y } = await resolveClickCoords(tab.id, frameId, fresh);
-  await assertTarget(bound, signal);
-  await cdpClickAt(tab.id, x, y);
+  await clickVerifiedLocation(bound, signal, found, (opts) => page({
+    type: 'tool', name: 'upload_file', args: { target: params.target, ...opts }, expected: bound.expected,
+  }, { tabId: tab.id, frameId }));
 }
 
 // Click at viewport (x, y) using real CDP mouse events (used by click_at).
@@ -497,21 +516,22 @@ export async function clickLocatedElement({ target, frame, found } = {}, bound, 
 // underneath the user between seeing the approval prompt and clicking Allow.
 export async function clickAtVerified(x, y, { clickCount = 1, expected = null } = {}, bound, signal) {
   const { tab, frameId } = bound;
+  if (!expected || frameId) throw new StaleTargetError();
+  if (expected.unread) throw new Error('Stopped before clicking an embedded frame that cannot be checked. Choose a control inside the frame instead.');
   await requireRealInput(tab);
   await attach(tab.id);
-  if (expected) {
-    const checkX = frameId ? expected.x : x;
-    const checkY = frameId ? expected.y : y;
-    const now = await page({ type: 'pointInfo', x: checkX, y: checkY, expected: bound.expected }, { tabId: tab.id, frameId });
-    verifyPointUnchanged(expected, now, checkX, checkY);
-  }
-  await assertTarget(bound, signal);
-  await cdpClickAt(tab.id, x, y, { clickCount });
+  const check = async () => {
+    const now = await page({ type: 'pointInfo', x, y, expected: bound.expected }, { tabId: tab.id, frameId });
+    verifyPointUnchanged(expected, now, x, y);
+    checkAttachment(bound, signal);
+  };
+  await check();
+  await cdpClickAt(tab.id, x, y, { clickCount, beforePress: check });
 }
 
 // Per-site real mouse/keyboard execution for click and type (never runs blind double-click retries).
 // Attaches first and measures + hit-tests immediately before dispatching input.
-async function runRealInputAction(target, name, clean, targetSite, binding, signal, hook) {
+async function runRealInputAction(target, name, clean, targetSite, binding, signal) {
   const { tabId, frameId, expected, expectOrigin } = target;
   if (name !== 'click' && name !== 'type') return null;
   if (!(await isRealInputReadyFor(targetSite))) return null;
@@ -521,28 +541,15 @@ async function runRealInputAction(target, name, clean, targetSite, binding, sign
   const pre = await page({ type: 'locate', target: clean.target, ...originCheck }, { tabId, frameId });
   if (name === 'type' && pre.tag === 'SELECT') return null;
 
+  if (!binding) throw new StaleTargetError();
   checkAttachment(target, signal);
   await attach(tabId);
-  // Re-locate and hit-test live right after attaching, immediately before clicking/typing.
-  const loc = await page({ type: 'locate', target: clean.target, binding, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck }, { tabId, frameId });
-  if (!loc.inViewport) throw new Error(`Could not reach ${loc.label} because it is not visible on screen.`);
-  if (!loc.hitOk) {
-    throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because ${loc.blockedBy || 'another element'} is covering it.`);
-  }
-
-  const livePoint = async () => {
-    const fresh = await page({ type: 'locate', target: clean.target, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck }, { tabId, frameId });
-    if (!fresh.hitOk || fresh.ref !== loc.ref || Math.abs(fresh.x - loc.x) > 1 || Math.abs(fresh.y - loc.y) > 1) {
-      throw new Error(`Stopped before ${name === 'click' ? 'clicking' : 'typing into'} ${loc.label} because it moved while waiting for approval.`);
-    }
-    // The target passed, but the click would land in a frame inside it. A hook has nobody to ask about that.
-    if (hook && fresh.unread) throw new Error(`Stopped before clicking ${loc.label} because the click would land in an embedded frame that cannot be checked. A hook does not click there.`);
-    return resolveClickCoords(tabId, frameId, fresh);
-  };
+  const locate = (opts) => page({
+    type: 'locate', target: clean.target, typing: name === 'type', press_enter: !!clean.press_enter, ...originCheck, ...opts,
+  }, { tabId, frameId });
+  const loc = await locate({ binding });
   if (name === 'click') {
-    const { x, y } = await livePoint();
-    checkAttachment(target, signal);
-    await cdpClickAt(tabId, x, y);
+    await clickVerifiedLocation(target, signal, loc, locate);
     return { ok: true, result: `Clicked ${loc.desc}.`, summary: `Clicked ${loc.label}` };
   }
 
@@ -550,9 +557,7 @@ async function runRealInputAction(target, name, clean, targetSite, binding, sign
     throw new Error(`${loc.ref} is a ${loc.tag.toLowerCase()}, which cannot be typed into.`);
   }
   try {
-    const { x, y } = await livePoint();
-    checkAttachment(target, signal);
-    await cdpClickAt(tabId, x, y);
+    await clickVerifiedLocation(target, signal, loc, locate);
     checkAttachment(target, signal);
     await page({ type: 'field:select', target: clean.target, ...originCheck }, { tabId, frameId });
     checkAttachment(target, signal);
@@ -581,7 +586,7 @@ export async function callPageTool(name, params, { target, signal, allow, bindin
   const meta = frameId ? frameInfo(tabId, frameId) : null;
   const site = frameId ? meta?.origin : siteOf(target.tab.url);
   checkAttachment(target, signal);
-  const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal, hook);
+  const real = domOnly ? null : await runRealInputAction(target, name, clean, site, binding, signal);
   checkAttachment(target, signal);
   const res = real ?? await page({ type: 'tool', name, args: clean, allow, binding, expected, expectOrigin, hook }, { tabId, frameId });
   // Actions may navigate. thenSettle checks the actual landing for those.

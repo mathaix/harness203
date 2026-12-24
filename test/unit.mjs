@@ -8,7 +8,7 @@ import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { approvalFingerprint, isHitTargetAllowed } from '../src/content/dom.js';
+import { approvalFingerprint, frameContentRect, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
@@ -40,6 +40,37 @@ test('approval fingerprints cover every page-controlled fact shown or acted on',
   assert.equal(approvalFingerprint(original), approvalFingerprint({ ...original }));
   for (const field of ['tag', 'type', 'role', 'label', 'href', 'action', 'risk']) assert.notEqual(approvalFingerprint(original), approvalFingerprint({ ...original, [field]: `${original[field]} changed` }));
   assert.equal(approvalFingerprint({ tag: 'BODY', label: 'clock 12:00', root: true }), approvalFingerprint({ tag: 'BODY', label: 'clock 12:01', root: true }));
+});
+
+test('frame chains include only iframe targets attached to the active page tree', () => {
+  const tree = { frame: { id: 'root', url: 'https://top.example/' } };
+  const url = 'https://frame.example/form';
+  const target = (id, parentId) => ({ tree: { frame: { id, url } }, parentId });
+  const other = target('other', 'another-tab');
+  const child = target('child', 'root');
+  assert.equal(findFrameChain(tree, url, '', [other]), null);
+  assert.deepEqual(findFrameChain(tree, url, '', [other, child])?.map((f) => f.id), ['root', 'child']);
+  assert.equal(findFrameChain(tree, url, '', [child, target('duplicate', 'root')]), null);
+  assert.equal(findFrameChain(tree, url, '', [target('child', 'child')]), null);
+  assert.equal(findFrameChain(tree, url, '', [child, target('child', 'missing')]), null);
+  const outer = { tree: { frame: { id: 'outer', url: 'https://outer.example/' } }, parentId: 'root' };
+  assert.deepEqual(findFrameChain(tree, url, '', [target('child', 'outer'), outer])?.map((f) => f.id), ['root', 'outer', 'child']);
+});
+
+test('frame hit coordinates account for asymmetric borders and padding', () => {
+  const box = { left: 10, top: 20, width: 200, height: 100 };
+  const insets = { left: 17, right: 9, top: 11, bottom: 19 };
+  assert.deepEqual(frameContentRect(box, 200, 100, insets),
+    { left: 27, top: 31, width: 174, height: 70, sx: 1, sy: 1 });
+  assert.equal(frameContentRect(box, 26, 100, insets), null);
+});
+
+test('scaled frames scale their insets and their content by the same factors', () => {
+  const box = { left: 10, top: 20, width: 300, height: 50 };
+  const insets = { left: 17, right: 9, top: 11, bottom: 19 };
+  assert.deepEqual(frameContentRect(box, 200, 100, insets),
+    { left: 35.5, top: 25.5, width: 261, height: 35, sx: 1.5, sy: 0.5 });
+  assert.equal(frameContentRect({ ...box, width: 0 }, 200, 100, insets), null);
 });
 
 import { actionsText, duration, hasPicture, failedCount, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
@@ -741,6 +772,8 @@ test('cross-origin iframe grants stay isolated from parent-site trust, and tool 
 
     // Tool-specific approvals (file uploads, console/network diagnostics, coordinate clicks) always ask.
     state.settings.autoApprove = true;
+    state.runApproved = false;
+    assert.equal(await free('act', { tool: 'click', crossOriginFrame: true }, { risk: '' }, 'https://widget.example'), false);
     assert.equal(await free('tool', { ask: 'Upload file?' }, null, 'https://parent.example'), false);
   } finally {
     state.settings = prev;

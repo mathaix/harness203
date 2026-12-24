@@ -4,6 +4,7 @@
 //   - user-started watching of page console errors and network requests (redacted).
 // Off by default: real input is turned on one site at a time, and watching is started by the user.
 // Chrome does not allow "debugger" as an optional permission, so the extension holds it from install.
+import { frameContentRect, frameProjection } from '../content/dom.js';
 import { findLibraries } from './library-check.js';
 import { inlineScripts, pageMeta, recordCookies, recordHop, securityLines } from './security-log.js';
 import { state } from './state.js';
@@ -144,22 +145,33 @@ export function explainAttachError(err) {
   return `Could not start real mouse and keyboard control: ${msg}`;
 }
 
-// Pure helper to find a frame's ancestor chain in a CDP Page.getFrameTree result (handles nested & navigated frames).
-export function findFrameChain(tree, targetUrl, targetOrigin) {
-  const matches = [];
-  const walk = (node, chain) => {
-    if (!node?.frame) return;
-    const f = node.frame;
-    const nextChain = [...chain, f];
-    if (chain.length > 0) {
-      if (targetUrl && f.url === targetUrl) matches.push({ score: 2, chain: nextChain });
-      else if (targetOrigin && siteOf(f.url) === targetOrigin) matches.push({ score: 1, chain: nextChain });
-    }
-    for (const child of node.childFrames ?? []) walk(child, nextChain);
+// Each process supplies its own frame tree. Only match frames whose parent
+// chain leads to the same top-level page.
+export function findFrameChain(tree, targetUrl, targetOrigin, childTrees = []) {
+  const frames = new Map();
+  const walk = (node, parentId) => {
+    if (!node?.frame?.id || frames.has(node.frame.id)) return false;
+    frames.set(node.frame.id, { frame: node.frame, parentId });
+    return (node.childFrames ?? []).every((child) => walk(child, node.frame.id));
   };
-  walk(tree, []);
-  matches.sort((a, b) => b.score - a.score);
-  return matches[0]?.chain ?? null;
+  if (!walk(tree) || !childTrees.every(({ tree: child, parentId }) => walk(child, parentId))) return null;
+  let match = null;
+  for (const { frame, parentId } of frames.values()) {
+    if (!parentId || !(targetUrl ? frame.url === targetUrl : targetOrigin && siteOf(frame.url) === targetOrigin)) continue;
+    const chain = [frame];
+    const seen = new Set([frame.id]);
+    let id = parentId;
+    while (id && !seen.has(id) && frames.has(id)) {
+      const parent = frames.get(id);
+      chain.push(parent.frame);
+      seen.add(id);
+      id = parent.parentId;
+    }
+    if (chain.at(-1)?.id !== tree?.frame?.id) continue;
+    if (match) return null;
+    match = chain.reverse();
+  }
+  return match;
 }
 
 // ───────────────────────── permissions & per-site opt-in ─────────────────────────
@@ -221,7 +233,7 @@ export async function isRealInputReadyFor(url) {
 function getSession(tabId) {
   let s = sessions.get(tabId);
   if (!s) {
-    s = { attached: false, watchSite: '', errors: 0, console: [], network: [], byRequestId: new Map(), security: new Map() };
+    s = { attached: false, frameTargets: new Map(), autoAttach: new Map(), watchSite: '', errors: 0, console: [], network: [], byRequestId: new Map(), security: new Map() };
     sessions.set(tabId, s);
   }
   return s;
@@ -266,7 +278,18 @@ function onDebuggerEvent(source, method, params) {
   const tabId = source?.tabId;
   if (!tabId) return;
   const s = sessions.get(tabId);
-  if (!s || !watchingTabs.has(tabId)) return;
+  if (!s) return;
+  if (method === 'Target.attachedToTarget' && params.targetInfo.type === 'iframe') {
+    s.frameTargets.set(params.sessionId, {
+      id: params.targetInfo.targetId,
+      parentId: params.targetInfo.parentFrameId,
+      parentSession: source.sessionId,
+    });
+  } else if (method === 'Target.detachedFromTarget') {
+    s.frameTargets.delete(params.sessionId);
+    s.autoAttach.delete(params.sessionId);
+  }
+  if (source.sessionId || !watchingTabs.has(tabId)) return;
 
   if (method === 'Runtime.consoleAPICalled') {
     const text = (params?.args ?? []).map(formatRemoteArg).join(' ').trim();
@@ -349,6 +372,8 @@ function onDebuggerDetach(source) {
   const s = sessions.get(tabId);
   if (s) {
     s.attached = false;
+    s.frameTargets.clear();
+    s.autoAttach.clear();
     clearBuffers(s);
   }
   if (watchingTabs.delete(tabId)) notifyWatch();
@@ -430,6 +455,8 @@ export async function detach(tabId) {
   const s = sessions.get(tabId);
   if (!s?.attached) return;
   s.attached = false;
+  s.frameTargets.clear();
+  s.autoAttach.clear();
   try {
     await chrome.debugger.detach({ tabId });
   } catch {}
@@ -487,36 +514,97 @@ async function send(tabId, method, params = {}) {
 
 // ───────────────────────── exact nested-frame offset via CDP ─────────────────────────
 
-// Walk Chrome's live frame tree to sum the exact content-box (left, top) offset of every
-// ancestor <iframe> for a target subframe (handles nested and SPA-navigated frames accurately).
-export async function frameViewportOffset(tabId, { url, origin } = {}) {
-  await send(tabId, 'Page.enable');
-  await send(tabId, 'DOM.enable');
-  const { frameTree } = await send(tabId, 'Page.getFrameTree');
-  const chain = findFrameChain(frameTree, url, origin);
-  if (!chain || chain.length < 2) return null;
+const FRAME_PROJECTION = `function () { return (${frameProjection})(this, ${frameContentRect}); }`;
 
-  let left = 0;
-  let top = 0;
-  // Walk each child frame in the chain (skipping the root frame at index 0) and add its owner <iframe> content box.
-  for (let i = 1; i < chain.length; i++) {
-    const owner = await send(tabId, 'DOM.getFrameOwner', { frameId: chain[i].id });
-    const box = await send(tabId, 'DOM.getBoxModel', owner.backendNodeId ? { backendNodeId: owner.backendNodeId } : { nodeId: owner.nodeId });
-    const content = box?.model?.content;
-    if (!Array.isArray(content) || content.length < 2) return null;
-    left += content[0];
-    top += content[1];
+const frameCommand = (tabId, sessionId) => (method, params) =>
+  chrome.debugger.sendCommand(sessionId ? { tabId, sessionId } : { tabId }, method, params);
+
+async function readFrameTrees(tabId, state, sessionId, trees) {
+  const command = frameCommand(tabId, sessionId);
+  if (!state.autoAttach.has(sessionId)) {
+    // chrome.debugger disallows Target.getTargets. Auto-attach exposes only this target's children.
+    state.autoAttach.set(sessionId, command('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: false, flatten: true, filter: [{ type: 'iframe' }, { exclude: true }],
+    }).catch((err) => {
+      state.autoAttach.delete(sessionId);
+      throw err;
+    }));
   }
-  return { left, top };
+  await state.autoAttach.get(sessionId);
+  const { frameTree } = await command('Page.getFrameTree');
+  const mark = (node) => {
+    node.frame.sessionId = sessionId;
+    for (const child of node.childFrames ?? []) mark(child);
+  };
+  mark(frameTree);
+  await Promise.all([...state.frameTargets].filter(([, child]) => child.parentSession === sessionId)
+    .map(async ([childSession, child]) => {
+      const tree = await readFrameTrees(tabId, state, childSession, trees);
+      if (tree.frame.id !== child.id || !child.parentId) throw new Error('Embedded frame changed');
+      trees.push({ tree, parentId: child.parentId });
+    }));
+  return frameTree;
+}
+
+function frameOwnerAtPoint(x, y) {
+  for (let node = this; node;) {
+    const root = node.getRootNode();
+    if (root.elementFromPoint(x, y) !== node) return false;
+    node = root.host;
+  }
+  return true;
+}
+
+export async function frameViewportPoint(tabId, { url, origin, x, y }) {
+  const owners = [];
+  try {
+    const state = await attach(tabId);
+    const trees = [];
+    const frameTree = await readFrameTrees(tabId, state, undefined, trees);
+    const chain = findFrameChain(frameTree, url, origin, trees);
+    if (!chain || chain.length < 2) return null;
+    for (let i = chain.length - 1; i > 0; i--) {
+      const { id: frameId, sessionId } = chain[i - 1];
+      const command = frameCommand(tabId, sessionId);
+      await command('DOM.enable');
+      const { backendNodeId } = await command('DOM.getFrameOwner', { frameId: chain[i].id });
+      const { executionContextId } = await command('Page.createIsolatedWorld', { frameId, worldName: 'harness203-frame-hit' });
+      const { object: { objectId } } = await command('DOM.resolveNode', { backendNodeId, executionContextId });
+      const owner = { objectId, command };
+      owners.push(owner);
+      const { result } = await command('Runtime.callFunctionOn', { objectId, functionDeclaration: FRAME_PROJECTION, returnByValue: true });
+      const p = owner.projection = result.value;
+      if (!p) return null;
+      x = p.left + x * p.sx;
+      y = p.top + y * p.sy;
+    }
+    const point = { x: Math.round(x), y: Math.round(y) };
+    ({ x, y } = point);
+    for (const { objectId, command, projection: p } of owners.reverse()) {
+      if (!(x >= p.left && x < p.left + p.width && y >= p.top && y < p.top + p.height)) return null;
+      const { result } = await command('Runtime.callFunctionOn', {
+        objectId, functionDeclaration: frameOwnerAtPoint.toString(), arguments: [{ value: x }, { value: y }], returnByValue: true,
+      });
+      if (result.value !== true) return null;
+      x = (x - p.left) / p.sx;
+      y = (y - p.top) / p.sy;
+    }
+    return { ...point, local: { x, y } };
+  } catch {
+    return null;
+  } finally {
+    await Promise.allSettled(owners.map(({ objectId, command }) => command('Runtime.releaseObject', { objectId })));
+  }
 }
 
 // ───────────────────────── trusted mouse & keyboard input ─────────────────────────
 
-export async function cdpClickAt(tabId, x, y, { button = 'left', clickCount = 1 } = {}) {
+export async function cdpClickAt(tabId, x, y, { button = 'left', clickCount = 1, beforePress } = {}) {
   const cx = Math.round(Number(x));
   const cy = Math.round(Number(y));
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cy < 0) throw new Error('Coordinates must be non-negative numbers.');
   await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy, button: 'none' });
+  await beforePress();
   await send(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button, clickCount, buttons: 1 });
   await send(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button, clickCount, buttons: 0 });
 }

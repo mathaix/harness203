@@ -513,9 +513,9 @@ const FREE = {
   // this site, or approved a routine run. What looks like buying, sending or deleting always asks.
   // The destination can be the active tab, an attached tab or a frame.
   // The same recorded origins apply when the model takes over from replay.
-  act: (_request, seen, site) => {
+  act: ({ crossOriginFrame }, seen, site) => {
     if (seen?.risk) return false;
-    if (state.settings.autoApprove) return true;
+    if (state.settings.autoApprove && !crossOriginFrame) return true;
     return !!site && ((state.runApproved && state.runOrigins.has(site)) || (state.settings.trusted ?? []).includes(site));
   },
   // The source is the bound tab, never a site supplied by the model.

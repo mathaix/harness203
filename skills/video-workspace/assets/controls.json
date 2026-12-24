@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "title": "Video workspace",
+  "detachable": true,
+  "rows": [
+    [
+      { "type": "button", "action": "video.play", "label": "Play all" },
+      { "type": "button", "action": "video.pause", "label": "Pause all" },
+      { "type": "button", "action": "workspace.mute", "label": "Mute all" }
+    ],
+    [
+      { "type": "button", "action": "workspace.show" },
+      { "type": "select", "action": "workspace.setAudio" },
+      { "type": "button", "action": "workspace.gather" }
+    ]
+  ]
+}

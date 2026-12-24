@@ -89,7 +89,9 @@ export async function approve(request, { target: destination, signal = state.run
   if (allowed) return acting && seen?.binding ? { binding: seen.binding } : undefined;
   if (hook) throw new Error(seen?.missing ?? outsideHook(hook, kind)); // nobody is there to ask
   const address = kind === 'open' ? request.url : kind === 'routine' ? request.startUrl : '';
-  const linkRisk = address && navigationRisk(address);
+  const addresses = kind === 'tool' ? request.addresses : null;
+  const risks = addresses?.map(navigationRisk) ?? [];
+  const linkRisk = (address && navigationRisk(address)) || (risks.includes('pay') ? 'pay' : risks.find(Boolean));
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';
   const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen);
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
@@ -201,6 +203,12 @@ export async function approve(request, { target: destination, signal = state.run
         'div',
         { class: 'approval glow', role: 'region', 'aria-label': risk ? 'High-risk approval required' : 'Approval required', tabindex: '-1', ...(risk ? { 'data-risk': risk } : {}) },
         h('div', { class: 'ask' }, risk ? icon('shield', 'small risk-icon') : null, ask),
+        kind === 'tool' && request.detail && !addresses && h('div', { class: 'search-detail', text: request.detail }),
+        addresses && h('div', { class: 'view-plan' },
+          h('ol', {}, addresses.map((url, index) => h('li', {},
+            risks[index] && h('strong', { text: RISK_SAYS[risks[index]] }),
+            h('bdi', { text: url })))),
+          h('span', { text: request.detail })),
         routine && h('div', { class: 'more', text: 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' }),
         // What leaves the browser is always shown. For a click or typing the sentence above says it all.
         kind === 'server' && h('pre', { text: JSON.stringify(request.params ?? {}, null, 2) }),

@@ -285,6 +285,78 @@ export async function page(msg, { frameId = 0, tabId: explicitTabId } = {}) {
   return res;
 }
 
+// Playback is a direct controller click. Bind it to the live document on
+// the approved site and check the view still owns the tab after the ping.
+export async function playView(tabId, windowId, origin, play) {
+  const { documentId, url } = await page({ type: 'ping' }, { tabId });
+  const tab = await chrome.tabs.get(tabId);
+  if (tab.windowId !== windowId || tab.url !== url || tab.pendingUrl || new URL(url).origin !== origin) return false;
+  const reply = await page({ type: 'tool', name: 'video', args: { play }, expected: { documentId, url } }, { tabId });
+  return reply.playing === play;
+}
+
+// A search owns exactly one inactive tab. If the user takes it over,
+// stop reading it and leave it open, even if they switch back to Chat.
+export async function searchTab(target, signal, { engine, address, label }, matchesSearch) {
+  await assertTarget(target, signal);
+  const windowId = target.tab.windowId;
+  // Install ownership listeners before starting navigation.
+  const { id } = await chrome.tabs.create({ windowId, active: false, url: 'about:blank' });
+  let released = false;
+  const activated = info => { if (info.tabId === id) released = true; };
+  const detached = tabId => { if (tabId === id) released = true; };
+  const inspect = async () => {
+    const tab = await chrome.tabs.get(id).catch(() => null);
+    if (!tab || tab.active || tab.windowId !== windowId || tab.pinned) released = true;
+    return tab;
+  };
+  chrome.tabs.onActivated.addListener(activated);
+  chrome.tabs.onDetached.addListener(detached);
+  const unavailable = { summary: `Couldn’t read ${label} results`, result: `${label} did not return readable results. A traffic check, consent screen or redirect may have interrupted the search. Do not retry automatically or invent results.` };
+  try {
+    const blank = await inspect();
+    signal?.throwIfAborted();
+    if (released || (blank.url && blank.url !== 'about:blank') || (blank.pendingUrl && blank.pendingUrl !== 'about:blank')) return unavailable;
+    await chrome.tabs.update(id, { url: address });
+    const end = Date.now() + 12000;
+    let previous = 0;
+    while (Date.now() < end) {
+      signal?.throwIfAborted();
+      const tab = await inspect();
+      if (released) throw new Error('Search stopped because the tab was selected, moved or closed.');
+      if (tab.url && tab.url !== 'about:blank' && !matchesSearch(address, tab.url)) return unavailable;
+      if (tab.url && matchesSearch(address, tab.url) && !tab.pendingUrl) {
+        const data = await page({
+          type: 'tool', name: 'browser_search', args: { engine, address }, expectOrigin: siteOf(address),
+        }, { tabId: id }).catch(() => null);
+        if (data?.moved || data?.blocked) return unavailable;
+        // Dynamic pages can first return a single card while the rest render.
+        if (data?.rows?.length && previous === data.rows.length) {
+          await assertTarget(target, signal);
+          const live = await inspect();
+          signal?.throwIfAborted();
+          if (released || live.pendingUrl || !matchesSearch(address, live.url)) return unavailable;
+          return { rows: data.rows };
+        }
+        previous = data?.rows?.length ?? 0;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return unavailable;
+  } finally {
+    const tab = await inspect();
+    chrome.tabs.onActivated.removeListener(activated);
+    chrome.tabs.onDetached.removeListener(detached);
+    // A server may redirect the new tab to a consent or traffic check.
+    // Do not close an unrelated page if another navigation has started.
+    if (!released && (!tab.pendingUrl || tab.pendingUrl === address) &&
+        (!tab.url || tab.url === 'about:blank' || matchesSearch(address, tab.url) ||
+          /^https:\/\/(?:www\.google\.com\/sorry\/|consent\.(?:youtube|google)\.com\/)/.test(tab.url))) {
+      await chrome.tabs.remove(id).catch(() => {});
+    }
+  }
+}
+
 // Resolve a model-supplied tab reference through the attached-tab allowlist. Callers still
 // decide approval and execution; this only identifies the exact live destination.
 export async function resolveTabTarget(tool, tabRef) {
@@ -337,7 +409,7 @@ export async function bindTarget(tool, args = {}, signal) {
   checkAttachment(target, signal);
   // Chrome can navigate away from a blank or restricted tab even though
   // we cannot run a content script there. Only navigation can use this path.
-  if ((tool === 'open_page' || tool === 'go_back') && !isAttachableUrl(target.tab.url)) {
+  if ((tool === 'open_page' || tool === 'go_back' || tool === 'browser_layout' || tool === 'browser_search') && !isAttachableUrl(target.tab.url)) {
     return { ...target, tabId, frameId: 0, expected: null };
   }
   const { documentId, url } = await page({ type: 'ping', expectOrigin }, { tabId, frameId });

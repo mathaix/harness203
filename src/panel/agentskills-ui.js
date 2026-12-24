@@ -143,7 +143,7 @@ export async function useSkill({ name, resource }) {
   state.previewColumns = skill.header?.metadata?.['harness203-preview-columns']?.split(',', 3);
   const layout = skill.header?.metadata?.['harness203-panel'];
   state.tablePanel = skill.builtin ? skill.panel : layout ? parsePanel(layout) : null;
-  const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json');
+  const files = Object.keys(skill.files ?? {}).filter((path) => !path.startsWith('scripts/') && path !== 'assets/panel.json' && path !== 'assets/controls.json');
   const resources = files.length ? '\nAvailable via use_skill with name and resource: ' + files.join(', ') : '';
   // Announce availability without inserting page or server text into
   // trusted skill instructions. The model can request relevant data.

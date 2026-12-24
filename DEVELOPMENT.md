@@ -280,6 +280,8 @@ published extension ID. Revoke the test key in OpenRouter afterwards.
 | `read_page`, `query` | What can be acted on, by role and name (or, with view "structure", the outline of every part); find elements by CSS selector |
 | `find` | Find a button, link, field or text by the words on it |
 | `wait` | Wait for words or an element to appear or go away, or for the page to stop changing |
+| `browser_search` | Search Google, Bing, YouTube channels or YouTube videos in a temporary tab after approval |
+| `browser_layout` | Open 2–6 approved web pages in a grid or with the first page larger. See [live views](ARCHITECTURE.md#live-views) |
 | `open_page`, `go_back` | Go to an address in the current tab; go back. Another website needs the user's approval |
 | `look` | A picture of the part of the page that is showing, for charts, photos and layout. Only for models that read pictures |
 | `extract` | Pull a list or table out as rows and columns, scrolling to collect lists that load as you go |
@@ -498,7 +500,7 @@ The panel reads the packaged file locally. Only request it when needed, since
 another call can take another model turn. Changing any packaged file
 invalidates the skill's saved approval.
 
-The built-in skills are `translate`, `summarize-page`, `security-check`, `skill-builder` and `find-creators`.
+The built-in skills are `translate`, `summarize-page`, `security-check`, `skill-builder`, `find-creators` and `video-workspace`.
 `security-check` needs `/watch` and a reload of the current page. The review runs without typing, submitting or navigating. Fixed checks run in the `read_security` tool, and the skill explains
 the results using [dated OWASP rules](skills/security-check/references/rules.json). A
 [scheduled workflow](.github/workflows/security-data.yml) opens a pull request when the
@@ -509,6 +511,30 @@ The creator skill needs Tavily, Firecrawl or both. `skill-builder` has the model
 is, write a complete SKILL.md, and call `save_skill` with `name` and
 `markdown`. The file parser and review card are shared with imports.
 Nothing is saved unless the user presses Keep this skill.
+
+**Live controls for a group of views.** A bundled skill can add
+[assets/controls.json](skills/video-workspace/assets/controls.json). Set
+`version` to 1, give it a short `title`, set `detachable` to a boolean and
+list the controls in `rows`. Each row is an array in display order. Use up
+to three rows with at most three controls each. Every action appears at
+most once. The host owns the targets and the menu choices.
+
+| Action | Type | Label |
+|---|---|---|
+| `workspace.show` | button | Required control. The host shows the current count. |
+| `workspace.setAudio` | select | Required control. The host offers focus, mute and mix. |
+| `workspace.gather` | button | Required control. The host labels it Gather tabs. |
+| `video.play`, `video.pause` | button | Optional. Supply a short label for each button. |
+| `workspace.mute` | button | Optional. Supply the mute label. The host shows Unmute when muted. |
+
+For example, to remove the mute shortcut, delete the `workspace.mute`
+object in the example. Leave the audio selector in place. Run `npm run build`
+to validate the layout and reload the extension. Use the skill in Chat and
+ask it to open a group with `browser_layout` during that turn. The controller
+appears after the views open. The user can detach or collapse it. Button
+clicks run locally. Adding an action requires reviewed host code and an
+entry in [the validator](src/panel/control-spec.js). Imported Markdown
+skills can still describe result cards.
 
 **Card layouts.** A built-in can place a version 1 layout in
 [assets/panel.json](skills/find-creators/assets/panel.json). The build validates
@@ -665,6 +691,7 @@ npm run bench:report                            # compare the latest run of each
 ```
 
 - **Tasks** are one JSON file each in `bench/tasks/`: the site, the address, the instruction, the tools a good run uses, and the checks that decide a pass. To add a task, add a file. A task can attach other tabs with `attach: [{ url, settle_ms? }]`; the runner opens the panel for the source tab and selects each attachment through its Tabs menu, and records a harness error unless every expected attached-tab chip is visible before it asks. Multi-tab checks can require the source tab to finish on its original host (paths and queries may change), navigation or final URLs on attached tabs, answer-or-table text, or cap attached navigations with `attached_nav_max`. Tab comparison tasks declare `stores` and use `table_prices_from_pages`: the runner samples bounded visible text before the prompt, after each settled main-frame navigation, and at the end, then checks each displayed price cell against the store named by its column or row (a multi-store row uses those stores' union). It saves every sampled price per store, in sample order, with the row so a later runner can re-judge it. Store-specific attached navigation and final-URL checks name the store whose own tab must satisfy them. The other checks are listed at the top of `bench/run.mjs`.
+- **Live views.** The `books-views` task uses `view_links` to sample same-origin category links before the prompt. The runner checks the requested number of distinct destinations against those links at approval and in newly opened windows. The `youtube-channel-views` task instead accepts one exact search phrase and checks five distinct channel links against the actual search output. The runner declines unexpected searches and layout requests outside a view task.
 - **Questions and browser UI.** The default saves `autoApprove: true` and clicks ordinary Allow buttons; `--ask` saves it as false while still answering those cards. It always declines a card that says it spends money and records a failed row. Use `--headed` to show the browser. If a site shows a known bot-block page before the prompt, its row is `blocked-by-site`; for comparison tasks, a row becomes `blocked` only when every failed check depends on one or more runner-recorded blocked stores. Blocked rows and harness errors are excluded from pass rates.
 - **The key** is read from `~/.harness203-key` (or the file named in `HARNESS203_KEY_FILE`), as `npm run try` does. It is never printed or saved.
 - **Each run** is saved in `bench/results/` (not kept in git) with its full trace.

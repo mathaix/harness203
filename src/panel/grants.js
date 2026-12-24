@@ -26,14 +26,23 @@ export const skillPrint = (s) => {
   // Preserve existing approvals for unchanged, single-file skills.
   if (s.header || s.files) fields.push(s.header, s.files);
   if (s.panel) fields.push(s.panel);
+  if (s.controls) fields.push(s.controls);
   return sha(JSON.stringify(fields));
 };
+
+// Only a bundled skill approved in this turn can supply a live controller.
+export async function activeViewControls() {
+  for (const skill of state.builtinSkills) {
+    if (skill.controls && !state.agentSkillsOff.includes(skill.name) &&
+        state.loadedSkills.get(skill.name) === await skillPrint(skill)) return skill.controls;
+  }
+}
 
 // A resource is part of a built-in skill already approved for this turn.
 // Match an exact packaged name and verify its bytes before returning it.
 export async function skillResourceHash(skill, path) {
   const print = await skillPrint(skill);
-  if (!skill.builtin || path === 'assets/panel.json' || typeof path !== 'string' || !/^(references|assets)\//.test(path) ||
+  if (!skill.builtin || path === 'assets/panel.json' || path === 'assets/controls.json' || typeof path !== 'string' || !/^(references|assets)\//.test(path) ||
       !Object.hasOwn(skill.files ?? {}, path) || state.agentSkillsOff.includes(skill.name) ||
       state.loadedSkills.get(skill.name) !== print) {
     throw new Error('Load the skill first and use a listed reference or asset.');
@@ -121,7 +130,7 @@ export function securityToolAllowed(name, params) {
     (name === 'use_skill' && params?.name === SECURITY_CHECK);
 }
 
-export const hookSkillAvailable = (skill) => !!skill?.body && !skill.servers?.length &&
+export const hookSkillAvailable = (skill) => !!skill?.body && !skill.controls && !skill.servers?.length &&
   // Hooks have neither a Watch approval nor a search connection.
   !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 

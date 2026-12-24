@@ -1,0 +1,11 @@
+{
+  "id": "youtube-channel-views",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Search YouTube channels for the exact phrase “government contracting”. Pick five popular channels from the results, using visible subscriber counts as a guide, and show them in five muted views. Keep this tab where it is.",
+  "expected_tools": ["browser_search", "browser_layout"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 5, "channelQuery": "government contracting" }
+  }
+}

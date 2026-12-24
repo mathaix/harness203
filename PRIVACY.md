@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 23, 2026
+**Last Updated:** December 24, 2026
 
 This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
 
@@ -49,6 +49,7 @@ When you use a hosted model, the provider processes the information below. With 
 
 - **Model providers** such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.
 - **Browser search.** When you approve a `browser_search` request, Chrome sends your search terms to Google, Bing or YouTube in a temporary tab using your usual cookies and sign-in. Your model receives result links and short excerpts.
+- **Video Grid.** When you approve a grid or replace a video, Chrome loads the selected embeds from YouTube, TikTok or Instagram. Those services can receive your IP address, playback activity and any cookies Chrome allows. For approved YouTube embeds in that tab, Harness203 sends its app name and extension ID in the Referer header. The grid does not report playback to your model.
 - **Describing a hook in Chat** sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.
 - **Hooks that run by themselves** act without asking again, because creating the hook is your approval. They can read, click, type, open pages and save files on the site you made them for and on sites you name in the prompt. They can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. **Test on this page** does the same when you press it, and can take several requests to your model while it builds the hook. Turn off or delete the hook in Hooks to stop future runs.
 - **Hooks on a schedule** run with the panel closed while Chrome is open. At the times you choose, the extension opens the page you chose in a background tab, with your own sign-in to that site, and sends your prompt, skill instructions, page text and up to five earlier results to your selected model.
@@ -81,6 +82,7 @@ Harness203 uses these browser permissions:
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
 - `scripting` and `<all_urls>` let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page. Runs on a page visit need the panel open. Runs on a schedule do not.
 - `debugger` is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval. Hooks cannot read them. Network logs omit request and response bodies, cookie values and authorization headers. If you run `/security-check` while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.
+- `declarativeNetRequestWithHostAccess` lets Video Grid identify Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer header to the app name and extension ID only for the YouTube videos you select in that grid tab. The rule is removed when you leave the grid or remove its last YouTube video.
 - `downloads` saves pictures from a page, or a screenshot of its visible part, after approval. A hook you created saves them without asking again. Typing `/snap` or pressing Snap in Select area saves a screenshot without a further question. The panel requests a page’s pictures from their hosts without sending cookies or referrers. A saved screenshot stays on your computer and is not sent to your model.
 
 ## 5. Your Controls and Data Deletion

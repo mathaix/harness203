@@ -536,7 +536,7 @@ function renderEmpty(about) {
   const noun = { product: 'products', job: 'job listings', story: 'stories' }[kind];
   const listIdea = noun
     ? ['table', `Extract these ${rows} ${noun} into a table`]
-    : ['play', 'Show 6 YouTube time-lapses in split view', 'Find 6 YouTube time-lapses of different cities and show them in a grid with shared playback controls.'];
+    : ['play', 'Show 6 YouTube time-lapses in one tab', 'Show 6 YouTube time-lapses of different cities in one Video Grid tab with shared playback controls.'];
   const chars = about?.offer?.chars ?? 0;
   const ideas = [
     ['chat', chars > 6000 ? 'Summarize this page in five points' : 'What is this page about?'],

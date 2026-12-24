@@ -2,16 +2,20 @@
   "sdk": 1,
   "name": "browser_layout",
   "label": "Arrange views",
-  "description": "Show 2–6 distinct live pages at once in new tiled Chrome windows after one approval. Choose pages that serve the user's goal. This does not read the new tabs or start playback.",
+  "description": "Open 2–6 approved pages in tiled windows or 2–12 YouTube videos, TikToks or Instagram Reels in one Video Grid tab. This does not start playback or read the new pages.",
   "parameters": {
     "urls": {
-      "type": "array", "minItems": 2, "maxItems": 6, "uniqueItems": true,
+      "type": "array", "minItems": 2, "maxItems": 12, "uniqueItems": true,
       "items": { "type": "string" },
       "description": "Full web addresses in reading order. Use distinct section links, channels or other relevant pages. Put the main one first."
     },
     "layout": {
-      "type": "string", "enum": ["grid", "spotlight"],
-      "description": "Grid for comparison or browsing (default). Spotlight enlarges the first page for a main event with supporting views."
+      "type": "string", "enum": ["grid", "spotlight", "video_grid"],
+      "description": "Use video_grid for direct YouTube, TikTok or Instagram video links together in one tab. For separate windows use grid (default) or spotlight with the first window larger."
+    },
+    "labels": {
+      "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 60 },
+      "description": "Optional short titles for video_grid, one per URL in order, such as city names."
     },
     "audio": {
       "type": "string", "enum": ["focus", "mute", "mix"],
@@ -20,5 +24,5 @@
   },
   "required": ["urls"],
   "applies": "browserLayout",
-  "permission": null
+  "permission": "declarativeNetRequestWithHostAccess"
 }

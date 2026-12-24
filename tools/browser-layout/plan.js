@@ -1,7 +1,11 @@
+import { videoPlan } from './videos.js';
+
 // Copy the exact destinations before approval. The same strings go to Chrome.
-export function planViews({ urls, layout = 'grid', audio = 'focus' }) {
-  if (!Array.isArray(urls) || urls.length < 2 || urls.length > 6) throw new Error('Choose 2 to 6 pages.');
-  if (!['grid', 'spotlight'].includes(layout) || !['focus', 'mute', 'mix'].includes(audio)) throw new Error('Unknown layout or audio mode.');
+export function planViews({ urls, layout = 'grid', audio = 'focus', labels }) {
+  const videos = layout === 'video_grid';
+  const max = videos ? 12 : 6;
+  if (!Array.isArray(urls) || urls.length < 2 || urls.length > max) throw new Error('Choose 2 to ' + max + ' links.');
+  if (!['grid', 'spotlight', 'video_grid'].includes(layout) || !['focus', 'mute', 'mix'].includes(audio)) throw new Error('Unknown layout or audio mode.');
   const addresses = urls.map(value => {
     const invalid = new Error('Use full HTTP or HTTPS addresses without credentials.');
     if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) throw invalid;
@@ -11,6 +15,10 @@ export function planViews({ urls, layout = 'grid', audio = 'focus' }) {
     return url.href;
   });
   if (new Set(addresses).size !== addresses.length) throw new Error('Choose different addresses for each view.');
+  if (videos) {
+    const sources = videoPlan(addresses, labels);
+    return { addresses: sources.map(s => s.url), layout, audio, sources };
+  }
   return { addresses, layout, audio };
 }
 

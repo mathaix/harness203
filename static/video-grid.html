@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src https://www.youtube.com https://www.tiktok.com https://www.instagram.com; form-action 'none'; object-src 'none'; base-uri 'none'">
+    <title>Video Grid · Harness203</title>
+    <link rel="stylesheet" href="video-grid.css">
+    <script type="module" src="video-grid.js"></script>
+  </head>
+  <body>
+    <svg hidden aria-hidden="true"><symbol id="i-replace" viewBox="0 0 20 20">
+      <path d="M3 6h14l-4-4m4 12H3l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol></svg>
+    <header>
+      <div class="title">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg>
+        <h1>Video Grid</h1>
+        <span id="status" role="status">Opening…</span>
+      </div>
+      <div id="controls" hidden>
+        <button id="play" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1 15 8 3 15Z"/></svg>Play all</button>
+        <button id="pause"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h4v12H3zM10 2h4v12h-4z"/></svg>Pause all</button>
+        <button id="mute">Mute all</button>
+        <select id="audio" aria-label="Audio source"></select>
+        <label id="level">Volume <input type="range" id="volume" min="0" max="100" value="70"><output for="volume">70%</output></label>
+        <button id="expand" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      </div>
+    </header>
+    <main aria-label="Video players"></main>
+  </body>
+</html>

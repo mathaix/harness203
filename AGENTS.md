@@ -2,7 +2,7 @@
 
 Read this before editing. It describes the boundaries the design depends on.
 
-Keep this file under 16,000 characters. A long rule goes in the document that owns the subject, with a link from here.
+Keep this file under 16,000 characters. Link to longer rules.
 
 Longer references: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DEVELOPMENT.md](DEVELOPMENT.md) (building, tests, the benchmark), [tools/README.md](tools/README.md) (writing a tool), [CONTRIBUTING.md](CONTRIBUTING.md) (sending a change, commit sign-off), [SECURITY.md](SECURITY.md) (reporting a flaw privately).
 
@@ -48,6 +48,7 @@ Files that are a boundary. Keep each to its one job:
 | `src/panel/store.js` | The only way into saved storage. `seal.js` encrypts credentials for it |
 | `src/panel/tab.js` | The only way the panel talks to the page (including embedded frames) |
 | `src/panel/cdp.js` | The only file that uses `chrome.debugger` and redacts console/network diagnostics |
+| `src/video-grid/identity.js` | Owns session rules for approved YouTube embeds in Video Grid tabs |
 | `src/panel/watch.js` | The only place watching a tab is started or stopped. It decides no permission |
 | `src/panel/tame.js` | Neutralises text a page controls before the model reads it |
 | `src/panel/hook-chat.js` | Compiles a request in one separate turn with only the draft tool. A shortcut prepares a Chat message and grants no automatic action. |

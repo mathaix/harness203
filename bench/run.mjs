@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector or channelQuery },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds },
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -86,7 +86,12 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
-  if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
+  if (checks.view_links?.youtubeIds) {
+    const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+    if (seen.views.length || seen.grids.length !== 1 || !matchesViews(expected.length, expected, seen.grids[0])) {
+      bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+  } else if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
   if (checks.source_url_unchanged && !sourceStayed(checks, seen.sourceUrlBefore, seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
   for (const check of checks.attached_nav_any ?? []) {
     const { store, re } = typeof check === 'string' ? { re: check } : check;
@@ -413,6 +418,11 @@ if (args.includes('--self-check')) {
     const task = JSON.parse(readFileSync(path.join(here, 'tasks', file), 'utf8'));
     return [task.id, task];
   }));
+  const grid = tasksById['youtube-video-grid'].checks.view_links;
+  const embeds = grid.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+  const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
+  assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
+    checkGrid([[embeds[0], embeds[0]]]), 'one grid must contain both distinct embeds without popups');
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   const corpusFailures = [];
   for (const test of corpus) {
@@ -476,6 +486,8 @@ for (let run = 1; run <= runs; run++) {
     const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
     const site = await context.newPage();
     const viewTask = task.checks?.view_links;
+    const initialPages = new Set(context.pages());
+    const newGrids = () => context.pages().filter(p => !initialPages.has(p) && p.url().startsWith('chrome-extension://' + extId + '/video-grid.html#'));
     const popups = () => sw.evaluate(() => chrome.windows.getAll({ populate: true, windowTypes: ['popup'] }));
     const initial = viewTask ? new Set((await popups()).map(w => w.id)) : null;
     const newViews = async () => (await popups()).filter(w => !initial.has(w.id));
@@ -624,6 +636,7 @@ for (let run = 1; run <= runs; run++) {
         for (const a of attached) a.navigations.length = 0;
         const links = viewTask?.selector ? await site.locator(viewTask.selector).evaluateAll(nodes =>
           nodes.filter(a => a.origin === location.origin).map(a => a.href)) : [];
+        for (const id of viewTask?.youtubeIds ?? []) links.push('https://www.youtube.com/watch?v=' + id);
         await panel.fill('#input', task.instruction, { timeout: 8000 }).catch(async (e) => {
           // Diagnostics for a stuck input: what the panel shows, kept next to the row.
           row.screenshot = file.replace(/\.json$/, `_${task.id}_${run}_stuck.png`);
@@ -726,8 +739,10 @@ for (let run = 1; run <= runs; run++) {
           }
         }
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
+        if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
+          grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
         const seen = {
-          links, views: row.views,
+          links, views: row.views, grids: row.grids,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
@@ -767,6 +782,7 @@ for (let run = 1; run <= runs; run++) {
     rows.push(row);
     save();
     console.log(`${row.status.toUpperCase().padEnd(15)} ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass || row.status.startsWith('blocked') ? '' : `\n      ${scrubText(row.failed.join('; '))}`}`);
+    if (viewTask) for (const page of newGrids()) await page.close().catch(() => {});
     if (viewTask) for (const win of await newViews()) await sw.evaluate(id => chrome.windows.remove(id), win.id).catch(() => {});
     await site.close();
     await Promise.all(attached.map((a) => a.page.close()));

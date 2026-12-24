@@ -246,8 +246,8 @@ try {
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
   await panel.click('#provider-cancel');
   await panel.click('#nav-chat');
-  check('a generic list offers six time-lapse videos in split view', await until(async () =>
-    (await ideas())[2] === 'Show 6 YouTube time-lapses in split view'), (await ideas()).join(' | '));
+  check('a generic list offers six time-lapse videos in one tab', await until(async () =>
+    (await ideas())[2] === 'Show 6 YouTube time-lapses in one tab'), (await ideas()).join(' | '));
   check('the opening suggestions still offer help after the page is detected', (await ideas()).includes('What can Harness203 do?'));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──
@@ -2130,6 +2130,197 @@ try {
     (await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id))).join() === startingTabs.join()));
   await context.unroute(searchPattern);
 
+  // Intercept every player request. No contact with a provider or actual playback.
+  {
+    const pattern = 'https://www.tiktok.com/**';
+    const embeds = [];
+    await context.route(pattern, async route => {
+      embeds.push(route.request().url());
+      await route.fulfill({ contentType: 'text/html', body: '<title>Offline video</title>' });
+    });
+    await panel.click('#clear');
+    for (const choice of ['deny', 'allow']) {
+      const done = say('fixture video grid');
+      await panel.waitForSelector('.approval .view-plan');
+      check('Video Grid waits for approval before loading any player (' + choice + ')',
+        !embeds.length && (await panel.locator('.view-plan bdi').count()) === 6 &&
+        (await panel.locator('.approval .ask').innerText()).includes('one Video Grid tab'));
+      await panel.click('.approval .' + choice);
+      check('Video Grid finishes after ' + choice, await done);
+    }
+    const grid = await until(() => context.pages().find(p => p.url().startsWith('chrome-extension://' + extId + '/video-grid.html')));
+    check('one tab embeds six approved videos without putting the links in its URL', !!grid && await until(async () =>
+      embeds.length === 6 && embeds.every(url => /^https:\/\/www\.tiktok\.com\/player\/v1\/123456789012345678[0-5]\?autoplay=0$/.test(url)) &&
+      new Set(embeds).size === 6 && !grid.url().includes('123456') && await grid.locator('iframe').count() === 6));
+    await grid.waitForLoadState('load');
+    const frames = grid.frames().filter(f => f.url().startsWith('https://www.tiktok.com/'));
+    check('all six players fit in two balanced rows', frames.length === 6 && await grid.evaluate(() =>
+      new Set([...document.querySelectorAll('article')].map(a => a.offsetTop)).size === 2));
+    await grid.evaluate(() => window.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, location.origin));
+    check('a message from outside the player cannot enable playback', await grid.isDisabled('#play'));
+    for (const frame of frames) await frame.evaluate(() => {
+      window.commands = [];
+      window.addEventListener('message', e => window.commands.push(e.data.type));
+      parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
+    });
+    const calls = () => Promise.all(frames.map(f => f.evaluate(() => window.commands)));
+    await grid.click('#play');
+    check('Play all reaches every player without claiming playback', await until(async () =>
+      (await calls()).every(list => list.includes('play'))) && (await grid.innerText('#status')).includes('0 of 6 playing'));
+    await grid.getByRole('button', { name: 'Listen to Tokyo' }).click();
+    await grid.click('#pause');
+    check('choosing a video focuses its audio and Pause all reaches every player', await until(async () => {
+      const commands = await calls();
+      const chosen = await grid.locator('iframe').first().getAttribute('src');
+      return commands.every((list, i) => list.at(-1) === 'pause' && list.at(-2) === (frames[i].url() === chosen ? 'unMute' : 'mute'));
+    }));
+    await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerError' }, '*'));
+    check('a player error leaves the other players available', await until(async () =>
+      (await grid.innerText('#status')).includes('1 unavailable') && await grid.isEnabled('#play')));
+    // At desktop width all six portrait players fit side by side. Changing
+    // the mix should reflow them without waiting for another window resize.
+    const youtube = 'https://www.youtube.com/**';
+    await context.route(youtube, route => route.fulfill({ contentType: 'text/html', body: '<title>Offline video</title>' }));
+    await grid.setViewportSize({ width: 1680, height: 800 });
+    const columns = () => grid.evaluate(() => new Set([...document.querySelectorAll('article')].map(a => a.offsetLeft)).size);
+    const replaceFirst = async url => {
+      await grid.locator('.replace').first().press('Enter');
+      const input = grid.getByRole('textbox', { name: 'New video link' });
+      await input.fill(url);
+      await input.press('Enter');
+      await input.waitFor({ state: 'detached' });
+    };
+    check('six portrait videos fit in one row on a wide screen', await until(async () => await columns() === 6));
+    await replaceFirst('https://youtu.be/testVideo08');
+    check('adding a landscape player reflows the grid', await until(async () => await columns() === 3));
+    await replaceFirst('https://www.tiktok.com/@example/video/1234567890123456780');
+    check('replacing the last landscape player restores the portrait layout', await until(async () => await columns() === 6));
+    await context.unroute(youtube);
+    await grid.close();
+    await context.unroute(pattern);
+  }
+
+  {
+    const rules = () => sw.evaluate(() => chrome.declarativeNetRequest.getSessionRules());
+    const pattern = 'https://www.youtube.com/**';
+    const embeds = [];
+    await context.route(pattern, async route => {
+      embeds.push(route.request().url());
+      await route.fulfill({ contentType: 'text/html', body: '<title>Offline player</title>' });
+    });
+    await panel.click('#clear');
+    const done = say('fixture youtube grid');
+    await panel.waitForSelector('.approval .view-plan');
+    check('YouTube approval comes before any embed or header change', !embeds.length && !(await rules()).length);
+    const opening = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const grid = await opening;
+    check('YouTube grid opens from Chat', await done && await until(() => embeds.length === 2));
+    await grid.waitForLoadState('load');
+    const tabId = await grid.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+    const [rule] = await rules();
+    const { condition, action } = rule;
+    const matches = new RegExp(condition.regexFilter);
+    check('only approved YouTube embeds in this extension tab receive the app identity',
+      condition.tabIds.join() === String(tabId) && condition.initiatorDomains.join() === extId &&
+      condition.resourceTypes.join() === 'sub_frame' && condition.isUrlFilterCaseSensitive &&
+      embeds.every(url => matches.test(url)) && !matches.test('https://www.youtube.com/embed/testVideo03?') &&
+      !matches.test('https://www.youtube.com/watch?v=testVideo01') &&
+      action.type === 'modifyHeaders' && action.requestHeaders.length === 1 &&
+      action.requestHeaders[0].header.toLowerCase() === 'referer' && action.requestHeaders[0].value.endsWith('.' + extId + '/'));
+    const frames = grid.frames().filter(f => f.url().startsWith('https://www.youtube.com/embed/'));
+    for (const frame of frames) await frame.evaluate(() => {
+      window.commands = [];
+      window.addEventListener('message', e => {
+        const { event, func, args } = JSON.parse(e.data);
+        if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
+        if (event === 'command') window.commands.push([func, ...args]);
+      });
+    });
+    await grid.waitForSelector('#play:enabled');
+    await grid.fill('#volume', '35');
+    await grid.click('#play');
+    await grid.click('#pause');
+    check('YouTube controls reach both players with the selected volume', frames.length === 2 && await until(async () =>
+      (await Promise.all(frames.map(frame => frame.evaluate(() =>
+        window.commands.some(([name, value]) => name === 'setVolume' && value === 35) &&
+        window.commands.slice(-2).map(([name]) => name).join() === 'playVideo,pauseVideo')))).every(Boolean)));
+    const social = /^https:\/\/www\.(instagram|tiktok)\.com\//;
+    const loads = [];
+    await context.route(social, route => {
+      loads.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: '<title>Offline player</title>' });
+    });
+    const tile = grid.locator('article').first();
+    const neighbor = await grid.locator('iframe').last().elementHandle();
+    const actionsVisible = () => tile.locator('.actions').evaluate(el => getComputedStyle(el).opacity === '1');
+    const input = grid.getByRole('textbox', { name: 'New video link' });
+    const area = await tile.locator('iframe').boundingBox();
+    await grid.mouse.move(1, 1);
+    check('replacement controls stay hidden until needed', await until(async () =>
+      tile.locator('.actions').evaluate(el => getComputedStyle(el).opacity === '0')));
+    await grid.mouse.move(area.x + 50, area.y + 60);
+    check('hovering the video reveals the controls in its footer', await until(actionsVisible));
+    await tile.locator('.replace').click();
+    await input.fill('https://youtu.be/testVideo02');
+    await input.press('Enter');
+    check('duplicate link leaves the grid intact', await input.evaluate(el => !el.validity.valid) &&
+      embeds.length === 2 && !loads.length);
+    await input.press('Escape');
+    check('Escape returns keyboard focus to the tile without reloading it',
+      await tile.locator('.replace').evaluate(button => button === document.activeElement) &&
+      JSON.stringify(await tile.locator('iframe').boundingBox()) === JSON.stringify(area));
+    async function swap(url) {
+      await tile.locator('.replace').press('Enter');
+      await input.fill(url);
+      await input.press('Enter');
+      await input.waitFor({ state: 'detached' });
+    }
+    await swap('https://instagram.com/city.guide_1/reel/TestInsta01/?igsh=abc');
+    check('Instagram uses its own player and drops the old YouTube ID', await until(async () =>
+      loads[0] === 'https://www.instagram.com/reel/TestInsta01/embed/' &&
+      (await grid.innerText('#status')).includes('Control Instagram separately') &&
+      !(await rules())[0].condition.regexFilter.includes('testVideo01')));
+    await swap('https://www.tiktok.com/@test/video/1234567890123456789');
+    check('a TikTok replacement loads only the requested player', await until(() =>
+      loads[1] === 'https://www.tiktok.com/player/v1/1234567890123456789?autoplay=0'));
+    await swap('https://youtu.be/testVideo03');
+    check('returning to YouTube keeps the adjacent frame and scopes the rule to the new pair', await until(async () =>
+      embeds.length === 3 && embeds[2].includes('/embed/testVideo03?') && await neighbor.evaluate(el => el.isConnected) &&
+      (await rules())[0].condition.regexFilter.includes('testVideo03|testVideo02')));
+    await context.unroute(social);
+    await grid.close();
+    check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
+
+    for (const navigate of [false, true]) {
+      await panel.click('#clear');
+      // Hold the plan until Stop so Chrome can create a real tab without
+      // racing the grid's acknowledgement. Restore the channel immediately.
+      await panel.evaluate(() => {
+        const post = BroadcastChannel.prototype.postMessage;
+        window.gridWaiting = false;
+        BroadcastChannel.prototype.postMessage = function (data) {
+          if (!this.name.startsWith('videos-')) return post.call(this, data);
+          BroadcastChannel.prototype.postMessage = post;
+          window.gridWaiting = true;
+        };
+      });
+      await panel.fill('#input', 'fixture youtube grid');
+      await panel.press('#input', 'Enter');
+      const created = context.waitForEvent('page');
+      await panel.click('.approval .allow');
+      const pending = await created;
+      await panel.waitForFunction(() => window.gridWaiting);
+      if (navigate) await pending.goto(fake.origin + '/fixture.html');
+      await panel.click('#send');
+      await panel.waitForSelector('body:not(.busy)');
+      check(navigate ? 'Stop preserves a grid tab reused for another page' : 'Stop closes the unfinished grid tab',
+        navigate ? !pending.isClosed() && pending.url() === fake.origin + '/fixture.html' : await until(() => pending.isClosed()));
+      if (!pending.isClosed()) await pending.close();
+    }
+    await context.unroute(pattern);
+  }
+
   // Ask through Chat. Inspect actual Chrome windows and mute flags, not the model's reply.
   await panel.click('#clear');
   const source = site.url();
@@ -2143,7 +2334,7 @@ try {
     await panel.waitForSelector('.approval .view-plan');
     const offered = fake.stats.lastChat.tools.find(t => t.function.name === 'browser_layout')?.function;
     check('the model sees layout choices and the user sees the exact plan before opening (' + choice + ')',
-      offered?.parameters.properties.layout.enum.join() === 'grid,spotlight' &&
+      offered?.parameters.properties.layout.enum.join() === 'grid,spotlight,video_grid' &&
       (await panel.locator('.view-plan bdi').allTextContents()).join() === sections.join() && !(await layoutTabs()).length);
     await panel.click('.approval .' + choice);
     check('layout request finished after ' + choice, await reply);
@@ -2192,6 +2383,19 @@ try {
   await panel.click('.approval .allow');
   check('the approved skill draws controls only after opening the views', await watchVideos &&
     !!await panel.locator('.view-title').count() && !JSON.stringify(fake.stats.lastChat.messages).includes('assets/controls.json'));
+  const clipUrls = [1, 2].map(i => fake.origin + '/fixture.html?clip=' + i);
+  const clips = await until(() => {
+    const pages = context.pages();
+    const matches = clipUrls.map(url => pages.find(page => page.url() === url));
+    return matches.every(Boolean) && matches;
+  }, 30_000);
+  if (!clips) {
+    const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map(({ url, pendingUrl }) => ({ url, pendingUrl })));
+    throw new Error('Expected both local video views. ' + JSON.stringify({
+      expected: clipUrls, pages: context.pages().map(page => page.url()), tabs,
+      layout: await panel.locator('.tool .what').last().innerText(),
+    }));
+  }
   const requests = fake.stats.chat;
   const title = panel.locator('.view-title');
   const rows = panel.locator('.view-rows');
@@ -2207,10 +2411,6 @@ try {
     !el.offsetHeight && !el.parentElement.getAnimations({ subtree: true }).length));
   await title.press('Space');
   await panel.emulateMedia({ reducedMotion: 'no-preference' });
-  const clips = await until(() => {
-    const pages = context.pages().filter(p => p.url().startsWith(fake.origin + '/fixture.html?clip='));
-    return pages.length === 2 && pages;
-  });
   const addPlayer = clip => clip.evaluate(() => {
     const canvas = document.createElement('canvas');
     const video = document.createElement('video');

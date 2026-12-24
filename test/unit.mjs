@@ -3163,6 +3163,21 @@ test('Full access covers only the sites in this chat, and Always allow only the 
       assert.equal(await may('tool', point), false);
     }
     state.settings.autoApprove = false;
+    // What Ask first would let through on another site, Full access does too: a routine, a trusted site, an always-allowed button.
+    assert.equal(await may('act', click(''), other), false);
+    Object.assign(state, { runApproved: true, runOrigins: new Set([other]) });
+    assert.equal(await may('act', click(''), other), true);
+    assert.equal(await may('act', click('pay'), other), false);
+    assert.equal(await may('act', click('', ['https://new.example'])), false);
+    Object.assign(state, { runApproved: false, runOrigins: new Set() });
+    state.settings.trusted = [other];
+    assert.equal(await may('act', click(''), other), true);
+    assert.equal(await may('act', click('', ['https://new.example']), other), false);
+    assert.equal(await may('tool', [{ tool: 'click_at' }], other), true);
+    state.settings.trusted = [];
+    state.settings.always = lasting('act', ...click('delete'), other);
+    assert.equal(await may('act', click('delete'), other), true);
+    state.settings.always = [];
     workOn(sitesOf('act', { tool: 'click' }, shop, away));
     assert.equal(await may('tool', point), true);
     assert.equal(await may('act', click('pay'), other), true);

@@ -39,11 +39,11 @@ const QUESTION = {
   server: (r) => `${r.risky ? 'This action may send, change or delete data. ' : ''}Send this to ${r.tool}?`,
   tool: (r) => r.ask,
   load: (r) => `This change makes the page load from ${r.sites.map((s) => hostOf(s)).join(' and ')}. What is on this page could be sent there with it. Allow it?`,
-  act: ({ tool, params, crossOriginFrame, frameSite, tabTitle, tabSite }, seen) => {
+  act: ({ tool, params, crossOriginFrame, frameSite, tabTitle, tabSite, newSite }, seen) => {
     const what = seen?.text || 'something on this page';
     const why = RISK_SAYS[seen?.risk] ? RISK_SAYS[seen.risk] + ' ' : '';
     const where = crossOriginFrame && frameSite ? ` (inside embedded frame on ${hostOf(frameSite)})` : '';
-    const tabWhere = tabTitle ? ` in your ${tameTabTitle(tabTitle, 40)} tab (${hostOf(tabSite)})` : '';
+    const tabWhere = tabTitle ? ` in your ${tameTabTitle(tabTitle, 40)} tab (${hostOf(tabSite)})` : newSite ? ` on ${hostOf(newSite)}` : '';
     if (tool === 'click') return `${why}Allow a click on ${what}${where}${tabWhere}?`;
     if (tool === 'type') return `${why}Allow typing “${clip(String(params?.text ?? ''), 60)}” into ${what}${params?.press_enter ? ', then pressing Enter' : ''}${where}${tabWhere}?`;
     if (tool === 'press_key') return `${why}Allow pressing ${params?.key ?? 'a key'}${params?.target || seen?.risk ? ` in ${what}` : ''}${where}${tabWhere}?`;
@@ -95,6 +95,10 @@ export async function approve(request, { target: destination, signal = state.run
   const linkRisk = (address && navigationRisk(address)) || (risks.includes('pay') ? 'pay' : risks.find(Boolean));
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';
   const away = strays(seen, site);
+  // With Full access on, a yes to a new website can cover it for the rest of the chat, so the card names it.
+  const sites = sitesOf(kind, req, site, away);
+  const widens = newSites(sites);
+  if (acting && widens && !away.length && !frameId && !destination.attached) req.newSite = site;
   const ask = (kind === 'open' && why ? why + ' ' : '') + QUESTION[kind](req, seen) + (away.length ? ` It leads to ${away.map(hostOf).join(' and ')}.` : '');
   // What a click, typing, or tool would act on is outlined on the page for as long as the question is open.
   const toolPoint = !acting && request.pointTarget ? resolveFrameTarget({ target: request.pointTarget, frame: request.pointFrame }) : null;
@@ -161,9 +165,6 @@ export async function approve(request, { target: destination, signal = state.run
     // A tool that says it can change or delete things is asked about every time.
     const keeps = (skill || kind === 'server') && !request.risky;
     const items = lasting(kind, req, seen, site);
-    // With Full access on, a yes to a new website covers it for the rest of the chat, so the button says so.
-    const sites = sitesOf(kind, req, site, away);
-    const widens = newSites(sites);
     const forChat = () => (skill ? allowSkill(request.name, 'chat', request.grantPrint) : allowServer(request.serverId, 'chat'));
     const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
     const buttons = h(
@@ -171,7 +172,7 @@ export async function approve(request, { target: destination, signal = state.run
       { class: 'buttons' },
       h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : widens ? 'Allow with Full access' : keeps || items.length ? 'Allow once' : 'Allow',
         ...(widens ? { title: `For this chat, allow actions on ${sites.join(' and ')}, even to buy, send or delete.` } : {}), onclick: () => allow(widens ? 'chat' : 'once') }),
-      widens && away.length > 0 && h('button', { type: 'button', class: 'ghost', text: 'Allow once', onclick: () => allow('once') }),
+      widens && h('button', { type: 'button', class: 'ghost', text: 'Allow once', onclick: () => allow('once') }),
       keeps &&
         h('button', {
           type: 'button',

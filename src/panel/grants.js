@@ -579,8 +579,9 @@ const FREE = {
   // The destination can be the active tab, an attached tab or a frame.
   // The same recorded origins apply when the model takes over from replay.
   act: ({ crossOriginFrame, tool }, seen, site) => {
-    // Auto and trusted sites must not override a destination check in Full access.
-    if (state.fullAccess) return covered(site) && mayFollow(seen, site);
+    // Nothing below may skip the destination check in Full access. What the user allowed elsewhere still counts.
+    if (state.fullAccess && !mayFollow(seen, site)) return false;
+    if (covered(site)) return true;
     if (seen?.risk) return tool === 'click' && !!site && always(buttonId(seen, site)) && staysHere(seen, site);
     if (state.settings.autoApprove && !crossOriginFrame) return true;
     return !!site && ((state.runApproved && state.runOrigins.has(site)) || (state.settings.trusted ?? []).includes(site));
@@ -605,7 +606,7 @@ const FREE = {
     // Several windows at once are more than a link: Ask first shows them even when they stay on this site.
     if (r.addresses) return r.addresses.every((url) => FREE.open({ url }, null, site) && (state.settings.autoApprove || mayOpen(siteOf(url))));
     if (covered(site) && !r.crossOriginFrame && !r.pointFrame && (!r.pointTarget || mayFollow(seen, site))) return true;
-    if (r.tool === 'click_at') return !state.fullAccess && !r.risk && !r.crossOriginFrame && everyday(site);
+    if (r.tool === 'click_at') return !r.risk && !r.crossOriginFrame && everyday(site) && (!state.fullAccess || !r.pointTarget || mayFollow(seen, site));
     if (r.tool === 'browser_search' || SAVES[r.tool]) return !!state.settings.autoApprove || always(toolId(r));
     return false;
   },

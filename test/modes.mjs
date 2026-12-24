@@ -152,6 +152,19 @@ await runCases({
     assert.equal(t.site.url(), other);
   },
 
+  async 'allow once in full access is offered for a new address and for an action on a new site'(t) {
+    const ui = await t.panel();
+    const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;
+    const slow = ['click', { target: '#slow' }];
+    await ui.selectOption('#mode', 'full');
+    assert.match(await run(t, ui, [['open_page', { url: other }], slow, slow]), /Go to localhost/);
+    await shot(ui, 'open-once');
+    assert.match(await answer(ui, 'Allow once'), /Allow a click on the button “Load slowly” on localhost:\d+\?/);
+    await shot(ui, 'act-once');
+    assert.match(await answer(ui, 'Allow once'), /Load slowly/); // it covered only the first click
+    assert.equal(await answer(ui, 'Allow with Full access'), '');
+  },
+
   async 'full access names where a link leads, and a server call looks at the tab as it is now'(t) {
     const ui = await t.panel();
     const other = `http://localhost:${new URL(t.fake.origin).port}/fixture.html`;

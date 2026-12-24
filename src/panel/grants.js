@@ -552,8 +552,10 @@ export function lasting(kind, r, seen, site) {
   return [];
 }
 export const allowAlways = (items) => saveSettings({ always: [...(state.settings.always ?? []).filter((a) => !items.some((i) => i.id === a.id)), ...items] });
-// The websites a yes on this card takes the chat to. Loading a picture from one is not going there.
-export const sitesOf = (kind, r, seen, site) => (kind === 'open' ? [r.url] : kind === 'act' ? [site, ...(seen?.leads ?? [])] : r.addresses ?? []).map(siteOf);
+// The websites a yes on this card covers in Full access: only ones the card names or the user is looking at.
+// Loading a picture from a website does not count, nor does a link the card did not name.
+export const sitesOf = (kind, r, site) => (kind === 'open' ? [r.url] : kind === 'act' ? [site] : r.addresses ?? []).map(siteOf);
+export const newSites = (sites) => state.fullAccess && sites.some((site) => site && !covered(site));
 
 // Clicks and typing that look like nothing special.
 const everyday = (site) => state.settings.autoApprove || (!!site && (state.settings.trusted ?? []).includes(site));

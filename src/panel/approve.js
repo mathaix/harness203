@@ -9,7 +9,7 @@
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
 import { clip, h, icon } from './dom.js';
-import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, sitesOf, trustSite, outsideHook, workOn } from './grants.js';
+import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, newSites, sitesOf, trustSite, outsideHook, workOn } from './grants.js';
 import { state } from './state.js';
 import { assertTarget, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
 import { tameTabTitle } from './tame.js';
@@ -148,7 +148,7 @@ export async function approve(request, { target: destination, signal = state.run
         if (destination) await assertTarget(destination, signal);
         if (settled) return;
         if (remember) await remember();
-        workOn(sitesOf(kind, req, seen, site)); // with Full access on, a yes to a new website covers it for this chat
+        if (choice === 'once') workOn(sites);
         settle(true, choice);
       } catch (error) {
         settle(false, null, error);
@@ -159,12 +159,16 @@ export async function approve(request, { target: destination, signal = state.run
     // A tool that says it can change or delete things is asked about every time.
     const keeps = (skill || kind === 'server') && !request.risky;
     const items = lasting(kind, req, seen, site);
+    // With Full access on, a yes to a new website covers it for the rest of the chat, so the button says so.
+    const sites = sitesOf(kind, req, site);
+    const widens = newSites(sites);
     const forChat = () => (skill ? allowSkill(request.name, 'chat', request.grantPrint) : allowServer(request.serverId, 'chat'));
     const denyBtn = h('button', { type: 'button', class: 'deny', text: 'Decline', onclick: () => settle(false) });
     const buttons = h(
       'div',
       { class: 'buttons' },
-      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : keeps || items.length ? 'Allow once' : 'Allow', onclick: () => allow('once') }),
+      h('button', { type: 'button', class: 'allow', text: routine ? 'Run' : widens ? 'Allow with Full access' : keeps || items.length ? 'Allow once' : 'Allow',
+        ...(widens ? { title: 'Harness203 won’t ask again on this site in this chat, even to buy, send or delete.' } : {}), onclick: () => allow('once') }),
       keeps &&
         h('button', {
           type: 'button',
@@ -191,7 +195,7 @@ export async function approve(request, { target: destination, signal = state.run
           type: 'button',
           class: 'always',
           text: 'Always allow ' + items.map((i) => i.label).join(' and '),
-          title: 'Never ask about this again, in any chat. Undo it in Settings.',
+          title: (acting ? 'Covers any button with these words on this site, in any chat.' : 'Never ask about this again, in any chat.') + ' Undo it in Settings.',
           onclick: () => allow('always', () => allowAlways(items)),
         }),
       // For everyday clicks and typing, the user can stop being asked on this one site.

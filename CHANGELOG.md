@@ -6,7 +6,7 @@ Notable changes to Harness203. Versions follow the `version` in `static/manifest
 
 **Added**
 
-- Choose how much Chat asks, under the message box. **Ask first** works as before. **Auto** clicks, types, searches and saves pictures without asking, and still asks before buying, sending, deleting or opening a new site. **Full access** asks nothing on the sites you are working with, even to buy, send or delete, until you start a new chat.
+- Choose how much Chat asks, under the message box. **Ask first** works as before. **Auto** clicks, types, searches and saves pictures without asking, and still asks before buying, sending, deleting or going to an address on a new site. **Full access** asks nothing on the sites you are working with, even to buy, send or delete, until you start a new chat.
 - **Always allow** on more questions: a search engine, saving pictures or screenshots, opening a website, or one button on one website. Undo each in Settings.
 - `/compact` shortens a long chat so there is room to go on. Harness203 also does it by itself when a chat gets long, and says so.
 - `/snap` saves a screenshot of what is showing on the page as a PNG in Downloads, at once and without using your model. With **Select area**, press **Snap** to save only the part you selected. A snap makes a shutter sound. You can also ask for a screenshot in your own words. Your model then asks before saving. The saved picture is not sent to your model.

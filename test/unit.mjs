@@ -3135,8 +3135,9 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     assert.equal(await may('load', [{ sites: [shop, other] }]), false);
     assert.equal(await may('tool', [{ tool: 'click_at', crossOriginFrame: true }, null]), false);
     assert.equal(await may('note', [{ note: 'x' }]), false);
-    assert.deepEqual(sitesOf('load', { sites: [other] }, null, shop), []);
-    assert.deepEqual(sitesOf('open', { url: other + '/a' }, null, shop), [other]);
+    assert.deepEqual(sitesOf('load', { sites: [other] }, shop), []);
+    assert.deepEqual(sitesOf('open', { url: other + '/a' }, shop), [other]);
+    assert.deepEqual(sitesOf('act', { tool: 'click' }, shop), [shop]); // never where a link leads
     // Tool servers go with the site the chat's tab is on.
     state.site = shop;
     assert.equal(await may('server', [{ serverId: 'x', risky: true }], ''), true);

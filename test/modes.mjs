@@ -87,7 +87,7 @@ await runCases({
     assert.equal(await run(t, ui, [buy]), '');
     assert.match(await run(t, ui, [['open_page', { url: other }], ['open_page', { url: t.url }], ['open_page', { url: other }]]), /Go to localhost/);
     await shot(ui, 'open-card');
-    assert.equal(await answer(ui, 'Allow once'), ''); // one yes covers that site for the rest of the chat
+    assert.equal(await answer(ui, 'Allow with Full access'), ''); // one yes covers that site for the rest of the chat
     assert.equal((await setting(t)).fullAccess, undefined);
     await ui.click('#clear');
     assert.equal(await ui.locator('#mode').inputValue(), 'auto');

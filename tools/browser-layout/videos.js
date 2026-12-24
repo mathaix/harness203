@@ -17,7 +17,7 @@ export function videoSource(url) {
     return { provider: 'YouTube', id, url: 'https://www.youtube.com/watch?v=' + id };
   }
   if (['instagram.com', 'www.instagram.com'].includes(hostname)) {
-    const match = path.match(/^\/(reels?|p)\/([\w-]{5,32})$/);
+    const match = path.match(/^\/(?:[\w.]{1,30}\/)?(reels?|p)\/([\w-]{5,32})$/);
     if (match) {
       const kind = match[1] === 'p' ? 'p' : 'reel';
       return { provider: 'Instagram', id: match[2], url: 'https://www.instagram.com/' + kind + '/' + match[2] + '/' };

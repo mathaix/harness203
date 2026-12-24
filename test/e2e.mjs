@@ -2177,6 +2177,25 @@ try {
     await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerError' }, '*'));
     check('a player error leaves the other players available', await until(async () =>
       (await grid.innerText('#status')).includes('1 unavailable') && await grid.isEnabled('#play')));
+    // At desktop width all six portrait players fit side by side. Changing
+    // the mix should reflow them without waiting for another window resize.
+    const youtube = 'https://www.youtube.com/**';
+    await context.route(youtube, route => route.fulfill({ contentType: 'text/html', body: '<title>Offline video</title>' }));
+    await grid.setViewportSize({ width: 1680, height: 800 });
+    const columns = () => grid.evaluate(() => new Set([...document.querySelectorAll('article')].map(a => a.offsetLeft)).size);
+    const replaceFirst = async url => {
+      await grid.locator('.replace').first().press('Enter');
+      const input = grid.getByRole('textbox', { name: 'New video link' });
+      await input.fill(url);
+      await input.press('Enter');
+      await input.waitFor({ state: 'detached' });
+    };
+    check('six portrait videos fit in one row on a wide screen', await until(async () => await columns() === 6));
+    await replaceFirst('https://youtu.be/testVideo08');
+    check('adding a landscape player reflows the grid', await until(async () => await columns() === 3));
+    await replaceFirst('https://www.tiktok.com/@example/video/1234567890123456780');
+    check('replacing the last landscape player restores the portrait layout', await until(async () => await columns() === 6));
+    await context.unroute(youtube);
     await grid.close();
     await context.unroute(pattern);
   }
@@ -2257,7 +2276,7 @@ try {
       await input.press('Enter');
       await input.waitFor({ state: 'detached' });
     }
-    await swap('https://instagram.com/reel/TestInsta01/?igsh=abc');
+    await swap('https://instagram.com/city.guide_1/reel/TestInsta01/?igsh=abc');
     check('Instagram uses its own player and drops the old YouTube ID', await until(async () =>
       loads[0] === 'https://www.instagram.com/reel/TestInsta01/embed/' &&
       (await grid.innerText('#status')).includes('Control Instagram separately') &&
@@ -2272,6 +2291,33 @@ try {
     await context.unroute(social);
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
+
+    for (const navigate of [false, true]) {
+      await panel.click('#clear');
+      // Hold the plan until Stop so Chrome can create a real tab without
+      // racing the grid's acknowledgement. Restore the channel immediately.
+      await panel.evaluate(() => {
+        const post = BroadcastChannel.prototype.postMessage;
+        window.gridWaiting = false;
+        BroadcastChannel.prototype.postMessage = function (data) {
+          if (!this.name.startsWith('videos-')) return post.call(this, data);
+          BroadcastChannel.prototype.postMessage = post;
+          window.gridWaiting = true;
+        };
+      });
+      await panel.fill('#input', 'fixture youtube grid');
+      await panel.press('#input', 'Enter');
+      const created = context.waitForEvent('page');
+      await panel.click('.approval .allow');
+      const pending = await created;
+      await panel.waitForFunction(() => window.gridWaiting);
+      if (navigate) await pending.goto(fake.origin + '/fixture.html');
+      await panel.click('#send');
+      await panel.waitForSelector('body:not(.busy)');
+      check(navigate ? 'Stop preserves a grid tab reused for another page' : 'Stop closes the unfinished grid tab',
+        navigate ? !pending.isClosed() && pending.url() === fake.origin + '/fixture.html' : await until(() => pending.isClosed()));
+      if (!pending.isClosed()) await pending.close();
+    }
     await context.unroute(pattern);
   }
 

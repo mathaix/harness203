@@ -4,7 +4,7 @@ export async function openVideoGrid(plan, windowId, signal) {
   const key = crypto.randomUUID();
   const channel = new BroadcastChannel('videos-' + key);
   const url = chrome.runtime.getURL('video-grid.html#' + key);
-  let timer, abort;
+  let timer, abort, opening;
   try {
     signal?.throwIfAborted();
     await new Promise((resolve, reject) => {
@@ -16,11 +16,21 @@ export async function openVideoGrid(plan, windowId, signal) {
         if (data === 'opened') resolve();
         if (data === 'failed') reject(new Error('Could not prepare the video players. No videos were loaded.'));
       };
-      chrome.tabs.create({ windowId, url }).catch(reject);
+      opening = chrome.tabs.create({ windowId, url });
+      opening.catch(reject);
     });
   } finally {
     signal?.removeEventListener('abort', abort);
     clearTimeout(timer);
     channel.close();
+    // Stop can arrive before Chrome returns the tab. Leave it alone if
+    // the user has moved it or started navigating to a different page.
+    if (signal?.aborted && opening) {
+      const created = await opening.catch(() => null);
+      const tab = created && await chrome.tabs.get(created.id).catch(() => null);
+      if (tab && tab.windowId === created.windowId && (tab.pendingUrl || tab.url) === url) {
+        await chrome.tabs.remove(tab.id).catch(() => {});
+      }
+    }
   }
 }

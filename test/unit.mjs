@@ -117,7 +117,10 @@ test('Video Grid limits the provider, video count, labels and identity of each a
   const reel = 'https://www.instagram.com/reel/Ck3Z0OVLtoH/';
   const post = 'https://www.instagram.com/p/test_ABC-12/';
   assert.deepEqual(grid([yt, tt, 'https://instagram.com/reels/Ck3Z0OVLtoH/?igsh=abc', post]).addresses, [yt, tt, reel, post]);
-  for (const invalid of [reel.replace('/reel/', '/p/'), reel + 'embed/', reel.replace('com/', 'com.example/'),
+  const profile = 'https://www.instagram.com/city.guide_1/';
+  assert.deepEqual(grid([profile + 'reel/Ck3Z0OVLtoH/?igsh=abc', profile + 'p/test_ABC-12/']).addresses, [reel, post]);
+  for (const invalid of [profile + 'reels/Ck3Z0OVLtoH/', profile + 'extra/p/test_ABC-12/', profile + 'bad-name/reel/testVideo01/',
+    'https://instagram.com/bad-name/reel/testVideo01/', reel.replace('/reel/', '/p/'), reel + 'embed/', reel.replace('com/', 'com.example/'),
     'https://www.instagram.com/stories/user/123', 'https://www.instagram.com/p/abc%2Fdef']) {
     assert.throws(() => grid([reel, invalid]), invalid);
   }
@@ -3066,6 +3069,11 @@ test('the privacy policy says the same in the extension and in the repository', 
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
+  const manifest = JSON.parse(file('extension/manifest.json'));
+  const permissions = file('PRIVACY.md').split('## 4. Chrome Permissions')[1].split('## 5.')[0];
+  for (const name of [...manifest.permissions, ...(manifest.optional_permissions ?? []), ...manifest.host_permissions]) {
+    assert.ok(permissions.includes('`' + name + '`'), 'Missing Chrome permission in Section 4: ' + name);
+  }
 });
 
 test('bundled control layouts bind only supported local actions, with no custom handlers or targets', () => {

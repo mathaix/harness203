@@ -8,7 +8,7 @@ export async function identifyGrid(sources) {
     return;
   }
   const { id } = await chrome.tabs.getCurrent();
-  const name = chrome.runtime.getManifest().name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const name = chrome.runtime.getManifest().name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'extension';
   const value = 'https://' + name + '.' + chrome.runtime.id + '/';
   const rules = chrome.declarativeNetRequest;
   // videoSource permits only letters, digits, underscores and hyphens in IDs.

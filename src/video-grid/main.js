@@ -32,6 +32,7 @@ function mount({ sources, audio }) {
     const selected = mix.value;
     renderTile(source, index);
     configure(selected, index);
+    resize();
     tiles[index].article.querySelector('.replace').focus({ preventScroll: true });
   });
 
@@ -139,8 +140,8 @@ function mount({ sources, audio }) {
   };
 
   // Keep the players at least 200 px tall. Scroll on smaller displays.
-  const portrait = sources.every(s => s.provider !== 'YouTube');
   const resize = () => {
+    const portrait = sources.every(s => s.provider !== 'YouTube');
     const max = Math.max(1, Math.floor((board.clientWidth - 16) / 260));
     const preferred = portrait ? Math.ceil(count / (count > 6 ? 2 : 1)) : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
     const rows = Math.ceil(count / Math.min(max, preferred));

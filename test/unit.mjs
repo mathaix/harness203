@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/search.js';
+import { planViews, tiles } from '../tools/browser-layout/plan.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
@@ -13,7 +15,7 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { changeSkillHook, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -21,6 +23,7 @@ import { state } from '../src/panel/state.js';
 import { attachedLandingMessage, attachedTabBanner, clearTabFrames, crossOriginFrames, formatAttachedTabsBrief, frameIdsForUndo, frameInfo, isSkippedFrameUrl, parseFrameId, parseFrameRef, parseTabRef, prefixFrameRefs, reconcileAttachedTabUpdate, recordEditedFrame, resolveFrameTarget, setKnownFrames } from '../src/panel/tab.js';
 import { quoted } from '../src/lib.js';
 import { parseSkill, skillMarkdown } from '../src/panel/skill-file.js';
+import { parseControls } from '../src/panel/control-spec.js';
 import { parsePanel } from '../src/panel/panel-spec.js';
 import { buildSkill, MAX_SKILL_VERSIONS, revertSkillRecord, sameSkillContent, skillServersExpanded, summarizeSkillChanges, updateSkillRecord } from '../src/panel/agentskills.js';
 import { buildPayload, checkDestination, checkModelUrl, checkServerUrl, fetchDirect, sendTable } from '../src/panel/destinations.js';
@@ -74,6 +77,65 @@ test('scaled frames scale their insets and their content by the same factors', (
 });
 
 import { actionsText, duration, hasPicture, failedCount, headline, modelSpeed, reusePercent, timeline, traceMatchesFilter, traceText } from '../src/panel/trace-view.js';
+
+test('browser search binds the selected engine, filter and terms across URL rewrites', () => {
+  const { address, terms } = searchPlan({ engine: 'youtube_channels', query: '  gov\ncontracts &sp=other' });
+  assert.equal(terms, 'gov contracts &sp=other');
+  assert.equal(new URL(address).searchParams.get('search_query'), terms);
+  assert.equal(new URL(address).searchParams.get('sp'), 'EgIQAg==');
+  assert.ok(matchesSearch(address, address.replace('Ag%3D%3D', 'Ag%253D%253D') + '&extra=1'));
+  for (const other of [address.replace('gov', 'other'), address + '&search_query=changed', address.replace('results', 'watch'),
+    address.replace('youtube.com', 'youtube.com.example'), address.split('&sp=')[0]]) assert.equal(matchesSearch(address, other), false);
+  for (const engine of ['custom', 'constructor', null]) assert.throws(() => searchPlan({ engine, query: 'q' }));
+  assert.throws(() => searchPlan({ engine: 'google', query: '  ' }));
+  assert.equal(hookMay({ version: 2, action: 'run', skills: ['translate'] }, 'browser_search'), false);
+});
+
+test('search returns direct web links and only the requested type of YouTube result', () => {
+  const channel = 'https://www.youtube.com/@gov';
+  assert.equal(resultLink('youtube_channels', channel + '?x=1'), channel);
+  assert.equal(resultLink('youtube_channels', 'https://other.test/@gov'), undefined);
+  assert.equal(resultLink('youtube_channels', 'https://www.youtube.com/watch?v=abc12345678'), undefined);
+  assert.equal(resultLink('youtube', 'https://www.youtube.com/watch?v=abc12345678&t=1'), 'https://www.youtube.com/watch?v=abc12345678');
+  assert.equal(resultLink('google', 'https://www.google.com/url?q=' + encodeURIComponent(channel)), channel);
+  assert.equal(resultLink('bing', 'https://www.bing.com/ck/a?u=a1' + btoa(channel)), channel);
+  for (const url of ['javascript:alert(1)', 'https://person:secret@example.org', 'https://www.bing.com/ck/a?u=a1bad']) {
+    assert.equal(resultLink('bing', url), undefined);
+  }
+});
+
+test('live views pin distinct web addresses and give equal billing by default', () => {
+  const urls = ['https://example.org', 'https://example.org/science'];
+  const plan = planViews({ urls });
+  urls[0] = 'https://other.test';
+  assert.deepEqual(plan, { addresses: ['https://example.org/', urls[1]], layout: 'grid', audio: 'focus' });
+  for (const url of [urls[1], 'javascript:alert(1)', 'chrome://settings', 'file:///tmp', 'https://name:pass@example.org', '/local', null]) {
+    assert.throws(() => planViews({ urls: [url, urls[1]] }));
+  }
+  for (const bad of [{ urls: [] }, { urls: urls.slice(1) }, { urls: Array.from({ length: 7 }, (_, i) => 'https://example.org/' + i) }, { audio: 'loud' }, { layout: 'other' }]) {
+    assert.throws(() => planViews({ urls, ...bad }));
+  }
+  const companions = tiles(5, 'spotlight', { availWidth: 1440, availHeight: 900 }).slice(1);
+  assert.ok(companions.every(b => b.width === 360 && b.height === 450));
+  assert.deepEqual(tiles(4, 'grid', { availWidth: 1440, availHeight: 900 })[3], { left: 720, top: 450, width: 720, height: 450 });
+});
+
+test('every layout fills an offset display without overlapping, in portrait and landscape', () => {
+  for (const [availWidth, availHeight] of [[1599, 901], [901, 1599]]) {
+    for (const layout of ['grid', 'spotlight']) for (let n = 2; n <= 6; n++) {
+      const boxes = tiles(n, layout, { availWidth, availHeight, availLeft: -availWidth, availTop: 25 });
+      const area = r => r.width * r.height;
+      assert.equal(boxes.length, n);
+      assert.equal(boxes.reduce((sum, b) => sum + area(b), 0), availWidth * availHeight);
+      if (layout === 'spotlight') assert.ok(boxes.slice(1).every(b => area(b) < area(boxes[0])));
+      for (const [i, a] of boxes.entries()) {
+        assert.ok(a.left >= -availWidth && a.left + a.width <= 0 && a.top >= 25 && a.top + a.height <= availHeight + 25);
+        for (const b of boxes.slice(i + 1)) assert.ok(a.left + a.width <= b.left || b.left + b.width <= a.left ||
+          a.top + a.height <= b.top || b.top + b.height <= a.top);
+      }
+    }
+  }
+});
 
 test('a simple trace divides model, tool and unaccounted time', () => {
   const view = timeline({
@@ -2774,7 +2836,7 @@ test('compiled hooks accept explicit web sites and reject unsupported grants and
 });
 
 test('a hook keeps the tools it was saved with, and a new tool needs a new list', async () => {
-  const { hookMay, newCapabilities, readsOnly } = await import('../src/panel/grants.js');
+  const { newCapabilities, readsOnly } = await import('../src/panel/grants.js');
   const old = { version: 2, action: 'run', skills: ['translate'] };
   const now = { ...old, version: 3 };
   now.capabilities = newCapabilities(now);
@@ -2796,8 +2858,8 @@ test('a hook keeps the tools it was saved with, and a new tool needs a new list'
       .filter((m) => !/^(hook|evidence|records|comparison)/.test(m.applies ?? '')).map((m) => m.name));
   assert.ok(names.length > 25);
   // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
-  // troubleshooting in Chat, where reading it asks first.
-  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['read_console', 'read_network', 'read_security', 'upload_file']);
+  // troubleshooting in Chat, where reading it asks first. Search and live layouts are Chat-only.
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {
@@ -2971,4 +3033,37 @@ test('the privacy policy says the same in the extension and in the repository', 
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
+});
+
+test('bundled control layouts bind only supported local actions, with no custom handlers or targets', () => {
+  const source = readFileSync('skills/video-workspace/assets/controls.json', 'utf8');
+  const spec = parseControls(source);
+  assert.equal(spec.rows[0][0].action, 'video.play');
+  for (const patch of [{ action: 'tabs.remove' }, { target: 'currentTab' }, { onclick: 'run' }, { type: 'html' },
+    { action: 'video.pause' }, { label: '<script>' }]) {
+    const altered = JSON.parse(source);
+    Object.assign(altered.rows[0][0], patch);
+    assert.throws(() => parseControls(JSON.stringify(altered)));
+  }
+  assert.throws(() => parseControls(JSON.stringify({ ...spec, rows: spec.rows.slice(0, 1) })));
+});
+
+test('controls require the exact enabled built-in loaded this turn and stay out of hook runs and model resources', async () => {
+  const controls = parseControls(readFileSync('skills/video-workspace/assets/controls.json', 'utf8'));
+  const skill = { name: 'video-workspace', body: 'Example', builtin: true, files: { 'assets/controls.json': 'hash' }, controls };
+  const { builtinSkills, loadedSkills, agentSkillsOff } = state;
+  try {
+    state.builtinSkills = [skill];
+    state.agentSkillsOff = [];
+    state.loadedSkills = new Map([[skill.name, await skillPrint({ ...skill, controls: null })]]);
+    assert.equal(await activeViewControls(), undefined);
+    state.loadedSkills.set(skill.name, await skillPrint(skill));
+    assert.equal(await activeViewControls(), controls);
+    assert.equal(hookSkillAvailable(skill), false);
+    await assert.rejects(skillResourceHash(skill, 'assets/controls.json'));
+    state.agentSkillsOff = [skill.name];
+    assert.equal(await activeViewControls(), undefined);
+  } finally {
+    Object.assign(state, { builtinSkills, loadedSkills, agentSkillsOff });
+  }
 });

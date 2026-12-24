@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import * as esbuild from 'esbuild';
+import { parseControls } from './src/panel/control-spec.js';
 import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
@@ -113,10 +114,11 @@ function packageSkill(dir) {
       source[path] = text;
       if (!script && text.length > 20000) throw new Error(path + ' exceeds 20,000 characters.');
       if (path === 'assets/panel.json') skill.panel = parsePanel(text, true);
+      else if (path === 'assets/controls.json') skill.controls = parseControls(text);
       else if (file.endsWith('.json')) JSON.parse(text);
       const hash = createHash('sha256').update(text).digest('hex');
       (skill.files ??= {})[path] = hash;
-      if (!script && path !== 'assets/panel.json') writeFileSync('extension/skill-data/' + hash + '.txt', text);
+      if (!script && path !== 'assets/panel.json' && path !== 'assets/controls.json') writeFileSync('extension/skill-data/' + hash + '.txt', text);
     }
   }
   // Local, read-only source for the Skills viewer. Keep it separate from

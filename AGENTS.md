@@ -104,7 +104,7 @@ Breaking one of these is a security bug even if every test passes.
 
 **A setting.** One switch in `static/panel.html`, read and saved in `src/panel/settings.js`, defaulted in `src/panel/state.js`. If it lets the model do more, it is off by default.
 
-**A skill.** Use `skills/<name>/SKILL.md` with YAML name, description and optional `metadata.harness203-servers`. The build fingerprints direct files under `scripts/`, `references/` and `assets/`. Follow [DEVELOPMENT.md](DEVELOPMENT.md). Use `src/panel/panel-spec.js` for layouts and `skill-panel.js` for rendering. Only explicitly imported helpers execute. Keep permission decisions in `grants.js` and drawing in the panel. No skill can grant itself anything.
+**A skill.** Follow [DEVELOPMENT.md](DEVELOPMENT.md) for `skills/<name>/SKILL.md` and fingerprinted files. Use `panel-spec.js` and `skill-panel.js` for cards. Only bundled skills can declare live controls via `control-spec.js` and `control-strip.js`. Keep rendering in the panel and permissions in `grants.js`. Only explicitly imported helpers execute. No skill can grant itself anything.
 
 **A model provider.** Only `src/panel/engine.js` and `src/panel/providers.js` change.
 

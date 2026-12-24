@@ -1,0 +1,11 @@
+{
+  "id": "books-views",
+  "site": "books.toscrape.com",
+  "url": "https://books.toscrape.com/",
+  "instruction": "I want to browse four different book genres at once. Pick four from this site's categories and show them side by side. Keep this page where it is.",
+  "expected_tools": ["browser_layout"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 4, "selector": ".side_categories li ul a" }
+  }
+}

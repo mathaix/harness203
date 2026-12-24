@@ -311,7 +311,83 @@ body.dev .tool[open] pre { display: block; }
 .approval[data-risk] .allow { background: var(--raised); color: var(--text); border: 1px solid color-mix(in oklab, var(--bad) 55%, transparent); }
 .approval[data-risk] .allow:hover { background: color-mix(in oklab, var(--bad) 16%, var(--raised)); }
 body:has(.approval) #composer .box.glow::after { opacity: 0.25; }
-.approval .ask { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; margin-bottom: 8px; }
+.approval .ask { display: flex; overflow-wrap: anywhere; align-items: flex-start; gap: 6px; font-weight: 600; margin-bottom: 8px; }
+.search-detail, .view-plan { margin-bottom: 10px; color: var(--muted); }
+.view-plan ol { padding-inline-start: 22px; margin: 0 0 8px; max-height: 30vh; overflow-y: auto; }
+.view-plan li { padding: 3px 0; color: var(--text); overflow-wrap: anywhere; }
+.view-plan li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.view-plan strong { display: block; color: var(--bad); }
+#view-groups { max-height: 40vh; overflow-y: auto; }
+.view-controls { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.view-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.view-row + .view-rows, .view-row + .view-row { margin-top: 8px; }
+.view-controls select, .view-controls button { border: 1px solid var(--line-strong); border-radius: 7px; background: var(--raised); color: var(--text); padding: 5px 8px; min-height: 32px; font: inherit; cursor: pointer; }
+.view-controls :is(button, select):hover { border-color: var(--border-control); }
+.view-controls :is(button, select):disabled { opacity: .6; cursor: progress; }
+.view-controls :is(.view-dock, .view-title, [data-action="workspace.show"]) { color: var(--accent); background: transparent; border-color: transparent; padding-inline: 0; font-weight: 600; }
+.view-controls [data-action="workspace.show"] { margin-inline-end: auto; }
+.view-controls .view-dock { margin-inline-start: auto; }
+.view-controls .view-title { color: var(--text); font-size: 14px; }
+.view-title::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 10px 3px 3px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.view-title[aria-expanded=false]::before { transform: rotate(-45deg); margin-bottom: 2px; }
+.view-row :is([data-action^="video."], [data-action="workspace.mute"]) { flex: 1; font-weight: 600; }
+.view-row [data-action="video.play"] { background: var(--cta); border-color: var(--cta); color: var(--cta-ink); }
+.view-row [data-action="video.play"]::before { content: ''; display: inline-block; border-block: 5px solid transparent; border-left: 8px solid; margin-right: 7px; }
+.view-row [data-action="video.pause"]::before { content: ''; display: inline-block; height: 10px; width: 3px; border-inline: 3px solid; margin-right: 7px; }
+.view-controls [role=status]:empty { display: none; }
+.view-controls [role=status] { display: block; color: var(--muted); margin-top: 6px; }
+@media (max-width: 350px) {
+  .view-controls { padding-inline: 8px; }
+  .view-controls select, .view-controls [data-action="workspace.gather"] { padding-inline: 4px; }
+  .view-row { gap: 4px; }
+}
+.controller-window { overflow: auto; background: var(--panel); }
+.controller-window .view-controls { border: 0; }
+.view-rows[inert] { block-size: 0; margin-top: 0; visibility: hidden; opacity: 0; }
+.view-controls :is(button, select):enabled:active:not(.view-title) { box-shadow: inset 0 1px 3px color-mix(in srgb, currentColor 18%, transparent); }
+/* Cancel transitions already running if the preference changes mid-press. */
+@media (prefers-reduced-motion: reduce) {
+  .view-controls :is(button, select), .view-title::before, .view-rows { transition: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .view-controls {
+    /* Sampled unit spring, damping ratio .64. The heavier folding rows settle without overshoot. */
+    --spring: linear(0, .1, .316, .553, .759, .911, 1.008, 1.057, 1.073, 1.068, 1.053, 1.036, 1.02, 1.008, 1, .996, .995, .995, .996, .997, 1);
+    --settle: linear(0, .062, .191, .337, .475, .594, .692, .769, .829, .874, .908, .934, .952, .966, .976, .983, .988, .991, .994, .996, 1);
+    --dock-offset: 12px;
+    animation: dock-controls 280ms var(--spring);
+  }
+  .controller-window .view-controls { --dock-offset: -10px; }
+  @keyframes dock-controls {
+    from { translate: 0 var(--dock-offset); }
+    to { translate: 0 0; }
+  }
+  .view-controls :is(button, select) {
+    transition: scale 210ms var(--spring), box-shadow 120ms ease-out, border-color 120ms ease-out;
+  }
+  .view-controls :is(button, select):enabled:active:not(.view-title) {
+    scale: .96;
+    transition: scale 55ms ease-out, box-shadow 55ms ease-out;
+  }
+  .view-title::before { transition: transform 240ms var(--spring); }
+  .view-rows {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    transition: block-size 250ms var(--settle), margin-top 250ms var(--settle), opacity 140ms ease-out, visibility 250ms;
+  }
+  .view-rows[inert] { transition-duration: 180ms, 180ms, 100ms, 180ms; }
+  .view-controls[inert] {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    animation: stow-controls 160ms var(--settle) forwards;
+  }
+  @keyframes stow-controls {
+    to { block-size: 0; padding-block: 0; opacity: 0; }
+  }
+  .view-controls [role=status]:not(:empty) { animation: settle-status 220ms var(--spring); }
+  @keyframes settle-status { from { translate: 0 -4px; } }
+}
 .approval .risk-icon { flex: none; margin-top: 3px; color: var(--bad); }
 .approval pre { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; background: var(--raised); font: 11.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; }
 .approval .more { margin: -4px 0 8px; font-size: 12px; color: var(--muted); }

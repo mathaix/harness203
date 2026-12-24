@@ -40,6 +40,23 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture channel discovery')) {
+      if (!step) return call('browser_search', { engine: 'youtube_channels', query: 'government contracting' });
+      return { text: 'Done checking discovery.' };
+    }
+    if (user.includes('Watch two local videos side by side')) {
+      if (!step) return call('use_skill', { name: 'video-workspace' });
+      if (step === 1) {
+        const urls = [1, 2].map(i => `http://127.0.0.1:${server.address().port}/fixture.html?clip=${i}`);
+        return call('browser_layout', { urls });
+      }
+      return { text: 'Done opening two views. Use Play all to start the videos.' };
+    }
+    if (user.includes('Show four different sections of the local news site at once')) {
+      if (step) return { text: 'Done reviewing the layout.' };
+      const urls = ['world', 'business', 'arts', 'science'].map(s => `http://127.0.0.1:${server.address().port}/fixture.html?section=${s}`);
+      return call('browser_layout', { urls, layout: 'grid' });
+    }
     if (user.includes('fixture local analysis')) {
       return [
         call('read_text', { root: '#feed' }),

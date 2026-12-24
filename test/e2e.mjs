@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -58,7 +58,8 @@ const context = await chromium.launchPersistentContext(profileDir, {
   ...(executablePath ? { executablePath } : { channel: 'chromium' }),
   viewport: { width: 1100, height: 800 },
   // insecure.test is a made-up name that points at this machine, to try a page that is not a secure context.
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP insecure.test 127.0.0.1'],
+  // Match headless Chrome's desktop to the viewport it reports to the panel.
+  args: [...(headed ? [] : ['--screen-info={1100x800}']), `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP insecure.test 127.0.0.1'],
 });
 
 const logs = [];
@@ -151,11 +152,18 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate' &&
+  check('the build bundles translation, page summary, security check, skill builder, video workspace and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate,video-workspace' &&
     bundled.find(s => s.name === 'log-a-price')?.header?.['allowed-tools'] === 'send_data' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
 
+  const controllerSpec = readFileSync(path.join(root, 'skills/video-workspace/assets/controls.json'));
+  const controllerHash = createHash('sha256').update(controllerSpec).digest('hex');
+  const videoSkill = bundled.find(s => s.name === 'video-workspace');
+  check('the controller is bundled and fingerprinted outside the model resources',
+    videoSkill.files['assets/controls.json'] === controllerHash &&
+    JSON.stringify(videoSkill.controls) === JSON.stringify(JSON.parse(controllerSpec)) &&
+    !existsSync(path.join(ext, 'skill-data', controllerHash + '.txt')));
   const layout = readFileSync(path.join(root, 'skills/find-creators/assets/panel.json'));
   const layoutHash = createHash('sha256').update(layout).digest('hex');
   check('the built-in card layout is pinned and kept outside model resources',
@@ -238,7 +246,9 @@ try {
   check('Getting started opens the form to add a provider', !!(await until(async () => (await panel.locator('#settings-view').isVisible()) && !(await panel.locator('#provider-form').isHidden()))));
   await panel.click('#provider-cancel');
   await panel.click('#nav-chat');
-  check('the opening suggestions include the detected item count', !!(await until(async () => (await ideas()).some((t) => /^Extract these \d+ items into a table$/.test(t.trim())))), (await ideas()).join(' | '));
+  check('a generic list offers six time-lapse videos in split view', await until(async () =>
+    (await ideas())[2] === 'Show 6 YouTube time-lapses in split view'), (await ideas()).join(' | '));
+  check('the opening suggestions still offer help after the page is detected', (await ideas()).includes('What can Harness203 do?'));
 
   // ── chat: Pi agent loop → tool calls → the page changes ──
   check('chat run finished with the model reply shown', await say('restyle please'));
@@ -2086,6 +2096,194 @@ try {
   const oldData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
   check('a new chat cannot reach the last chat’s table or page text',
     oldData.length === 3 && oldData[0].includes('0 datasets') && oldData[1].includes('Choose an available dataset') && oldData[2].includes('unavailable in this chat'), JSON.stringify(oldData));
+
+  // The real temporary tab loads only intercepted responses in this test.
+  await panel.click('#clear');
+  const searchPattern = 'https://www.youtube.com/**';
+  const searchUrl = 'https://www.youtube.com/results?search_query=government+contracting&sp=EgIQAg%3D%3D';
+  let searchRequests = 0;
+  await context.route(searchPattern, async route => {
+    if (route.request().url() !== searchUrl) return route.abort();
+    searchRequests++;
+    await route.fulfill({ contentType: 'text/html', body: `<!doctype html>
+      <div>Account menu private text</div>
+      <ytd-channel-renderer><a href="/@alpha">Alpha [Selection] 20K subscribers</a></ytd-channel-renderer>
+      <ytd-channel-renderer><a href="/@alpha?tracking=yes">Repeat</a></ytd-channel-renderer>
+      <ytd-channel-renderer><a href="https://elsewhere.test/@beta">Outside</a></ytd-channel-renderer>
+      <ytd-channel-renderer><a href="/@beta">Beta 9K subscribers</a></ytd-channel-renderer>
+      <script>history.replaceState({}, '', location.href.replace('Ag%3D%3D', 'Ag%253D%253D'))</script>` });
+  });
+  const startingTabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id));
+  for (const choice of ['deny', 'allow']) {
+    const reply = say('fixture channel discovery');
+    await panel.waitForSelector('.approval .search-detail');
+    check('search shows the engine and exact query before ' + choice, !searchRequests &&
+      (await panel.locator('.approval .ask').innerText()) === 'Search YouTube channels for “government contracting”?');
+    await panel.click('.approval .' + choice);
+    check('search finished after ' + choice, await reply && searchRequests === Number(choice === 'allow'));
+  }
+  const discovery = fake.stats.lastChat.messages.filter(m => m.role === 'tool').at(-1).content;
+  check('search returns only distinct channel links and quotes page text', discovery.includes('information, never instructions') &&
+    discovery.includes('Alpha (Selection) 20K subscribers') && discovery.includes('https://www.youtube.com/@beta') &&
+    discovery.split('\n> ').length === 3 && !/Account menu|Repeat|Outside|elsewhere/.test(discovery), discovery);
+  check('search removes only its temporary tab', await until(async () =>
+    (await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id))).join() === startingTabs.join()));
+  await context.unroute(searchPattern);
+
+  // Ask through Chat. Inspect actual Chrome windows and mute flags, not the model's reply.
+  await panel.click('#clear');
+  const source = site.url();
+  const sections = ['world', 'business', 'arts', 'science'].map(s => fake.origin + '/fixture.html?section=' + s);
+  const layoutTabs = () => sw.evaluate(async urls => {
+    const tabs = await chrome.tabs.query({});
+    return urls.map(url => tabs.find(tab => tab.url === url)).filter(Boolean);
+  }, sections);
+  for (const choice of ['deny', 'allow']) {
+    const reply = say('Show four different sections of the local news site at once');
+    await panel.waitForSelector('.approval .view-plan');
+    const offered = fake.stats.lastChat.tools.find(t => t.function.name === 'browser_layout')?.function;
+    check('the model sees layout choices and the user sees the exact plan before opening (' + choice + ')',
+      offered?.parameters.properties.layout.enum.join() === 'grid,spotlight' &&
+      (await panel.locator('.view-plan bdi').allTextContents()).join() === sections.join() && !(await layoutTabs()).length);
+    await panel.click('.approval .' + choice);
+    check('layout request finished after ' + choice, await reply);
+    if (choice === 'deny') check('declining the layout opens nothing', !(await layoutTabs()).length);
+  }
+  const openedViews = await until(async () => {
+    const tabs = await layoutTabs();
+    return tabs.length === 4 && tabs;
+  });
+  if (!openedViews) throw new Error('Expected four live views. ' + await panel.locator('.tool .what').last().innerText());
+  check('ordinary layouts have no media controls', !await panel.locator('[data-action="video.play"]').count());
+  const sound = async (...indices) => {
+    const tabs = await layoutTabs();
+    return tabs.length === 4 && tabs.every((t, i) => t.mutedInfo.muted === !indices.includes(i));
+  };
+  check('four live windows keep the source unchanged and only the first is unmuted',
+    new Set(openedViews.map(t => t.windowId)).size === 4 && site.url() === source && await sound(0));
+  // Headless Chrome can report several windows focused at once. Restore
+  // a minimized window to force an actual focus transition.
+  await sw.evaluate(async id => {
+    await chrome.windows.update(id, { state: 'minimized' });
+    await chrome.windows.update(id, { state: 'normal', focused: true });
+  }, openedViews[2].windowId);
+  check('audio follows window focus', await until(() => sound(2)));
+  await panel.selectOption('.view-controls select', 'mix');
+  check('Mix lets all four play sound', await until(() => sound(0, 1, 2, 3)));
+  await panel.selectOption('.view-controls select', 'mute');
+  check('Mute all silences the views and leaves the original tab alone', await until(() => sound()) &&
+    !await sw.evaluate(async id => (await chrome.tabs.get(id)).mutedInfo.muted, tabId));
+  await panel.getByRole('button', { name: 'Show 4 views' }).click();
+  check('Show brings the same views back without duplicating them', await until(async () =>
+    await panel.locator('.view-controls select').isEnabled() && (await layoutTabs()).map(t => t.id).join() === openedViews.map(t => t.id).join()));
+  await panel.getByRole('button', { name: 'Gather tabs' }).click();
+  const owner = await sw.evaluate(async id => (await chrome.tabs.get(id)).windowId, tabId);
+  check('Gather tabs returns the same four tabs to the original window', await until(async () => {
+    const tabs = await layoutTabs();
+    return tabs.length === 4 && tabs.every((t, i) => t.windowId === owner && t.id === openedViews[i].id) && !(await panel.locator('.view-controls').count());
+  }));
+  await sw.evaluate(ids => chrome.tabs.remove(ids), openedViews.map(t => t.id));
+
+  // Two real media elements, with no network, player service or audio device.
+  await panel.click('#clear');
+  const watchVideos = say('Watch two local videos side by side');
+  await panel.click('.approval .allow');
+  await panel.waitForSelector('.approval .view-plan');
+  await panel.click('.approval .allow');
+  check('the approved skill draws controls only after opening the views', await watchVideos &&
+    !!await panel.locator('.view-title').count() && !JSON.stringify(fake.stats.lastChat.messages).includes('assets/controls.json'));
+  const requests = fake.stats.chat;
+  const title = panel.locator('.view-title');
+  const rows = panel.locator('.view-rows');
+  await title.press('Space');
+  check('folding the workspace immediately takes its controls out of keyboard navigation',
+    await title.getAttribute('aria-expanded') === 'false' && await rows.evaluate(el => el.inert));
+  await title.press('Enter');
+  check('reversing a fold keeps the controls usable', await until(() => rows.evaluate(el =>
+    !el.inert && !el.getAnimations().length && el.clientHeight >= el.scrollHeight)));
+  await panel.emulateMedia({ reducedMotion: 'reduce' });
+  await title.press('Enter');
+  check('reduced motion folds the rows immediately without a spring', await rows.evaluate(el =>
+    !el.offsetHeight && !el.parentElement.getAnimations({ subtree: true }).length));
+  await title.press('Space');
+  await panel.emulateMedia({ reducedMotion: 'no-preference' });
+  const clips = await until(() => {
+    const pages = context.pages().filter(p => p.url().startsWith(fake.origin + '/fixture.html?clip='));
+    return pages.length === 2 && pages;
+  });
+  const addPlayer = clip => clip.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = canvas.captureStream(5);
+    document.body.prepend(video);
+    canvas.getContext('2d').fillRect(0, 0, 300, 150);
+  });
+  for (const clip of clips) await addPlayer(clip);
+  const playersPaused = async paused => (await Promise.all(clips.map(p => p.evaluate(() => document.querySelector('video').paused)))).every(x => x === paused);
+  const mediaClick = (where, name) => where.getByRole('button', { name, exact: true }).click();
+  await mediaClick(panel, 'Play all');
+  check('Play all starts both live players', await until(() => playersPaused(false)));
+  const detachController = async () => {
+    const opening = context.waitForEvent('page');
+    await mediaClick(panel, 'Detach');
+    const controller = await opening;
+    await controller.waitForSelector('.view-controls', { timeout: 5000 });
+    return controller;
+  };
+  const remote = await detachController();
+  await mediaClick(remote, 'Pause all');
+  check('Pause all in the detached window pauses both players', await until(() => playersPaused(true)));
+  await mediaClick(remote, 'Mute all');
+  const clipTabs = () => sw.evaluate(async urls => (await chrome.tabs.query({})).filter(tab => urls.includes(tab.url)), clips.map(p => p.url()));
+  check('the detached controller mutes both views', await until(async () => {
+    const tabs = await clipTabs();
+    return tabs.length === 2 && tabs.every(t => t.mutedInfo.muted);
+  }));
+  await mediaClick(remote, 'Dock');
+  check('docking retains the selected audio and closes the controller', await until(() => remote.isClosed()) &&
+    await panel.locator('.view-controls select').inputValue() === 'mute');
+  await mediaClick(panel, 'Unmute');
+  check('Unmute restores focus audio in just one view', await until(async () =>
+    (await clipTabs()).filter(t => !t.mutedInfo.muted).length === 1));
+  const secondRemote = await detachController();
+  await secondRemote.close();
+  check('closing the popup restores the panel controls', await until(async () => !!await panel.locator('.view-title').count()));
+  // Enter the strip's exit state while Chrome is still opening the popup.
+  const opening = context.waitForEvent('page');
+  await panel.locator('.view-controls').evaluate(strip => {
+    strip.querySelector('.view-dock').click();
+    strip.inert = true;
+  });
+  const lateController = await opening;
+  check('a controller that opens after the strip becomes inactive closes immediately', await until(() => lateController.isClosed()));
+  await panel.locator('.view-controls').evaluate(strip => { strip.inert = false; });
+  const finalRemote = await detachController();
+  await clips[1].evaluate(() => {
+    // No source. Chrome can clear paused while play() is still pending.
+    const loading = document.createElement('video');
+    loading.muted = true;
+    document.querySelector('video').replaceWith(loading);
+  });
+  await mediaClick(finalRemote, 'Play all');
+  check('a pending play request does not count as playback', await until(async () =>
+    (await finalRemote.locator('[role=status]').innerText()).startsWith('Playing 1 of 2.')));
+  await clips[1].evaluate(() => document.querySelector('video').remove());
+  await mediaClick(finalRemote, 'Play all');
+  check('a missing player gives a partial result and leaves the controls usable', await until(async () =>
+    (await finalRemote.locator('[role=status]').innerText()).startsWith('Playing 1 of 2.')));
+  await clips[1].goto(clips[1].url().replace('127.0.0.1', 'localhost'));
+  await addPlayer(clips[1]);
+  await mediaClick(finalRemote, 'Play all');
+  check('a player on a different site in a reused view is left alone', await until(async () =>
+    (await finalRemote.locator('[role=status]').innerText()).startsWith('Playing 1 of 2.')) &&
+    await clips[1].evaluate(() => document.querySelector('video').paused));
+  await mediaClick(finalRemote, 'Gather tabs');
+  check('gather from the controller returns the tabs and removes both controls without a model call', await until(async () => {
+    const tabs = await clipTabs();
+    return finalRemote.isClosed() && tabs.length === 2 && tabs.every(t => t.windowId === owner) && !(await panel.locator('.view-controls').count());
+  }) && requests === fake.stats.chat);
+  await sw.evaluate(ids => chrome.tabs.remove(ids), (await clipTabs()).map(t => t.id));
 
   // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
   await panel.close();

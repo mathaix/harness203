@@ -100,6 +100,8 @@ const STEPS = {
   extract: ['table', 'Collecting rows', 'Collected rows', "Couldn't collect the rows"],
   scroll: ['scroll', 'Scrolling', 'Scrolled', "Couldn't scroll"],
   look: ['eye', 'Looking at the page', 'Looked at the page', "Couldn't look at the page"],
+  browser_search: ['out', 'Searching in Chrome', 'Searched in Chrome', "Couldn’t complete the search"],
+  browser_layout: ['tab', 'Arranging views', 'Arranged views', "Didn't open the views"],
   open_page: ['out', 'Opening the page', 'Opened the page', "Didn't open the page"],
   go_back: ['back', 'Going back', 'Went back', "Couldn't go back"],
   wait: ['clock', 'Waiting for the page', 'Waited for the page', 'Stopped waiting: it did not show up'],

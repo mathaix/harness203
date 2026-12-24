@@ -60,7 +60,7 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
       approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
       // changes the tools partway through an answer, and newer Claude models refuse that.
-      has: { ...state.pageHas, realInput, watching, evidence: !isolated, records: !isolated, comparison: !isolated },
+      has: { ...state.pageHas, realInput, watching, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);

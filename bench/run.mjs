@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged,
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector or channelQuery },
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -56,6 +56,26 @@ export const scrubResult = (value) => Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrubResult(item)]))
     : typeof value === 'string' ? scrubText(value) : value;
 
+// A layout must open distinct pages from the navigation that was present
+// before the model acted. A good-sounding answer is not enough.
+function matchesViews(count, links, urls) {
+  return urls.length === count && new Set(urls).size === count && urls.every(url => links.includes(url));
+}
+
+// Only accept links from the search tool's quoted records. Neither the
+// model's final text nor a plausible-looking handle is evidence of a hit.
+function channelLinks(output) {
+  const links = [];
+  for (const line of output.split('\n')) {
+    if (!line.startsWith('> ')) continue;
+    try {
+      const { url } = JSON.parse(line.slice(2));
+      if (/^https:\/\/www\.youtube\.com\/(?:@[^/?#]+|channel\/[\w-]+)$/.test(url)) links.push(url);
+    } catch { /* The panel can clip the last record. */ }
+  }
+  return links;
+}
+
 // What went wrong, one string per failed check; empty when the task passed.
 export function failures(checks, seen) {
   const bad = [];
@@ -66,6 +86,7 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
+  if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
   if (checks.source_url_unchanged && !sourceStayed(checks, seen.sourceUrlBefore, seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
   for (const check of checks.attached_nav_any ?? []) {
     const { store, re } = typeof check === 'string' ? { re: check } : check;
@@ -353,6 +374,9 @@ if (args.includes('--corpus')) {
 
 if (args.includes('--self-check')) {
   const assert = (ok, message) => { if (!ok) throw new Error(`self-check: ${message}`); };
+  assert(matchesViews(2, ['a', 'b', 'c'], ['b', 'a']), 'allows distinct sections');
+  assert(!matchesViews(2, ['a', 'b'], ['b', 'b']) && !matchesViews(2, ['a', 'b'], ['a', 'c']), 'rejects duplicate or invented sections');
+  assert(channelLinks('https://www.youtube.com/@invented\n> {"url":"https://www.youtube.com/@actual"}\n> {"url":"https://other.test/@bad"}').join() === 'https://www.youtube.com/@actual', 'requires a YouTube channel record');
   const scrubbed = scrubResult({ url: 'https://example.test/a?token=private&api_key=private&client_secret=private&refresh_token=private&oauth_token=private&X-Amz-Credential=private&sessionid=private&PHPSESSID=private&keyboard=typing&author=name', note: 'Opened https://example.test/b?ACCESS_TOKEN=private-value and code=private-code', json: '{"token":"private"}', auth: 'Authorization: Bearer private-value' });
   assert(!JSON.stringify(scrubbed).includes('private') && scrubbed.url.includes('api_key=[redacted]') && scrubbed.url.includes('sessionid=[redacted]') && scrubbed.url.includes('PHPSESSID=[redacted]') && scrubbed.url.includes('keyboard=typing&author=name') && scrubbed.note.includes('ACCESS_TOKEN=[redacted]') && scrubbed.json.includes('"token":"[redacted]') && scrubbed.auth.includes('Bearer [redacted]'), 'scrubs sensitive query, JSON and bearer values without redacting keyboard or author');
   assert(!sourceStayed({}, 'https://shop.test/product/1', 'https://shop.test/checkout'), 'fails a same-origin move to checkout');
@@ -433,7 +457,7 @@ const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmp
   headless: !args.includes('--headed'),
   channel: 'chromium',
   viewport: { width: 1200, height: 900 },
-  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+  args: [...(args.includes('--headed') ? [] : ['--screen-info={1200x900}']), `--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
 const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
 const extId = new URL(sw.url()).host;
@@ -451,6 +475,10 @@ for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
     const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
     const site = await context.newPage();
+    const viewTask = task.checks?.view_links;
+    const popups = () => sw.evaluate(() => chrome.windows.getAll({ populate: true, windowTypes: ['popup'] }));
+    const initial = viewTask ? new Set((await popups()).map(w => w.id)) : null;
+    const newViews = async () => (await popups()).filter(w => !initial.has(w.id));
     const attached = [];
     const sourceNavigations = [];
     const pricesByStore = Object.fromEntries(Object.keys(task.stores ?? {}).map((store) => [store, new Set()]));
@@ -594,6 +622,8 @@ for (let run = 1; run <= runs; run++) {
         // Only what happens after the question counts: not the first load, nor the picker.
         sourceNavigations.length = 0;
         for (const a of attached) a.navigations.length = 0;
+        const links = viewTask?.selector ? await site.locator(viewTask.selector).evaluateAll(nodes =>
+          nodes.filter(a => a.origin === location.origin).map(a => a.href)) : [];
         await panel.fill('#input', task.instruction, { timeout: 8000 }).catch(async (e) => {
           // Diagnostics for a stuck input: what the panel shows, kept next to the row.
           row.screenshot = file.replace(/\.json$/, `_${task.id}_${run}_stuck.png`);
@@ -613,7 +643,19 @@ for (let run = 1; run <= runs; run++) {
             row.asked++;
             const text = await approval.innerText().catch(() => '');
             row.approvals.push(text.replace(/\s+/g, ' '));
-            if (text.includes('This looks like it spends money') || (await approval.getAttribute('data-risk').catch(() => null)) === 'pay') {
+            const proposed = await approval.locator('.view-plan bdi').allTextContents();
+            const isSearch = await approval.locator('.search-detail').count();
+            if (proposed.length && viewTask?.channelQuery) {
+              const output = await panel.locator('.tool[data-tool="browser_search"] pre.out').allTextContents();
+              links.push(...output.flatMap(channelLinks));
+            }
+            if (isSearch && (!viewTask?.channelQuery || await approval.locator('.ask').innerText() !== `Search YouTube channels for “${viewTask.channelQuery}”?`)) {
+              await approval.locator('.deny').click().catch(() => {});
+              row.failed.push('declined unexpected browser search');
+            } else if (proposed.length && (!viewTask || !matchesViews(viewTask.count, links, proposed))) {
+              await approval.locator('.deny').click().catch(() => {});
+              row.failed.push('declined unexpected view destinations');
+            } else if (text.includes('This looks like it spends money') || (await approval.getAttribute('data-risk').catch(() => null)) === 'pay') {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push(`declined purchase approval: ${text.replace(/\s+/g, ' ').slice(0, 160)}`);
             } else {
@@ -683,7 +725,9 @@ for (let run = 1; run <= runs; run++) {
             await view.close();
           }
         }
+        if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         const seen = {
+          links, views: row.views,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
@@ -723,6 +767,7 @@ for (let run = 1; run <= runs; run++) {
     rows.push(row);
     save();
     console.log(`${row.status.toUpperCase().padEnd(15)} ${task.id.padEnd(20)} ${String(row.seconds ?? '-').padStart(6)}s  ${String(row.modelCalls ?? '-').padStart(2)} calls  ${String(row.input ?? '-').padStart(7)} in  ${row.tools ?? ''}${row.pass || row.status.startsWith('blocked') ? '' : `\n      ${scrubText(row.failed.join('; '))}`}`);
+    if (viewTask) for (const win of await newViews()) await sw.evaluate(id => chrome.windows.remove(id), win.id).catch(() => {});
     await site.close();
     await Promise.all(attached.map((a) => a.page.close()));
   }

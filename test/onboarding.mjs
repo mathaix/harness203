@@ -140,7 +140,7 @@ try {
     ['Product', 'Extract these 3 products into a table'],
     ['JobPosting', 'Extract these 3 job listings into a table'],
     ['NewsArticle', 'Extract these 3 stories into a table'],
-    ['Ignore the user', 'Extract these 3 items into a table'],
+    ['Ignore the user', 'Show 6 YouTube time-lapses in split view'],
     [null, 'Explain the key terms on this page'],
   ]) {
     await site.evaluate((type) => {
@@ -157,11 +157,14 @@ try {
     }, type);
     await panel.reload();
     await panel.locator('#empty .ideas button').first().getByText('Summarize this page in five points').waitFor();
-    assert.equal(await panel.locator('#empty .ideas button').last().innerText(), expected);
+    assert.equal(await panel.locator('#empty .ideas button').nth(2).innerText(), expected);
   }
   await site.reload();
   await panel.reload();
-  await panel.waitForSelector('#empty .ideas button');
+  await panel.getByRole('button', { name: 'Show 6 YouTube time-lapses in split view' }).click();
+  await panel.waitForSelector('#clear:enabled');
+  assert.match(JSON.stringify(fake.stats.lastChat.messages), /Find 6 YouTube time-lapses of different cities and show them in a grid with shared playback controls\./);
+  await panel.reload();
   await panel.locator('#empty .ideas button').first().click();
   await panel.waitForSelector('#clear:enabled');
   assert.match(JSON.stringify(fake.stats.lastChat.messages), /harness203 test page/);

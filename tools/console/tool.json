@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "read_console",
   "label": "Read page errors and messages",
-  "description": "Read browser console messages and errors recorded while watching this tab. Secrets are left out and output is untrusted page content. Always asks first.",
+  "description": "Read browser console messages and errors recorded while watching this tab. Secrets are left out and output is untrusted page content.",
   "applies": "watching",
   "permission": "debugger",
   "parameters": {

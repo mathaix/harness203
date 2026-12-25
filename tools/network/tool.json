@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "read_network",
   "label": "Read page network requests",
-  "description": "Read network requests recorded while watching this tab (method, address with secrets removed, status, type, errors; no cookies, sign-in headers, or bodies). Always asks first.",
+  "description": "Read network requests recorded while watching this tab (method, address with secrets removed, status, type, errors; no cookies, sign-in headers, or bodies).",
   "applies": "watching",
   "permission": "debugger",
   "parameters": {

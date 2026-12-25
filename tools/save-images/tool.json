@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "save_images",
   "label": "Save images",
-  "description": "Download and save images or photos from the page directly to the user's Downloads folder (use this instead of clicking download buttons on the page). Always asks first. Omit selector to save every visible image 150px or wider; scroll first if more load on scroll. Can resize or convert format.",
+  "description": "Download and save images or photos from the page directly to the user's Downloads folder (use this instead of clicking download buttons on the page). Omit selector to save every visible image 150px or wider; scroll first if more load on scroll. Can resize or convert format.",
   "parameters": {
     "selector": {
       "type": "string",

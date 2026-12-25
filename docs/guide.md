@@ -72,32 +72,49 @@ stops the run. With History on, you can revisit past questions and answers.
 It finds buttons and boxes by the words on them, and waits for the page to
 finish changing after each click before it carries on.
 
-It asks before it clicks or types on a page for you. Each question has three
-answers: **Allow** for this once, **Don't ask again on this site** for
-everyday clicks and typing on that one website, and **Decline**. Whatever you
-choose, it always asks before anything that looks like buying, sending or
-deleting, and before typing into a password or card box. Settings lists the
-sites you have stopped being asked on, each with an **Ask again** button. A [hook you
-created](#suggest-a-skill-on-matching-pages) is the exception: it runs without
-asking.
+**How much it asks.** Choose under the message box:
+
+| Choice | What happens |
+|---|---|
+| **Ask first** | Asks before it clicks or types. This is how it starts. |
+| **Auto** | Clicks, types, searches, and saves pictures and screenshots without asking. It still asks before anything that looks like buying, sending or deleting, before typing into a password or card box, and before going to an address on a new site. Clicking an ordinary link can still take the tab to another site. |
+| **Full access** | Asks nothing on the sites you are working with, even to buy, send or delete, or to use a tool server you connected. It still asks before going to a new site. **Allow with Full access** adds the named site to this chat and continues the task. **Allow once** permits just that step. Switching modes or starting a **New chat** clears the list. |
+
+Use Full access only on sites you trust. A page can contain text meant to
+mislead the model, and nothing will stop to check with you. A [hook you
+created](#suggest-a-skill-on-matching-pages) also runs without asking.
 
 Ordinary links on the same site open without a question. When the model opens
 an address that looks like it could take an action, Harness203 shows you the
 address and asks first. It also asks before going to a different website
-unless you already approved that site for the routine. If a routine starts
+unless you always allow that site or approved it for the routine. If a routine starts
 at an address that looks like an action, check **Open … first** only if you
 want to go there. Leave it unchecked to run on the current page.
 
-**Fewer questions.** When a skill or a tool server asks first, you can choose
-**Allow once**, **Allow for this chat** (no more questions in this website's
-conversation until you press **New chat**) or **Always allow**. To undo
-"always", press **Ask again** beside the skill under **Skills**, or switch the
-server's **ask first** back on under **Tools**. These choices never cover buying, sending,
-deleting or going to another website.
+**Fewer questions.** A question can offer more than a single yes:
+
+- **Don't ask again on this site** covers everyday clicks and typing on that one website.
+- **Always allow** covers the one thing it names: Google searches, saving pictures, opening a website, or a button such as “Delete draft” on that website. It is not offered for buying, passwords or cards.
+- **Allow for this chat** and **Always allow** on a skill or a tool server cover that skill or server.
+
+To undo one, press **Ask again** in **Settings**, or beside the skill under **Skills**. For
+a tool server, switch **ask first** back on under **Tools**.
+
+### Make room in a long chat
+
+A model can only read so much at once, and a long chat costs more with each question.
+Type `/compact` to shorten it. Your model writes short notes on the earlier part and
+carries on from them. Add what matters most: `/compact keep the prices`.
+
+Your own questions are kept, though a very long one is cut at 4,000 characters. Your last
+question and its answer stay whole, and so do your tables. The chat on screen does not change.
+When a chat gets long, Harness203 does this by itself before your next question and tells you.
+Each time uses one extra request to your model. A detail left out of the notes is gone for the
+model, so ask it to read the page again if you need it.
 
 ### Search without leaving the page
 
-Try “Find five popular government contracting YouTube channels and open each in its own view.” Harness203 can search YouTube directly. It shows you the search terms before sending them. The search runs in a temporary tab using your usual website session. Your model receives result links and short excerpts. It can compare subscriber counts where available. The results are a sample and may vary between searches.
+Try “Find five popular government contracting YouTube channels and open each in its own view.” Harness203 can search YouTube directly. It shows you the search terms before sending them, unless you chose Auto, Full access or always allowed that search. The search runs in a temporary tab using your usual website session. Your model receives result links and short excerpts. It can compare subscriber counts where available. The results are a sample and may vary between searches.
 
 You can also ask for videos, Google results or Bing results. No separate search account or API key is needed. If you select the temporary tab, Harness203 stops reading it and leaves it open.
 
@@ -162,7 +179,7 @@ the controls to Chat. Using the controls does not call your model.
 | Try this | What happens |
 |---|---|
 | **Save a screenshot** · `/snap` | Saves what is showing on the page as a PNG in Downloads, in `harness203/screenshots`. It is instant and does not use your model. To save only one part, press **Select area**, click it and press **Snap**. For another part of the page, scroll there first, or say which part, such as `/snap the pricing table`. Your model then finds it and asks before saving. |
-| **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, review the current page’s headers, cookies, libraries, forms and scripts. The check asks before sharing findings with your model and never interacts with the page. This is a first check, not a penetration test. |
+| **Security check** · `/watch`, reload, then `/security-check` | On a site you own or may test, review the current page’s headers, cookies, libraries, forms and scripts. The check asks before sharing findings with your model, except in Full access, and never interacts with the page. This is a first check, not a penetration test. |
 | **Translate** · “Translate this paragraph.” | Press **Select area**, click the paragraph and choose **Translate**. Press Enter to send. |
 | **Read a chart** · “Where do sales dip?” | With **Look** enabled, `/look` sends a screenshot of the visible page to a vision model. In the **Select area** box, it sends only the part you selected. |
 | **Edit the page** · “Hide the sidebar.” | Compare with **Hold to see original**. Restore the page with **Undo changes**. |
@@ -283,7 +300,19 @@ For example, if the table has one coffee and the next page lists two
 identical coffees, the table ends up with two. For separate orders that
 look alike, include the order line ID so all three stay distinct.
 
-Use the buttons on the table to take the results with you.
+**View the full table.** On a table card, choose **View table** or **View all**
+with the row count. The table opens in a separate Chrome window.
+
+1. Use **Search all columns** to show only matching rows. Select a column
+   heading to sort by that column. Select it again to reverse the order.
+2. Use **Previous** and **Next** when there is more than one page of results.
+3. Choose **Copy** to paste into a spreadsheet, or **CSV** to download a file.
+   Both include every matching row in the current sort order, not just the
+   page you are on. Clear the search to export all rows.
+
+[See the full table with a search applied](images/table-search.png).
+
+Use the buttons on the card to take the full results with you.
 
 - **Copy**, to paste straight into a spreadsheet.
 - **CSV**, to download a file that any spreadsheet app opens.
@@ -428,7 +457,7 @@ Harness203 connects directly to Notion with a token. If you previously saw **Inv
 1. In **Tools → Notion**, choose **Use API token** on the failed connection, or **Set up** for a new one.
 2. Open [Notion’s token settings](https://www.notion.so/developers/tokens). Choose **New token**, name it and select the **Notion API** capability. Choose the workspace if prompted. A personal token acts with your access. For narrower access, use an internal connection token and share only the pages you need with that connection.
 3. Paste the token into **Notion API token** and choose **Connect with token**. Keep it out of chat. Harness203 checks it before replacing a saved sign-in. A failed test keeps the previous connection.
-4. Try “Find my Notion page called Field notes and summarize it.” The direct connection can search titles, read the first 16,000 characters of a page and append a plain-text paragraph of up to 2,000 characters. Appending always asks for approval.
+4. Try “Find my Notion page called Field notes and summarize it.” The direct connection can search titles, read the first 16,000 characters of a page and append a plain-text paragraph of up to 2,000 characters. Appending asks for approval, except in Full access.
 
 A successful switch removes the old sign-in from this browser. You can revoke the old MCP authorization separately in Notion.
 

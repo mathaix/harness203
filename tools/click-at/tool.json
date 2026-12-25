@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "click_at",
   "label": "Click at a point",
-  "description": "Send a real mouse click at viewport (x, y) coordinates, for canvas apps or visual controls spotted with look (available on sites where real mouse and keyboard control is enabled). Always asks first.",
+  "description": "Send a real mouse click at viewport (x, y) coordinates, for canvas apps or visual controls spotted with look (available on sites where real mouse and keyboard control is enabled).",
   "applies": "realInput",
   "permission": "debugger",
   "parameters": {

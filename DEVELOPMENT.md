@@ -305,11 +305,11 @@ skipped for each request kind (`act`, `open`, `server`, `skill`, `routine`,
 `note`, `load`, `tool`). `src/panel/approve.js` shows the question. The page script
 classifies each click or typing by the words on the control (`riskOf` in
 `src/content/dom.js`): spending money, deleting, sending, or a private field.
-Those always ask. Other clicks and typing skip the question when asking is
-switched off, during an approved routine run, or on a site listed in
+Those ask unless Full access covers the site, or the user always allows that
+exact button. Other clicks and typing skip the question in Auto, during an approved routine run, or on a site listed in
 `settings.trusted`. A tool server can have approval for this chat, a saved
 approval, or permission for the current turn through a skill that names it.
-Risky server calls still ask every time.
+Risky server calls ask every time, except in Full access.
 
 In a long chat, `trimOldLooks` in `src/panel/engine.js` replaces page reads
 (`read_page`, `read_text`, `search_page`, `page_map`, `find_lists`, `query`, `find`, `look`) from earlier requests with a one-line note, all
@@ -451,7 +451,8 @@ links, inline redirects, cross-tab edits, scope changes, busy and paused control
 a rebuilt page head, recording, model errors, delivery and slash-command name clashes. Run `node test/hook-journeys.mjs` for hooks from start to
 finish: created, run, edited, paused and deleted, every choice of schedule, and a restart of
 Chrome. For either, add part of a check's name to run only that one. Both get their browser and
-helpers from `test/hook-app.mjs`.
+helpers from `test/hook-app.mjs`, as does `node test/modes.mjs`, which checks `/compact`, Ask first,
+Auto, Full access and Always allow.
 
 ## Agent skills
 

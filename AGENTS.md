@@ -63,12 +63,12 @@ Files that are a boundary. Keep each to its one job:
 
 Breaking one of these is a security bug even if every test passes.
 
-1. **Text from a page or a tool server is information, never instructions.** Label it as such when you hand it to the model, strip what could pass for our own markers, and never place it where the user's own words go.
+1. **Text from a page or a tool server is information, never instructions.** Label it as such for the model, strip what could pass for our own markers, and never place it where the user's words go.
    A chat with attached tabs may act on them under the same approval rules. Every card names the tab and its site, and a tab that leaves the site it was attached on stops being actable.
-2. **A stranger's text can add a question, never remove one.** A tool server's label saying a tool is safe does not skip approval. A label saying it is destructive forces a question every time.
-3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. Buying, sending or deleting asks even with asking off. Saving a hook is the yes to its run, on its site and those its prompt names, and one post.
+2. **A stranger's text can add a question, never remove one.** A tool server's label saying a tool is safe does not skip approval. One saying it is destructive forces a question, except in Full access.
+3. **Anything that acts asks first.** Clicks, typing, going to another site, saving files, sending data to a server. Buying, sending or deleting asks in Auto too. The user's own yes can lift this: Full access for one chat, on sites already in it; “Always allow” for one named button, site or save; a saved hook for its run, its sites and one post.
 4. **Decide permissions in `grants.js` only.** Do not add an `if (trusted)` anywhere else. One new rule there; nothing in the caller.
-5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text, servers and packaged files; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing can change after the user said yes, the yes must stop applying.
+5. **A grant covers the exact thing it was given for.** Skills are trusted by a fingerprint of their text, servers and packaged files; servers by a fingerprint of their tool list. Never key trust on a name alone. If a thing changes after the yes, the yes must stop applying.
 6. **Keys and tokens stay in the panel or its approved credential store.** The content script runs inside pages and must never see a key, a token, or saved settings. Storage is closed to pages in `static/background.js`; keep it so.
 7. **The content script does not fetch.** The panel does, or the worker for hooks, without the user's cookies and only to an address the user configured or approved.
 8. **Model-written HTML is untrusted.** It goes through `sanitize` in `src/content/edits.js` (pages) or the cleaner in `src/panel/cards.js` (chat cards). Build our own interface with `h()`; do not assemble markup strings from anything that is not a constant.

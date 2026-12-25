@@ -3,6 +3,7 @@ import { matchesSearch, searchPlan } from './search.js';
 export default async function (args, { approve, searchResults, quoteResults }) {
   const { engine, terms, label, address } = searchPlan(args);
   await approve(`Search ${label} for “${terms}”?`, {
+    scope: label.split(' ')[0], // Google, Bing or YouTube: who gets the words
     detail: 'Chrome opens a background tab and shares result links and excerpts with your model.',
   });
   const response = await searchResults({ engine, address, label }, matchesSearch);

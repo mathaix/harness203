@@ -100,6 +100,20 @@ function renderTrusted() {
   );
 }
 
+function renderAlways() {
+  const items = state.settings.always ?? [];
+  $('always').hidden = !items.length;
+  $('always-list').replaceChildren(...items.map(({ id, label }) => h('div', { class: 'row' },
+    h('div', { class: 'main' }, h('div', { class: 'title', text: label.charAt(0).toUpperCase() + label.slice(1) })),
+    h('button', { type: 'button', class: 'ghost', text: 'Ask again', 'aria-label': `Ask again about ${label}`, onclick: () => saveSettings({ always: items.filter((a) => a.id !== id) }) }))));
+}
+
+// The choice under the message box. Ask and Auto are the switch in Settings; Full access lasts for one chat.
+export function renderMode() {
+  $('mode').value = state.fullAccess ? 'full' : state.settings.autoApprove ? 'auto' : 'ask';
+  document.body.classList.toggle('full-access', state.fullAccess);
+}
+
 // Sites where the user turned on real mouse and keyboard clicks/typing.
 export function renderRealInput() {
   const sites = state.settings.realInputSites ?? [];
@@ -145,6 +159,8 @@ export { renderWatch };
 
 export function applySettings() {
   renderTrusted();
+  renderAlways();
+  renderMode();
   renderRealInput();
   renderWatch();
   $('ask').checked = !state.settings.autoApprove;

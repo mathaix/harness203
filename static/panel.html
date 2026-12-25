@@ -126,6 +126,11 @@
           </div>
         </div>
         <div class="bar">
+          <select id="mode" aria-label="When to ask before acting" title="When Chat asks before acting">
+            <option value="ask">Ask first</option>
+            <option value="auto">Auto</option>
+            <option value="full">Full access</option>
+          </select>
           <button id="tabinfo" type="button" popovertarget="tabs-menu" aria-haspopup="menu" aria-expanded="false"></button>
           <div id="tabs-menu" popover="auto" class="menu" role="menu" aria-label="Attach open tabs"></div>
           <button id="peek" type="button" hidden title="Hold down to see the page as it was"><svg class="icon small" aria-hidden="true"><use href="#i-eye" /></svg>Hold to see original</button>
@@ -323,7 +328,7 @@
             <li><b>Destinations.</b> Set up a webhook or HTTPS endpoint under <b>Settings → Extras → Destinations</b> to send table rows with one click. You can also choose a destination when creating a hook that sends data.</li>
             <li><b>Look.</b> Type <b>/look</b> (or ask about a chart/layout) to let a vision model inspect what’s currently on screen.</li>
             <li><b>Save a screenshot.</b> Type <b>/snap</b> to save what is showing to <b>Downloads/harness203/screenshots</b>. To save one part, press <b>Select area</b>, click it and press <b>Snap</b>. It does not use your model.</li>
-            <li><b>Save pictures.</b> Ask to save images from the page or a selection. Always asks first; saves to <b>Downloads/harness203</b>.</li>
+            <li><b>Save pictures.</b> Ask to save images from the page or a selection. Chat asks first unless you chose Auto, Full access or Always allow. A hook you created does not ask. Saves to <b>Downloads/harness203</b>.</li>
             <li><b>Video.</b> Ask to jump to a chapter or moment in a playing video.</li>
           </ul>
         </div>
@@ -334,11 +339,13 @@
         <div class="doc-body">
           <ul>
             <li><b>Runs right away:</b> reading the page and reversible visual edits.</li>
-            <li><b>Asks first:</b> clicking, typing, external tool servers, and loading outside images or styles.</li>
-            <li><b>Always asks:</b> buying, sending, deleting, passwords/cards, and navigating to another site—even on trusted sites.</li>
+            <li><b>Ask first:</b> asks before clicking, typing, using external tool servers, and loading outside images or styles.</li>
+            <li><b>Auto:</b> clicks, types, searches and saves pictures without asking. Still asks before buying, sending, deleting, passwords/cards and going to an address on another site. Clicking a link can still lead there.</li>
+            <li><b>Full access:</b> asks nothing on the sites you’re working with, even to buy, send or delete, or to use your tool servers. Still asks before a new site. New chat turns it off.</li>
+            <li><b>Always allow:</b> on a question, covers just what it names. Undo it in Settings.</li>
             <li><b>Never asks:</b> a hook you created. It does what you set up.</li>
           </ul>
-          <p class="keys">Manage trusted sites, skills, and servers under <b>Settings</b>, <b>Skills</b>, and <b>Tools</b>.</p>
+          <p class="keys">Choose Ask first, Auto or Full access under the message box. Manage trusted sites, skills, and servers under <b>Settings</b>, <b>Skills</b>, and <b>Tools</b>.</p>
         </div>
       </details>
 
@@ -505,10 +512,14 @@
       </form>
 
       <h3>Permissions</h3>
-      <label class="switch"><input type="checkbox" id="ask" /><span><b>Ask before the model clicks or types</b><small>Recommended. Whatever you choose here, Chat always asks before anything that looks like buying, sending or deleting. Hooks you create do not ask.</small></span></label>
+      <label class="switch"><input type="checkbox" id="ask" /><span><b>Ask before the model clicks or types</b><small>Recommended. This is <b>Ask first</b> under the message box. Turned off, it is <b>Auto</b>: Chat clicks, types, searches and saves pictures without asking. Both still ask before anything that looks like buying, sending or deleting, and before going to an address on a new site. Hooks you create do not ask.</small></span></label>
       <div id="trusted" hidden>
         <p class="hint">Sites where you chose not to be asked about everyday clicks and typing:</p>
         <div id="trusted-list"></div>
+      </div>
+      <div id="always" hidden>
+        <p class="hint">Things you chose to always allow:</p>
+        <div id="always-list"></div>
       </div>
       <label class="switch" id="real-input-row"><input type="checkbox" id="real-input-site" /><span><b id="real-input-site-label">Use real mouse and keyboard on this site</b><small>Off by default. Some sites ignore script clicks or need Chrome’s file picker. While Harness203 is acting on a site where this is on, Chrome shows a banner at the top of the window.</small></span></label>
       <div id="real-input-status" class="test" aria-live="polite"></div>

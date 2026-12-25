@@ -1,6 +1,6 @@
 # Chrome Web Store submission · Harness203
 
-**Draft for 0.2.1 · Updated December 22, 2026 · Not submitted**
+**Draft for 0.2.1 · Updated December 24, 2026 · Not submitted**
 
 [Checklist](#before-submitting) · [Listing copy](#store-listing) · [Artwork](#graphics-and-assets) · [Privacy and permissions](#privacy-practices) · [Reviewer instructions](#private-test-instructions) · [Supporting documents](#supporting-documents)
 
@@ -12,7 +12,7 @@ The Store package includes **ChatGPT subscription** on macOS. Its Mac companion 
 
 - [ ] Confirm the Claramap LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 - [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Then deploy the matching website pages (privacy, security and homepage). They are generated from this policy in the separate `harness203-website` repository, and publishing them to Cloudflare is a manual step.
-- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build -- --store`, `npm test`, then `npm run package` and `node scripts/check-bundle.mjs`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. ZIPs built before December 22 lack Hooks and the later safety fixes.
+- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build -- --store`, `npm test`, then `npm run package` and `node scripts/check-bundle.mjs`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. ZIPs built before December 24 lack scheduled hooks, browser search and the later safety fixes.
 - [ ] Decide on the storage point under [Security review](#security-review-before-release) before certifying the data answers.
 - [ ] Upload the package as a draft to obtain the extension ID. Check OpenRouter and hosted integrations using that ID. Track real-account results in [#36](https://github.com/mathaix/harness203/issues/36) and [#39](https://github.com/mathaix/harness203/issues/39). If offering Google Workspace sign-in, bind the client to this ID and rebuild with `HARNESS203_GOOGLE_CLIENT_ID`. Recheck the final package after any change.
 - [ ] Publish the [companion setup guide](docs/local-model-bridge.md#install-for-the-chrome-web-store) and Store installer source before review. Use the draft ID to test on a clean Mac. Check permission denial, grant, sign-in, a tool call, restart and sign-out. Verify the provider stays hidden on other platforms.
@@ -40,7 +40,9 @@ The Store package includes **ChatGPT subscription** on macOS. Its Mac companion 
 ```text
 Harness203 is an open-source AI assistant for Chrome. You choose the model and the provider. Chat with the page you’re on, compare information across tabs and automate tasks on sites where you’re already signed in.
 
-Open the side panel and describe what you want done. Harness203 can follow links, fill in forms and turn a page into a spreadsheet. Review proposed actions as you go, then open the trace to see the steps behind the answer.
+Open the side panel and describe what you want done. Harness203 can follow links, fill in forms and turn a page into a spreadsheet. Open the trace to see the steps behind an answer.
+
+You decide how much Chat asks. Ask first, the default, checks with you before each click or typing. Auto handles those and still asks before anything it recognizes as buying, sending or deleting. Full access lasts for one chat and asks nothing on the sites you’re working with, so use it only on sites you trust. Undo can restore page edits, but it can’t reverse purchases, sent messages or submitted forms.
 
 Make it your own
 
@@ -70,7 +72,21 @@ Automate repeat work
 Record a supplier search and replay it with a different part number. Harness203 can repeat unchanged steps in Chrome without another model call.
 
 Set up hooks
-Configure hooks to trigger an action when a page loads or a skill finishes. For example, apply larger text each time you open a news site, suggest Translate after Summarize page finishes, or run a skill on every new article. Saved styles apply even with the panel closed. Skills run automatically only after you turn that on, and then do what you set up without asking again, such as clicking, typing or saving a screenshot. On a page visit they need the panel open. On a schedule they open the page you chose in a background tab while Chrome is open. Automatic runs send page text to your model and can use credits. You can turn off any hook in Hooks.
+A hook is a task that Harness203 runs for you when something happens. You choose when it starts and what it does.
+
+When: a page opens, a skill finishes, or a time you schedule.
+Do: follow instructions you write, run a skill, or save a screenshot.
+
+For example:
+• When you open a news article, summarize it in three points.
+• After Summarize page finishes, suggest Translate.
+• Every morning at nine, open a product page and check whether the price has dropped.
+
+You approve a hook once, when you create it. After that it does the job you described without asking again, including placing an order or sending a message if that’s part of the job. Describe exactly what you want, and check which sites it can use before you save.
+
+Scheduled hooks work with the panel closed, as long as Chrome is open. They open the page you chose in a background tab. Other hooks need the side panel open. Runs that use your model can use credits. You can pause or delete a hook at any time.
+
+You can also save a style, such as larger text on a news site. It applies each time you visit, even with the panel closed.
 
 Troubleshoot websites
 Use /watch to find out why a page isn’t working. If a form won’t save on your test site, type /watch and try again. Harness203 records the page’s errors and network requests, leaving out cookie values and sign-in headers. Ask which request failed, then approve sharing the details with your model. Watching stops when you press Watching, close the panel or leave the site.
@@ -83,13 +99,23 @@ No Harness203 account or subscription is required. Hosted models and connected s
 
 Permissions and privacy
 
-By default, Harness203 asks before clicking or typing. Trusted sites and approved routines can skip individual prompts. Hooks you create run without asking. Undo can restore page edits, but it can’t reverse purchases, sent messages or submitted forms.
+What data Harness203 uses
 
-Chrome requests access to websites so Harness203 can work across tabs. Harness203 requests Chrome’s debugger permission at installation for two optional features. Real mouse and keyboard input is off until you enable it for a site. Diagnostics start only when you turn on /watch.
+Your prompts, page addresses and relevant content go directly to your chosen provider or local model. Vision is on by default, so supported models can request screenshots of the visible tab.
 
-Your prompts, page addresses and relevant content go directly to your chosen provider or local model. Vision is on by default, so supported models can request screenshots of the visible tab. If you turn on an automatic skill run, matching pages are sent when they open while the panel is open. Optional tools receive permitted requests only after you connect them. If you use creator search, the panel may load public previews from social sites.
+Hooks that use your model send it the matching pages you open while the panel is open. Scheduled hooks send it the page you chose, even with the panel closed.
 
-Chrome stores API keys, settings, history and traces locally. You can turn off vision, history, memory and tracing in Settings. The optional Mac companion stores ChatGPT tokens in Keychain. The current version of Harness203 collects no usage telemetry.
+Searches you approve go to Google, Bing or YouTube. Optional tools receive permitted requests only after you connect them. If you use creator search, the panel may load public previews from social sites.
+
+Chrome stores API keys, settings, hooks, history and traces locally. You can turn off vision, history, memory and tracing in Settings. The optional Mac companion stores ChatGPT tokens in Keychain. The current version of Harness203 collects no usage telemetry.
+
+Why Chrome asks for each permission
+
+• Read and change data on websites: to work with the pages you choose, across tabs.
+• Debugger: for real mouse and keyboard input on sites you enable, and for diagnostics when you start /watch. Both start off.
+• Downloads: to save page pictures and screenshots.
+• Storage, alarms and identity: to keep your settings on this device, start scheduled hooks and sign in to services you connect.
+• Native messaging (optional): to start the Mac companion if you use a ChatGPT subscription.
 
 Website
 https://harness203.dev
@@ -132,10 +158,10 @@ Use the generated ZIP manifest. Tool declarations add three permissions during t
 | `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
 | `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
 | `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |
-| `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. It also captures redacted console and network diagnostics, including cookie names and protections but not values, when the user starts /watch. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately. |
+| `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. A hook the user created can use this on those sites without asking again. It also captures redacted console and network diagnostics, including cookie names and protections but not values, when the user starts /watch. If the user runs /security-check while watching, it also checks the page’s security settings, forms and scripts. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately, or with Full access for one chat, and hooks cannot read them. |
 | `declarativeNetRequestWithHostAccess` | Identifies Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer to the app name and extension ID only for approved YouTube embed URLs requested by the extension in the Video Grid tab. |
-| `downloads` | Saves selected page pictures, or a screenshot of the visible page, into a subfolder of Downloads after the user approves each save. Typing /snap or pressing Snap in Select area saves a screenshot without a further question. |
-| `<all_urls>` | Users choose sites, attached tabs, embedded pages and service addresses at runtime. The page scripts load on matching pages for reading, selection, edits and routines. One loads early so a style the user saved for that site applies before the page is drawn, even with the panel closed. A temporary grant to one tab cannot cover the other tabs, cross-site steps or custom service hosts. Visiting a page alone does not send it to a model. The exception is an automatic skill run that the user reviewed and enabled for that site, which works only while the panel is open. |
+| `downloads` | Saves selected page pictures, or a screenshot of the visible page, into a subfolder of Downloads after the user approves each save or chooses not to be asked. Typing /snap or pressing Snap in Select area saves a screenshot without a further question. A hook the user created can also save them without asking again. |
+| `<all_urls>` | Users choose sites, attached tabs, embedded pages and service addresses at runtime. The page scripts load on matching pages for reading, selection, edits and routines. One loads early so a style the user saved for that site applies before the page is drawn, even with the panel closed. A temporary grant to one tab cannot cover the other tabs, cross-site steps or custom service hosts. Visiting a page alone does not send it to a model. The exception is a hook the user created. It can run when a matching page opens while the panel is open, or open its chosen page on a schedule with the panel closed. |
 
 **Remote code answer for the Store build** — No. The ZIP includes the browser actions, model adapters and built-in skill helpers. Model responses select packaged operations with arguments. Connected servers describe tools and perform their own operations remotely. Imported skills supply text and restricted layouts. The extension does not download or execute third-party scripts. Model-written HTML goes through sanitization. Explain these boundaries to reviewers if requested.
 
@@ -161,9 +187,9 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 | Personally identifiable information | Yes | Yes | **Yes** | Page text, prompts and tool results can hold names and contact details. ChatGPT sign-in stores an account identifier. | `chatgpt-auth.js` |
 | Authentication information | No | No | **Yes** | Saves API keys, headers and service tokens, and sends each to the address set up for it. | `providers-ui.js`, `mcp-auth.js` |
 | Personal communications | Yes | Yes | **Yes** | Reads mail or messages when the user works on such a page or connects such a tool. The website offers Gmail examples. | `tab.js`, `mcp.js` |
-| Web history | Yes | Yes | **Yes** | Saves the address, title and time of pages the user asks about. Keeps no list of other browsing. | `history.js`, `traces.js` |
+| Web history | Yes | Yes | **Yes** | Saves the address, title and time of pages the user asks about or a hook runs on, and the address a scheduled hook opens. Keeps no list of other browsing. | `history.js`, `traces.js` |
 | User activity | No | Yes | **Yes** | Records clicks and typing during routine recording, and redacted console and network details, including cookie names, after /watch. | `recorder.js`, `cdp.js`, `security-log.js` |
-| Website content | Yes | Yes | **Yes** | Sends page text, tables and screenshots to the chosen model. | `agent.js`, `tab.js` |
+| Website content | Yes | Yes | **Yes** | Sends page text, tables and screenshots to the chosen model. A scheduled hook keeps up to 200 collected rows with each result. A hook can send data to a destination the user picked. | `agent.js`, `tab.js` |
 | Financial and payment information | No | No | **Yes, incidental** | Not requested. Can be in a page, a form field or a question. Recording masks fields it recognizes as payment fields. | `dom.js`, `recorder.js` |
 | Health information | No | No | **Yes, incidental** | Not requested. Can be in a page or a question. | None specific |
 | Location | No | Yes | **Yes, incidental** | No location permission or lookup. Places can be in pages or searches, and contacted services see the IP address. | None specific |
@@ -177,7 +203,7 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 | Declaration | What supports it | What the code cannot show |
 | --- | --- | --- |
 | Not sold to third parties | The built code contains no Claramap or harness203.dev address and no analytics or advertising code, so nothing goes to Claramap by default. | Claramap’s own dealings, including anything users send to support. Any future hosted service needs a fresh answer. |
-| Not used or transferred for unrelated purposes | Requests go to the chosen model, tools and destinations the user connects, sites the user works on, and hosts of pictures the user saves or previews. History, traces and feedback stay in Chrome unless exported. | What providers do under their own terms, including model training. The policy says each service sets its own rules. |
+| Not used or transferred for unrelated purposes | Requests go to the chosen model, tools and destinations the user connects, search engines for searches the user approves, sites the user works on, and hosts of pictures the user saves or previews. History, traces and feedback stay in Chrome unless exported. | What providers do under their own terms, including model training. The policy says each service sets its own rules. |
 | Not used for creditworthiness or lending | No feature does this, and the policy rules it out. | Claramap’s own dealings. |
 
 OpenRouter requests also carry the name and address of the Pi library (`pi`, `https://pi.dev`) as the app. This is not user data, but it credits usage to Pi, not Harness203.
@@ -236,7 +262,8 @@ Keep the public policy and setup guide accessible separately when publishing. Th
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
-| 0.2.1 | 2026-12-22 | Combined with main: Hooks and saved styles, Summarize page and Translate skills, site notes saved only by choice, steadier approval warnings, HTTPS for remote model servers, encrypted saved credentials. Listing, permissions and privacy text updated to match. | Local candidate |
+| 0.2.1 | 2026-12-24 | Ask first, Auto and Full access under the message box, Always allow on more questions, and /compact for long chats. Scheduled hooks, full table views, browser search and arranged browser views. Listing explains hooks, and the privacy section covers only data and permissions. | Needs a new ZIP |
+| 0.2.1 | 2026-12-22 | Combined with main: Hooks and saved styles, Summarize page and Translate skills, site notes saved only by choice, steadier approval warnings, HTTPS for remote model servers, encrypted saved credentials. Listing, permissions and privacy text updated to match. | Superseded |
 | 0.2.1 | 2026-12-21 | Updated homepage, model choice, custom skills, MCP, tracing, use cases and permissions. Five screenshots and light promo. Local V21 preview. | Superseded |
 | 0.2.1 | 2026-12-13 | First submission candidate with optional ChatGPT subscription support on macOS, multi-tab actions, model setup, skills, integrations, routines, traces and opt-in diagnostics | Draft |
 | 0.2.0 | 2026-12-10 | Embedded frames, Shadow DOM, image saving and browser input | Draft |

@@ -89,7 +89,7 @@ export default async function (params, { page, approve }) {
 
 `capture()` returns a PNG of what is showing in the tab. It fails when the user is looking at another tab or the page has changed.
 
-A question asked through `approve` is always shown; no setting skips it. Ask before anything that writes to the user's disk, sends data anywhere, or cannot be undone.
+Always ask through `approve`. `grants.js` decides whether the user sees the question: Full access answers it, and Auto answers a few named tools. Ask before anything that writes to the user's disk, sends data anywhere, or cannot be undone.
 
 ## Rules
 

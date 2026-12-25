@@ -10,7 +10,7 @@ import { current, saveSettings, state } from './state.js';
 import { changedLists, read, store } from './store.js';
 import { compilePlan, isOwn, ownSkill, sources, suggests, triggers } from './hook-plan.js';
 import { isScheduled } from './schedule.js';
-import { siteOf } from './urls.js';
+import { hostOf, siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 
@@ -514,34 +514,102 @@ export function mayUseAttachedTab(tool, tabId, liveUrl, attachedTabs = state.att
   return { ok: true, entry };
 }
 
+// Full access is the user's own yes, given in the chat box, to everything this chat does on the websites
+// they work on. It covers no other website: a page's words must not take the chat somewhere the user is
+// signed in, or put what it read in an address, without a question the first time. Searching Google, Bing or
+// YouTube is the one exception, as in Auto (owner decision, 2026-12-24): the words go to that engine only.
+export function setFullAccess(on, sites = []) {
+  state.fullAccess = on;
+  state.workSites = new Set(on ? sites.filter(Boolean) : []);
+}
+// Asking something on a website, or saying yes to going there, makes it one of those.
+export const workOn = (sites) => { if (state.fullAccess) for (const site of sites) if (site) state.workSites.add(site); };
+
+// "Always allow", kept in settings as { id, label }. The id names one exact thing: a kind of save, a search
+// engine, a website to open, or a button by its words, its risk and its website.
+const always = (id) => (state.settings.always ?? []).some((a) => a.id === id);
+const covered = (site) => state.fullAccess && !!site && state.workSites.has(site);
+// A yes to opening a website is not a yes to acting on it, so it never makes the website covered.
+const mayOpen = (site) => !!site && (always('open:' + site) || covered(site));
+// Every address this click or form can lead to is one the chat may open without a question.
+const mayFollow = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => FREE.open({ url }, null, site));
+// Keep the exact origins together for the card and the grant. Only the display drops the scheme.
+export const strays = (seen, site) => !state.fullAccess ? [] :
+  [...new Set((seen?.leads ?? []).filter((url) => !FREE.open({ url }, null, site)).map(siteOf).filter(Boolean))];
+const staysHere = (seen, site) => Array.isArray(seen?.leads) && seen.leads.every((url) => siteOf(url) === site);
+const buttonId = (seen, site) => 'click:' + JSON.stringify([site, seen.risk, seen.text]);
+// Money, passwords and cards are never covered by a lasting yes. Only Full access skips those.
+const KEEPABLE = new Set(['send', 'delete', 'account']);
+const SAVES = { save_images: 'saving pictures', save_screenshot: 'saving screenshots' };
+const toolId = (r) => 'tool:' + r.tool + (r.scope ? ':' + r.scope : '');
+
+// What "Always allow" on this card would cover, or [] when the card should not offer it.
+export function lasting(kind, r, seen, site) {
+  const open = (urls) => urls.some(navigationRisk) ? [] : [...new Set(urls.map(siteOf))].filter((to) => to && to !== site)
+    .map((to) => ({ id: 'open:' + to, label: 'opening ' + hostOf(to) }));
+  if (kind === 'open') return open([r.url]);
+  if (kind === 'tool' && r.addresses) return open(r.addresses);
+  if (kind === 'tool' && r.tool === 'browser_search') return [{ id: toolId(r), label: r.scope + ' searches' }];
+  if (kind === 'tool' && SAVES[r.tool]) return [{ id: toolId(r), label: SAVES[r.tool] }];
+  if (kind === 'act' && r.tool === 'click' && site && KEEPABLE.has(seen?.risk) && seen.text && staysHere(seen, site))
+    return [{ id: buttonId(seen, site), label: `${seen.text} on ${hostOf(site)}` }];
+  return [];
+}
+export const allowAlways = (items) => saveSettings({ always: [...(state.settings.always ?? []).filter((a) => !items.some((i) => i.id === a.id)), ...items] });
+// For a link or form, Full access goes to the destinations named on the card.
+// A resource load, an unreadable address or a later redirect never adds a site.
+export function sitesOf(kind, r, site, away = []) {
+  if (kind === 'open') return [siteOf(r.url)];
+  if (kind === 'act') return away.length ? away : [site];
+  if (kind === 'tool' && r.tool === 'click_at') return away;
+  return (r.addresses ?? []).map(siteOf);
+}
+export const newSites = (sites) => state.fullAccess && sites.some((site) => site && !covered(site));
+
+// Clicks and typing that look like nothing special.
+const everyday = (site) => state.settings.autoApprove || (!!site && (state.settings.trusted ?? []).includes(site));
+
 // Whether a request goes ahead without a question. One rule per kind of request (the kinds
 // are listed in approve.js), and none reaches into another: allowing a skill or a server
 // never frees clicks and typing.
 const FREE = {
   // Everyday clicks and typing skip the question when the user switched asking off, trusts
-  // this site, or approved a routine run. What looks like buying, sending or deleting always asks.
+  // this site, or approved a routine run. What looks like buying, sending or deleting asks,
+  // unless Full access covers the site or the user always allows that exact button.
   // The destination can be the active tab, an attached tab or a frame.
   // The same recorded origins apply when the model takes over from replay.
-  act: ({ crossOriginFrame }, seen, site) => {
-    if (seen?.risk) return false;
+  act: ({ crossOriginFrame, tool }, seen, site) => {
+    // Nothing below may skip the destination check in Full access. What the user allowed elsewhere still counts.
+    if (state.fullAccess && !mayFollow(seen, site)) return false;
+    if (covered(site)) return true;
+    if (seen?.risk) return tool === 'click' && !!site && always(buttonId(seen, site)) && staysHere(seen, site);
     if (state.settings.autoApprove && !crossOriginFrame) return true;
     return !!site && ((state.runApproved && state.runOrigins.has(site)) || (state.settings.trusted ?? []).includes(site));
   },
   // The source is the bound tab, never a site supplied by the model.
   open: ({ url }, _seen, site) => {
     const to = siteOf(url);
-    return !!to && !navigationRisk(url) && (to === site || (state.runApproved && state.runOrigins.has(to)));
+    return !!to && (covered(to) || (!navigationRisk(url) && (to === site || mayOpen(to) || (state.runApproved && state.runOrigins.has(to)))));
   },
-  server: serverAllowed,
-  skill: (r) => skillAllowed(r),
+  // Neither belongs to a page, so Full access counts only while the chat's own tab is on a covered site.
+  server: (r, _seen, site) => covered(site) || serverAllowed(r),
+  skill: (r, _seen, site) => covered(site) || skillAllowed(r),
   // A routine that needs a value, or starts on another page, always shows its card.
-  routine: (r) => state.settings.autoApprove && !r.blanks?.length && !r.startUrl,
+  routine: (r, _seen, site) => (state.settings.autoApprove || covered(site)) && !r.blanks?.length && !r.startUrl,
+  // It lasts beyond this chat, so Full access, which does not, leaves it to the user.
   note: () => false,
-  // Content from another website is the way out for anything on the page. Always asked,
-  // whatever is switched off or trusted.
-  load: () => false,
-  // A tool's own question, such as saving files to disk: always asked.
-  tool: () => false,
+  // Content from another website is the way out for anything on the page. Asked whatever is
+  // switched off or trusted, except for a website Full access covers.
+  load: (r) => state.fullAccess && r.sites.every((s) => covered(siteOf(s))),
+  // A tool's own question. `tool` is the folder it lives in, never a name the model gives.
+  tool: (r, seen, site) => {
+    // Several windows at once are more than a link: Ask first shows them even when they stay on this site.
+    if (r.addresses) return r.addresses.every((url) => FREE.open({ url }, null, site) && (state.settings.autoApprove || mayOpen(siteOf(url))));
+    if (covered(site) && !r.crossOriginFrame && !r.pointFrame && (!r.pointTarget || mayFollow(seen, site))) return true;
+    if (r.tool === 'click_at') return !r.risk && !r.crossOriginFrame && everyday(site) && (!state.fullAccess || !r.pointTarget || mayFollow(seen, site));
+    if (r.tool === 'browser_search' || SAVES[r.tool]) return !!state.settings.autoApprove || always(toolId(r));
+    return false;
+  },
 };
 // The sites an approved routine may go to without a further question. A routine the user
 // recorded has been to each of them with the user. An imported one lists addresses the user

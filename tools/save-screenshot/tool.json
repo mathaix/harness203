@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "save_screenshot",
   "label": "Save a screenshot",
-  "description": "Take a screenshot: save a picture of what is showing on the page now as a PNG in the user's Downloads folder. Always asks first. It holds only the visible part, so scroll first for another part. To see the page yourself, use look.",
+  "description": "Take a screenshot: save a picture of what is showing on the page now as a PNG in the user's Downloads folder. It holds only the visible part, so scroll first for another part. To see the page yourself, use look.",
   "parameters": {},
   "required": [],
   "permission": "downloads"

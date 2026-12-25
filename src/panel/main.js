@@ -1,5 +1,6 @@
 // harness203 side panel: the conversation. Starts everything else.
-import { ensureAgent, refreshAgent } from './agent.js';
+import { ensureAgent, getConn, refreshAgent } from './agent.js';
+import { compactChat, needsRoom } from './compact.js';
 import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
 import { evidenceStore } from './evidence.js';
@@ -7,7 +8,7 @@ import { skillDraft } from './skill-draft.js';
 import { skillTitle } from './agentskills.js';
 import { approve, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
-import { routineSites } from './grants.js';
+import { routineSites, setFullAccess, workOn } from './grants.js';
 import { quoted } from '../lib.js';
 import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, showThinking } from './chat.js';
 import { $, h, icon, plural } from './dom.js';
@@ -17,12 +18,12 @@ import { loadMemory, memoryBlock } from './memory.js';
 import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
 import { renderRecBar, renderRoutines, replayRoutine, wireRoutines } from './routines-ui.js';
 import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.js';
-import { applySettings, renderDestinations, renderMemory, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
+import { applySettings, renderDestinations, renderMemory, renderMode, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
 import { connectServers, openSkillTool, wireServers } from './servers-ui.js';
-import { current, loadStore, modelInfo, saveSettings, state } from './state.js';
+import { current, explain, loadStore, modelInfo, saveSettings, state } from './state.js';
 import { assertTarget, bindTarget, captureTab, currentTab, clearAttachedTabs, detachTab, fixedTab, formatAttachedTabsBrief, framesBrief, navigateTab, page, peekAllFrames, resetAllFrames, totalEdits } from './tab.js';
 import { openTabsMenu, renderTabChips, renderTabInfo, wireTabs } from './tabs-ui.js';
-import { addFeedback, beginTrace, endTrace, traceStep } from './traces.js';
+import { addFeedback, beginTrace, endTrace, tracePhase, traceStep } from './traces.js';
 import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
 import { applyTheme } from './theme.js';
 import { GLOW_CSS, glow } from '../glow.js';
@@ -181,6 +182,8 @@ export async function submit(text, selections = state.selections, routine = null
           ? `[Page] ${where.title || '(untitled)'} — ${where.url}\n[Page brief] The page summary was not available because the page was too busy. The page tools are still available.`
           : `[Page] ${e.message} The page tools will not work here.`;
     }
+    // Asking about a page is what makes its website, and those of attached tabs, part of the work.
+    workOn([memoryOrigin, ...[...state.attachedTabs.values()].map((t) => t.origin)]);
     if (state.attachedTabs.size) {
       const tabsBlock = formatAttachedTabsBrief(state.attachedTabs);
       if (tabsBlock) context += `\n${tabsBlock}`;
@@ -249,6 +252,13 @@ export async function submit(text, selections = state.selections, routine = null
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;
       const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';
+      if (!signal.aborted && needsRoom(agent, getConn())) {
+        tracePhase(trace, { kind: 'model', label: 'Shortening the earlier chat' });
+        // Without the notes the question is still sent as it is. Only Stop ends the turn.
+        const made = await compactChat(agent, getConn(), { signal }).catch(() => false);
+        if (made) addNote('Shortened the earlier chat to make room.');
+        tracePhase(trace, { kind: 'model', label: 'Model is thinking' });
+      }
       if (!signal.aborted) await promptChat(agent, context, told, memory);
     }
   } catch (e) {
@@ -564,6 +574,25 @@ function renderEmpty(about) {
   );
 }
 
+// The user asks for a shorter chat. Words after /compact say what matters most.
+async function compactNow(focus) {
+  if (state.busy) return;
+  if (!current()) return openSettings(true);
+  const agent = state.agent && ensureAgent();
+  setBusy(true);
+  const { signal } = state.runController;
+  showThinking();
+  try {
+    const made = agent && await compactChat(agent, getConn(), { focus, signal });
+    addNote(made ? 'Shortened the earlier chat. Your last question and its answer are kept in full.' : 'This chat is already short.');
+  } catch (e) {
+    addNote(signal.aborted ? 'Stopped. The chat is unchanged.' : 'Couldn’t shorten the chat, so it is unchanged. ' + explain(String(e?.message || e)), signal.aborted ? 'info' : 'error');
+  } finally {
+    clearThinking(true);
+    setBusy(false);
+  }
+}
+
 function newChat() {
   if (state.busy) return;
   hookRunner.reset();
@@ -575,6 +604,8 @@ function newChat() {
   state.tableSeq = 0;
   state.chatSkills = new Set();
   state.chatServers = new Set();
+  setFullAccess(false);
+  renderMode();
   draftSkill = null;
   state.selections = [];
   clearAttachedTabs();
@@ -624,6 +655,8 @@ function wire() {
   // A message that starts with /name, where the name is a skill or a routine, runs that.
   const builtIn = {
     new: newChat,
+    // A draft already in the box is not what to keep.
+    compact: (text, fromDraft) => compactNow(fromDraft ? '' : text),
     select: startAreaSelect,
     model: () => $('model').click(),
     tabs: openTabsMenu,
@@ -719,6 +752,13 @@ function wire() {
     }
   });
   $('areaSelect').addEventListener('click', startAreaSelect);
+  $('mode').addEventListener('change', async ({ target: { value } }) => {
+    const full = value === 'full';
+    setFullAccess(full, [siteOf(state.tab?.url), ...[...state.attachedTabs.values()].map((t) => t.origin)]);
+    if (full) addNote('Full access is on for this chat. It won’t ask before acting on the sites you’re working with, even to buy, send or delete, or before using your connected tool servers. It still asks before going to a new site. New chat turns it off.');
+    else await saveSettings({ autoApprove: value === 'auto' });
+    renderMode();
+  });
   for (const b of document.querySelectorAll('[data-try="areaSelect"]')) b.addEventListener('click', startAreaSelect);
   $('doc-add-provider').addEventListener('click', () => openSettings(true));
 

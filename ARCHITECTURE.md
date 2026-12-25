@@ -34,7 +34,9 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 
 ### When the model cannot finish
 
-[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports at least 70% of the configured context window. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+[The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports 70% of the model’s window or 90,000 tokens, whichever is less. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.
+
+[`compact.js`](src/panel/compact.js) shortens the chat itself, on `/compact` or before a question that would take the request past 70% of the model’s window or 90,000 tokens, whichever is less. One extra model request turns everything before the last question into notes. The user’s requests travel beside them word for word, up to 4,000 characters each. The notes are marked as information and stripped of our markers. If the request fails, the chat is unchanged. Window sizes come from Pi’s lists for Anthropic, OpenAI and Gemini addresses. Everything else is treated as 128,000 tokens. One long turn can still run out of room.
 
 If Pi has room for fewer than 512 output tokens, the panel stops before making the request. [The stream watcher](src/panel/model-stream.js) allows a local model on a loopback address up to five minutes to start producing output, including connection setup. Hosted models have two minutes to start. Once output begins, two minutes without another event or the final result cancels the request. Approvals and tool runs are outside that timer. Empty answers and token limits produce visible errors and failed traces. The panel keeps any partial reply and does not automatically replay actions.
 
@@ -88,7 +90,7 @@ Each tab has its own chat, even if two tabs show the same site.
 
 ### Browser search
 
-[Browser search](tools/browser-search/tool.json) offers Google, Bing, YouTube videos and YouTube channels. The tool builds a search URL from the selected engine and terms. Its standard tool approval shows both before any navigation. [The panel](src/panel/tab.js) opens an inactive tab in the source window, using the browser’s usual website session. It reads only result cards for the approved origin, path, query and filter. It stops on a consent page, challenge or unrelated redirect. A user who selects, pins or moves the temporary tab keeps it. The panel closes its own search tab when finished.
+[Browser search](tools/browser-search/tool.json) offers Google, Bing, YouTube videos and YouTube channels. The tool builds a search URL from the selected engine and terms. Its standard tool approval shows both before any navigation. [The panel](src/panel/tab.js) opens an inactive blank tab in the source window and waits for it to finish loading before navigating to the approved URL, using the browser’s usual website session. It reads only result cards for the approved origin, path, query and filter. It stops on a consent page, challenge or unrelated redirect. A user who selects, pins or moves the temporary tab keeps it. The panel closes its own search tab when finished.
 
 The page reader extracts distinct public links and short excerpts, including subscriber counts when visible. The panel quotes the results as untrusted evidence. The search grants no permission to follow links or read other tabs. When asked to show several results, the model can propose a layout using the selected URLs. The user sees those addresses before they open.
 
@@ -196,9 +198,9 @@ A tool is a function the model can call. The panel [describes its arguments](src
 | Save a screenshot | `/snap` saves the visible part of the tab as a PNG in Downloads, with no model call and no question. With something selected, it saves only that part, as **Snap** in the question box does. The model’s `save_screenshot` tool does the same after asking, and gets the file name, not the picture. |
 | Read a chart | `look` sends the visible part of the source tab to a vision model without a separate prompt. `/look` with something selected sends only that part. |
 | Edit the page | `edit`, `insert_html` and `insert_css` ask before loading resources from another origin. |
-| Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions always ask in Chat. A saved hook asks nothing and is refused links, forms and frames that lead off its sites. |
-| Save images, upload files or click by coordinates | Always. The user chooses files in Chrome’s file picker. |
-| Share diagnostics | `read_console`, `read_network` and `read_security` always ask. They are available only while watching the tab, and never to a hook. |
+| Click or type | `click`, `type` and `press_key` ask by default. Suspected purchases, sends and deletions also ask in Auto. Full access covers them. A saved hook asks nothing and is refused links, forms and frames that lead off its sites. |
+| Save images, upload files or click by coordinates | Ask by default. Auto covers saving and ordinary clicks. Full access covers all three. The user always chooses files in Chrome’s file picker. |
+| Share diagnostics | `read_console`, `read_network` and `read_security` ask every time, except in Full access. They are available only while watching the tab, and never to a hook. |
 
 ### The page index
 
@@ -387,7 +389,7 @@ Browsing the [app library](src/panel/integrations.js) makes no requests to sugge
 | Hosted OAuth | [The OAuth client](src/panel/mcp-auth.js) checks callback state and uses PKCE. Refreshes are serialized per connection. |
 | Firecrawl | Sign-in uses `/v2/mcp-oauth`. Keyless and API key connections use `/v2/mcp`. The panel checks the tool list before saving either manual option. [Connect Firecrawl →](docs/guide.md#connect-firecrawl) |
 | Google Docs or Sheets | Chrome manages tokens. A configured build requests the scope for the selected service. |
-| Notion | [The direct adapter](src/panel/notion.js) checks the API token before replacing a connection. Appending always asks. |
+| Notion | [The direct adapter](src/panel/notion.js) checks the API token before replacing a connection. Appending asks, except in Full access. |
 
 MCP and OAuth POST requests omit cookies and refuse redirects. Failed calls do not replay automatically. Disconnecting removes local access. Revoking a provider grant is a separate step.
 
@@ -412,13 +414,16 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 | Automatic skill hook | A SHA-256 fingerprint binds the event, origin, path, action, trigger and target skill content, provider, endpoint, model, enabled state, optional delivery configuration and hook identity. Each run has a separate, restricted tool list. |
 | Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
+| Auto | The saved `autoApprove` setting. Covers ordinary clicks and typing, browser searches, and saving pictures and screenshots. |
+| Full access | Held in memory for one chat. `workSites` contains the exact origins the user asked about, attached or approved with **Allow with Full access**. Links and forms add only destinations named on the card. Auto and trusted sites cannot skip that check. **Allow once**, redirects and outside resource loads add nothing. Turning off Full access or starting a new chat clears the set. Browser searches are covered too, as in Auto. A cross-origin frame counts as its own site. Tool servers and skills are covered while the chat’s own tab is on one of those sites. A site the user only chose to always open is not covered. Saving a note for every site still asks. |
+| Always allow | Saved in `settings.always` by exact ID: a search engine, a kind of save, a site to open, or a button by its site, risk and words. A saved button must stay on its site. Never offered for payments, passwords or cards. |
 | Skill | A SHA-256 fingerprint covers its instructions, servers, metadata, layout and packaged files. Changes require fresh approval. Choosing a skill allows it for one turn, for the text and connections it had when the message was sent. Find creators also binds saved grants to the selected connections and their tool fingerprints. |
-| Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions always prompt. |
+| Tool server | A changed tool list resets approval. Destructive hints and recognized high-risk actions prompt every time, except in Full access. |
 | Routine | Covers ordinary steps on its recorded sites. An imported routine starts with only the site shown on its approval card. The active tab, attached tabs and frames keep the same origin restrictions when the model continues replay. |
 
 Every model request to `open_page` goes through the navigation rule in [grants.js](src/panel/grants.js). It compares the resolved destination to the bound tab’s origin, including for attached tabs. Ordinary same-origin navigation and ordinary destinations in an approved routine’s recorded origins can proceed. Recognized commands must match a complete path segment, command value, switch or route such as `/order/place`. An article slug, search term or sharing destination alone does not count. A routine with a potentially consequential starting address shows the full address on the run card and leaves opening it unchecked. These checks are heuristic. The address alone cannot establish what a server will do.
 
-A site or routine grant never skips a suspected purchase, send or deletion. A packaged tool’s explicit approval question always appears.
+A site or routine grant never skips a suspected purchase, send or deletion. A packaged tool writes its own question, and the `tool` rule in `grants.js` decides whether it appears.
 
 The content script checks the full text of buttons and labels and limits link text to 60 characters. For a custom target inside a larger click handler, it checks the target’s own words before the handler’s text. When an edit changes a recognized action, the edit journal remembers its risk category on the control, the rewritten region or the form whose submit button changed. A removal marks the container. Only content the extension added inherits these warnings. The page’s own content, including anything it adds later, is judged on its own words. Enter in a field, and a submit button the extension added, take the warning of any submit button in the form, including buttons associated with the form from outside it. Preview and undo remove the edit’s marks. Redo restores them. This check stores no field values. Recognition still depends on the control’s semantics and wording.
 

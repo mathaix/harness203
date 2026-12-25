@@ -28,7 +28,7 @@ Harness203 runs locally in your browser. It does not operate backend servers and
 
 - **Third-Party Providers:** To use AI features, you connect your own model provider account or local model runtime (such as Anthropic, OpenAI, OpenRouter, or Ollama), as well as any optional MCP tool servers or webhook destinations you configure.
 - **Your Responsibility:** You are solely responsible for safeguarding your API keys and access tokens, complying with each third-party provider's terms of service and acceptable use policies, and paying any usage fees or charges incurred through your keys.
-- **Local Key Storage:** Keys and tokens are saved locally on your device in Chrome's extension storage (`chrome.storage.local`, restricted to trusted extension contexts) and are not encrypted by Harness203.
+- **Local Key Storage:** Harness203 encrypts saved keys and tokens with a key kept in the same Chrome profile. Credentials are stored locally in Chrome's extension storage (`chrome.storage.local`, restricted to trusted extension contexts). Someone with access to your whole Chrome profile may still be able to read them.
 
 ## 4. AI Output, Browser Automation, and User Responsibility
 

@@ -325,7 +325,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
-        ...(m.applies === 'browserLayout' ? { signal, incognito: !!target.tab.incognito,
+        ...(m.applies === 'browserLayout' ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
           manageViews: (views, audio, urls) => manageViews(views, audio, urls, target.tab.windowId) } : {}),
         ...(m.applies === 'browserSearch' ? {
           searchResults: (plan, matches) => searchTab(target, signal, plan, matches),

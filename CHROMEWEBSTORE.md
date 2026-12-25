@@ -148,7 +148,7 @@ Help users work with the web pages they choose by letting their AI model read th
 
 ### Permission justifications
 
-Use the generated ZIP manifest. Tool declarations add two permissions during the build.
+Use the generated ZIP manifest. Tool declarations add three permissions during the build.
 
 | Permission | Why the Store build uses it |
 | --- | --- |
@@ -159,6 +159,7 @@ Use the generated ZIP manifest. Tool declarations add two permissions during the
 | `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
 | `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |
 | `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. A hook the user created can use this on those sites without asking again. It also captures redacted console and network diagnostics, including cookie names and protections but not values, when the user starts /watch. If the user runs /security-check while watching, it also checks the page’s security settings, forms and scripts. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately, or with Full access for one chat, and hooks cannot read them. |
+| `declarativeNetRequestWithHostAccess` | Identifies Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer to the app name and extension ID only for approved YouTube embed URLs requested by the extension in the Video Grid tab. |
 | `downloads` | Saves selected page pictures, or a screenshot of the visible page, into a subfolder of Downloads after the user approves each save or chooses not to be asked. Typing /snap or pressing Snap in Select area saves a screenshot without a further question. A hook the user created can also save them without asking again. |
 | `<all_urls>` | Users choose sites, attached tabs, embedded pages and service addresses at runtime. The page scripts load on matching pages for reading, selection, edits and routines. One loads early so a style the user saved for that site applies before the page is drawn, even with the panel closed. A temporary grant to one tab cannot cover the other tabs, cross-site steps or custom service hosts. Visiting a page alone does not send it to a model. The exception is a hook the user created. It can run when a matching page opens while the panel is open, or open its chosen page on a schedule with the panel closed. |
 

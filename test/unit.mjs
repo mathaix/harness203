@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/search.js';
+import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
@@ -157,6 +158,41 @@ test('browser search waits for the blank tab and never navigates it after cancel
     }
   } finally {
     globalThis.chrome = prevChrome;
+  }
+});
+
+test('Video Grid limits the provider, video count, labels and identity of each approval', () => {
+  const yt = 'https://www.youtube.com/watch?v=abcDEF-123_';
+  const tt = 'https://www.tiktok.com/@name/video/1234567890123456789';
+  const grid = (urls, labels) => planViews({ layout: 'video_grid', urls, labels });
+  const plan = grid(['https://youtu.be/abcDEF-123_?si=tracking', tt + '?share=1'], ['Paris', 'Tokyo']);
+  assert.deepEqual(plan.addresses, [yt, tt]);
+  for (const link of ['https://', 'https:youtu.be/abcDEF-123_', 'https://user@instagram.com/reel/testVideo01']) {
+    assert.equal(videoSource(link), undefined);
+  }
+  const reel = 'https://www.instagram.com/reel/Ck3Z0OVLtoH/';
+  const post = 'https://www.instagram.com/p/test_ABC-12/';
+  assert.deepEqual(grid([yt, tt, 'https://instagram.com/reels/Ck3Z0OVLtoH/?igsh=abc', post]).addresses, [yt, tt, reel, post]);
+  const profile = 'https://www.instagram.com/city.guide_1/';
+  assert.deepEqual(grid([profile + 'reel/Ck3Z0OVLtoH/?igsh=abc', profile + 'p/test_ABC-12/']).addresses, [reel, post]);
+  for (const invalid of [profile + 'reels/Ck3Z0OVLtoH/', profile + 'extra/p/test_ABC-12/', profile + 'bad-name/reel/testVideo01/',
+    'https://instagram.com/bad-name/reel/testVideo01/', reel.replace('/reel/', '/p/'), reel + 'embed/', reel.replace('com/', 'com.example/'),
+    'https://www.instagram.com/stories/user/123', 'https://www.instagram.com/p/abc%2Fdef']) {
+    assert.throws(() => grid([reel, invalid]), invalid);
+  }
+  assert.deepEqual(plan.sources.map(s => [s.provider, s.id, s.label]), [
+    ['YouTube', 'abcDEF-123_', 'Paris'], ['TikTok', '1234567890123456789', 'Tokyo'],
+  ]);
+  const batch = Array.from({ length: 13 }, (_, n) => 'https://youtube.com/shorts/' + String(n).padStart(11, '0'));
+  assert.equal(grid(batch.slice(0, 12)).sources.length, 12);
+  assert.throws(() => grid(batch));
+  assert.throws(() => grid([yt]));
+  assert.throws(() => grid([yt, tt], ['Paris']));
+  assert.throws(() => grid([yt, tt], ['Paris', 'unsafe\u202etext']));
+  for (const url of [yt, yt + '&v=other', yt.replace('www.', 'www.youtube.com.'), yt.replace('https', 'http'),
+    'https://www.youtube.com/shorts/abcDEF-123_', 'https://www.youtube.com/@channel', 'https://youtu.be/abc%2Ffoo',
+    'https://youtube.com.evil.test/watch?v=01234567890', 'https://www.tiktok.com/@name/video/no', 'https://www.instagram.com/reel/a/']) {
+    assert.throws(() => grid([yt, url]), url);
   }
 });
 
@@ -1562,7 +1598,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
   const companion = panel.includes('com.claramap.harness203');
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
-  const permissions = ['alarms', 'debugger', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
+  const permissions = ['alarms', 'debugger', 'declarativeNetRequestWithHostAccess', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
   const storeBuild = panel.includes('chrome.permissions.request({ permissions: ["nativeMessaging"]');
   if (storeBuild) assert.ok(companion && panel.includes('com.claramap.harness203.store'));
   if (companion && !storeBuild) permissions.push('nativeMessaging');
@@ -3089,6 +3125,11 @@ test('the privacy policy says the same in the extension and in the repository', 
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
+  const manifest = JSON.parse(file('extension/manifest.json'));
+  const permissions = file('PRIVACY.md').split('## 4. Chrome Permissions')[1].split('## 5.')[0];
+  for (const name of [...manifest.permissions, ...(manifest.optional_permissions ?? []), ...manifest.host_permissions]) {
+    assert.ok(permissions.includes('`' + name + '`'), 'Missing Chrome permission in Section 4: ' + name);
+  }
 });
 
 test('bundled control layouts bind only supported local actions, with no custom handlers or targets', () => {

@@ -104,9 +104,19 @@ One tool approval shows every normalized HTTP(S) address, its navigation warning
 
 [View controls](src/panel/view-controls.js) track the new tab and window IDs in the original panel. Focus audio follows the last selected view. Mute all and Mix audio change tab muting. Sites still control playback. **Show views** brings the windows forward. **Gather tabs** moves the live tabs to the original window, keeping their current mute states. Closing or moving a tab removes it from the group. Closing the panel ends focus tracking and leaves the windows open.
 
+### Video Grid
+
+The `video_grid` layout opens one extension tab after a tool approval naming each video. The panel normalizes direct video links, rejects duplicate IDs and sends the plan once on a random extension-only BroadcastChannel. The tab URL contains only a random ID. A reload cannot replay the approval. Stopping a pending request closes the new tab only if it still points to that grid in its original window. The grid never sends player data back to Chat. It requires a regular profile.
+
+The [player adapters](src/video-grid/players.js) construct provider URLs from validated IDs. The grid accepts playback events only from the corresponding iframe window and provider origin. Shared controls send fixed commands to those same origins. A grid can mix YouTube, TikTok and Instagram. Play all and the sound controls apply to YouTube and TikTok. Instagram Reels and posts use their own controls, so the grid excludes them from the shared audio selector and playback counts.
+
+The [replacement editor](src/video-grid/replace.js) opens in a tile’s footer on user input. Submitting a direct link authorizes that embed. The editor checks the link with the same provider parser as the original grid and rejects duplicates before changing the rule or loading the new player. It disposes of the old player’s timers and listeners and replaces only that tile. Other frames stay mounted as the grid adjusts the column count to the new mix of providers. Instagram links copied from profiles resolve to the same Reel or post as their shorter links. The new link stays out of Chat and saved storage.
+
+[Grid identity](src/video-grid/identity.js) uses `declarativeNetRequestWithHostAccess` to identify Harness203 to YouTube because Chrome omits the extension origin from the Referer header. One session rule per YouTube grid matches only subframe requests initiated by the extension in that tab for the approved YouTube embed IDs. The header contains the app name and extension ID. Replacing a tile updates the rule before loading the new embed. Removing the last YouTube video or leaving the page clears the rule. The worker also handles tab closure.
+
 ### Skill controls
 
-The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to a layout. The build validates a packaged [control layout](skills/video-workspace/assets/controls.json) and includes it in the skill fingerprint. The file is visible in Skills and excluded from model resources. At layout creation, `activeViewControls` in `grants.js` matches the enabled built-in against the exact skill approved and loaded in this turn. Automatic hook runs and imported skills cannot supply controls.
+The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to tiled windows. Video Grid always has its own controls. The build validates a packaged [control layout](skills/video-workspace/assets/controls.json) and includes it in the skill fingerprint. The file is visible in Skills and excluded from model resources. At layout creation, `activeViewControls` in `grants.js` matches the enabled built-in against the exact skill approved and loaded in this turn. Automatic hook runs and imported skills cannot supply controls.
 
 [The renderer](src/panel/control-strip.js) arranges panel-owned buttons and selectors above the composer. Detach moves those same elements to a script-free extension window. Closing it restores the controls. Closing the original panel ends the controller. The skill supplies no code, target IDs or model tools.
 
@@ -194,7 +204,7 @@ A tool is a function the model can call. The panel [describes its arguments](src
 
 ### The page index
 
-[`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggests extracting products, job listings or stories using the detected count. Other lists get a fixed example that asks for six YouTube time-lapses in a grid. “What can Harness203 do?” asks the model for examples suited to the page, including a side-by-side view.
+[`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggests extracting products, job listings or stories using the detected count. Other lists get a fixed example that asks for six YouTube time-lapses in one Video Grid tab. “What can Harness203 do?” asks the model for examples suited to the page, including a side-by-side view.
 
 By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default.
 

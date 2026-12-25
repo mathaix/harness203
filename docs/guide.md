@@ -140,10 +140,16 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 ### Watch videos together
 
-When Chat suggests **Show 6 YouTube time-lapses in split view**, choose it to ask for six cities in a grid. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
+For **Video Grid**, paste two to twelve direct YouTube, TikTok or Instagram video links in Chat and ask “Show these together in one tab.” Review the links and press **Allow**. **Play all** starts YouTube and TikTok videos. Select a title to hear one or choose **Mix audio**. Instagram Reels and posts use their own playback and sound controls.
 
-Choose **Video workspace** from the `/` menu and ask “Find two videos
-about growing tomatoes on a balcony and show them side by side.”
+To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. The provider link marked ↗ opens a separate tab.
+
+You can close Chat while videos play. Each video runs to its own end. Closing or reloading the grid ends the session.
+
+When Chat suggests **Show 6 YouTube time-lapses in one tab**, choose it to see six cities in one grid. The shared volume slider adjusts all YouTube players. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
+
+For separate windows, choose **Video workspace** from the `/` menu and ask “Find two videos
+about growing tomatoes on a balcony and tile them in separate windows.”
 Review the proposed addresses. After the views open, use **Play all** or
 **Pause all** above the chat box. Some players need a click inside the
 video first. **Mute all** silences the tabs. **Unmute** restores the

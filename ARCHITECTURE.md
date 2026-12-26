@@ -96,7 +96,7 @@ If the local transaction fails, the chat stays in memory and the panel offers a 
 
 `src/panel/cloud/` keeps a per-account IndexedDB cache, confirmed records and pending snapshots. The panel commits the snapshot and ordered operations together before sending. A Web Lock serializes retries using stable request IDs. Change notifications, focus, reconnect and periodic pulls refresh the list; changed rows are offered between turns rather than moving the reader. Reads join bounded pages only at a consistent revision. Concurrent titles are compared against a specific revision, not overwritten automatically. **Save as copy** rekeys the pending chat, turns, tables, rows and citations in a single local transaction without recreating deleted IDs.
 
-Resume cancels any active run only after the user chooses to stop it, clears temporary authority and restores inert historical text and table data. It never replays a model request, browser action or approval. Only the next user-initiated request includes a bounded, labelled historical excerpt. The fixture token lives in panel memory; reconnect after closing Chrome. This is not hosted sign-in or encrypted storage.
+Resume cancels any active run only after the user chooses to stop it, clears temporary authority and restores inert historical text and table data. It never replays a model request, browser action or approval. The next chat prompt adds up to 4,000 characters from the last three turns as quoted history, neutralising imitation markers. The agent can retain that prompt in its conversation, but later prompts do not add the excerpt again. New chat clears both. The fixture token lives in panel memory; reconnect after closing Chrome. This is not hosted sign-in or encrypted storage.
 
 ### Attached tabs
 

@@ -200,8 +200,6 @@ export async function submit(text, selections = state.selections, routine = null
       context += `\n${state.carry}`;
       state.carry = '';
     }
-    if (import.meta.cloudLocal && !routine) context += cloud?.context() ?? '';
-
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
@@ -245,7 +243,10 @@ export async function submit(text, selections = state.selections, routine = null
       }
     }
     if (picked) state.pickedSkills.add(picked);
-    if (ask && !signal.aborted) await agent.prompt(`${context}\n\n${told}`);
+    if (ask && !signal.aborted) {
+      if (import.meta.cloudLocal && !routine) context += cloud?.takeContext() ?? '';
+      await agent.prompt(`${context}\n\n${told}`);
+    }
   } catch (e) {
     crash = String(e?.message || e);
     addNote(crash, 'error');

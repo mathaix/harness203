@@ -41,6 +41,19 @@ export async function cloudStore(accountId) {
     };
   });
   return {
+    rememberVault: check => new Promise((resolve, reject) => {
+      const tx = db.transaction('accounts', 'readwrite');
+      const store = tx.objectStore('accounts');
+      const key = ['vault-version', accountId];
+      const request = store.get(key);
+      let error;
+      request.onsuccess = () => {
+        try { store.put(check(request.result), key); }
+        catch (err) { error = err; tx.abort(); }
+      };
+      tx.onabort = () => reject(error ?? tx.error);
+      tx.oncomplete = () => resolve();
+    }),
     read: () => transaction(),
     update: edit => transaction(edit),
     clear: check => transaction(check, true),

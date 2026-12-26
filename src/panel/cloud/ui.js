@@ -6,6 +6,7 @@ import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient } from './client.js';
+import { vaultDialog } from './vault-dialog.js';
 import { accountActions } from './account.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStore } from './store.js';
@@ -606,6 +607,7 @@ export function wireCloud({ clear, running }) {
 
   function disconnect(clearing) {
     const current = session;
+    current?.lockVault?.();
     session = null;
     delete state.saveTable;
     document.body.classList.remove('cloud-connected');
@@ -660,6 +662,7 @@ export function wireCloud({ clear, running }) {
         });
         notice.textContent = destination;
         actions.replaceChildren(button('New document', () => notes.editor(current)), button('Share memory', () => attempt(() => memory.choose(current))),
+          button('Test vault', () => vaultDialog(current, { ...controls, handleAccessError })),
           button('Refresh saved work', sync),
           button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
         await refresh();

@@ -9,6 +9,37 @@ import { cloudClient } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryPlan } from '../src/panel/cloud/memory.js';
 import { memoryBlock } from '../src/panel/memory.js';
+import { checkVersion, editVault, recoveryKey, setupVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+
+test('vault authenticates the account, generation, revision and exact fixture connection', async () => {
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const recovery = recoveryKey();
+  const setup = await setupVault('one', blank, recovery);
+  assert.equal(setup.key.extractable, false);
+  const saved = await editVault('one', setup, 'provider');
+  const { snapshot, items } = saved;
+  const wire = JSON.stringify(snapshot);
+  for (const text of [recovery, items[0].secret, items[0].endpoint, items[0].label]) assert(!wire.includes(text));
+  const opened = await unlockVault('one', snapshot, recovery);
+  assert(opened.items[0].secret === items[0].secret);
+  await assert.rejects(unlockVault('two', snapshot, recovery), /verify/);
+  await assert.rejects(unlockVault('one', snapshot, recoveryKey()), /verify/);
+  const flip = text => (text[0] === 'a' ? 'b' : 'a') + text.slice(1);
+  for (const change of [{ generation: 2 }, { revision: 3 }, { wrapped: flip(snapshot.wrapped) },
+    { sealed: flip(snapshot.sealed) }, { sealed: setup.snapshot.sealed }]) {
+    await assert.rejects(unlockVault('one', { ...snapshot, ...change }, recovery), /verify/);
+  }
+  assert.throws(() => checkVersion(setup.snapshot, snapshot), /verify/);
+  await assert.rejects(testConnection({ ...items[0], endpoint: items[0].endpoint + '/other' }), /verify/);
+  await assert.rejects(editVault('one', opened, 'oauth'), /verify/);
+  const changed = await editVault('one', opened, 'provider');
+  assert(changed.items[0].secret !== items[0].secret);
+  const rotated = await setupVault('one', changed.snapshot, recoveryKey(), changed);
+  assert(rotated.items[0].secret === changed.items[0].secret);
+  await assert.rejects(unlockVault('one', rotated.snapshot, recovery), /verify/);
+  assert.equal((await editVault('one', rotated, 'provider', true)).items.length, 0);
+  await assert.rejects(editVault('one', { ...opened, snapshot: { ...snapshot, revision: 65536 } }, 'server'), /Rotate/);
+});
 
 test('shared memory allows only reviewed notes and a boolean appearance preference', () => {
   const origin = 'https://shop.example.org:8443';

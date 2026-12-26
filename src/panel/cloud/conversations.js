@@ -44,37 +44,27 @@ export function snapshotTable(table, prior, sourceFor, secrets) {
   return { id: prior?.id ?? uuid(), columns, schemaVersion: prior?.schemaVersion ?? 1, rows };
 }
 
-export function planSave({ title, turns, tables, prior, includeSources, includeTables, secrets, citations = [] }) {
-  const id = prior?.id ?? uuid();
-  title = cloudText(title, secrets).trim().slice(0, 300);
-  if (!title || !turns.length) throw new Error('Enter a title and complete a question first.');
-  const operations = prior ? [] : [{ kind: 'conversation.create', id, title, includeTables: !!includeTables, includeSources: !!includeSources }];
+function tablePlanner(operations, includeSources, prior) {
   const sources = { ...prior?.sources };
+  const linkedSources = new Set();
   function sourceId(url) {
     url = includeSources && url ? url : UNSPECIFIED;
     if (!Object.hasOwn(sources, url)) {
+      if (url.length > 2048) throw new Error('Source link too long. Try saving without sources.');
       sources[url] = uuid();
       operations.push({ kind: 'source.create', id: sources[url], url,
         title: url === UNSPECIFIED ? 'Source not shared' : new URL(url).hostname });
     }
+    if (url !== UNSPECIFIED) linkedSources.add(sources[url]);
     return sources[url];
   }
-  const artifacts = { ...prior?.tables };
-  const refs = [];
-  const linkedSources = new Set();
-  if (includeSources) for (const citation of citations) {
-    const url = citationUrl(cloudText(citation, secrets));
-    if (url && url !== UNSPECIFIED) linkedSources.add(sourceId(url));
-  }
-  if (includeTables) for (const [alias, table] of tables) {
-    const previous = artifacts[alias];
-    if (!previous) operations.push({ kind: 'table.create', id: table.id, title: 'Table ' + alias, columns: table.columns, separatelySaved: false });
+  function write(table, title, previous, start = previous?.rows.length ?? 0) {
+    if (!previous) operations.push({ kind: 'table.create', id: table.id, title, columns: table.columns, separatelySaved: false });
     let revision = previous?.revision ?? 1;
-    const remaining = table.rows.slice(previous?.rows.length ?? 0);
+    const remaining = table.rows.slice(start);
     for (let i = 0; i < remaining.length;) {
       const url = remaining[i].url;
       const source = sourceId(url);
-      if (includeSources && url) linkedSources.add(source);
       const rows = [];
       let size = 256;
       while (i < remaining.length && remaining[i].url === url && rows.length < 500) {
@@ -92,8 +82,52 @@ export function planSave({ title, turns, tables, prior, includeSources, includeT
       operations.push({ kind: 'rows.append', tableId: table.id, schemaVersion: table.schemaVersion, sourceId: source, rows });
       revision++;
     }
-    artifacts[alias] = { ...table, revision, rows: table.rows.map(({ id, cells, url }) => ({ id, cells, url: includeSources ? url : '' })) };
-    refs.push({ id: table.id, revision });
+    return { ...table, revision, rows: table.rows.map(({ id, cells, url }) => ({ id, cells, url: includeSources ? url : '' })) };
+  }
+  return { write, sources, linkedSources, sourceId };
+}
+
+export function planTable({ title, table, includeSources, secrets, target }) {
+  const operations = [];
+  const { write } = tablePlanner(operations, includeSources);
+  if (target) {
+    if (JSON.stringify(table.columns) !== JSON.stringify(target.columns)) throw new Error('Columns do not match.');
+    if (!table.rows.length || target.rows.length + table.rows.length > 10000) throw new Error('Choose 1–10,000 total rows.');
+    const added = write({ ...table, id: target.id, schemaVersion: target.schemaVersion }, target.title, target, 0);
+    return { operations, draft: { ...target, rows: [...target.rows, ...added.rows] } };
+  }
+  const name = cloudText(title, secrets).trim().slice(0, 300);
+  if (!name) throw new Error('Enter a title.');
+  const snapshot = write(table, name);
+  operations.push({ kind: 'table.save', id: table.id, title: name, expectedRevision: snapshot.revision });
+  return { operations, draft: { ...snapshot, kind: 'table', title: name } };
+}
+
+export function savedTable(record) {
+  const urls = new Map(record.sources.map(source => [source.id, source.url]));
+  const rows = record.rows.map(({ id, cells, sourceId }) => {
+    const url = citationUrl(urls.get(sourceId));
+    return { id, cells, url: url === UNSPECIFIED ? '' : url };
+  });
+  return { kind: 'table', id: record.id, title: record.title, columns: record.columns,
+    revision: record.revision, schemaVersion: record.schemaVersion, rows };
+}
+
+export function planSave({ title, turns, tables, prior, includeSources, includeTables, secrets, citations = [] }) {
+  const id = prior?.id ?? uuid();
+  title = cloudText(title, secrets).trim().slice(0, 300);
+  if (!title || !turns.length) throw new Error('Enter a title and complete a question first.');
+  const operations = prior ? [] : [{ kind: 'conversation.create', id, title, includeTables: !!includeTables, includeSources: !!includeSources }];
+  const { write, sources, linkedSources, sourceId } = tablePlanner(operations, includeSources, prior);
+  const artifacts = { ...prior?.tables };
+  const refs = [];
+  if (includeSources) for (const citation of citations) {
+    const url = citationUrl(cloudText(citation, secrets));
+    if (url && url !== UNSPECIFIED) sourceId(url);
+  }
+  if (includeTables) for (const [alias, table] of tables) {
+    artifacts[alias] = write(table, 'Table ' + alias, artifacts[alias]);
+    refs.push({ id: table.id, revision: artifacts[alias].revision });
   }
   if (refs.length > 100 || linkedSources.size > 100) throw new Error('Too many tables or sources for one saved turn.');
   const sent = new Set(prior?.turns.map(turn => turn.id));

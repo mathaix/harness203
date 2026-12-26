@@ -301,7 +301,9 @@ export function tableCard(table, id, preview, { most = 4, source = { url: state.
   return h('div', { class: 'data', 'data-table': id },
     h('div', { class: 'datahead' }, count, cols),
     scroll,
-    h('div', { class: 'data-actions' }, view, copy, csv, send),
+    h('div', { class: 'data-actions' }, view, copy, csv, send,
+      import.meta.cloudLocal && h('button', { type: 'button', class: 'save-table', text: 'Save table',
+        onclick: () => state.saveTable?.(table, id) })),
     menu, exportArea, status,
   );
 }

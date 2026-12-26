@@ -8,6 +8,7 @@ import { tameTabText } from '../tame.js';
 import { cloudClient } from './client.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStore } from './store.js';
+import { portableTable, tableLibrary } from './library.js';
 import { cloudStatus, queueCloud, resolveCloud, syncCloud } from './sync.js';
 
 const destination = 'Local test service · This computer';
@@ -24,6 +25,8 @@ export function wireCloud({ clear, running }) {
   const list = h('div');
   const actions = h('div', { class: 'historybar' });
   const dialog = h('dialog', { class: 'cloud-dialog' });
+  const library = tableLibrary({ button, label, confirm, destination, queue, refresh, sync, viewRows, exportData, secrets,
+    active: current => current === session, dialog });
   document.body.append(dialog);
   const save = button('Save chat', () => {
     if (!session) { showView('history'); return; }
@@ -49,7 +52,7 @@ export function wireCloud({ clear, running }) {
   const bar = h('div', { class: 'cloud-bar' }, titleBar, chatStatus, updates, save, stop, exportLocal);
   $('composer').prepend(bar);
   const search = $('history-search');
-  search.placeholder = 'Search chats and history';
+  search.placeholder = 'Search chats, tables and history';
   search.addEventListener('input', () => attempt(refresh));
   search.after(
     h('section', { class: 'cloud-history' }, h('h3', { text: 'Saved chats' }), actions, notice, list),
@@ -205,6 +208,7 @@ export function wireCloud({ clear, running }) {
       return row;
     });
     if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved chats.' : 'Save a chat to continue it in another tab.' }));
+    rows.push(...library.entries(current, cache, q, expanded));
     if (paused) {
       const local = button('Return to local draft', () => attempt(() => open(current, 'local')));
       local.dataset.draft = 'local';
@@ -272,6 +276,11 @@ export function wireCloud({ clear, running }) {
     if (current !== session) throw new Error('Connect to the local test service first.');
     return queueCloud(current.store, id, ops, draft).then(() => {
       if (current !== session) return;
+      if (draft?.kind === 'table' && ops.some(op => op.kind === 'table.create' || op.kind === 'rows.append')) {
+        search.value = '';
+        search.dispatchEvent(new Event('input'));
+        showView('history');
+      }
       if (current.syncing) current.queued = true;
       else sync();
       attempt(refresh);
@@ -469,7 +478,7 @@ export function wireCloud({ clear, running }) {
     scrollDown(true);
   }
 
-  function viewRows(table) {
+  function viewRows(table, title = 'All rows', links = []) {
     let offset = 0;
     const contents = h('div', { class: 'data cloud-rows' });
     const range = h('span', { role: 'status' });
@@ -486,8 +495,10 @@ export function wireCloud({ clear, running }) {
       contents.scrollTop = 0;
     }
     draw();
-    dialog.setAttribute('aria-label', 'All rows');
-    dialog.replaceChildren(h('h3', { text: 'All rows' }), contents,
+    dialog.setAttribute('aria-label', title);
+    dialog.replaceChildren(h('h3', { text: title }), contents,
+      ...(links.length ? [h('details', {}, h('summary', { text: plural(links.length, 'source') }),
+        links.map(text => h('p', { text })))] : []),
       h('div', { class: 'historybar' }, range, back, next, button('Close', () => dialog.close())));
     dialog.showModal();
   }
@@ -533,14 +544,16 @@ export function wireCloud({ clear, running }) {
 
   async function signOut() {
     const current = session;
-    const { pending, chats } = await current.store.read();
+    const { pending, chats, tables } = await current.store.read();
     if (current !== session) return;
     if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
-    const fields = [h('p', { text: 'Clears saved chats and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
+    const fields = [h('p', { text: 'Clears saved chats, tables and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
-      fields.push(h('p', { text: `${plural(ids.length, 'chat')} with unsynced changes will be discarded.` }),
-        button('Export pending chats', () => exportData('pending-chats.json', ids.map(id => portableChat(chats[id])))));
+      const mixed = ids.some(id => tables?.[id]);
+      fields.push(h('p', { text: `${plural(ids.length, mixed ? 'item' : 'chat')} with unsynced changes will be discarded.` }),
+        button(mixed ? 'Export pending work' : 'Export pending chats', () => exportData(mixed ? 'pending-work.json' : 'pending-chats.json',
+          ids.map(id => tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id])))));
     }
     confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
       if (session !== current) return;
@@ -565,6 +578,8 @@ export function wireCloud({ clear, running }) {
   function disconnect(clearing) {
     const current = session;
     session = null;
+    delete state.saveTable;
+    document.body.classList.remove('cloud-connected');
     current?.client.close();
     clearTimeout(current?.expiry);
     if (clearing) {
@@ -605,6 +620,8 @@ export function wireCloud({ clear, running }) {
         const store = await cloudStore(me.accountId);
         const current = { client, store, token: value };
         session = current;
+        state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
+        document.body.classList.add('cloud-connected');
         current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),
           Math.min(me.expiresAt - Date.now(), 2 ** 31 - 1));
         store.listen(event => {

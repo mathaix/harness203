@@ -265,7 +265,7 @@ export async function submit(text, selections = state.selections, routine = null
       state.lastTrace = trace.id;
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }
-    if (import.meta.cloudLocal) cloud?.finish(signal.aborted || !!crash);
+    if (import.meta.cloudLocal) await cloud?.finish(signal.aborted || !!crash);
     setBusy(false);
     clearThinking(true);
     page({ type: 'areaSelect:clear' }).catch(() => {});
@@ -745,7 +745,7 @@ async function start() {
   await loadBuiltinSkills();
   if (import.meta.cloudLocal) {
     const { wireCloud } = await import('./cloud/ui.js');
-    cloud = wireCloud({ clear: clearForCloud });
+    cloud = wireCloud({ clear: clearForCloud, running: () => !!(state.busy || routineController || state.rec) });
     observeVisibleReplies(text => cloud.reply(text));
   }
   wire();

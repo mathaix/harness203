@@ -2,8 +2,8 @@
 // Run with: npm run test:unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearResumeState, planSave, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
-import { cloudStatus, queueCloud, syncCloud } from '../src/panel/cloud/sync.js';
+import { clearResumeState, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
+import { cloudStatus, queueCloud, resolveCloud, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
 
@@ -29,6 +29,86 @@ test('local Cloud save sends only selected visible fields and strips secrets and
   assert.equal(visibleTurn('', []), null);
   assert.throws(() => planSave({ title: '', turns: [] }), /title/);
   assert.throws(() => snapshotTable({ columns: ['Price'], rows: [] }, table, () => url), /Columns changed/);
+});
+
+test('local Cloud continuation only appends new turns and keeps exclusions after a restart', () => {
+  const turns = [visibleTurn('Start', ['Ready'])];
+  const { draft, operations } = planSave({ title: 'Trip', turns, tables: [], includeTables: true, includeSources: false });
+  turns.push(visibleTurn('More', ['Done']));
+  const next = planSave({ ...draft, prior: draft, turns, tables: [] });
+  assert.deepEqual(next.operations.map(op => op.kind), ['turn.append']);
+  assert.equal(next.operations[0].parentTurnId, turns[0].id);
+  const record = { ...operations[0], kind: 'conversation', turns: [] };
+  const restored = confirmedChat({ records: { [draft.id]: record } }, draft.id);
+  assert.equal(restored.includeTables, true);
+  assert.equal(restored.includeSources, false);
+  const long = visibleTurn('More', ['x'.repeat(65537)]);
+  assert.equal(long.messages[1].text.length, 65537);
+  assert.throws(() => planSave({ title: 'Trip', turns: [long] }), /65,536/);
+});
+
+test('local Cloud reads all chat pages and refuses mixed revisions', async () => {
+  let revision = 3;
+  const client = cloudClient(crypto.randomUUID(), async url => {
+    const second = new URL(url).searchParams.get('offset') === '1';
+    return Response.json({ id: 'id', kind: 'conversation', revision: second ? revision : 3,
+      nextOffset: second ? null : 1, turns: [second ? 'second' : 'first'] });
+  });
+  assert.deepEqual((await client.record('id')).turns, ['first', 'second']);
+  revision++;
+  await assert.rejects(client.record('id'), /changed/);
+});
+
+test('local Cloud keeps citations after a table is deleted and copies them with new identities', () => {
+  const cache = emptyCache();
+  const turn = { ...visibleTurn('What', ['Done']), sourceIds: ['source'], artifacts: [{ id: 'table', deleted: true }] };
+  cache.records.chat = { kind: 'conversation', title: 'Trip', turns: [turn] };
+  cache.records.source = { url: 'https://example.test/path' };
+  const restored = confirmedChat(cache, 'chat');
+  assert.deepEqual(restored.tables, {});
+  assert.deepEqual(Object.keys(restored.sources), [cache.records.source.url]);
+  const copy = copyChat(restored, 'Trip (copy)', []);
+  assert.notEqual(copy.draft.id, 'chat');
+  assert.notEqual(copy.draft.turns[0].id, turn.id);
+  assert.equal(copy.operations[1].url, cache.records.source.url);
+  assert.deepEqual(copy.operations.at(-1).sourceIds, [copy.operations[1].id]);
+});
+
+test('local Cloud resolves only the reviewed version, rekeys retries and preserves subsequent work', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache) };
+  cache.records.id = { revision: 4 };
+  await queueCloud(store, 'id', [{ kind: 'conversation.rename', expectedRevision: 3 }, { kind: 'turn.append' }]);
+  cache.pending[0].problem = 'review';
+  const snapshot = structuredClone(cache.pending);
+  await assert.rejects(resolveCloud(store, 'id', snapshot, 3, 'local'), /changed/);
+  await resolveCloud(store, 'id', snapshot, 4, 'local');
+  assert.notEqual(cache.pending[0].key, snapshot[0].key);
+  assert.equal(cache.pending[0].body.expectedRevision, 4);
+  assert.equal(cloudStatus(cache, 'id'), 'Sync pending');
+  cache.pending[0].problem = 'review';
+  await resolveCloud(store, 'id', structuredClone(cache.pending), 4, 'remote');
+  assert.deepEqual(cache.pending, [snapshot[1]]);
+});
+
+test('local Cloud refreshes expired inventory without forgetting a pending edit', async () => {
+  const cache = emptyCache();
+  cache.cursor = 'expired';
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  await queueCloud(store, 'id', [{ kind: 'conversation.rename' }], { title: 'Local' });
+  await syncCloud({
+    inventory: async () => ({ items: [{ id: 'id' }], watermark: 'fresh' }),
+    record: async () => ({ id: 'id', kind: 'conversation', title: 'Remote' }),
+    changes: async cursor => {
+      if (cursor === 'expired') throw Object.assign(new Error(), { status: 410, code: 'cursor_expired' });
+      return { changes: [] };
+    },
+    mutate: async () => { throw Object.assign(new Error(), { status: 409 }); },
+  }, store);
+  assert.equal(cache.cursor, 'fresh');
+  assert.equal(cache.records.id.title, 'Remote');
+  assert.equal(cache.chats.id.title, 'Local');
+  assert.equal(cloudStatus(cache, 'id'), 'Needs review');
 });
 
 test('local Cloud retries an offline queue in order and applies remote deletion without resurrecting it', async () => {

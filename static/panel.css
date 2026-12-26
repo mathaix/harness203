@@ -1,8 +1,3 @@
-.cloud-history { margin-bottom: 1em; }
-.cloud-chat { display: flex; flex-wrap: wrap; align-items: center; gap: .4em; }
-.cloud-dialog { max-width: min(30rem, 90vw); max-height: 85vh; overflow: auto; }
-.cloud-dialog label { display: block; margin-block: .5em; }
-.cloud-dialog p, .saved-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @font-face {
   font-family: 'Chakra Petch';
   font-style: normal;

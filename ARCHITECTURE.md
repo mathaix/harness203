@@ -86,7 +86,15 @@ Each tab has its own chat, even if two tabs show the same site.
 | Visit another site in the same tab | The conversation continues. Permissions granted for that chat expire. |
 | Choose **New chat** or close the panel | The conversation ends and attachments clear. |
 
-The unshipped local HarnessCloud prototype is opt-in via `node build.mjs --cloud-local`. Store and ordinary builds exclude its client. See `cloud/README.md` in the separate website checkout for Worker setup. Saving requires an explicit preview and confirmation; resumes render historical data without replaying actions or using the model.
+The unshipped local HarnessCloud prototype is opt-in via `node build.mjs --cloud-local`. Store and ordinary builds exclude its client and styles. See `cloud/README.md` in the separate website checkout for the loopback Worker and the two-profile regression test. Use synthetic data only.
+
+In History, connect with a development fixture token. **Save chat** previews the visible messages, tables and source paths. After confirmation, new completed turns in that chat automatically queue with the original table and source choices. **Stop syncing** ends collection for this panel; previously queued changes still drain. New chats start local. Search matches cached titles and messages. **More** exports visible data as JSON, renames or deletes. Unsent composer drafts survive switches within a panel, not closing it. If a chat disappears, **View unsent draft** lets you copy the draft without restoring the deleted chat. Disconnect clears those drafts.
+
+If the local transaction fails, the chat stays in memory and the panel offers a redacted JSON download before closing. This differs from an offline save: only a successful local transaction makes the pending work recoverable after a restart.
+
+`src/panel/cloud/` keeps a per-account IndexedDB cache, confirmed records and pending snapshots. The panel commits the snapshot and ordered operations together before sending. A Web Lock serializes retries using stable request IDs. Change notifications, focus, reconnect and periodic pulls refresh the list; changed rows are offered between turns rather than moving the reader. Reads join bounded pages only at a consistent revision. Concurrent titles are compared against a specific revision, not overwritten automatically. **Save as copy** rekeys the pending chat, turns, tables, rows and citations in a single local transaction without recreating deleted IDs.
+
+Resume cancels any active run only after the user chooses to stop it, clears temporary authority and restores inert historical text and table data. It never replays a model request, browser action or approval. Only the next user-initiated request includes a bounded, labelled historical excerpt. The fixture token lives in panel memory; reconnect after closing Chrome. This is not hosted sign-in or encrypted storage.
 
 ### Attached tabs
 

@@ -23,7 +23,19 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
     inventory: (after, watermark) => read('/inventory' + (after ? '?' + new URLSearchParams({ after, watermark }) : '')),
     changes: after => read('/changes?' + new URLSearchParams({ after })),
     mutate: ({ key, body }) => read('/mutations', { key, body }),
-    record: id => read('/records/' + encodeURIComponent(id)),
+    record: async id => {
+      const path = '/records/' + encodeURIComponent(id);
+      const record = await read(path);
+      while (record.kind === 'conversation' && record.nextOffset != null) {
+        const page = await read(path + '?offset=' + record.nextOffset);
+        if (page.revision !== record.revision || page.id !== id || page.nextOffset != null && page.nextOffset <= record.nextOffset) {
+          throw new Error('Chat changed while reading it.');
+        }
+        record.turns.push(...page.turns);
+        record.nextOffset = page.nextOffset;
+      }
+      return record;
+    },
     rows: (id, offset = 0) => read('/tables/' + encodeURIComponent(id) + '/rows?' + new URLSearchParams({ offset })),
   };
 }

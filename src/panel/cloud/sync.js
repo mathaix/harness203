@@ -90,9 +90,42 @@ async function pull(client, store) {
 export async function queueCloud(store, chatId, operations, draft) {
   return store.update(cache => {
     if (cache.deleted[chatId]) throw new Error('This chat was deleted elsewhere.');
-    cache.pending.push(...operations.map(body => ({ key: crypto.randomUUID(), chatId, body })));
+    if (cache.pending.some(item => item.chatId === chatId && (item.problem === 'deleted' || item.body.kind === 'conversation.delete'))) {
+      throw new Error('Resolve the pending change in History first.');
+    }
+    cache.pending.push(...operations.map(body => ({ key: crypto.randomUUID(), chatId, body, queuedAt: Date.now() })));
     if (draft) cache.chats[chatId] = draft;
   });
+}
+
+// Bind decisions to the exact queue and confirmed revision shown in the dialog.
+export function resolveCloud(store, id, pending, revision, choice, copy) {
+  return store.lock(() => store.update(cache => {
+    const latest = cache.pending.filter(item => item.chatId === id);
+    const conflict = latest.find(item => item.problem);
+    if (!conflict || latest.length !== pending.length || latest.some((op, i) => op.key !== pending[i].key || op.problem !== pending[i].problem) ||
+        cache.records[id]?.revision !== revision) throw new Error('This chat changed. Review it again.');
+    if (choice === 'copy' && copy) {
+      cache.pending = cache.pending.filter(item => item.chatId !== id);
+      delete cache.chats[id];
+      cache.chats[copy.draft.id] = copy.draft;
+      cache.pending.push(...copy.operations.map(body => ({
+        key: crypto.randomUUID(), chatId: copy.draft.id, body, queuedAt: Date.now(),
+      })));
+      return;
+    }
+    if (!revision || !['conversation.rename', 'conversation.delete'].includes(conflict.body.kind)) {
+      throw new Error('Save the pending work as a copy instead.');
+    }
+    if (choice === 'remote') {
+      cache.pending = cache.pending.filter(item => item.key !== conflict.key);
+      if (latest.length === 1) delete cache.chats[id];
+    } else if (choice === 'local') {
+      conflict.body.expectedRevision = revision;
+      conflict.key = crypto.randomUUID();
+      delete conflict.problem;
+    }
+  }));
 }
 
 export function syncCloud(client, store) {

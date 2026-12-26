@@ -2,8 +2,8 @@
 // Run with: npm run test:unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearResumeState, confirmedChat, copyChat, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
-import { cloudStatus, queueCloud, resolveCloud, syncCloud } from '../src/panel/cloud/sync.js';
+import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
+import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
 
@@ -78,6 +78,70 @@ test('standalone tables publish after every batch, preserve repeated items and e
   assert(next.operations.slice(1).every(op => op.kind === 'rows.append' && op.schemaVersion === 3));
   assert.throws(() => planTable({ table, target: { ...target, columns: ['Price'] } }), /Columns/);
   assert.throws(() => planTable({ table, target: { ...target, rows: Array(9000) } }), /10,000/);
+});
+
+test('documents only include reviewed text and citations, not server metadata or private fields', () => {
+  const doc = { title: 'Research', body: '# Price\nprivate-value', labels: [' tea ', 'tea'], format: 'markdown',
+    source: 'https://user:pass@example.test/path?q=secret#part', headers: {}, deviceId: 'foreign' };
+  const { draft, operations } = documentPlan(doc, null, ['private-value']);
+  assert.deepEqual(operations, [{ kind: 'document.create', id: draft.id, title: 'Research', body: '# Price\n[redacted]',
+    format: 'markdown', labels: ['tea'], source: 'https://example.test/path' }]);
+  const edit = documentPlan({ ...draft, source: null }, { id: draft.id, revision: 4 });
+  assert.equal(edit.operations[0].expectedRevision, 4);
+  assert.equal(edit.operations[0].source, null);
+  for (const invalid of [{ source: 'data:text/plain,foo' }, { body: 'a\0b' }, { format: 'html' },
+    { labels: ['x'.repeat(41)] }, { title: '   ' }, { body: 'a'.repeat(65537) }]) {
+    assert.throws(() => documentPlan({ ...doc, ...invalid }));
+  }
+  assert.throws(() => documentPlan({ ...doc, source: 'https://example.test/webhook' }, null, ['https://example.test/webhook']));
+});
+
+test('document deletion keeps a pending edit recoverable without resurrecting the old ID', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache), read: async () => cache };
+  cache.cursor = 'before';
+  const input = { title: 'Notes', body: 'New research', format: 'text', source: null, labels: [] };
+  const edit = documentPlan(input, { id: 'doc', revision: 1 });
+  await queueCloud(store, 'doc', edit.operations, edit.draft);
+  await syncCloud({ changes: async () => ({ changes: [{ records: [{ kind: 'document', id: 'doc', deleted: true }] }],
+    cursor: 'after' }), mutate: () => assert.fail('no new write to deleted document') }, store);
+  assert.equal(cloudStatus(cache, 'doc'), 'Deleted elsewhere');
+  const copy = documentPlan(cache.documents.doc);
+  await resolveCloud(store, 'doc', cache.pending, undefined, 'copy', copy);
+  assert.equal(cache.pending.length, 1);
+  assert.deepEqual(cache.pending[0].body, copy.operations[0]);
+  assert.equal(cache.documents[copy.draft.id].body, input.body);
+  assert.equal(cache.documents.doc, undefined);
+  assert.deepEqual(cache.chats, {});
+  await queueCloud(store, 'doc', edit.operations, edit.draft);
+  assert.equal(cache.pending.at(-1).problem, 'deleted');
+});
+
+test('account capacity holds the draft without blocking deletion, and retries with the original key', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, lock: async run => run(), update: async edit => edit(cache) };
+  cache.cursor = 'before';
+  const { draft, operations } = documentPlan({ title: 'Notes', body: 'More', format: 'text', labels: [] });
+  await queueCloud(store, draft.id, operations, draft);
+  await queueCloud(store, 'old', [{ kind: 'conversation.delete', id: 'old', expectedRevision: 1 }]);
+  const keys = cache.pending.map(item => item.key);
+  const calls = [];
+  const client = {
+    changes: async () => ({ changes: [] }),
+    mutate: async op => {
+      calls.push(op.key);
+      if (calls.length === 1) throw Object.assign(new Error(), { status: 413, code: 'account_limit' });
+    },
+  };
+  await syncCloud(client, store);
+  await syncCloud(client, store);
+  assert.deepEqual(calls, keys);
+  assert.match(cloudStatus(cache, draft.id), /Account full/);
+  assert.equal(cache.documents[draft.id].body, 'More');
+  await retryCapacity(store);
+  await syncCloud(client, store);
+  assert.deepEqual(calls, [...keys, keys[0]]);
+  assert.equal(cache.pending.length, 0);
 });
 
 test('standalone pending tables are not chat drafts and a stale decision cannot discard them', async () => {

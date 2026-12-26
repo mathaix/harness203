@@ -27,6 +27,7 @@ export const skillPrint = (s) => {
   if (s.header || s.files) fields.push(s.header, s.files);
   if (s.panel) fields.push(s.panel);
   if (s.controls) fields.push(s.controls);
+  if (s.separateServerApproval) fields.push(['separate', s.id]);
   return sha(JSON.stringify(fields));
 };
 
@@ -440,6 +441,11 @@ export function serverApproval(config, tool) {
 // For this turn (an approved skill names the server) or this chat (the user said so). A tool
 // the server itself marks as destructive is never covered: it asks every time.
 const serverAllowed = (r) => !r.risky && (state.skillServers.has(r.serverId) || state.chatServers.has(r.serverId));
+
+export function allowSkillServers(skill, servers) {
+  if (skill.separateServerApproval) return;
+  for (const s of servers) state.skillServers.add(s.cfg.id);
+}
 
 // scope: 'chat', or 'always', which is the server's own "ask first" switch in Tools, turned off.
 export async function allowServer(id, scope) {

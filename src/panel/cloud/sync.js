@@ -1,7 +1,8 @@
 const retryable = error => !error.status || error.status >= 500 || error.status === 429;
 const deletedError = error => error.status === 410 && error.code === 'id_deleted';
 const objectId = body => body.tableId ?? body.conversationId ?? body.id;
-const draftsFor = (cache, id) => cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
+const draftsFor = (cache, id) => cache.definitions?.[id] ? cache.definitions :
+  cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
   cache.tables?.[id] ? cache.tables : cache.chats;
 
 async function readRecord(client, id) {
@@ -97,9 +98,9 @@ async function pull(client, store) {
 
 export async function queueCloud(store, chatId, operations, draft) {
   return store.update(cache => {
-    const library = ['table', 'document', 'memory'].includes(draft?.kind);
+    const library = ['table', 'document', 'memory', 'definition'].includes(draft?.kind);
     const deleted = cache.deleted[chatId];
-    if (deleted && !['document.update', 'memory.update'].includes(operations[0]?.kind)) {
+    if (deleted && !['document.update', 'memory.update', 'definition.update'].includes(operations[0]?.kind)) {
       throw new Error(`This ${library ? draft.kind : 'chat'} was deleted elsewhere.`);
     }
     if (cache.pending.some(item => item.chatId === chatId && (library || item.problem === 'deleted' || item.body.kind === 'conversation.delete'))) {
@@ -107,7 +108,8 @@ export async function queueCloud(store, chatId, operations, draft) {
     }
     cache.pending.push(...operations.map(body => ({ key: crypto.randomUUID(), chatId, body, queuedAt: Date.now(),
       ...(deleted && { problem: 'deleted' }) })));
-    if (draft?.kind === 'memory') (cache.memories ??= {})[chatId] = draft;
+    if (draft?.kind === 'definition') (cache.definitions ??= {})[chatId] = draft;
+    else if (draft?.kind === 'memory') (cache.memories ??= {})[chatId] = draft;
     else if (draft?.kind === 'document') (cache.documents ??= {})[chatId] = draft;
     else if (draft?.kind === 'table') (cache.tables ??= {})[chatId] = draft;
     else if (draft) cache.chats[chatId] = draft;
@@ -137,7 +139,7 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
       return;
     }
     if (!revision || !['conversation.rename', 'conversation.delete', 'document.update', 'document.delete',
-      'memory.update', 'memory.delete'].includes(conflict.body.kind)) {
+      'memory.update', 'memory.delete', 'definition.update', 'definition.delete'].includes(conflict.body.kind)) {
       throw new Error('Save the pending work as a copy instead.');
     }
     if (choice === 'remote') {
@@ -180,6 +182,7 @@ export function syncCloud(client, store) {
           delete cache.tables?.[op.chatId];
           delete cache.documents?.[op.chatId];
           delete cache.memories?.[op.chatId];
+          delete cache.definitions?.[op.chatId];
         }
       });
     }

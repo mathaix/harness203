@@ -13,6 +13,7 @@ import { cloudStore } from './store.js';
 import { portableTable, tableLibrary } from './library.js';
 import { documents, portableDocument } from './documents.js';
 import { portableMemory, sharedMemory } from './memory.js';
+import { sharedDefinitions } from './definitions.js';
 import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from './sync.js';
 
 const destination = 'Local test service · This computer';
@@ -34,6 +35,7 @@ export function wireCloud({ clear, running }) {
   const library = tableLibrary({ ...controls, viewRows });
   const notes = documents(controls);
   const memory = sharedMemory(controls);
+  const definitions = sharedDefinitions({ ...controls, attempt });
   document.body.append(dialog);
   const save = button('Save chat', () => {
     if (!session) { showView('history'); return; }
@@ -218,6 +220,7 @@ export function wireCloud({ clear, running }) {
     rows.push(...library.entries(current, cache, q, expanded));
     rows.push(...notes.entries(current, cache, q, expanded));
     rows.push(...memory.entries(current, cache, q, expanded));
+    rows.push(...definitions.entries(current, cache, q, expanded));
     if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved work.' : 'Save a chat to continue it in another tab.' }));
     if (cache.pending.some(op => op.problem === 'capacity')) {
       rows.unshift(h('div', { class: 'historybar' },
@@ -296,7 +299,7 @@ export function wireCloud({ clear, running }) {
     if (current !== session) throw new Error('Connect to the local test service first.');
     return current.store.protect('shared', () => queueCloud(current.store, id, ops, draft)).then(() => {
       if (current !== session) return;
-      if (ops.some(op => ['document.create', 'document.update', 'memory.create', 'memory.update'].includes(op.kind)) ||
+      if (ops.some(op => ['document.create', 'document.update', 'memory.create', 'memory.update', 'definition.create', 'definition.update'].includes(op.kind)) ||
           draft?.kind === 'table' && ops.some(op => op.kind === 'table.create' || op.kind === 'rows.append')) {
         search.value = '';
         search.dispatchEvent(new Event('input'));
@@ -573,17 +576,17 @@ export function wireCloud({ clear, running }) {
 
   async function signOut() {
     const current = session;
-    const { pending, chats, tables, documents, memories } = await current.store.read();
+    const { pending, chats, tables, documents, memories, definitions: draftsById } = await current.store.read();
     if (current !== session) return;
     if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
     const fields = [h('p', { text: 'Clears saved work and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
-      const mixed = ids.some(id => tables?.[id] || documents?.[id] || memories?.[id]);
+      const mixed = ids.some(id => tables?.[id] || documents?.[id] || memories?.[id] || draftsById?.[id]);
       fields.push(h('p', { text: `${plural(ids.length, mixed ? 'item' : 'chat')} with unsynced changes will be discarded.` }),
         button(mixed ? 'Export pending work' : 'Export pending chats', () => exportData(mixed ? 'pending-work.json' : 'pending-chats.json',
-          ids.map(id => memories?.[id] ? portableMemory(memories[id]) : documents?.[id] ? portableDocument(documents[id]) :
-            tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id])))));
+          ids.map(id => draftsById?.[id] ?? (memories?.[id] ? portableMemory(memories[id]) : documents?.[id] ? portableDocument(documents[id]) :
+            tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id]))))));
     }
     confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
       if (session !== current) return;
@@ -663,6 +666,7 @@ export function wireCloud({ clear, running }) {
         notice.textContent = destination;
         actions.replaceChildren(button('New document', () => notes.editor(current)), button('Share memory', () => attempt(() => memory.choose(current))),
           button('Test vault', () => vaultDialog(current, { ...controls, handleAccessError })),
+          button('Share skill or routine', () => attempt(() => definitions.choose(current))),
           button('Refresh saved work', sync),
           button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
         await refresh();

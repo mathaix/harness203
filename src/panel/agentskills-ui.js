@@ -4,7 +4,7 @@ import { parsePanel } from './panel-spec.js';
 import { skillFiles } from './skill-files.js';
 import { CREATORS, creatorServer } from './creator-servers.js';
 import { creatorSearch } from './creator-search.js';
-import { bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
+import { allowSkillServers, bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
 import { $, clip, download, h, icon, uid } from './dom.js';
@@ -138,7 +138,7 @@ export async function useSkill({ name, resource }) {
   }
   if (binding) {
     for (const client of binding.clients.keys()) state.skillServers.add(client.config.id);
-  } else for (const s of servers) state.skillServers.add(s.cfg.id);
+  } else allowSkillServers(skill, servers);
   state.loadedSkills.set(skill.name, print);
   state.previewColumns = skill.header?.metadata?.['harness203-preview-columns']?.split(',', 3);
   const layout = skill.header?.metadata?.['harness203-panel'];

@@ -6,6 +6,24 @@ import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, plan
 import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
+import { tableFile } from '../src/panel/cloud/library.js';
+
+test('saved table exports keep page boundaries, guard formulas and omit private metadata', async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    id: 'private', cells: [i, i % 50 ? null : '=1+1', 'sample value'], url: 'https://example.org/a?private',
+  }));
+  const table = { title: 'sample value', columns: ['N', 'Formula', 'Text'], rows };
+  const file = format => tableFile(table, format, ['sample value']).text();
+  const data = JSON.parse(await file('json'));
+  assert.equal(data.title, '[redacted]');
+  assert.deepEqual(data.rows, rows.map(({ cells }) => ({
+    cells: [cells[0], cells[1], '[redacted]'], source: 'https://example.org/a',
+  })));
+  assert.equal(await file('csv'), delimited({ columns: table.columns, rows: data.rows.map(r => r.cells) }, ','));
+  table.rows = [];
+  assert.deepEqual(JSON.parse(await file('json')).rows, []);
+  assert.equal(await file('csv'), 'N,Formula,Text');
+});
 
 test('local Cloud save sends only selected visible fields and strips secrets and source URL extras', () => {
   const privateValue = 'synthetic-configured-secret';

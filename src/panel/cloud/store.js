@@ -45,6 +45,8 @@ export async function cloudStore(accountId) {
     update: edit => transaction(edit),
     clear: check => transaction(check, true),
     lock: run => navigator.locks.request('harness203-cloud:' + accountId, run),
+    // A purge must not race a new offline draft between checking the queue and clearing it.
+    protect: (mode, run) => navigator.locks.request('harness203-purge:' + accountId, { mode }, run),
     listen: listener => channel.addEventListener('message', listener),
     close: () => { closed = true; channel.close(); db.close(); },
   };

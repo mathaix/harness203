@@ -5,14 +5,18 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
   const controller = new AbortController();
   const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
     const headers = { Authorization: 'Bearer ' + token };
-    if (key) Object.assign(headers, { 'Content-Type': 'application/json', 'Idempotency-Key': key });
+    if (key) headers['Idempotency-Key'] = key;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetcher(origin + '/v1' + path, {
-      method, headers, body: key ? JSON.stringify(body) : undefined,
+      method, headers, body: JSON.stringify(body),
       credentials: 'omit', redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
     });
     const data = await response.json();
-    if (!response.ok) throw Object.assign(new Error('The local test service refused the request.'), {
+    const message = data?.error?.code === 'fresh_session_required' ? 'Reconnect with a fresh local test token first.' :
+      data?.error?.code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
+      'The local test service refused the request.';
+    if (!response.ok) throw Object.assign(new Error(message), {
       status: response.status, code: data?.error?.code,
     });
     return data;
@@ -23,6 +27,8 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
     devices: () => read('/devices'),
     revoke: id => read('/devices/' + encodeURIComponent(id), { method: 'DELETE' }),
     logout: () => read('/logout', { method: 'POST' }),
+    exportPage: body => read('/export', { method: 'POST', body }),
+    purge: (key, body) => read('/account', { method: 'DELETE', key, body }),
     inventory: (after, watermark) => read('/inventory' + (after ? '?' + new URLSearchParams({ after, watermark }) : '')),
     changes: after => read('/changes?' + new URLSearchParams({ after })),
     mutate: ({ key, body }) => read('/mutations', { key, body }),

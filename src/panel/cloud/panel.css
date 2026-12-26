@@ -15,6 +15,8 @@
   padding: 8px; border-radius: 8px; border: 1px solid var(--border-control);
 }
 .cloud-chat.entry { margin-block: 8px; font-size: 14px; }
+.cloud-memory { overflow-wrap: anywhere; }
+.cloud-memory p { margin: 4px 0; }
 .cloud-heading button.ghost { display: block; padding: 4px 0; color: var(--text); font-size: 14px; font-weight: 650; }
 .cloud-summary { margin-bottom: 6px; }
 .cloud-chat details, .cloud-dialog details { margin-top: 6px; }

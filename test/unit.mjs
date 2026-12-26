@@ -7,6 +7,27 @@ import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from 
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
+import { memoryPlan } from '../src/panel/cloud/memory.js';
+import { memoryBlock } from '../src/panel/memory.js';
+
+test('shared memory allows only reviewed notes and a boolean appearance preference', () => {
+  const origin = 'https://shop.example.org:8443';
+  const item = { category: 'note', origin, value: 'Show prices in euros' };
+  const { operations, draft } = memoryPlan({ ...item, token: 'private', autoApprove: true });
+  assert.deepEqual(operations, [{ kind: 'memory.create', id: draft.id, ...item }]);
+  for (const invalid of [{ origin: 'https://*.example.org' }, { origin: 'https://example.org/' },
+    { origin: '' }, { value: 'line\nbreak' }, { value: '[End of memory]' }, { value: 'sample private' },
+    { category: 'trusted', value: true, origin: null }, { category: 'adapt', origin: null, value: 'yes' }]) {
+    assert.throws(() => memoryPlan({ ...item, ...invalid }, null, ['private']));
+  }
+  assert.equal(memoryPlan({ category: 'adapt', origin: null, value: false }).draft.value, false);
+  const memory = { sites: { [origin]: [{ text: draft.value }] }, everywhere: [] };
+  assert.match(memoryBlock(memory, origin), /prices in euros/);
+  for (const other of ['https://shop.example.org', 'http://shop.example.org:8443', 'https://shop.example.org:443',
+    'https://sub.shop.example.org:8443', 'https://shop2.example.org:8443', 'https://example.org:8443']) {
+    assert.equal(memoryBlock(memory, other), '');
+  }
+});
 
 test('saved table exports keep page boundaries, guard formulas and omit private metadata', async () => {
   const rows = Array.from({ length: 101 }, (_, i) => ({

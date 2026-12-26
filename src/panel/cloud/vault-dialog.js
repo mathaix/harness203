@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import {
-  beginVault, checkVersion, connection, editVault, fixtures, sameSnapshot, testConnection, unlockVault,
+  accountVault, beginVault, checkVersion, connection, editVault, fixtures, sameSnapshot, testConnection, unlockVault,
 } from './vault.js';
 
 const hint = text => h('p', { class: 'hint', text });
@@ -9,7 +9,9 @@ const idle = 5 * 60_000;
 
 export function vaultDialog(current, { button, label, active, handleAccessError }) {
   const { accountId, client, store } = current;
-  const dialog = h('dialog', { class: 'cloud-dialog cloud-vault', 'aria-label': 'Test vault' });
+  const signedIn = !!current.wrapper;
+  const title = signedIn ? 'Connections' : 'Test vault';
+  const dialog = h('dialog', { class: 'cloud-dialog cloud-vault', 'aria-label': title });
   const controller = new AbortController();
   const { signal } = controller;
   let snapshot, unlocked, timeout, deadline, busy = false;
@@ -41,8 +43,10 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
   dialog.showModal();
   const body = h('div');
   const error = h('p', { role: 'alert' });
-  dialog.append(h('h3', { text: 'Test vault' }), hint('Synthetic connections only. Closing this window or five minutes of inactivity locks the vault.'),
-    body, error, button('Lock and close', lock));
+  dialog.append(h('h3', { text: title }), hint(signedIn ?
+    'Test connections follow your account. Closing the panel or five minutes of inactivity signs you out.' :
+    'Synthetic connections only. Closing this window or five minutes of inactivity locks the vault.'),
+    body, error, button(signedIn ? 'Close' : 'Lock and close', lock));
 
   async function run(action) {
     if (busy) return;
@@ -51,12 +55,13 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
     try { live(); await action(); }
     catch (err) {
       if (signal.aborted || handleAccessError(current, err)) return;
-      if (err.code === 'vault_changed' || !snapshot) {
+      if (err.code === 'vault_changed' || !snapshot || !unlocked && signedIn) {
         unlocked = null;
         body.replaceChildren(control('Reload vault', load));
       }
       error.textContent = err.code === 'vault_changed' ? 'Vault changed. Reload before continuing.' :
-        err.code === 'fresh_session_required' ? 'Reconnect with a fresh test token.' :
+        err.code === 'fresh_session_required' ? 'Sign in again before rotating keys.' :
+        signedIn ? 'Could not verify this connection. Reload and try again.' :
         'Could not verify the vault or connection. Check your recovery key and local services.';
     } finally { busy = false; }
   }
@@ -72,6 +77,13 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
     await remember(data);
     live();
     snapshot = data;
+    if (signedIn) {
+      const vault = await accountVault(accountId, data, current.wrapper);
+      live();
+      unlocked = vault;
+      list();
+      return;
+    }
     if (!data.wrapped) {
       body.replaceChildren(h('p', { text: 'Set up once, then unlock in another browser with your recovery key.' }),
         control('Set up test vault', setup));
@@ -160,8 +172,12 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
           item && control('Remove', () => review(kind, 'Remove')),
           item && control('Test', () => review(kind, 'Test'))));
     });
-    body.replaceChildren(h('p', { text: message || `Unlocked · Revision ${snapshot.revision}` }), ...entries,
-      control('Rotate recovery key', setup));
+    body.replaceChildren(h('p', { text: message || (signedIn ? 'Signed in' : `Unlocked · Revision ${snapshot.revision}`) }), ...entries);
+    if (!signedIn) body.append(control('Rotate recovery key', setup));
+    else if (snapshot.wrapped) body.append(control('Rotate encryption key', async () => {
+      await verifyCurrent();
+      await save(await accountVault(accountId, snapshot, current.wrapper, true));
+    }));
   }
 
   function review(kind, verb) {
@@ -173,7 +189,10 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
         'Generate a synthetic credential. Only encrypted connection details and a wrapped key go to the local service.'),
       row(control('Back', () => list()), control(`Confirm ${verb.toLowerCase()}`, async () => {
         await verifyCurrent();
-        if (!test) return save(await editVault(accountId, unlocked, kind, verb === 'Remove'));
+        if (!test) {
+          if (signedIn && !snapshot.wrapped) await commit(unlocked.snapshot);
+          return save(await editVault(accountId, unlocked, kind, verb === 'Remove'));
+        }
         await testConnection(unlocked.items.find(i => i.kind === kind), signal);
         live();
         list('Connection verified.');

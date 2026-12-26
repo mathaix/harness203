@@ -4,7 +4,7 @@ import { saveSettings, state } from '../state.js';
 import { tameTabText } from '../tame.js';
 import { siteOf } from '../urls.js';
 import { cloudText } from './conversations.js';
-import { cloudStatus, resolveCloud } from './sync.js';
+import { cloudStatus, localRecordId, resolveCloud } from './sync.js';
 
 export function portableMemory({ category, origin, value }) {
   return { category, origin, value };
@@ -31,30 +31,27 @@ export function memoryPlan(item, previous, secrets) {
 const name = item => item.category === 'note' ? item.origin ?? 'Every site' : 'Match the page';
 const describe = item => item.category === 'note' ? item.value : item.value ? 'On' : 'Off';
 
-export function sharedMemory({ button, label, dialog, confirm, secrets, queue, active, refresh, sync }) {
-  async function choose(current) {
-    const [local, cache] = await Promise.all([loadMemory(), current.store.read()]);
-    if (!active(current) || dialog.open) return;
-    const notes = (list, origin) => list.map(({ text }) => ({ category: 'note', origin, value: text }));
-    const choices = [...notes(local.everywhere, null), ...Object.entries(local.sites).flatMap(([site, list]) => notes(list, site))];
-    const existing = Object.values(cache.records).find(r => r.kind === 'memory' && r.category === 'adapt');
-    if (!existing) choices.push({ category: 'adapt', origin: null, value: !!state.settings.adapt });
-    const select = h('select', {}, h('option', { value: '', text: 'Choose one' }),
-      choices.map((item, i) => h('option', { value: String(i), text: `${name(item)} · ${describe(item)}` })));
-    const preview = h('p');
-    select.onchange = () => {
-      const item = choices[select.value];
-      preview.textContent = item ? `${name(item)}\n${describe(item)}` : '';
-    };
-    confirm('Share memory', [h('p', { text: 'Share one copy with this test account. Other browsers must review it before use. Local notes stay independent.' }),
-      label('Item', select), preview, h('p', { class: 'hint', text: 'Add notes in Settings. Use synthetic data only. The service can read this item.' })],
-    'Share selected item', async () => {
-      if (!select.value) throw new Error('Choose an item first.');
-      const { draft, operations } = memoryPlan(choices[select.value], null, secrets());
-      await queue(current, draft.id, operations, draft);
-    });
+export async function memoryMutations(local, secrets) {
+  const operations = [];
+  for (const [origin, notes] of [[null, local.everywhere], ...Object.entries(local.sites)]) {
+    if (origin !== null && (origin.length > 2048 || siteOf(origin) !== origin || origin.includes('*') ||
+        secrets.some(secret => typeof secret === 'string' && secret.trim() && origin.includes(secret)))) continue;
+    for (const note of notes) {
+      if (note.localOnly || typeof note.id !== 'string' || !note.id) continue;
+      const value = tameTabText(cloudText(note.text, secrets)).replace(/[\x00-\x1f\s]+/g, ' ').trim().slice(0, 300);
+      if (!value) continue;
+      operations.push({ kind: 'memory.create', id: await localRecordId('memory', note.id, note.at),
+        category: 'note', origin, value });
+    }
   }
+  return operations;
+}
 
+export async function localMemoryMutations(secrets) {
+  return memoryMutations(await loadMemory(), secrets);
+}
+
+export function sharedMemory({ button, label, confirm, secrets, queue, active, refresh, sync }) {
   function edit(current, item) {
     const note = item.category === 'note';
     const input = note ? h('input', { value: item.value, maxlength: 300 }) : h('input', { type: 'checkbox', checked: item.value });
@@ -75,7 +72,7 @@ export function sharedMemory({ button, label, dialog, confirm, secrets, queue, a
         throw new Error('This item changed. Review it again.');
       }
       memoryPlan(item, item, secrets());
-      if (note) await saveNote({ text: item.value, origin: item.origin, preserveExisting: true });
+      if (note) await saveNote({ text: item.value, origin: item.origin, preserveExisting: true, localOnly: true });
       else await saveSettings({ adapt: item.value });
     });
   }
@@ -118,5 +115,5 @@ export function sharedMemory({ button, label, dialog, confirm, secrets, queue, a
     }
     return rows.length ? [h('h3', { class: 'library-heading', text: 'Shared memory' }), ...rows] : [];
   }
-  return { choose, entries };
+  return { entries };
 }

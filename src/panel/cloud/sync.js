@@ -5,6 +5,52 @@ const draftsFor = (cache, id) => cache.definitions?.[id] ? cache.definitions :
   cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
   cache.tables?.[id] ? cache.tables : cache.chats;
 
+export async function localRecordId(kind, localId, at) {
+  const data = new TextEncoder().encode(JSON.stringify(['harness203-activity', kind, localId, at]));
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(hash, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
+}
+
+export async function queueLocalCreates(store, bodies) {
+  const known = (cache, id) => cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
+    cache.pending.some(op => op.chatId === id);
+  const snapshot = await store.read();
+  if (!bodies.some(body => !known(snapshot, body.id))) return;
+  await store.update(cache => {
+    for (const body of bodies) {
+      const { id } = body;
+      if (known(cache, id)) continue;
+      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true });
+      if (body.kind === 'memory.create') (cache.memories ??= {})[id] = { ...body, kind: 'memory' };
+    }
+  });
+}
+
+function skipAutomatic(cache, op) {
+  (cache.skippedCreates ??= {})[op.chatId] = true;
+}
+
+function acknowledge(cache, op) {
+  cache.pending = cache.pending.filter(item => item.key !== op.key);
+  if (!cache.pending.some(item => item.chatId === op.chatId)) {
+    delete cache.chats[op.chatId];
+    delete cache.tables?.[op.chatId];
+    delete cache.documents?.[op.chatId];
+    delete cache.memories?.[op.chatId];
+    delete cache.definitions?.[op.chatId];
+  }
+}
+
+export function discardCreate(store, pending) {
+  return store.lock(() => store.update(cache => {
+    const op = cache.pending.find(op => op.key === pending.key && op.problem === pending.problem);
+    if (!op) throw new Error('This item changed. Review it again.');
+    if (op.automatic) skipAutomatic(cache, op);
+    acknowledge(cache, op);
+  }));
+}
+
 async function readRecord(client, id) {
   try {
     const record = await client.record(id);
@@ -35,6 +81,9 @@ function markDeleted(cache, id, kind = cache.records[id]?.kind) {
   if (drafts !== cache.chats && drafts[id] && cache.pending.some(op => op.chatId === id && op.body.kind === `${drafts[id].kind}.delete`)) {
     cache.pending = cache.pending.filter(op => op.chatId !== id);
     delete drafts[id];
+  }
+  if (kind === 'history' || kind === 'trace') {
+    cache.pending = cache.pending.filter(op => op.chatId !== id || op.body.kind !== `${kind}.delete`);
   }
   for (const op of cache.pending) {
     if (op.chatId === id || objectId(op.body) === id || op.body.sourceId === id) op.problem = 'deleted';
@@ -125,11 +174,13 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
         cache.records[id]?.revision !== revision) throw new Error('This item changed. Review it again.');
     const drafts = draftsFor(cache, id);
     if (drafts !== cache.chats && choice === 'discard') {
+      if (conflict.automatic) skipAutomatic(cache, conflict);
       cache.pending = cache.pending.filter(item => item.chatId !== id);
       delete drafts[id];
       return;
     }
     if (choice === 'copy' && copy) {
+      if (conflict.automatic) skipAutomatic(cache, conflict);
       cache.pending = cache.pending.filter(item => item.chatId !== id);
       delete drafts[id];
       drafts[copy.draft.id] = copy.draft;
@@ -156,35 +207,42 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
 export function syncCloud(client, store) {
   return store.lock(async () => {
     await pull(client, store);
+    let expired = false;
     for (;;) {
-      const { pending } = await store.read();
+      const { pending, records, deleted } = await store.read();
+      const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId]));
+      if (settled.length) {
+        await store.update(cache => {
+          for (const op of settled) acknowledge(cache, op);
+        });
+        continue;
+      }
       const blocked = new Set();
       const op = pending.find(item => {
-        if (item.problem) blocked.add(item.chatId);
+        if (item.problem || (expired && !item.body.kind.endsWith('.delete'))) blocked.add(item.chatId);
         return !item.problem && !blocked.has(item.chatId);
       });
-      if (!op) return;
+      if (!op) return { expired };
       try { await client.mutate(op); }
       catch (error) {
+        if (error.code === 'subscription_ended' && !op.body.kind.endsWith('.delete')) {
+          expired = true;
+          continue;
+        }
         if (retryable(error) || error.status === 401 || error.status === 403) throw error;
         await store.update(cache => {
           const item = cache.pending.find(item => item.key === op.key);
-          if (item) item.problem = deletedError(error) ? 'deleted' : error.code === 'account_limit' ? 'capacity' : 'review';
+          if (!item) return;
+          if (item.automatic && deletedError(error)) {
+            markDeleted(cache, op.chatId, op.body.kind.split('.')[0]);
+            acknowledge(cache, op);
+          } else item.problem = deletedError(error) ? 'deleted' : error.code === 'account_limit' ? 'capacity' : 'review';
         });
         await pull(client, store);
         continue;
       }
       await pull(client, store);
-      await store.update(cache => {
-        cache.pending = cache.pending.filter(item => item.key !== op.key);
-        if (!cache.pending.some(item => item.chatId === op.chatId)) {
-          delete cache.chats[op.chatId];
-          delete cache.tables?.[op.chatId];
-          delete cache.documents?.[op.chatId];
-          delete cache.memories?.[op.chatId];
-          delete cache.definitions?.[op.chatId];
-        }
-      });
+      await store.update(cache => acknowledge(cache, op));
     }
   });
 }

@@ -5,6 +5,34 @@ const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).joi
 const invalid = () => new Error('Could not verify this vault. Check the recovery key and reconnect.');
 const keyFor = bytes => crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
 const owners = new WeakMap();
+const wrappers = new WeakMap();
+
+export async function accountLogin(email, password) {
+  email = email.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._+-]{0,62}@example\.test$/.test(email) || password.length < 16 || password.length > 256) {
+    throw new Error('Use an @example.test address and a unique test password of 16–256 characters.');
+  }
+  const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bytes = new Uint8Array(await crypto.subtle.deriveBits({
+    name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode('Harness203:local:v1:' + email), iterations: 600000,
+  }, material, 256));
+  try {
+    const root = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveBits', 'deriveKey']);
+    const purpose = info => ({ name: 'HKDF', hash: 'SHA-256', salt: encoder.encode(email), info: encoder.encode(info) });
+    return {
+      email,
+      login: hex(new Uint8Array(await crypto.subtle.deriveBits(purpose('Harness203:login:v1'), root, 256))),
+      async forAccount(account) {
+        if (!account?.startsWith('login-')) throw invalid();
+        const key = await crypto.subtle.deriveKey(purpose('Harness203:vault:v1:' + account), root,
+          { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        wrappers.set(key, account);
+        return key;
+      },
+    };
+  } finally { bytes.fill(0); }
+}
+
 export const fixtures = Object.freeze({
   provider: 'Model provider', server: 'Tool server', webhook: 'Webhook',
 });
@@ -76,20 +104,28 @@ export function beginVault(account, snapshot, previous) {
     async confirm(repeated) {
       if (used || repeated !== recovery) throw invalid();
       used = true;
-      return setupVault(account, snapshot, recovery, previous);
+      return setupVault(account, snapshot, await keyFor(bytes(recovery)), previous);
     },
   };
 }
 
-async function setupVault(account, snapshot, recovery, previous) {
+export async function accountVault(account, snapshot, wrapper, rotate = false) {
+  checkVersion(snapshot);
+  if (!account || wrappers.get(wrapper) !== account) throw invalid();
+  const previous = snapshot.wrapped ? await unwrap(account, snapshot, wrapper) : null;
+  if (previous && !rotate) return previous;
+  return setupVault(account, snapshot, wrapper, previous);
+}
+
+async function setupVault(account, snapshot, wrapper, previous) {
   const generation = snapshot.generation + 1, revision = snapshot.revision + 1;
   const raw = random(32);
   try {
     const key = await keyFor(raw);
     // The wrapping object is immutable for the entire generation.
-    const wrapped = await seal(await keyFor(bytes(recovery)), raw, account, generation, 'wrap', generation);
+    const wrapped = await seal(wrapper, raw, account, generation, 'wrap', generation);
     const staged = await pack(account, key, { generation, revision, wrapped }, revision, previous?.items ?? []);
-    return await unlockVault(account, staged, recovery);
+    return await unwrap(account, staged, wrapper);
   } finally { raw.fill(0); }
 }
 
@@ -109,11 +145,15 @@ export async function unlockVault(account, snapshot, recovery) {
   try {
     checkVersion(snapshot);
     if (typeof account !== 'string' || !account.trim() || recovery.length !== 64) throw invalid();
-    const { generation, wrapped } = snapshot;
-    const raw = await open(await keyFor(bytes(recovery)), wrapped, account, generation, 'wrap', generation);
-    try { return await readItems(account, snapshot, await keyFor(raw)); }
-    finally { raw.fill(0); }
+    return await unwrap(account, snapshot, await keyFor(bytes(recovery)));
   } catch { throw invalid(); }
+}
+
+async function unwrap(account, snapshot, wrapper) {
+  const { generation, wrapped } = snapshot;
+  const raw = await open(wrapper, wrapped, account, generation, 'wrap', generation);
+  try { return await readItems(account, snapshot, await keyFor(raw)); }
+  finally { raw.fill(0); }
 }
 
 export async function editVault(account, vault, kind, remove = false) {

@@ -5,16 +5,19 @@ import { keepTable, tableCard } from '../tables.js';
 import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
-import { cloudClient } from './client.js';
+import { cloudClient, signIn } from './client.js';
+import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
+import { usageDialog } from './usage.js';
 import { accountActions } from './account.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStore } from './store.js';
 import { portableTable, tableLibrary } from './library.js';
 import { documents, portableDocument } from './documents.js';
-import { portableMemory, sharedMemory } from './memory.js';
+import { localMemoryMutations, portableMemory, sharedMemory } from './memory.js';
 import { sharedDefinitions } from './definitions.js';
-import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from './sync.js';
+import { isActivityMutation, localActivityMutations, sharedActivity } from './activity.js';
+import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from './sync.js';
 
 const destination = 'Local test service · This computer';
 const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', text, onclick });
@@ -36,6 +39,7 @@ export function wireCloud({ clear, running }) {
   const notes = documents(controls);
   const memory = sharedMemory(controls);
   const definitions = sharedDefinitions({ ...controls, attempt });
+  const activity = sharedActivity({ ...controls, attempt });
   document.body.append(dialog);
   const save = button('Save chat', () => {
     if (!session) { showView('history'); return; }
@@ -67,6 +71,8 @@ export function wireCloud({ clear, running }) {
     h('section', { class: 'cloud-history' }, h('h3', { text: 'Saved work' }), actions, notice, list),
     h('h3', { text: 'On this device' }),
   );
+  $('history-view').querySelector('.fineprint').textContent =
+    'Up to 500 entries are kept on this device. Recent history syncs automatically while connected to a test account. You can switch off local history in Settings.';
 
   function secrets() {
     return [
@@ -221,6 +227,7 @@ export function wireCloud({ clear, running }) {
     rows.push(...notes.entries(current, cache, q, expanded));
     rows.push(...memory.entries(current, cache, q, expanded));
     rows.push(...definitions.entries(current, cache, q, expanded));
+    rows.push(...activity.entries(current, cache, q, expanded, queue, discardActivity));
     if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved work.' : 'Save a chat to continue it in another tab.' }));
     if (cache.pending.some(op => op.problem === 'capacity')) {
       rows.unshift(h('div', { class: 'historybar' },
@@ -276,10 +283,10 @@ export function wireCloud({ clear, running }) {
     if (!current || current.syncing) return;
     clearTimeout(retryTimer);
     current.syncing = true;
-    syncCloud(current.client, current.store).then(() => {
-      if (session !== current) return;
+    syncLocal(current).then(result => {
+      if (session !== current || !result) return;
       failures = 0;
-      notice.textContent = destination;
+      notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' : destination;
     }, error => {
       if (session !== current) return;
       if (!handleAccessError(current, error)) {
@@ -309,6 +316,24 @@ export function wireCloud({ clear, running }) {
       else sync();
       attempt(refresh);
     });
+  }
+
+  async function syncLocal(current) {
+    const sensitive = secrets();
+    const [activity, notes] = await Promise.all([localActivityMutations(sensitive), localMemoryMutations(sensitive)]);
+    if (current !== session) return;
+    await current.store.protect('shared', () => {
+      if (current === session) return queueLocalCreates(current.store, [...activity, ...notes]);
+    });
+    if (current === session) return syncCloud(current.client, current.store);
+  }
+
+  async function discardActivity(current, pending) {
+    if (current !== session) return;
+    await current.store.protect('shared', () => {
+      if (current === session) return discardCreate(current.store, pending);
+    });
+    if (current === session) await refresh();
   }
 
   function confirm(title, fields, verb, action, alternatives = []) {
@@ -582,10 +607,11 @@ export function wireCloud({ clear, running }) {
     const fields = [h('p', { text: 'Clears saved work and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
-      const mixed = ids.some(id => tables?.[id] || documents?.[id] || memories?.[id] || draftsById?.[id]);
+      const activityById = new Map(pending.filter(op => isActivityMutation(op.body.kind)).map(op => [op.chatId, op.body]));
+      const mixed = activityById.size || ids.some(id => tables?.[id] || documents?.[id] || memories?.[id] || draftsById?.[id]);
       fields.push(h('p', { text: `${plural(ids.length, mixed ? 'item' : 'chat')} with unsynced changes will be discarded.` }),
         button(mixed ? 'Export pending work' : 'Export pending chats', () => exportData(mixed ? 'pending-work.json' : 'pending-chats.json',
-          ids.map(id => draftsById?.[id] ?? (memories?.[id] ? portableMemory(memories[id]) : documents?.[id] ? portableDocument(documents[id]) :
+          ids.map(id => activityById.get(id) ?? draftsById?.[id] ?? (memories?.[id] ? portableMemory(memories[id]) : documents?.[id] ? portableDocument(documents[id]) :
             tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id]))))));
     }
     confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
@@ -611,6 +637,7 @@ export function wireCloud({ clear, running }) {
   function disconnect(clearing) {
     const current = session;
     current?.lockVault?.();
+    current?.endLogin?.();
     session = null;
     delete state.saveTable;
     document.body.classList.remove('cloud-connected');
@@ -641,18 +668,34 @@ export function wireCloud({ clear, running }) {
 
   function connectForm() {
     const token = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Local test token', placeholder: 'Local test token' });
-    notice.textContent = 'Connect to the local test service to see saved work. Use synthetic data only.';
+    const email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.test' });
+    const password = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Test password',
+      placeholder: 'Test password · 16+ characters', maxlength: 256 });
+    notice.textContent = 'Local test only. Use a made-up address and password, never real credentials.';
     list.replaceChildren();
-    const connect = button('Connect', () => attempt(async () => {
+    const submit = mode => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
-      const value = token.value.trim();
-      const client = cloudClient(value);
-      token.value = '';
-      connect.disabled = connecting = true;
+      connect.disabled = login.disabled = register.disabled = connecting = true;
+      let client, store;
       try {
+        const credentials = mode === 'fixture' ? null : accountLogin(email.value, password.value);
+        password.value = '';
+        const fixture = token.value.trim();
+        token.value = '';
+        const derived = await credentials;
+        const value = derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
+        client = cloudClient(value);
         const me = await client.me();
-        const store = await cloudStore(me.accountId);
+        store = await cloudStore(me.accountId);
         const current = { client, store, token: value, accountId: me.accountId };
+        if (derived) {
+          current.wrapper = await derived.forAccount(me.accountId);
+          const snapshot = await client.vault();
+          await store.rememberVault(previous => checkVersion(snapshot, previous));
+          if (snapshot.wrapped) await accountVault(me.accountId, snapshot, current.wrapper);
+          await store.read();
+          watchLogin(current);
+        }
         session = current;
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
@@ -664,21 +707,64 @@ export function wireCloud({ clear, running }) {
           else attempt(refresh);
         });
         notice.textContent = destination;
-        actions.replaceChildren(button('New document', () => notes.editor(current)), button('Share memory', () => attempt(() => memory.choose(current))),
-          button('Test vault', () => vaultDialog(current, { ...controls, handleAccessError })),
+        actions.replaceChildren(button('New document', () => notes.editor(current)),
+          button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...controls, handleAccessError })),
+          button('Test usage', () => attempt(() => usageDialog(current, { ...controls, handleAccessError }))),
           button('Share skill or routine', () => attempt(() => definitions.choose(current))),
           button('Refresh saved work', sync),
           button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
         await refresh();
         sync();
       } catch (error) {
-        if (session?.client === client) disconnect();
-        else client.close();
+        if (client && session?.client === client) disconnect();
+        else {
+          store?.close();
+          if (client && mode !== 'fixture') await client.logout().catch(() => {});
+          client?.close();
+        }
         throw error;
       }
-      finally { connect.disabled = connecting = false; }
-    }));
-    actions.replaceChildren(token, connect);
+      finally { connect.disabled = login.disabled = register.disabled = connecting = false; }
+    });
+    const connect = button('Connect', () => submit('fixture'));
+    const login = button('Sign in', () => submit('login'));
+    const register = button('Create test account', () => submit('register'));
+    password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
+    actions.replaceChildren(h('div', { class: 'cloud-login' },
+      h('strong', { text: 'Sign in to sync your connections' }),
+      h('p', { class: 'hint', text: 'Connecting also syncs recent history, diagnostic traces and memory notes to the test account. Use synthetic data only.' }),
+      email, password, h('div', { class: 'historybar' }, login, register)),
+    h('details', { class: 'cloud-fixtures' }, h('summary', { text: 'Developer fixtures' }),
+      h('div', { class: 'historybar' }, token, connect)));
+  }
+
+  function watchLogin(current) {
+    const controller = new AbortController();
+    const idle = 5 * 60_000;
+    let timer, deadline;
+    const expire = () => {
+      if (session !== current) return;
+      const client = cloudClient(current.token);
+      disconnect();
+      notice.textContent = 'Session locked. Sign in again to access your connections.';
+      client.logout().catch(() => {}).finally(client.close);
+    };
+    const touch = () => {
+      if (deadline && Date.now() >= deadline) return expire();
+      clearTimeout(timer);
+      deadline = Date.now() + idle;
+      timer = setTimeout(expire, idle);
+    };
+    current.endLogin = () => {
+      current.wrapper = null;
+      controller.abort();
+      clearTimeout(timer);
+    };
+    for (const type of ['keydown', 'pointerdown']) {
+      window.addEventListener(type, event => { if (event.isTrusted) touch(); }, { capture: true, signal: controller.signal });
+    }
+    window.addEventListener('pagehide', expire, { signal: controller.signal });
+    touch();
   }
 
   connectForm();
@@ -688,6 +774,10 @@ export function wireCloud({ clear, running }) {
   setInterval(sync, 30000);
   updateSave();
   return {
+    localChanged: () => {
+      if (session?.syncing) session.queued = true;
+      else sync();
+    },
     busy: on => { updateSave(); if (!on && prior) attempt(refresh); },
     switching: () => !!switching,
     begin: text => { question = text; replies = []; },

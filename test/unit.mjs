@@ -2,7 +2,7 @@
 // Run with: npm run test:unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearResumeState, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
+import { clearResumeState, confirmedChat, copyChat, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
 import { cloudStatus, queueCloud, resolveCloud, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
@@ -57,6 +57,45 @@ test('local Cloud reads all chat pages and refuses mixed revisions', async () =>
   assert.deepEqual((await client.record('id')).turns, ['first', 'second']);
   revision++;
   await assert.rejects(client.record('id'), /changed/);
+});
+
+test('standalone tables publish after every batch, preserve repeated items and exclude unselected sources', () => {
+  const data = { columns: ['Product'], rows: Array.from({ length: 1001 }, () => ['Tea']) };
+  const table = snapshotTable(data, null, () => 'https://example.test/order?private=true', []);
+  const { operations, draft } = planTable({ table, title: 'Order', includeSources: false });
+  assert.equal(operations[0].separatelySaved, false);
+  assert.deepEqual(operations.map(op => op.kind), ['table.create', 'source.create', 'rows.append', 'rows.append', 'rows.append', 'table.save']);
+  assert.deepEqual(operations.slice(2, 5).map(op => op.rows.length), [500, 500, 1]);
+  assert.deepEqual(operations.at(-1), { kind: 'table.save', title: 'Order', expectedRevision: 4, id: table.id });
+  assert(!JSON.stringify({ operations, draft }).includes('example.test'));
+  assert.equal(new Set(draft.rows.map(row => row.id)).size, 1001);
+  const target = savedTable({ ...draft, schemaVersion: 3, sources: [{ id: 'a', url: 'https://example.test/first' }],
+    rows: [{ id: 'old', cells: ['Tea'], sourceId: 'a' }] });
+  const next = planTable({ table, target, includeSources: true });
+  assert.equal(next.draft.rows.length, 1002);
+  assert.equal(next.draft.rows[0].url, 'https://example.test/first');
+  assert.equal(next.operations[0].url, 'https://example.test/order');
+  assert(next.operations.slice(1).every(op => op.kind === 'rows.append' && op.schemaVersion === 3));
+  assert.throws(() => planTable({ table, target: { ...target, columns: ['Price'] } }), /Columns/);
+  assert.throws(() => planTable({ table, target: { ...target, rows: Array(9000) } }), /10,000/);
+});
+
+test('standalone pending tables are not chat drafts and a stale decision cannot discard them', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache) };
+  const table = { id: 't', kind: 'table', title: 'Order', rows: [] };
+  const change = [{ kind: 'table.delete', id: 't', expectedRevision: 2 }];
+  await queueCloud(store, 't', change, table);
+  assert.deepEqual(cache.chats, {});
+  assert.deepEqual(cache.tables.t, table);
+  await assert.rejects(queueCloud(store, 't', change, table), /pending/);
+  cache.pending[0].problem = 'review';
+  cache.records.t = { revision: 3 };
+  await assert.rejects(resolveCloud(store, 't', cache.pending, 2, 'discard'), /changed/);
+  await resolveCloud(store, 't', cache.pending, 3, 'discard');
+  assert.deepEqual(cache.tables, {});
+  assert.equal(cache.pending.length, 0);
+  assert.equal(cache.records.t.revision, 3);
 });
 
 test('local Cloud keeps citations after a table is deleted and copies them with new identities', () => {

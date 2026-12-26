@@ -306,7 +306,9 @@ export function tableCard(table, id) {
   return h(
     'div',
     { class: 'data', 'data-table': id },
-    h('div', { class: 'datahead' }, count, cols, copy, send, csv),
+    h('div', { class: 'datahead' }, count, cols, copy, send, csv,
+      import.meta.cloudLocal && h('button', { type: 'button', class: 'save-table', text: 'Save table',
+        onclick: () => state.saveTable?.(table, id) })),
     menu,
     exportArea,
     status,

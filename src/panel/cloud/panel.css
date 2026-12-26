@@ -42,6 +42,16 @@
 .cloud-dialog button, .cloud-history button, .cloud-bar button { white-space: normal; min-height: 28px; }
 .cloud-bar button, .cloud-history .historybar button { font-size: 12px; }
 body:has(.cloud-bar) .datahead { flex-wrap: wrap; }
+body:not(.cloud-connected) .save-table { display: none; }
+.cloud-dialog select { min-width: 0; flex: 1; max-width: 100%; }
+.library-heading { margin: 20px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cloud-table details button { padding-inline: 6px; }
+.cloud-table details[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cloud-table summary { grid-column: 1 / -1; }
+@media (max-width: 390px) {
+  .cloud-connected .datahead:has(.save-table) .cols { flex-basis: 60%; }
+  .cloud-connected .datahead:has(.save-table) { justify-content: space-between; }
+}
 body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 14px; }
 
 @media (max-width: 260px) {

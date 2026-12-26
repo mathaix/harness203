@@ -4,7 +4,7 @@ const random = size => crypto.getRandomValues(new Uint8Array(size));
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 const invalid = () => new Error('Could not verify this vault. Check the recovery key and reconnect.');
 const keyFor = bytes => crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
-export const recoveryKey = () => hex(random(32));
+const owners = new WeakMap();
 export const fixtures = Object.freeze({
   provider: 'Model provider', server: 'Tool server', webhook: 'Webhook',
 });
@@ -64,8 +64,24 @@ async function pack(account, key, { generation, revision, wrapped }, start, item
   return { generation, revision, wrapped, sealed };
 }
 
-export async function setupVault(account, snapshot, recovery, previous) {
-  if (recovery.length !== 64 || (!!snapshot.wrapped !== !!previous)) throw invalid();
+// Setup and rotation always mint independent keys, never accept a shared key from a caller.
+export function beginVault(account, snapshot, previous) {
+  checkVersion(snapshot);
+  if (typeof account !== 'string' || !account.trim() || (!!snapshot.wrapped !== !!previous) ||
+      (previous && (owners.get(previous.key) !== account || !sameSnapshot(previous.snapshot, snapshot)))) throw invalid();
+  const recovery = hex(random(32));
+  let used = false;
+  return {
+    recovery,
+    async confirm(repeated) {
+      if (used || repeated !== recovery) throw invalid();
+      used = true;
+      return setupVault(account, snapshot, recovery, previous);
+    },
+  };
+}
+
+async function setupVault(account, snapshot, recovery, previous) {
   const generation = snapshot.generation + 1, revision = snapshot.revision + 1;
   const raw = random(32);
   try {
@@ -84,6 +100,7 @@ async function readItems(account, snapshot, key) {
     const { start, items } = JSON.parse(new TextDecoder().decode(data));
     if (!Number.isSafeInteger(start) || start < 1 || start > revision || revision - start >= 65536) throw invalid();
     validate(items);
+    owners.set(key, account);
     return { key, snapshot, start, items };
   } finally { data.fill(0); }
 }
@@ -91,7 +108,7 @@ async function readItems(account, snapshot, key) {
 export async function unlockVault(account, snapshot, recovery) {
   try {
     checkVersion(snapshot);
-    if (recovery.length !== 64) throw invalid();
+    if (typeof account !== 'string' || !account.trim() || recovery.length !== 64) throw invalid();
     const { generation, wrapped } = snapshot;
     const raw = await open(await keyFor(bytes(recovery)), wrapped, account, generation, 'wrap', generation);
     try { return await readItems(account, snapshot, await keyFor(raw)); }
@@ -101,6 +118,7 @@ export async function unlockVault(account, snapshot, recovery) {
 
 export async function editVault(account, vault, kind, remove = false) {
   const { key, snapshot, start } = vault;
+  if (!account || owners.get(key) !== account) throw invalid();
   const items = vault.items.filter(item => item.kind !== kind);
   if (remove && items.length === vault.items.length) throw invalid();
   if (!remove) items.push({ ...connection(kind), secret: 'synthetic-' + hex(random(32)) });

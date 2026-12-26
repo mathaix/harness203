@@ -1,6 +1,6 @@
 import { h } from '../dom.js';
 import {
-  checkVersion, connection, editVault, fixtures, recoveryKey, sameSnapshot, setupVault, testConnection, unlockVault,
+  beginVault, checkVersion, connection, editVault, fixtures, sameSnapshot, testConnection, unlockVault,
 } from './vault.js';
 
 const hint = text => h('p', { class: 'hint', text });
@@ -121,18 +121,21 @@ export function vaultDialog(current, { button, label, active, handleAccessError 
   }
 
   function setup() {
-    const key = recoveryKey();
+    const setup = beginVault(accountId, snapshot, unlocked);
     const input = password();
     body.replaceChildren(h('p', { text: 'Save this key offline now. It won’t be shown again. Account recovery cannot restore it.' }),
-      h('code', { text: key }), label('Repeat recovery key', input),
+      h('code', { text: setup.recovery }), label('Repeat recovery key', input),
       control(unlocked ? 'Confirm rotation' : 'Create test vault', async () => {
-        const matches = input.value.trim() === key;
+        const repeated = input.value.trim();
         input.value = '';
-        if (!matches) {
+        if (repeated !== setup.recovery) {
           error.textContent = 'Enter the exact recovery key shown here.';
           return;
         }
-        await save(await setupVault(accountId, snapshot, key, unlocked));
+        const staged = await setup.confirm(repeated);
+        live();
+        body.replaceChildren(control('Reload vault', load));
+        await save(staged);
       }));
   }
 

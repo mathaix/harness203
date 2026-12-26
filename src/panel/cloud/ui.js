@@ -41,6 +41,20 @@ export function wireCloud({ clear, running }) {
   const definitions = sharedDefinitions({ ...controls, attempt });
   const activity = sharedActivity({ ...controls, attempt });
   document.body.append(dialog);
+  // Sign-in is a primary control. Keep it in the header on every view, not only inside History.
+  const accountText = h('span');
+  const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account', onclick: () => {
+    showView('history');
+    (session ? actions.querySelector('button') : actions.querySelector('input[type=email]'))?.focus();
+  } }, accountText);
+  function updateAccount() {
+    accountText.textContent = session ? 'Account' : 'Sign in';
+    account.title = session ? 'Account: signed in. Saved work, devices and sign out' : 'Sign in to sync saved work';
+    account.setAttribute('aria-label', account.title);
+    account.classList.toggle('signed-in', !!session);
+  }
+  document.querySelector('.nav-util').prepend(account);
+  updateAccount();
   const save = button('Save chat', () => {
     if (!session) { showView('history'); return; }
     attempt(preview);
@@ -639,6 +653,7 @@ export function wireCloud({ clear, running }) {
     current?.lockVault?.();
     current?.endLogin?.();
     session = null;
+    updateAccount();
     delete state.saveTable;
     document.body.classList.remove('cloud-connected');
     current?.client.close();
@@ -697,6 +712,7 @@ export function wireCloud({ clear, running }) {
           watchLogin(current);
         }
         session = current;
+        updateAccount();
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
         current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),

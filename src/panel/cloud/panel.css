@@ -96,3 +96,10 @@ body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 
   .cloud-chat.entry { padding: 6px; }
   .cloud-heading button.ghost, .cloud-heading time { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* The header account control shows its words at every width: it is the way in to sync. */
+.nav-util .cloud-account { padding: 5px 10px; margin-right: 2px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.nav-util .cloud-account span { display: inline; }
+.nav-util .cloud-account:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.nav-util .cloud-account.signed-in { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.nav-util .cloud-account.signed-in:hover:not(:disabled) { background: var(--raised); color: var(--text); }

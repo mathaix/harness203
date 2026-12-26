@@ -1,0 +1,138 @@
+const UNSPECIFIED = 'https://local-table.invalid/';
+const uuid = () => crypto.randomUUID();
+
+export function citationUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol)) return '';
+    url.username = url.password = url.search = url.hash = '';
+    return url.href;
+  } catch { return ''; }
+}
+
+export function cloudText(value, secrets = []) {
+  let text = typeof value === 'string' ? value : '';
+  for (const secret of secrets) if (typeof secret === 'string' && secret.trim()) text = text.replaceAll(secret, '[redacted]');
+  return text
+    .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 [redacted]')
+    .replace(/\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{12,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{20,}|eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,})\b/g, '[redacted]')
+    .replace(/\b(authorization|cookie|api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*["']?[^\s"',;]{6,}["']?/gi, '$1=[redacted]')
+    .replace(/https?:\/\/[^\s<>"')\]]+/gi, url => citationUrl(url) || '[link removed]');
+}
+
+export function visibleTurn(question, replies, secrets) {
+  const user = cloudText(question, secrets).trim().slice(0, 65536);
+  if (!user) return null;
+  const answer = cloudText(replies.join('\n\n'), secrets).trim().slice(0, 65536);
+  return {
+    id: uuid(), status: answer ? 'complete' : 'interrupted',
+    messages: [{ role: 'user', text: user }, ...(answer ? [{ role: 'assistant', text: answer }] : [])],
+  };
+}
+
+export function snapshotTable(table, prior, sourceFor, secrets) {
+  const columns = table.columns.map(column => cloudText(column, secrets).trim().slice(0, 100) || 'Column');
+  if (!columns.length || columns.length > 30 || table.rows.length > 10000) throw new Error('This table exceeds the local service limits.');
+  if (prior && JSON.stringify(columns) !== JSON.stringify(prior.columns)) throw new Error('Columns changed. Save this chat as a new copy.');
+  const rows = table.rows.map((row, i) => {
+    const cells = columns.map((_, j) => typeof row[j] === 'boolean' || Number.isFinite(row[j]) ? row[j] : cloudText(row[j], secrets));
+    const existing = prior?.rows[i];
+    if (existing && JSON.stringify(existing.cells) !== JSON.stringify(cells)) throw new Error('A saved row changed. Save this chat as a new copy.');
+    return existing ?? { id: uuid(), cells, url: citationUrl(cloudText(sourceFor(row), secrets)) };
+  });
+  if (prior && rows.length < prior.rows.length) throw new Error('Saved rows were removed. Save this chat as a new copy.');
+  return { id: prior?.id ?? uuid(), columns, schemaVersion: prior?.schemaVersion ?? 1, rows };
+}
+
+export function planSave({ title, turns, tables, prior, includeSources, includeTables, secrets }) {
+  const id = prior?.id ?? uuid();
+  title = cloudText(title, secrets).trim().slice(0, 300);
+  if (!title || !turns.length) throw new Error('Enter a title and complete a question first.');
+  const operations = prior ? [] : [{ kind: 'conversation.create', id, title }];
+  const sources = { ...prior?.sources };
+  function sourceId(url) {
+    url = includeSources && url ? url : UNSPECIFIED;
+    if (!Object.hasOwn(sources, url)) {
+      sources[url] = uuid();
+      operations.push({ kind: 'source.create', id: sources[url], url,
+        title: url === UNSPECIFIED ? 'Source not shared' : new URL(url).hostname });
+    }
+    return sources[url];
+  }
+  const artifacts = { ...prior?.tables };
+  const refs = [];
+  const linkedSources = new Set();
+  if (includeTables) for (const [alias, table] of tables) {
+    const previous = artifacts[alias];
+    if (!previous) operations.push({ kind: 'table.create', id: table.id, title: 'Table ' + alias, columns: table.columns, separatelySaved: false });
+    let revision = previous?.revision ?? 1;
+    const remaining = table.rows.slice(previous?.rows.length ?? 0);
+    for (let i = 0; i < remaining.length;) {
+      const url = remaining[i].url;
+      const source = sourceId(url);
+      if (includeSources && url) linkedSources.add(source);
+      const rows = [];
+      let size = 256;
+      while (i < remaining.length && remaining[i].url === url && rows.length < 500) {
+        const { id, cells } = remaining[i];
+        const row = { id, cells };
+        const bytes = new TextEncoder().encode(JSON.stringify(row)).length + 1;
+        if (size + bytes > 1024 * 1024) {
+          if (!rows.length) throw new Error('A table row is too large to save.');
+          break;
+        }
+        rows.push(row);
+        size += bytes;
+        i++;
+      }
+      operations.push({ kind: 'rows.append', tableId: table.id, schemaVersion: table.schemaVersion, sourceId: source, rows });
+      revision++;
+    }
+    artifacts[alias] = { ...table, revision, rows: table.rows.map(({ id, cells, url }) => ({ id, cells, url: includeSources ? url : '' })) };
+    refs.push({ id: table.id, revision });
+  }
+  if (refs.length > 100 || linkedSources.size > 100) throw new Error('Too many tables or sources for one saved turn.');
+  const sent = new Set(prior?.turns.map(turn => turn.id));
+  let parentTurnId = prior?.turns.at(-1)?.id ?? null;
+  const added = turns.filter(turn => !sent.has(turn.id));
+  for (const [index, turn] of added.entries()) {
+    const last = index === added.length - 1;
+    operations.push({ kind: 'turn.append', id: turn.id, conversationId: id, parentTurnId,
+      status: turn.status, messages: turn.messages.map(({ role, text }) => ({ role, text: cloudText(text, secrets) })),
+      artifactRefs: last ? refs : [], sourceIds: last ? [...linkedSources] : [] });
+    parentTurnId = turn.id;
+  }
+  if (!added.length) throw new Error('There are no new turns to save.');
+  return { operations, draft: { id, title, turns, tables: artifacts, sources, includeTables, includeSources } };
+}
+
+export function confirmedChat(cache, id) {
+  const chat = cache.records[id];
+  if (chat?.kind !== 'conversation') return null;
+  const tables = {}, sources = {};
+  const ids = new Set(chat.turns.flatMap(turn => turn.artifacts.filter(ref => !ref.deleted).map(ref => ref.id)));
+  for (const id of ids) {
+    const record = cache.records[id];
+    if (!record) continue;
+    const alias = 't' + (Object.keys(tables).length + 1);
+    tables[alias] = { ...record, rows: record.rows.map(row => {
+      const url = cache.records[row.sourceId]?.url;
+      if (url && url !== UNSPECIFIED) sources[url] = row.sourceId;
+      return { id: row.id, cells: row.cells, url: url === UNSPECIFIED ? '' : citationUrl(url) };
+    }) };
+    for (const source of record.sources) sources[source.url] = source.id;
+  }
+  return { id, title: chat.title, turns: chat.turns, tables, sources, includeTables: Object.keys(tables).length > 0,
+    includeSources: Object.keys(sources).some(url => url !== UNSPECIFIED) };
+}
+
+export function clearResumeState(state) {
+  state.runApproved = false;
+  state.runOrigins.clear();
+  state.skillServers.clear();
+  state.loadedSkills.clear();
+  state.pickedSkills.clear();
+  state.cards.clear();
+  state.bubble = null;
+  state.lastTrace = '';
+}

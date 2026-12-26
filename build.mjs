@@ -9,6 +9,7 @@ import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
 const storeBuild = process.argv.includes('--store');
+const cloudLocal = !storeBuild && process.argv.includes('--cloud-local');
 const chatGPT = storeBuild || process.argv.includes('--chatgpt');
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
@@ -19,7 +20,7 @@ const builds = [
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
-    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild) },
+    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
     entryPoints: { panel: 'src/panel/main.js' },
     outdir: 'extension',
     format: 'esm',

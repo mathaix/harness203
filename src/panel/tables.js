@@ -22,9 +22,9 @@ export function delimited(table, sep) {
 }
 
 // Keep one live table per name (t1, t2…) in this chat.
-export function keepTable(table) {
+export function keepTable(table, sourceUrl) {
   const id = `t${++state.tableSeq}`;
-  state.tables.set(id, { table });
+  state.tables.set(id, { table, ...(import.meta.cloudLocal && sourceUrl ? { rowSources: new WeakMap(table.rows.map(row => [row, sourceUrl])) } : {}) });
   return id;
 }
 
@@ -36,7 +36,7 @@ export function tableFor(id) {
 
 // Each earlier row can account for one overlap. Two identical order lines
 // arriving together must never cancel each other out.
-export function appendRows(id, incoming) {
+export function appendRows(id, incoming, sourceUrl) {
   const entry = tableFor(id);
   const { table } = entry;
   const columns = [...new Set([...table.columns, ...incoming.columns])];
@@ -67,7 +67,10 @@ export function appendRows(id, incoming) {
       continue;
     }
     if (table.rows.length >= 10000) overflow++;
-    else table.rows.push(row);
+    else {
+      table.rows.push(row);
+      if (import.meta.cloudLocal && sourceUrl) (entry.rowSources ??= new WeakMap()).set(row, sourceUrl);
+    }
   }
   const added = table.rows.length - start;
   if (added || wider) entry.redraw?.();

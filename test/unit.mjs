@@ -2,6 +2,96 @@
 // Run with: npm run test:unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { clearResumeState, planSave, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
+import { cloudStatus, queueCloud, syncCloud } from '../src/panel/cloud/sync.js';
+import { emptyCache } from '../src/panel/cloud/store.js';
+import { cloudClient } from '../src/panel/cloud/client.js';
+
+test('local Cloud save sends only selected visible fields and strips secrets and source URL extras', () => {
+  const privateValue = 'synthetic-configured-secret';
+  const url = 'https://name:pass@example.test/path?q=secret#private';
+  const turns = [visibleTurn('Compare ' + url, ['One result ' + privateValue], [privateValue])];
+  const table = snapshotTable({ columns: ['Hotel'], rows: [['Arno']], grants: ['private'] }, null, () => url, []);
+  const save = planSave({ title: 'Comparison', turns, tables: [['t1', table]], includeTables: true, includeSources: true });
+  assert.deepEqual(save.operations.map(op => op.kind), ['conversation.create', 'table.create', 'source.create', 'rows.append', 'turn.append']);
+  assert.equal(save.operations[2].url, 'https://example.test/path');
+  assert.deepEqual(save.operations[3].rows, [{ id: table.rows[0].id, cells: ['Arno'] }]);
+  assert.deepEqual(save.operations[4].messages, [
+    { role: 'user', text: 'Compare https://example.test/path' }, { role: 'assistant', text: 'One result [redacted]' },
+  ]);
+  assert.equal(JSON.stringify(save).includes('grants'), false);
+  const next = snapshotTable({ columns: ['Hotel'], rows: [['Arno'], ['Ponte']] }, table, () => url, []);
+  const continued = planSave({ title: 'Comparison', turns: [...turns, visibleTurn('Add another', ['Done'])],
+    tables: [['t1', next]], prior: save.draft, includeTables: true, includeSources: false });
+  assert.equal(next.rows[0].id, table.rows[0].id);
+  assert.equal(continued.operations[1].rows.length, 1);
+  assert.notEqual(continued.operations[0].url, 'https://example.test/path');
+  assert.equal(visibleTurn('', []), null);
+  assert.throws(() => planSave({ title: '', turns: [] }), /title/);
+  assert.throws(() => snapshotTable({ columns: ['Price'], rows: [] }, table, () => url), /Columns changed/);
+});
+
+test('local Cloud retries an offline queue in order and applies remote deletion without resurrecting it', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async edit => { edit(cache); return cache; }, lock: run => run() };
+  const id = crypto.randomUUID(), other = crypto.randomUUID();
+  await queueCloud(store, id, [{ kind: 'conversation.create', id, title: 'One' }, { kind: 'turn.append', conversationId: id }]);
+  await queueCloud(store, other, [{ kind: 'conversation.create', id: other, title: 'Other' }]);
+  let offline = true, deleted = false;
+  const calls = [];
+  const client = {
+    inventory: async () => ({ items: [], watermark: 'start' }),
+    changes: async cursor => deleted && cursor === 'start'
+      ? { changes: [{ records: [{ id, deleted: true }] }], cursor: 'next' }
+      : { changes: [], cursor },
+    mutate: async op => {
+      calls.push(op.key);
+      if (offline) throw new TypeError('offline');
+      if (op.chatId === other) throw Object.assign(new Error('conflict'), { status: 409 });
+    },
+  };
+  const keys = cache.pending.map(op => op.key);
+  await assert.rejects(syncCloud(client, store), /offline/);
+  assert.equal(cloudStatus(cache, id), 'Sync pending');
+  offline = false;
+  await syncCloud(client, store);
+  assert.deepEqual(calls, [keys[0], ...keys]);
+  assert.equal(cloudStatus(cache, id), 'Saved');
+  assert.equal(cloudStatus(cache, other), 'Needs review');
+  deleted = true;
+  await syncCloud(client, store);
+  assert.equal(cache.cursor, 'next');
+  assert.equal(cloudStatus(cache, id), 'Deleted elsewhere');
+  await assert.rejects(queueCloud(store, id, [{ kind: 'turn.append' }]), /deleted elsewhere/);
+  assert.equal(cache.pending.length, 1);
+});
+
+test('local Cloud client never fetches without a fixture, rejects redirects and supplies the retry key', async () => {
+  let request;
+  const fetcher = async (url, options) => { request = { url, ...options }; return Response.json({ status: 'applied' }); };
+  assert.throws(() => cloudClient('', fetcher), /local test token/);
+  assert.equal(request, undefined);
+  const client = cloudClient(crypto.randomUUID(), fetcher);
+  await client.mutate({ key: 'retry-id', body: { kind: 'conversation.create' } });
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/mutations');
+  assert.equal(request.redirect, 'error');
+  assert.equal(request.credentials, 'omit');
+  assert.equal(request.headers['Idempotency-Key'], 'retry-id');
+  client.close();
+  assert.equal(request.signal.aborted, true);
+});
+
+test('resuming a local Cloud chat clears all remaining turn-scoped permissions and card state', () => {
+  const state = { runApproved: true, bubble: {}, lastTrace: 'trace' };
+  const collections = ['runOrigins', 'skillServers', 'loadedSkills', 'pickedSkills', 'cards'];
+  for (const key of collections) state[key] = new Set(['old']);
+  clearResumeState(state);
+  clearResumeState(state);
+  for (const key of collections) assert.equal(state[key].size, 0);
+  assert.equal(state.runApproved, false);
+  assert.equal(state.bubble, null);
+  assert.equal(state.lastTrace, '');
+});
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync } from 'node:fs';

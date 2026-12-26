@@ -12,6 +12,9 @@ import { stopTraceProgress } from './trace-chat.js';
 
 export const messages = () => $('messages');
 
+let onVisibleReply;
+export function observeVisibleReplies(listener) { onVisibleReply = listener; }
+
 const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 48;
 
 export function scrollDown(force = false) {
@@ -57,6 +60,7 @@ export function renderAssistant(message, done = false) {
   if (!state.bubble) state.bubble = append(h('div', { class: 'msg assistant' }), follow);
   markdown(text, state.bubble);
   if (done) {
+    if (import.meta.cloudLocal && !['error', 'aborted'].includes(message.stopReason)) onVisibleReply?.(text);
     const copy = h('button', {
       type: 'button',
       class: 'msg-copy',

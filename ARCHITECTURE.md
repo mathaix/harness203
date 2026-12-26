@@ -86,6 +86,8 @@ Each tab has its own chat, even if two tabs show the same site.
 | Visit another site in the same tab | The conversation continues. Permissions granted for that chat expire. |
 | Choose **New chat** or close the panel | The conversation ends and attachments clear. |
 
+The unshipped local HarnessCloud prototype is opt-in via `node build.mjs --cloud-local`. Store and ordinary builds exclude its client. See `cloud/README.md` in the separate website checkout for Worker setup. Saving requires an explicit preview and confirmation; resumes render historical data without replaying actions or using the model.
+
 ### Attached tabs
 
 From one pricing page, use **+ Tabs** to attach two others. The model can compare all three plans. It can restyle only the page that owns the chat.

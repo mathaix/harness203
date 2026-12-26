@@ -5,7 +5,7 @@ import test from 'node:test';
 import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
 import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
-import { cloudClient } from '../src/panel/cloud/client.js';
+import { cloudClient, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
 import { historyMutation, traceMutation } from '../src/panel/cloud/activity.js';
@@ -2809,4 +2809,41 @@ test('MCP summary and structured data stay searchable without replaying the serv
   } finally {
     state.evidence = previous;
   }
+});
+
+test('Google sign-in sends a fresh challenge, trusts only its own return, and trades the code once', async () => {
+  const redirect = 'https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/';
+  const sha = async text => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('base64url');
+  let started, sent;
+  const run = (answer, reply = { ok: true, json: async () => ({ token: 'hc1_' + 'a'.repeat(40), expiresAt: 1 }) }) => hostedSignIn({
+    redirect,
+    launch: async url => { started = new URL(url); return answer(started.searchParams); },
+    fetcher: async (url, options) => { sent = { url, ...options, body: JSON.parse(options.body) }; return reply; },
+  });
+  const back = extra => query => redirect + '?' + new URLSearchParams({ state: query.get('state'), ...extra });
+
+  assert.equal(await run(back({ code: 'one-time' })), 'hc1_' + 'a'.repeat(40));
+  assert.equal(started.origin + started.pathname, hosted + '/v1/hosted/start');
+  assert.equal(started.searchParams.get('redirect_uri'), redirect);
+  assert.equal(started.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(started.searchParams.get('state'), /^[A-Za-z0-9_-]{16,256}$/);
+  assert.equal(sent.url, hosted + '/v1/hosted/token');
+  assert.deepEqual(Object.keys(sent.body).sort(), ['code', 'redirect', 'verifier']);
+  assert.match(sent.body.verifier, /^[A-Za-z0-9_-]{43,128}$/);
+  assert.equal(await sha(sent.body.verifier), started.searchParams.get('code_challenge'));
+  assert.equal(sent.credentials, 'omit');
+  const first = started.searchParams.get('state');
+  await run(back({ code: 'again' }));
+  assert.notEqual(started.searchParams.get('state'), first);
+
+  sent = null;
+  await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /did not finish/);
+  await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /did not finish/);
+  await assert.rejects(run(back({})), /did not finish/);
+  await assert.rejects(run(back({ error: 'not_invited' })), /not part of the pilot/);
+  await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
+  await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), /did not finish/);
+  assert.equal(sent, null);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Wait a minute/);
 });

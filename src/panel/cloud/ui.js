@@ -5,7 +5,7 @@ import { keepTable, tableCard } from '../tables.js';
 import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
-import { cloudClient, signIn } from './client.js';
+import { cloudClient, hosted, hostedSignIn, signIn } from './client.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -45,7 +45,7 @@ export function wireCloud({ clear, running }) {
   const accountText = h('span');
   const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account', onclick: () => {
     showView('history');
-    (session ? actions.querySelector('button') : actions.querySelector('input[type=email]'))?.focus();
+    actions.querySelector('button')?.focus();
   } }, accountText);
   function updateAccount() {
     accountText.textContent = session ? 'Account' : 'Sign in';
@@ -636,7 +636,7 @@ export function wireCloud({ clear, running }) {
         }
       });
       if (session !== current) return;
-      const logoutClient = cloudClient(current.token);
+      const logoutClient = cloudClient(current.token, undefined, current.base);
       disconnect();
       notice.textContent = 'Signed out of this profile.';
       try { await logoutClient.logout(); }
@@ -690,7 +690,7 @@ export function wireCloud({ clear, running }) {
     list.replaceChildren();
     const submit = mode => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
-      connect.disabled = login.disabled = register.disabled = connecting = true;
+      google.disabled = connect.disabled = login.disabled = register.disabled = connecting = true;
       let client, store;
       try {
         const credentials = mode === 'fixture' ? null : accountLogin(email.value, password.value);
@@ -698,11 +698,15 @@ export function wireCloud({ clear, running }) {
         const fixture = token.value.trim();
         token.value = '';
         const derived = await credentials;
-        const value = derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
-        client = cloudClient(value);
+        // ponytail: a Google session ends after its hour and asks again; add renewal when longer sessions matter.
+        const base = mode === 'google' ? hosted : undefined;
+        const value = base ? await hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
+          launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) })
+          : derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
+        client = cloudClient(value, undefined, base);
         const me = await client.me();
         store = await cloudStore(me.accountId);
-        const current = { client, store, token: value, accountId: me.accountId };
+        const current = { client, store, token: value, accountId: me.accountId, base };
         if (derived) {
           current.wrapper = await derived.forAccount(me.accountId);
           const snapshot = await client.vault();
@@ -722,9 +726,10 @@ export function wireCloud({ clear, running }) {
           if (event.data === 'signed_out') handleAccessError(current, { code: 'signed_out' });
           else attempt(refresh);
         });
-        notice.textContent = destination;
+        notice.textContent = base ? 'HarnessCloud staging · Signed in with Google' : destination;
+        // Saved connections are switched off for Google accounts on the service, so the button is not offered.
         actions.replaceChildren(button('New document', () => notes.editor(current)),
-          button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...controls, handleAccessError })),
+          ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...controls, handleAccessError }))]),
           button('Test usage', () => attempt(() => usageDialog(current, { ...controls, handleAccessError }))),
           button('Share skill or routine', () => attempt(() => definitions.choose(current))),
           button('Refresh saved work', sync),
@@ -740,14 +745,19 @@ export function wireCloud({ clear, running }) {
         }
         throw error;
       }
-      finally { connect.disabled = login.disabled = register.disabled = connecting = false; }
+      finally { google.disabled = connect.disabled = login.disabled = register.disabled = connecting = false; }
     });
     const connect = button('Connect', () => submit('fixture'));
     const login = button('Sign in', () => submit('login'));
     const register = button('Create test account', () => submit('register'));
+    const google = button('Sign in with Google', () => submit('google'));
     password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
-    actions.replaceChildren(h('div', { class: 'cloud-login' },
-      h('strong', { text: 'Sign in to sync your connections' }),
+    actions.replaceChildren(h('div', { class: 'cloud-login cloud-google' },
+      h('strong', { text: 'Sign in to sync saved work' }),
+      h('p', { class: 'hint', text: 'For invited pilot accounts. Recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
+      h('div', { class: 'historybar' }, google)),
+    h('div', { class: 'cloud-login' },
+      h('strong', { text: 'Or use a local test account' }),
       h('p', { class: 'hint', text: 'Connecting also syncs recent history, diagnostic traces and memory notes to the test account. Use synthetic data only.' }),
       email, password, h('div', { class: 'historybar' }, login, register)),
     h('details', { class: 'cloud-fixtures' }, h('summary', { text: 'Developer fixtures' }),
@@ -760,7 +770,7 @@ export function wireCloud({ clear, running }) {
     let timer, deadline;
     const expire = () => {
       if (session !== current) return;
-      const client = cloudClient(current.token);
+      const client = cloudClient(current.token, undefined, current.base);
       disconnect();
       notice.textContent = 'Session locked. Sign in again to access your connections.';
       client.logout().catch(() => {}).finally(client.close);

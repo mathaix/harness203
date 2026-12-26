@@ -17,7 +17,7 @@ export function documents({ button, label, dialog, confirm, secrets, destination
     const labels = h('input', { value: doc?.labels.join(', ') ?? '', placeholder: 'Separate with commas' });
     const source = h('input', { value: doc?.source ?? '', placeholder: 'Optional link', autocomplete: 'off' });
     const titleText = doc ? 'Edit document' : 'New document';
-    confirm(titleText, [h('p', { class: 'hint', text: destination }), label('Title', title), label('Format', format),
+    confirm(titleText, [h('p', { class: 'hint', text: destination() }), label('Title', title), label('Format', format),
       body, label('Labels', labels), label('Source', source),
       h('p', { class: 'hint', text: 'Use synthetic data only. The service can read this text. Check the source path for private information.' })],
     'Save document', async () => {
@@ -39,7 +39,7 @@ export function documents({ button, label, dialog, confirm, secrets, destination
   function append(current, doc) {
     const body = h('textarea', { rows: 6, 'aria-label': 'Document text' });
     const source = h('input', { placeholder: 'Optional link', autocomplete: 'off' });
-    confirm('Append to ' + doc.title, [h('p', { class: 'hint', text: destination }),
+    confirm('Append to ' + doc.title, [h('p', { class: 'hint', text: destination() }),
       h('p', { text: 'Add a paragraph and optional source at the end. Existing text stays unchanged.' }),
       body, label('Source', source)], 'Append text', async () => {
       const sensitive = secrets();

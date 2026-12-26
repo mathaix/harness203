@@ -46,7 +46,7 @@ export function tableLibrary({ button, label, confirm, destination, queue, refre
     const links = paths(table);
     const sources = h('input', { type: 'checkbox', checked: !!links.length });
     confirm('Save table', [
-      h('p', { text: destination }),
+      h('p', { text: destination() }),
       h('p', { text: `${plural(table.rows.length, 'row')} · ${plural(table.columns.length, 'column')}. Only these rows will be saved. The chat and future changes stay separate.` }),
       matches.length > 0 && label('Save to', target), label('Title', title),
       links.length > 0 && label(`Include sources (${links.length})`, sources),
@@ -64,7 +64,7 @@ export function tableLibrary({ button, label, confirm, destination, queue, refre
   function edit(current, table, deleting) {
     const title = h('input', { value: table.title, maxlength: 300 });
     confirm(deleting ? 'Delete saved table?' : 'Rename saved table', [
-      h('p', { text: destination }), deleting
+      h('p', { text: destination() }), deleting
         ? h('p', { text: `Delete ${table.title} and its ${plural(table.rows.length, 'row')}? Copies in chats and downloads will remain.` })
         : label('Title', title),
     ], deleting ? 'Delete table' : 'Rename table', async () => {

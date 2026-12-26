@@ -321,7 +321,7 @@ function openBubble(els, rect, onKey, skills) {
   };
   clampBubble();
   glow(ui());
-  setTimeout(() => input.focus(), 0);
+  setTimeout(() => bubble.contains(input.getRootNode().activeElement) || input.focus(), 0);
   if (!CSS.supports('field-sizing', 'content')) {
     input.addEventListener('input', () => {
       input.style.height = 'auto';

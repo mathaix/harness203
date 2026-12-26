@@ -7,11 +7,32 @@ export function portableTable({ title, columns, rows }) {
   return { title, columns, rows: rows.map(({ cells, url }) => ({ cells, source: url || undefined })) };
 }
 
+// Encode one page of the selected revision at a time, including offline drafts.
+export function tableFile({ title, columns, rows }, format, sensitive) {
+  const clean = value => typeof value === 'string' ? cloudText(value, sensitive) : value;
+  const csv = format === 'csv';
+  const header = columns.map(clean);
+  const parts = [csv ? '\ufeff' + delimited({ columns: header, rows: [] }, ',') :
+    `{"title":${JSON.stringify(clean(title))},"columns":${JSON.stringify(header)},"rows":[`];
+  for (let i = 0; i < rows.length; i += 50) {
+    const page = rows.slice(i, i + 50);
+    if (csv) {
+      const [first, ...rest] = page.map(row => row.cells.map(clean));
+      parts.push(new Blob(['\r\n', delimited({ columns: first, rows: rest }, ',')]));
+    } else {
+      const values = page.map(({ cells, url }) => JSON.stringify({ cells: cells.map(clean), source: clean(url) || undefined }));
+      parts.push(new Blob([i ? ',' : '', values.join(',')]));
+    }
+  }
+  if (!csv) parts.push(']}');
+  return new Blob(parts, { type: csv ? 'text/csv;charset=utf-8' : 'application/json' });
+}
+
 const paths = table => [...new Set(table.rows.map(row => row.url).filter(Boolean))];
 const visible = table => ({ columns: table.columns, rows: table.rows.map(row => row.cells) });
 const published = cache => Object.values(cache.records).filter(r => r.kind === 'table' && r.separatelySaved);
 
-export function tableLibrary({ button, label, confirm, destination, queue, refresh, sync, viewRows, exportData, secrets, active, dialog }) {
+export function tableLibrary({ button, label, confirm, destination, queue, refresh, sync, viewRows, secrets, active, dialog }) {
   async function preview(current, data, rowSources) {
     const table = snapshotTable(data, null, row => rowSources?.get(row), secrets());
     const cache = await current.store.read();
@@ -87,11 +108,9 @@ export function tableLibrary({ button, label, confirm, destination, queue, refre
       const deleting = pending.some(op => op.body.kind === 'table.delete');
       const conflict = pending.some(op => op.problem);
       const status = cloudStatus(cache, id);
-      const csv = () => {
-        const sensitive = secrets();
-        const clean = cell => typeof cell === 'string' ? cloudText(cell, sensitive) : cell;
-        const data = { columns: columns.map(clean), rows: table.rows.map(row => row.cells.map(clean)) };
-        download('saved-table.csv', '\ufeff' + delimited(data, ','), 'text/csv;charset=utf-8');
+      const file = format => {
+        const blob = tableFile(table, format, secrets());
+        download('saved-table.' + format, blob, blob.type);
       };
       rows.push(h('div', { class: 'entry cloud-chat cloud-table', 'data-id': id },
         h('div', { class: 'cloud-heading' }, button(title, () => viewRows(visible(table), title, links))),
@@ -100,7 +119,7 @@ export function tableLibrary({ button, label, confirm, destination, queue, refre
         conflict && button('Review changes', () => review(current, table, cache.records[id], pending)),
         h('details', { open: expanded.has(id) }, h('summary', { text: 'More', 'aria-label': 'More actions for ' + title }),
           !pending.length && button('Rename', () => edit(current, table, false)),
-          button('Export CSV', csv), button('Export JSON', () => exportData('saved-table.json', portableTable(table))),
+          button('Export CSV', () => file('csv')), button('Export JSON', () => file('json')),
           !pending.length && button('Delete', () => edit(current, table, true)))));
     }
     return rows.length > 1 ? rows : [];

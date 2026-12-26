@@ -6,6 +6,7 @@ import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient } from './client.js';
+import { accountActions } from './account.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStore } from './store.js';
 import { portableTable, tableLibrary } from './library.js';
@@ -289,7 +290,7 @@ export function wireCloud({ clear, running }) {
 
   function queue(current, id, ops, draft) {
     if (current !== session) throw new Error('Connect to the local test service first.');
-    return queueCloud(current.store, id, ops, draft).then(() => {
+    return current.store.protect('shared', () => queueCloud(current.store, id, ops, draft)).then(() => {
       if (current !== session) return;
       if (ops.some(op => op.kind === 'document.create' || op.kind === 'document.update') ||
           draft?.kind === 'table' && ops.some(op => op.kind === 'table.create' || op.kind === 'rows.append')) {
@@ -539,7 +540,14 @@ export function wireCloud({ clear, running }) {
     });
     dialog.setAttribute('aria-label', 'Connected devices');
     dialog.replaceChildren(h('h3', { text: 'Connected devices' }), h('p', { class: 'hint', text: destination }),
-      ...rows, h('div', { class: 'historybar' }, button('Close', () => dialog.close())));
+      ...rows, accountActions(current, { ...controls,
+        canDelete: () => !running() && !saving && !errorText,
+        deleted: receipt => {
+          disconnect(current.store.clear());
+          notice.textContent = `Test account deleted. Receipt: ${receipt.receiptId}`;
+          download('purge-receipt.json', JSON.stringify(receipt), 'application/json');
+        },
+      }), h('div', { class: 'historybar' }, button('Close', () => dialog.close())));
     dialog.showModal();
   }
 
@@ -552,9 +560,10 @@ export function wireCloud({ clear, running }) {
     }
     if (error.status !== 401 && error.status !== 403) return false;
     const revoked = error.code === 'device_revoked';
-    const clearing = revoked || error.code === 'signed_out' ? current.store.clear() : null;
+    const deleted = error.code === 'account_deleted';
+    const clearing = revoked || deleted || error.code === 'signed_out' ? current.store.clear() : null;
     disconnect(clearing);
-    notice.textContent = revoked ? 'Access revoked for this device.' : 'Local test session ended.';
+    notice.textContent = deleted ? 'Test account deleted.' : revoked ? 'Access revoked for this device.' : 'Local test session ended.';
     return true;
   }
 
@@ -635,7 +644,7 @@ export function wireCloud({ clear, running }) {
       try {
         const me = await client.me();
         const store = await cloudStore(me.accountId);
-        const current = { client, store, token: value };
+        const current = { client, store, token: value, accountId: me.accountId };
         session = current;
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');

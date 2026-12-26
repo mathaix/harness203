@@ -181,6 +181,24 @@ Choose **Detach** to move these controls into a small window. Leave the
 original panel open. Choose **Dock** or close the small window to return
 the controls to Chat. Using the controls does not call your model.
 
+### Turn research into a visual explainer
+
+Choose **Visual Explainer** from the slash menu. Try this on a page with a few comparable numbers.
+
+> /visual-explainer Compare the prices on this page in a one-minute narrated story. Show a chart and cite the figures.
+
+Review the script and evidence before opening. The preview starts paused. Choose a chapter or drag the time slider. **Sources** shows the saved passage or table row behind that chapter. Check that the conclusion follows from it. A figure labeled “Illustrative example” is hypothetical.
+
+On a chapter without a chart, choose **Add image or video** to use a local image or muted clip. **Preview voice** is available when Chrome offers an on-device voice. The device voice is for listening only.
+
+**Record** starts at the beginning and includes the picture and captions. For sound, choose **Add narration** first and select an audio file covering the whole presentation. On a Mac with this repository and Node installed, choose **Save script** and run this optional command from the repository to make a timed WAV with your installed voice.
+
+```sh
+node scripts/explainer-voice.mjs ~/Downloads/script.json
+```
+
+Select the resulting `narration.wav` in **Add narration**. Keep the tab visible until the recording finishes. **Stop recording** or switching tabs ends it early. Choose **Save WebM** before closing or reloading. Local files, playback controls and the source notes panel stay outside the recording, except for the images, footage and audio you selected and the source labels on the picture.
+
 ### More things to try on a page
 
 <table>

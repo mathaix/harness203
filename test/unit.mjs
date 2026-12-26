@@ -24,7 +24,7 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { activeVideoWorkspace, activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { activeBuiltin, activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -3441,7 +3441,7 @@ test('a hook keeps the tools it was saved with, and a new tool needs a new list'
   assert.ok(names.length > 25);
   // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
   // troubleshooting in Chat, where reading it asks first. Search and live layouts are Chat-only.
-  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file', 'video_scene']);
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file', 'video_scene', 'visual_explainer']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {
@@ -3644,15 +3644,15 @@ test('controls require the exact enabled built-in loaded this turn and stay out 
     state.agentSkillsOff = [];
     state.loadedSkills = new Map([[skill.name, await skillPrint({ ...skill, controls: null })]]);
     assert.equal(await activeViewControls(), undefined);
-    assert.equal(await activeVideoWorkspace(), undefined);
+    assert.equal(await activeBuiltin('video-workspace'), undefined);
     state.loadedSkills.set(skill.name, await skillPrint(skill));
     assert.equal(await activeViewControls(), controls);
-    assert.equal(await activeVideoWorkspace(), skill);
+    assert.equal(await activeBuiltin('video-workspace'), skill);
     assert.equal(hookSkillAvailable(skill), false);
     await assert.rejects(skillResourceHash(skill, 'assets/controls.json'));
     state.agentSkillsOff = [skill.name];
     assert.equal(await activeViewControls(), undefined);
-    assert.equal(await activeVideoWorkspace(), undefined);
+    assert.equal(await activeBuiltin('video-workspace'), undefined);
   } finally {
     Object.assign(state, { builtinSkills, loadedSkills, agentSkillsOff });
   }
@@ -3807,4 +3807,45 @@ test('Full access covers only the sites in this chat, and Always allow only the 
     setFullAccess(false);
     state.settings = before;
   }
+});
+
+test('visual explainer uses bounded acts, accurate shares and deterministic seeks', async () => {
+  const { timeline, chartRows, stamp } = await import('../src/explainer/plan.js');
+  const { captions } = await import('../src/explainer/picture.js');
+  const act = { title: 'The cup', seconds: 20, sources: [{ id: 'example' }], narration: 'Where does your six dollars go?' };
+  const chart = { kind: 'breakdown', unit: '$', items: [.35, .85, 3.9, .9].map((value, i) => ({ label: 'Cost ' + i, value })) };
+  const story = timeline({ title: 'Coffee', acts: [act, { ...act, chart }, act] });
+  assert.equal(stamp(story.duration), '1:00');
+  assert.deepEqual([0, 19.99, 20, 41, 60, 21].map(t => story.at(t).index), [0, 0, 1, 2, 2, 1]);
+  assert.equal(story.at(20).rows[2].amount, '$3.90');
+  assert.deepEqual(story.at(20).rows.map(r => r.share), ['6%', '14%', '65%', '15%']);
+  assert.equal(chartRows({ ...chart, kind: 'bars' })[2].part, 1);
+  for (const bad of [{ seconds: -1 }, { narration: '' }, { sources: [] }, { chart, figure: '6' },
+    { chart: { ...chart, items: chart.items.map(i => ({ ...i, value: 0 })) } }, { html: '<img>' }]) {
+    assert.throws(() => timeline({ title: 'Coffee', acts: [{ ...act, ...bad }] }));
+  }
+  assert.throws(() => timeline({ title: 'Coffee', acts: Array(10).fill(act) }), /180/);
+  const words = 'A caption with a long second sentence. ' + '豆'.repeat(160);
+  assert.equal(captions(words).join('').replaceAll(' ', ''), words.replaceAll(' ', ''));
+});
+
+test('visual explainer resolves exact saved passages and table rows before approval', async () => {
+  const { default: run } = await import('../tools/visual-explainer/panel.js');
+  const { timeline, describeAct } = await import('../src/explainer/plan.js');
+  const { evidenceStore } = await import('../src/panel/evidence.js');
+  const evidence = evidenceStore();
+  const { id } = evidence.save('read_text example.org', 'Report\n\nThree products sold');
+  const act = { title: 'Sales', narration: 'Three products sold', seconds: 8 };
+  const call = sources => run({ title: 'Shop', acts: [{ ...act, sources }] }, sdk);
+  let preview, plan;
+  const sdk = { timeline, describeAct, sources: { passage: evidence.passage, table: key => key === 't1' && { columns: ['Sales'], rows: [['3']] } },
+    approve: (_, o) => { preview = o.preview.join('\n'); }, open: data => { plan = data; } };
+  for (const ref of [{ id, quote: 'Five products' }, { id: 'E99', quote: 'Three' }, { id: 't1', row: 2 }, { id: 'user', quote: 'claimed' }]) {
+    await assert.rejects(call([ref]));
+  }
+  assert.equal(preview, undefined);
+  await call([{ id, quote: 'Report Three products' }, { id: 't1', row: 1 }]);
+  assert.match(preview, /example.org · “Report Three products”/);
+  assert.match(preview, /t1 row 1 · Sales = 3/);
+  assert.ok(plan.notes[0].every(s => preview.includes(s)));
 });

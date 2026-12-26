@@ -101,6 +101,7 @@ const STEPS = {
   scroll: ['scroll', 'Scrolling', 'Scrolled', "Couldn't scroll"],
   look: ['eye', 'Looking at the page', 'Looked at the page', "Couldn't look at the page"],
   browser_search: ['out', 'Searching in Chrome', 'Searched in Chrome', "Couldn’t complete the search"],
+  visual_explainer: ['tab', 'Preparing an explainer', 'Prepared an explainer', "Didn’t open the explainer"],
   video_scene: ['tab', 'Composing a scene', 'Composed a scene', "Didn't open the scene"],
   browser_layout: ['tab', 'Arranging views', 'Arranged views', "Didn't open the views"],
   open_page: ['out', 'Opening the page', 'Opened the page', "Didn't open the page"],

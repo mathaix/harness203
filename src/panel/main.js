@@ -1,5 +1,5 @@
 // harness203 side panel: the conversation. Starts everything else.
-import { ensureAgent, getConn, refreshAgent } from './agent.js';
+import { ensureAgent, getConn, refreshAgent, workspaceTools } from './agent.js';
 import { compactChat, needsRoom } from './compact.js';
 import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
@@ -251,7 +251,7 @@ export async function submit(text, selections = state.selections, routine = null
     if (pick) {
       state.pickedSkills.set(picked, await pick);
       // An explicit pick can offer the scene schema before signed reasoning begins.
-      if (picked === 'video-workspace') refreshAgent(true);
+      if (workspaceTools.has(picked)) refreshAgent(true);
     }
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;

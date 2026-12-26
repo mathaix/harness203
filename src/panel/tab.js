@@ -416,7 +416,7 @@ export async function bindTarget(tool, args = {}, signal) {
   checkAttachment(target, signal);
   // Chrome can navigate away from a blank or restricted tab even though
   // we cannot run a content script there. Only navigation can use this path.
-  if (['open_page', 'go_back', 'browser_layout', 'video_scene', 'browser_search'].includes(tool) && !isAttachableUrl(target.tab.url)) {
+  if (['open_page', 'go_back', 'browser_layout', 'video_scene', 'visual_explainer', 'browser_search'].includes(tool) && !isAttachableUrl(target.tab.url)) {
     return { ...target, tabId, frameId: 0, expected: null };
   }
   const { documentId, url } = await page({ type: 'ping', expectOrigin }, { tabId, frameId });

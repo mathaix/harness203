@@ -6,7 +6,7 @@ import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSecurityRead } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
-import { activeVideoWorkspace, securityToolAllowed } from './grants.js';
+import { activeBuiltin, securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
@@ -60,7 +60,7 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
       approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
       // changes the tools partway through an answer, and newer Claude models refuse that.
-      has: { ...state.pageHas, realInput, watching, videoScene: false, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
+      has: { ...state.pageHas, realInput, watching, videoScene: false, visualExplainer: false, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
@@ -77,23 +77,38 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   return tools;
 }
 
-function sceneTool() {
-  return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === 'videoScene'),
-    { bindTarget, approve, has: { videoScene: true } })[0];
+// Bind these schemas to packaged skills, never to page-reported features.
+export const workspaceTools = new Map([
+  ['video-workspace', 'videoScene'],
+  ['visual-explainer', 'visualExplainer'],
+]);
+
+function workspaceTool(applies) {
+  return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === applies),
+    { bindTarget, approve, has: { [applies]: true } })[0];
 }
 
-// Pi declares additions on the following request. Keep the original tools
-// unchanged and let the next user turn start from the ordinary set again.
+// Pi declares additions on the following request. The next user turn
+// starts from the ordinary set again.
 async function afterTools({ context, toolResults }) {
   if (!toolResults.some(result => result.toolName === 'use_skill' && !result.isError) ||
-      !context.tools.some(t => t.name === 'browser_layout') || context.tools.some(t => t.name === 'video_scene') ||
-      !await activeVideoWorkspace()) return;
-  return { context: { ...context, tools: [...context.tools, guarded(sceneTool())] } };
+      !context.tools.some(t => t.name === 'browser_layout')) return;
+  const tools = [...context.tools];
+  for (const [skill, applies] of workspaceTools) {
+    if (!await activeBuiltin(skill)) continue;
+    const tool = workspaceTool(applies);
+    if (!tools.some(t => t.name === tool.name)) tools.push(guarded(tool));
+  }
+  if (tools.length !== context.tools.length) return { context: { ...context, tools } };
 }
 
 function buildTools() {
   const tools = builtinTools();
-  if (state.pickedSkills.has('video-workspace') && tools.some(t => t.name === 'browser_layout')) tools.push(sceneTool());
+  if (tools.some(t => t.name === 'browser_layout')) {
+    for (const [skill, applies] of workspaceTools) {
+      if (state.pickedSkills.has(skill)) tools.push(workspaceTool(applies));
+    }
+  }
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));

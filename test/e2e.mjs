@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|video_scene|browser_search|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|video_scene|visual_explainer|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -152,7 +152,7 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder, video workspace and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate,video-workspace' &&
+  check('the build bundles translation, page summary, security check, skill builder, video workspace, visual explainer and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate,video-workspace,visual-explainer' &&
     bundled.find(s => s.name === 'log-a-price')?.header?.['allowed-tools'] === 'send_data' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
@@ -2129,6 +2129,69 @@ try {
   check('search removes only its temporary tab', await until(async () =>
     (await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id))).join() === startingTabs.join()));
   await context.unroute(searchPattern);
+
+  // Open from a regular chat. The recording stays entirely inside the test browser.
+  {
+    const plan = { title: 'Coffee', acts: [
+      { title: 'Cost per cup', seconds: 3, narration: 'An <img> example.', figure: '$6', sources: [{ id: 'user' }] },
+      { title: 'Where the money goes', seconds: 3, narration: 'Compare the shares.', sources: [{ id: 'example' }],
+        chart: { kind: 'breakdown', unit: '$', items: [{ label: 'Café', value: 3.9 }, { label: 'Other', value: 2.1 }] } },
+    ] };
+    for (const choice of ['deny', 'allow']) {
+      await panel.click('#clear');
+      const before = context.pages().length;
+      const reply = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'visual-explainer' }], ['visual_explainer', plan]]));
+      await panel.waitForSelector('.approval .allow');
+      check('ordinary chat omits the visual explainer schema before ' + choice,
+        !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
+      await panel.click('.approval .allow');
+      await panel.waitForSelector('.approval .view-preview');
+      const preview = await panel.innerText('.view-preview');
+      check('presentation preview shows literal narration, sources and chart before ' + choice,
+        preview.includes('An <img> example.') && !await panel.locator('.view-preview img').count() &&
+        preview.includes('Illustrative example') && preview.includes('$3.90 · 65%') && context.pages().length === before);
+      const opened = choice === 'allow' && context.waitForEvent('page');
+      await panel.click('.approval .' + choice);
+      check('presentation reply completes after ' + choice, await reply);
+      if (!opened) {
+        check('declining leaves the tabs alone', context.pages().length === before);
+        continue;
+      }
+      const page = await opened;
+      await page.waitForSelector('canvas');
+      await page.bringToFront();
+      check('explainer starts paused without embeds or private text in its URL',
+        await page.innerText('#play') === 'Play' && !page.url().includes('Coffee') &&
+        !await page.locator('iframe').count() && !/undefined|false/.test(await page.innerText('aside')));
+      await page.locator('nav button').last().click();
+      check('chapter buttons change the clock, chart and sources',
+        await page.inputValue('.transport input') === '3' && (await page.innerText('dl')).includes('65%') &&
+        (await page.innerText('#transcript')).includes('Illustrative example') &&
+        !/undefined|false/.test(await page.innerText('#transcript')));
+      await page.click('#play');
+      check('play advances from the selected chapter', await until(async () => Number(await page.inputValue('.transport input')) > 3.1));
+      await page.click('#play');
+      await page.click('#record');
+      await page.waitForSelector('#record.live');
+      check('record starts from the beginning and locks seeking', await page.isDisabled('.transport input') &&
+        await page.locator('nav button').first().getAttribute('aria-current') === 'true');
+      await page.waitForSelector('#save:visible', { timeout: 12000 });
+      check('recording finishes with a local WebM, ready for replay', await page.innerText('#play') === 'Replay' &&
+        await page.locator('#save').evaluate(async a => {
+          const blob = await (await fetch(a.href)).blob();
+          return blob.size > 500 && blob.type.startsWith('video/webm');
+        }));
+      await page.click('#play');
+      check('replay restarts the same presentation', await page.innerText('#play') === 'Pause' &&
+        Number(await page.inputValue('.transport input')) < 3);
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('from Chat'), null, { timeout: 15000 });
+      check('reload never replays the approved story', !await page.locator('canvas').count());
+      await page.close();
+    }
+    check('visual explainer scope ends with the request', await say('fixture calls []') &&
+      !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
+  }
 
   // Intercept every player request. No contact with a provider or actual playback.
   {

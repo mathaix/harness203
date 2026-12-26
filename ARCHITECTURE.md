@@ -142,6 +142,12 @@ The [replacement editor](src/video-grid/replace.js) opens in a tile’s footer o
 
 [Grid identity](src/video-grid/identity.js) uses `declarativeNetRequestWithHostAccess` to identify Harness203 to YouTube because Chrome omits the extension origin from the Referer header. One session rule per YouTube grid matches only subframe requests initiated by the extension in that tab for the approved YouTube embed IDs. The header contains the app name and extension ID. Replacing a tile updates the rule before loading the new embed. Removing the last YouTube video or leaving the page clears the rule. The worker also handles tab closure.
 
+#### Visual Explainer
+
+The [Visual Explainer skill](skills/visual-explainer/SKILL.md) and Video Workspace use the same per-turn tool registration in [agent.js](src/panel/agent.js). The panel rechecks the packaged skill fingerprint at dispatch. Neither tool is offered to hooks. [The explainer tool](tools/visual-explainer/panel.js) checks E references against individual saved documents and resolves t rows before approval. References to user input and illustrative data are labeled separately. The tool shows the script, chart and source snapshot as plain text. Citing a source grants no site access.
+
+The same one-use Video Grid channel transfers the approved plan. The tab checks the schema and note counts, then dynamically loads the [presentation player](src/explainer/player.js). One monotonic clock drives chapters, captions, chart animation and optional muted local footage. The tab can read the script aloud with an installed local voice. [Recording](src/explainer/record.js) captures a 1600×900 canvas and optional audio file through Web Audio, independently of Chrome's interface and speech output. Media files are chosen directly in the tab and stay there. Recording requires a button press, stops when the tab is hidden and produces a local WebM link. The [specification](docs/features/visual-explainer.md) describes the limits.
+
 ### Skill controls
 
 The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to tiled windows. Video Grid always has its own controls. The build validates a packaged [control layout](skills/video-workspace/assets/controls.json) and includes it in the skill fingerprint. The file is visible in Skills and excluded from model resources. At layout creation, `activeViewControls` in `grants.js` matches the enabled built-in against the exact skill approved and loaded in this turn. Automatic hook runs and imported skills cannot supply controls.

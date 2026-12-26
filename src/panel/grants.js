@@ -39,7 +39,7 @@ async function loadedBuiltin(matches) {
   }
 }
 
-export const activeVideoWorkspace = () => loadedBuiltin(skill => skill.name === 'video-workspace');
+export const activeBuiltin = name => loadedBuiltin(skill => skill.name === name);
 export const activeViewControls = async () => (await loadedBuiltin(skill => skill.controls))?.controls;
 
 // A resource is part of a built-in skill already approved for this turn.
@@ -136,7 +136,7 @@ export function securityToolAllowed(name, params) {
 
 export const hookSkillAvailable = (skill) => !!skill?.body && !skill.controls && !skill.servers?.length &&
   // Hooks have neither a Watch approval nor a search connection.
-  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
+  !(skill.builtin && (skill.name === 'skill-builder' || skill.name === 'visual-explainer' || skill.name === CREATORS || skill.name === SECURITY_CHECK));
 
 export const hookEvents = {
   suggest: 'Always',

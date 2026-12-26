@@ -145,6 +145,12 @@ function receivePlan() {
     clearTimeout(timeout);
     channel.onmessage = null;
     try {
+      if (data.layout === 'explainer') {
+        const { present } = await import('../explainer/player.js');
+        await present(data);
+        channel.postMessage('opened');
+        return;
+      }
       const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio,
         copies: data.copies, delay_seconds: data.delay_seconds, arrangement: data.arrangement, labels: data.sources.map(s => s.label) },
         data.arrangement?.tracks ? scene.parameters : undefined);

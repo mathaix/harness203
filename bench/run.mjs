@@ -12,6 +12,7 @@
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
 // table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks? },
+// explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -86,6 +87,14 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
+  if (checks.explainer) {
+    const { acts, seconds, prices } = checks.explainer;
+    const show = seen.explainer;
+    if (show?.acts !== acts || show.seconds !== seconds || !show.paused || !show.evidence ||
+        !prices.every(price => show.amounts.some(amount => amount.includes(price)))) {
+      bad.push('missing paused presentation, chapter count, duration, saved evidence or opening prices');
+    }
+  }
   if (checks.view_links?.youtubeIds) {
     const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
     const { copies, delaySeconds } = checks.view_links;
@@ -447,6 +456,11 @@ if (args.includes('--self-check')) {
     const task = JSON.parse(readFileSync(path.join(here, 'tasks', file), 'utf8'));
     return [task.id, task];
   }));
+  const story = tasksById['books-explainer'].checks.explainer;
+  const presentation = { ...story, paused: true, evidence: true, amounts: story.prices };
+  const checkPresentation = explainer => failures({ explainer: story }, { explainer, attachedNavs: [] }).length;
+  assert(!checkPresentation(presentation) && checkPresentation({ ...presentation, amounts: [] }) &&
+    checkPresentation({ ...presentation, evidence: false }) && checkPresentation(null), 'the opening chart needs prices and evidence');
   const grid = tasksById['youtube-video-grid'].checks.view_links;
   const embeds = grid.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
@@ -819,7 +833,17 @@ for (let run = 1; run <= runs; run++) {
           row.arrowCount = await grid.locator('main svg line[marker-end]').count();
           row.lineCount = await grid.locator('main svg line').count();
         }
+        if (c.explainer && newGrids().length === 1) {
+          row.explainer = await newGrids()[0].evaluate(() => ({
+            acts: document.querySelectorAll('nav button').length,
+            seconds: Number(document.querySelector('.transport input')?.max),
+            paused: document.querySelector('#play')?.textContent === 'Play',
+            evidence: [...document.querySelectorAll('.source')].some(p => /^E\d+ /.test(p.textContent)),
+            amounts: [...document.querySelectorAll('dd')].map(row => row.textContent),
+          }));
+        }
         const seen = {
+          explainer: row.explainer,
           links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, approvals: row.approvals,
           orbit: row.orbit, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,

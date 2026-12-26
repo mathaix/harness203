@@ -1,6 +1,8 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
 import { searchTab } from './tab.js';
+import { timeline, describeAct } from '../explainer/plan.js';
+import { openVideoGrid } from '../../tools/browser-layout/grid.js';
 import openViews from '../../tools/browser-layout/panel.js';
 import { manageViews } from './view-controls.js';
 import { research } from './datasets.js';
@@ -9,7 +11,7 @@ import { executeAction } from './executor.js';
 import { state } from './state.js';
 import { clip, quoted } from '../lib.js';
 import { tameTabText } from './tame.js';
-import { activeVideoWorkspace, creatorProvider, isAttachedTabTool, parallelSearch, serverApproval } from './grants.js';
+import { activeBuiltin, creatorProvider, isAttachedTabTool, parallelSearch, serverApproval } from './grants.js';
 import { creatorProviders } from './creator-servers.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
@@ -339,6 +341,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
             tool: m.name,
+            ...(m.applies === 'visualExplainer' ? { preview: o.preview } : {}),
             ...(m.applies === 'browserSearch' ? { detail: o.detail, scope: String(o.scope) } : {}),
             ...(['browserLayout', 'videoScene'].includes(m.applies) ? { addresses: o.addresses, detail: o.detail, preview: o.preview } : {}),
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
@@ -362,8 +365,16 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));
         const target = await bindTarget(m.name, args, signal);
+        if (m.applies === 'visualExplainer') {
+          if (!await activeBuiltin('visual-explainer')) throw new Error('Load the built-in visual-explainer skill first.');
+          return run(args, {
+            timeline, describeAct, approve: sdk(target, signal).approve,
+            sources: { passage: state.evidence.passage, table: id => state.tables.get(id)?.table },
+            open: plan => openVideoGrid(plan, target.tab.windowId, signal),
+          });
+        }
         if (m.applies === 'videoScene') {
-          if (!await activeVideoWorkspace()) throw new Error('Load the built-in video-workspace skill first.');
+          if (!await activeBuiltin('video-workspace')) throw new Error('Load the built-in video-workspace skill first.');
           return run(args, { openGrid: input => openViews(input, sdk(target, signal), m.parameters) });
         }
         return run ? run(args, sdk(target, signal)) : callPage(m.name, args, { target, signal });

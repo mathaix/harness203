@@ -266,7 +266,9 @@ A skill starts with [`SKILL.md`](docs/skills.md). The model sees the name and de
 
 **Use in chat** prepares a [skill draft](src/panel/skill-draft.js) in panel memory. Choosing a skill or adding an example makes no model or server call. Send checks that the enabled skill and connected accounts still match the selection, then uses the same one-turn approval as an explicit skill command. Removing the chip keeps the text. A slash command missing a required connection opens Skills with the request text preserved.
 
-An approved skill can use its declared servers for that turn. It cannot approve a click, install code or override a safety rule.
+An approved skill can use its declared servers for that turn, except a copy imported from shared work, which keeps local server approvals separate. It cannot approve a click, install code or override a safety rule.
+
+**History → Share skill or routine** in the local prototype previews one text-only definition. Only its name, description, instructions or steps and server aliases transfer. No recorded selectors, parameter defaults, schedules, trust, packaged files or live connections are included. Review compares local and shared text and resolves aliases locally. Import creates a separate, disabled skill with a new approval fingerprint or a manual routine with no recorded origins. Publishing a new revision and deleting the shared definition never modify an installed copy.
 
 <details>
 <summary>What ships in a skill package?</summary>

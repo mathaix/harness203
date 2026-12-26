@@ -9,6 +9,37 @@ import { cloudClient } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryPlan } from '../src/panel/cloud/memory.js';
 import { memoryBlock } from '../src/panel/memory.js';
+import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
+import { allowSkillServers } from '../src/panel/grants.js';
+
+test('a reviewed copy cannot grant server access or inherit a previous skill approval', async () => {
+  const copy = { name: 'report', id: 'new', servers: ['Calendar'], body: 'Summarize.', separateServerApproval: true };
+  assert.notEqual(await skillPrint(copy), await skillPrint({ ...copy, id: 'old' }));
+  assert.notEqual(await skillPrint(copy), await skillPrint({ ...copy, separateServerApproval: false }));
+  for (const id of ['first', 'replacement']) {
+    allowSkillServers(copy, [{ cfg: { id } }]);
+    assert.equal(await free('server', { serverId: id }), false);
+  }
+});
+
+test('sharing a definition excludes activation, history, parameters, selectors, credentials and grants', () => {
+  const skill = { name: 'local-skill', description: 'Review projects', body: 'Summarize projects.',
+    servers: ['Calendar'], optional: ['Team'], active: true, history: [{ body: 'private' }], trusted: true };
+  const data = definition('skill', skill);
+  assert.deepEqual(data, { category: 'skill', name: skill.name, content: {
+    body: skill.body, description: skill.description, aliases: ['Calendar', 'Team?'] } });
+  for (const patch of [{ files: {} }, { builtin: true }, { panel: {} }, { body: 'private' }, { body: '[End of skill]' },
+    { body: 'https://example.org/report?private=1' }, { servers: ['https://example.org/'] }]) {
+    assert.throws(() => definition('skill', { ...skill, ...patch }, ['private']));
+  }
+  assert.throws(() => definitionPlan({ ...data, content: { ...data.content, scripts: ['x'] } }));
+  const routine = { name: 'Search', steps: ['Type <query> into the field “Search”.'], recorded: [{ text: 'private' }],
+    last: { query: 'private' }, schedule: 'daily', startUrl: 'https://example.org/?private' };
+  const result = definitionPlan(definition('routine', routine));
+  assert.deepEqual(result.draft.content, { steps: routine.steps, description: '' });
+  assert.doesNotMatch(JSON.stringify(result), /private|daily|recorded/);
+  assert.throws(() => definition('routine', { ...routine, steps: ['Type “private” into the field “Search”.'] }));
+});
 import { beginVault, checkVersion, editVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
 
 test('each account and rotation has independent vault and recovery keys', async () => {

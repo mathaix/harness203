@@ -1,6 +1,8 @@
 const retryable = error => !error.status || error.status >= 500 || error.status === 429;
 const deletedError = error => error.status === 410 && error.code === 'id_deleted';
 const objectId = body => body.tableId ?? body.conversationId ?? body.id;
+const draftsFor = (cache, id) => cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
+  cache.tables?.[id] ? cache.tables : cache.chats;
 
 async function readRecord(client, id) {
   try {
@@ -28,8 +30,8 @@ function markDeleted(cache, id, kind = cache.records[id]?.kind) {
   delete cache.records[id];
   cache.deleted[id] = kind ?? cache.deleted[id] ?? true;
   // A confirmed tombstone also acknowledges a delete whose reply was lost.
-  const drafts = cache.tables?.[id] ? cache.tables : cache.documents;
-  if (drafts?.[id] && cache.pending.some(op => op.chatId === id && op.body.kind === `${drafts[id].kind}.delete`)) {
+  const drafts = draftsFor(cache, id);
+  if (drafts !== cache.chats && drafts[id] && cache.pending.some(op => op.chatId === id && op.body.kind === `${drafts[id].kind}.delete`)) {
     cache.pending = cache.pending.filter(op => op.chatId !== id);
     delete drafts[id];
   }
@@ -95,9 +97,9 @@ async function pull(client, store) {
 
 export async function queueCloud(store, chatId, operations, draft) {
   return store.update(cache => {
-    const library = draft?.kind === 'table' || draft?.kind === 'document';
+    const library = ['table', 'document', 'memory'].includes(draft?.kind);
     const deleted = cache.deleted[chatId];
-    if (deleted && operations[0]?.kind !== 'document.update') {
+    if (deleted && !['document.update', 'memory.update'].includes(operations[0]?.kind)) {
       throw new Error(`This ${library ? draft.kind : 'chat'} was deleted elsewhere.`);
     }
     if (cache.pending.some(item => item.chatId === chatId && (library || item.problem === 'deleted' || item.body.kind === 'conversation.delete'))) {
@@ -105,7 +107,8 @@ export async function queueCloud(store, chatId, operations, draft) {
     }
     cache.pending.push(...operations.map(body => ({ key: crypto.randomUUID(), chatId, body, queuedAt: Date.now(),
       ...(deleted && { problem: 'deleted' }) })));
-    if (draft?.kind === 'document') (cache.documents ??= {})[chatId] = draft;
+    if (draft?.kind === 'memory') (cache.memories ??= {})[chatId] = draft;
+    else if (draft?.kind === 'document') (cache.documents ??= {})[chatId] = draft;
     else if (draft?.kind === 'table') (cache.tables ??= {})[chatId] = draft;
     else if (draft) cache.chats[chatId] = draft;
   });
@@ -118,7 +121,7 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
     const conflict = latest.find(item => item.problem);
     if (!conflict || latest.length !== pending.length || latest.some((op, i) => op.key !== pending[i].key || op.problem !== pending[i].problem) ||
         cache.records[id]?.revision !== revision) throw new Error('This item changed. Review it again.');
-    const drafts = cache.documents?.[id] ? cache.documents : cache.tables?.[id] ? cache.tables : cache.chats;
+    const drafts = draftsFor(cache, id);
     if (drafts !== cache.chats && choice === 'discard') {
       cache.pending = cache.pending.filter(item => item.chatId !== id);
       delete drafts[id];
@@ -133,7 +136,8 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
       })));
       return;
     }
-    if (!revision || !['conversation.rename', 'conversation.delete', 'document.update', 'document.delete'].includes(conflict.body.kind)) {
+    if (!revision || !['conversation.rename', 'conversation.delete', 'document.update', 'document.delete',
+      'memory.update', 'memory.delete'].includes(conflict.body.kind)) {
       throw new Error('Save the pending work as a copy instead.');
     }
     if (choice === 'remote') {
@@ -175,6 +179,7 @@ export function syncCloud(client, store) {
           delete cache.chats[op.chatId];
           delete cache.tables?.[op.chatId];
           delete cache.documents?.[op.chatId];
+          delete cache.memories?.[op.chatId];
         }
       });
     }

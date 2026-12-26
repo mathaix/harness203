@@ -11,19 +11,20 @@ import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
 const storeBuild = process.argv.includes('--store');
+const cloudLocal = !storeBuild && process.argv.includes('--cloud-local');
 const chatGPT = storeBuild || process.argv.includes('--chatgpt');
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
 const builds = [
   // Bundle the worker with the same saved-style checks used in the panel.
-  { ...common, define: { 'import.meta.chatGPT': 'false' }, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
+  { ...common, define: { 'import.meta.chatGPT': 'false', 'import.meta.cloudLocal': 'false' }, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
   // The side panel: chat UI plus Pi's model layer and agent loop. Pi loads each
   // provider's code on first use, so the panel is split into chunks; bundling
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
-    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild) },
+    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
     entryPoints: { panel: 'src/panel/main.js', table: 'src/panel/table-page.js', 'video-grid': 'src/video-grid/main.js' },
     outdir: 'extension',
     format: 'esm',

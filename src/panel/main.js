@@ -6,11 +6,11 @@ import { promptChat } from './engine.js';
 import { evidenceStore } from './evidence.js';
 import { skillDraft } from './skill-draft.js';
 import { skillTitle } from './agentskills.js';
-import { approve, DeclinedError } from './approve.js';
+import { approve, cancelCloudApprovals, DeclinedError } from './approve.js';
 import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
 import { routineSites, setFullAccess, workOn } from './grants.js';
 import { quoted } from '../lib.js';
-import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, showThinking } from './chat.js';
+import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, observeVisibleReplies, showThinking } from './chat.js';
 import { $, h, icon, plural } from './dom.js';
 import { historyEntry, renderHistory, wireHistory } from './history-ui.js';
 import { addEntry } from './history.js';
@@ -41,6 +41,11 @@ import { save as saveScreenshot } from '../../tools/save-screenshot/panel.js';
 
 // Choosing a skill prepares the next message. Only Send starts a turn.
 let draftSkill = null;
+let cloud;
+let routineController;
+let routineDone;
+let runDone;
+let finishRun;
 
 function syncSendState() {
   const sendBtn = $('send');
@@ -53,6 +58,11 @@ function setBusy(on) {
   state.busy = on;
   hookBusy();
   state.runController = on ? new AbortController() : null;
+  if (import.meta.cloudLocal) {
+    if (on) runDone = new Promise(resolve => { finishRun = resolve; });
+    else finishRun?.();
+    cloud?.busy(on);
+  }
   document.body.classList.toggle('busy', on);
   const label = on ? 'Stop' : 'Send';
   $('send').title = label;
@@ -116,7 +126,7 @@ function renderChips() {
 // Explicitly choosing a skill counts as allowing it once for this turn.
 export async function submit(text, selections = state.selections, routine = null, values = {}, { picked = '', fromArea = false, lookAtSelection = false } = {}) {
   text = text.trim();
-  if (state.busy || (!text && !selections.length && !routine)) return;
+  if (state.busy || (import.meta.cloudLocal && cloud?.switching()) || (!text && !selections.length && !routine)) return;
   if (!current()) return openSettings(true);
   if (state.rec) return addNote('You are recording a routine. Press Finish or Cancel first.');
   // What the user sees and what history keeps, as against what the model is told.
@@ -135,7 +145,9 @@ export async function submit(text, selections = state.selections, routine = null
   }
 
   // Keep the protocol marker in the model prompt and trace, outside the chat bubble.
-  addUser(picked ? shown.slice(shown.indexOf('\n') + 1) : shown || '(selection only)', selections, picked && skillTitle(picked));
+  const visibleQuestion = picked ? shown.slice(shown.indexOf('\n') + 1) : shown || '(selection only)';
+  addUser(visibleQuestion, selections, picked && skillTitle(picked));
+  if (import.meta.cloudLocal) cloud?.begin(!routine ? visibleQuestion : '');
   // A question from the page uses its own input. Keep the independent panel draft.
   if (!fromArea) {
     draftSkill = null;
@@ -208,6 +220,7 @@ export async function submit(text, selections = state.selections, routine = null
       context += `\n${state.carry}`;
       state.carry = '';
     }
+    if (import.meta.cloudLocal && !routine) context += cloud?.context() ?? '';
 
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
@@ -295,6 +308,7 @@ export async function submit(text, selections = state.selections, routine = null
       state.lastTrace = trace.id;
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }
+    if (import.meta.cloudLocal) cloud?.finish(signal.aborted || !!crash);
     setBusy(false);
     if (!signal.aborted) hookRunner.finish(expected, loaded, trace);
     clearThinking(true);
@@ -395,7 +409,7 @@ const samePage = (a, b) => String(a ?? '').split('#')[0] === String(b ?? '').spl
 async function runRoutine(routine) {
   closeMenus();
   showView('chat');
-  if (state.busy || state.rec) return;
+  if (state.busy || state.rec || (import.meta.cloudLocal && (routineController || cloud?.switching()))) return;
   if (!current()) return openSettings(true);
   const blanks = blanksOf(routine);
   const defaults = blankDefaults(routine);
@@ -404,28 +418,42 @@ async function runRoutine(routine) {
   const fills = !!typed && blanks.length === 1;
   if (fills) defaults[blanks[0]] = typed;
   let answer, target, startUrl;
-  try {
-    target = await bindTarget('open_page');
-    startUrl = /^https?:/.test(routine.startUrl ?? '') && !samePage(target.tab.url, routine.startUrl) ? routine.startUrl : '';
-    answer = await approve({ kind: 'routine', name: routine.name, blanks, defaults, startUrl }, { target });
-    await assertTarget(target);
-  } catch (error) {
-    if (!(error instanceof DeclinedError)) addNote(error.message, 'error');
-    return;
+  const controller = import.meta.cloudLocal ? new AbortController() : null;
+  let resolveRoutine;
+  if (controller) {
+    routineController = controller;
+    routineDone = new Promise(resolve => { resolveRoutine = resolve; });
   }
-  const values = answer?.values ?? (blanks.length ? defaults : {});
-  if (blanks.length) saveRoutine({ ...routine, last: values }); // offered again next time
-  state.runApproved = true;
-  state.runOrigins = routineSites(routine);
   try {
-    if (answer?.goFirst) {
-      await navigateTab(target.tabId, startUrl);
-      await refreshTab();
+    try {
+      target = await bindTarget('open_page');
+      startUrl = /^https?:/.test(routine.startUrl ?? '') && !samePage(target.tab.url, routine.startUrl) ? routine.startUrl : '';
+      answer = await approve({ kind: 'routine', name: routine.name, blanks, defaults, startUrl }, { target, signal: controller?.signal });
+      await assertTarget(target, controller?.signal);
+      controller?.signal.throwIfAborted();
+    } catch (error) {
+      if (!(error instanceof DeclinedError) && !controller?.signal.aborted) addNote(error.message, 'error');
+      return;
     }
-    await submit(fills ? '' : $('input').value, [], routine, values);
+    const values = answer?.values ?? (blanks.length ? defaults : {});
+    if (blanks.length) saveRoutine({ ...routine, last: values }); // offered again next time
+    state.runApproved = true;
+    state.runOrigins = routineSites(routine);
+    try {
+      if (answer?.goFirst) {
+        await navigateTab(target.tabId, startUrl);
+        await refreshTab();
+      }
+      if (!controller?.signal.aborted) await submit(fills ? '' : $('input').value, [], routine, values);
+    } finally {
+      state.runApproved = false;
+      state.runOrigins.clear();
+    }
   } finally {
-    state.runApproved = false;
-    state.runOrigins.clear();
+    if (controller) {
+      routineController = null;
+      resolveRoutine();
+    }
   }
 }
 
@@ -586,7 +614,7 @@ function renderEmpty(about) {
 
 // The user asks for a shorter chat. Words after /compact say what matters most.
 async function compactNow(focus) {
-  if (state.busy) return;
+  if (state.busy || (import.meta.cloudLocal && cloud?.switching())) return;
   if (!current()) return openSettings(true);
   const agent = state.agent && ensureAgent();
   setBusy(true);
@@ -606,6 +634,7 @@ async function compactNow(focus) {
 function newChat() {
   if (state.busy) return;
   hookRunner.reset();
+  if (import.meta.cloudLocal) cloud?.reset();
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
@@ -625,6 +654,26 @@ function newChat() {
   renderChips();
   renderTabInfo();
   renderEmpty();
+}
+
+async function clearForCloud(clearResumeState) {
+  const reason = new DOMException('Opening a saved chat.', 'AbortError');
+  routineController?.abort(reason);
+  state.runController?.abort(reason);
+  cancelCloudApprovals(reason);
+  state.agent?.abort();
+  await Promise.all([runDone, routineDone]);
+  if (state.rec) {
+    const { tabId } = state.rec;
+    state.rec = null;
+    renderRecBar();
+    chrome.tabs.sendMessage(tabId, { type: 'rec:stop' }, { frameId: 0 }).catch(() => {});
+  }
+  newChat();
+  clearResumeState(state);
+  $('input').value = '';
+  syncInputSize();
+  syncSendState();
 }
 
 // Saved settings changed, here or in another panel: take them in and redraw what shows them.
@@ -680,7 +729,7 @@ function wire() {
         syncInputSize();
         return showView('hooks');
       }
-      if (state.busy) return;
+      if (state.busy || (import.meta.cloudLocal && cloud?.switching())) return;
       if (!current()) return openSettings(true);
       if (state.rec) return addNote('Finish or cancel the recording first.');
       return draftSkillHook(text, { setBusy, syncInputSize, review: (draft) => draft.plan.action === 'style' ? reviewStyle(draft, refreshTab) : openHook(draft) });
@@ -872,6 +921,11 @@ async function start() {
   await loadStore();
   await loadBuiltinSkills();
   if (scheduledId) return runScheduled();
+  if (import.meta.cloudLocal) {
+    const { wireCloud } = await import('./cloud/ui.js');
+    cloud = wireCloud({ clear: clearForCloud });
+    observeVisibleReplies(text => cloud.reply(text));
+  }
   for (const type of ['keydown', 'click']) $('composer').removeEventListener(type, hold);
   wire();
   renderEmpty();

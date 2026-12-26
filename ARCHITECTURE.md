@@ -184,6 +184,8 @@ The controller uses CSS spring curves for button feedback, docking and folding. 
 
 A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
 
+The unshipped local HarnessCloud prototype is opt-in via `node build.mjs --cloud-local`. Store and ordinary builds exclude its client. See `cloud/README.md` in the separate website checkout for Worker setup. Saving requires an explicit preview and confirmation; resumes render historical data without replaying actions or using the model.
+
 ### Attached tabs
 
 From one pricing page, use **+ Tabs** to attach two others. The model can compare all three plans. It can restyle only the page that owns the chat.

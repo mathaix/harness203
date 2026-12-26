@@ -67,7 +67,19 @@ async function look({ tool, params }, { frameId, tabId, expected, expectOrigin }
 
 // Resolves when the user allows the request (for a routine, with the values they gave);
 // rejects when they decline.
+let cloudApprovalScope;
+
+export function cancelCloudApprovals(reason) {
+  cloudApprovalScope?.abort(reason);
+  cloudApprovalScope = new AbortController();
+}
+
 export async function approve(request, { target: destination, signal = state.runController?.signal, hook } = {}) {
+  if (import.meta.cloudLocal) {
+    cloudApprovalScope ??= new AbortController();
+    const scope = cloudApprovalScope.signal;
+    signal = signal ? AbortSignal.any([signal, scope]) : scope;
+  }
   signal?.throwIfAborted();
   const { kind } = request;
   const acting = kind === 'act';

@@ -43,3 +43,27 @@
 .cloud-bar button, .cloud-history .historybar button { font-size: 12px; }
 body:has(.cloud-bar) .datahead { flex-wrap: wrap; }
 body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 14px; }
+
+@media (max-width: 260px) {
+  header { gap: 0; padding: 0; justify-content: space-evenly; }
+  .nav-rail, .nav-util { gap: 0; margin: 0; }
+  .nav-rail .nav, .nav-util .nav { min-inline-size: 24px; padding-inline: 4px; }
+  .nav-rail .nav span { display: none !important; }
+  #composer { padding: 6px; }
+  #composer .box { padding: 4px; }
+  #input { min-block-size: 2lh; max-block-size: 4lh; }
+  .tools { gap: 2px; }
+  #areaSelect, #routines, #model { padding-inline: 4px; }
+  #areaSelect span, #tabinfo .tabinfo-sep { display: none; }
+  #tabinfo { padding-inline: 1px; gap: 3px; flex-wrap: wrap; }
+  .bar, .cloud-bar { margin: 0; gap: 2px; }
+  #history-view { padding-inline: 6px; scroll-padding-top: 84px; }
+  #history-view .viewhead, #history-view .historybar { flex-wrap: wrap; }
+  #history-view .historybar span { flex-basis: 100%; }
+  .cloud-history input { flex-basis: 100%; }
+  .cloud-dialog { max-width: 96vw; padding: 8px; }
+  .cloud-dialog label { flex-wrap: wrap; }
+  .cloud-dialog input:not([type=checkbox]) { flex-basis: 100%; }
+  .cloud-chat.entry { padding: 6px; }
+  .cloud-heading button.ghost, .cloud-heading time { white-space: normal; overflow-wrap: anywhere; }
+}

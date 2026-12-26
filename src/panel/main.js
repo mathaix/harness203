@@ -220,8 +220,6 @@ export async function submit(text, selections = state.selections, routine = null
       context += `\n${state.carry}`;
       state.carry = '';
     }
-    if (import.meta.cloudLocal && !routine) context += cloud?.context() ?? '';
-
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
@@ -282,7 +280,10 @@ export async function submit(text, selections = state.selections, routine = null
         tracePhase(trace, { kind: 'model', label: 'Model is thinking' });
       }
       if (!routine && !picked && !signal.aborted) prepareVideoScene(text);
-      if (!signal.aborted) await promptChat(agent, context, told, memory);
+      if (!signal.aborted) {
+        if (import.meta.cloudLocal && !routine) context += cloud?.takeContext() ?? '';
+        await promptChat(agent, context, told, memory);
+      }
     }
   } catch (e) {
     crash = String(e?.message || e);

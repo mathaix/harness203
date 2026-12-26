@@ -89,6 +89,8 @@ export default async function (params, { page, approve }) {
 
 `capture()` returns a PNG of what is showing in the tab. It fails when the user is looking at another tab or the page has changed.
 
+For a specific correction before schema validation, a bundled panel function can set `prepareArguments` on its default export. This synchronous check receives raw model arguments. Return them unchanged or throw a short correction. Keep the check free of side effects and validate at execution too. See [browser-layout](browser-layout/panel.js).
+
 Always ask through `approve`. `grants.js` decides whether the user sees the question: Full access answers it, and Auto answers a few named tools. Ask before anything that writes to the user's disk, sends data anywhere, or cannot be undone.
 
 ## Rules

@@ -8,6 +8,9 @@ import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/s
 import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
+import { fitLayout } from '../src/layout/fit.js';
+import { orbitLayout } from '../src/layout/orbit.js';
+import { pack } from '../src/layout/pack.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
@@ -197,6 +200,217 @@ test('Video Grid limits the provider, video count, labels and identity of each a
   }
 });
 
+test('grouped playback and legacy layout calls produce the same approved plan', () => {
+  const video = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, arrangement: { anchor: 'left' } };
+  const windows = { urls: ['https://a.example', 'https://b.example'] };
+  for (const audio of ['focus', 'mute', 'mix']) {
+    const playback = { audio, delay_seconds: 2 };
+    assert.deepEqual(planViews({ ...video, playback }), planViews({ ...video, ...playback }));
+    assert.deepEqual(planViews({ ...windows, playback: { audio } }), planViews({ ...windows, audio }));
+  }
+  assert.deepEqual(planViews({ ...video, playback: {} }), planViews(video));
+  assert.throws(() => planViews({ ...windows, layout: 'grid', arrangement: { primary: 1 } }), /Remove arrangement for separate windows/);
+  assert.deepEqual(planViews({ ...video, playback: null }), planViews(video));
+  for (const playback of [false, [], 'mute', { audio: null }, { audio: 'yes' }, { delay_seconds: null },
+    { delay_seconds: -1 }, { delay_seconds: 61 }, { delay_seconds: 1.5 }, { autoplay: true }]) {
+    assert.throws(() => planViews({ ...video, playback }));
+  }
+  assert.throws(() => planViews({ ...windows, playback: { delay_seconds: 2 } }));
+  assert.throws(() => planViews({ ...video, urls: ['https://instagram.com/reel/abcdef/'], playback: { delay_seconds: 2 } }), /Instagram/);
+  assert.throws(() => planViews({ ...video, audio: 'focus', playback: { audio: 'mix' } }), /playback.audio/);
+  assert.throws(() => planViews({ ...video, delay_seconds: 2, playback: { delay_seconds: 3 } }), /playback.delay_seconds/);
+});
+
+test('layout mistakes name the correct field or required tile count', () => {
+  const video = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5 };
+  for (const [args, hint] of [
+    [{ arrangement: { delay_seconds: 2 } }, /playback\.delay_seconds/],
+    [{ arrangement: { audio: 'focus' } }, /playback\.audio/],
+    [{ playback: { anchor: 'left' } }, /arrangement\.anchor/],
+    [{ playback: { copies: 5 } }, /copies.*top level/],
+    [{ anchor: 'left' }, /arrangement\.anchor/],
+    [{ arrangement: { anchor: 'left', rows: [5] } }, /total 4/],
+    [{ arrangement: { rows: [2, 2] } }, /total 5/],
+    [{ arrangement: { anchor: 'center', rows: [2, 2] } }, /Omit.*rows/],
+    [{ arrangement: { weights: [1, 2] } }, /5 weights/],
+    [{ copies: undefined }, /set copies/],
+    [{ layout: 'grid' }, /video_grid/],
+  ]) assert.throws(() => planViews({ ...video, ...args }), hint);
+});
+
+test('arrangement accepts bounded hints, copies arrays and excludes code and tiled windows', () => {
+  const input = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5 };
+  const arrangement = { anchor: 'left', primary: 2, weights: [2, 8, 3, 2, 1], rows: [2, 2], aspect_ratio: '4:3', gap: 0, cinema: false };
+  const plan = planViews({ ...input, arrangement });
+  assert.deepEqual(plan.arrangement, arrangement);
+  arrangement.rows[0] = arrangement.weights[0] = 0;
+  assert.equal(plan.arrangement.rows[0], 2);
+  assert.equal(plan.arrangement.weights[0], 2);
+  const omitted = Object.freeze({ ...input, arrangement: null, playback: null });
+  assert.deepEqual(planViews(omitted), planViews(input));
+  assert.equal(planViews(omitted).arrangement.anchor, 'center');
+  assert.equal(planViews({ ...omitted, arrangement: {} }).arrangement.anchor, undefined);
+  for (const invalid of [false, [], 'left', { anchor: null }, { gap: null }, { css: 'display:none' }, { primary: 2 }, { anchor: 'left', primary: 6 },
+    { anchor: 'left', primary: 1.5 }, { anchor: 'x' }, { weights: [1, 1] }, { weights: [1, 1, 1, 1, 0] },
+    { weights: [1, 2, 3, 4, Infinity] }, { rows: [2, 2] }, { rows: [0, 5] }, { anchor: 'center', rows: [2, 2] },
+    { aspect_ratio: '0:0' }, { gap: 33 }, { gap: -1 }, { cinema: 'true' }]) {
+    assert.throws(() => planViews({ ...input, arrangement: invalid }));
+  }
+  assert.throws(() => planViews({ urls: ['https://a.example', 'https://b.example'], arrangement: { gap: 0 } }));
+});
+
+test('only five copies with no arrangement get a centered lead before approval', () => {
+  const layout = 'video_grid';
+  for (const url of ['https://youtu.be/testVideo01', 'https://instagram.com/reel/TestInsta01/',
+    'https://www.tiktok.com/@test/video/1234567890123456789']) {
+    const input = { layout, urls: [url], copies: 5 };
+    const { arrangement } = planViews(input);
+    assert.equal(arrangement.anchor, 'center');
+    assert.deepEqual(planViews({ ...input, arrangement }).arrangement, arrangement);
+    assert.equal(planViews({ ...input, arrangement: { gap: 8 } }).arrangement.anchor, undefined);
+    assert.equal(planViews({ ...input, arrangement: {} }).arrangement.anchor, undefined);
+  }
+  assert.equal(planViews({ layout, urls: Array.from({ length: 5 }, (_, i) => 'https://youtu.be/testVideo0' + i) }).arrangement, undefined);
+});
+
+test('a ring approves only bounded motion and a complete stacking order, independent of playback', () => {
+  const input = { layout: 'video_grid', copies: 5, urls: ['https://youtu.be/testVideo01'] };
+  const layers = [2, 3, 4, 5, 1];
+  const plan = planViews({ ...input, arrangement: { orbit_seconds: 10, connectors: true, overlap: 25, layers } });
+  layers.reverse();
+  assert.equal(plan.arrangement.anchor, 'center');
+  assert.deepEqual(plan.arrangement.layers, [2, 3, 4, 5, 1]);
+  assert.equal(plan.delay_seconds, 0);
+  assert.deepEqual(planViews({ ...input, arrangement: plan.arrangement }), plan);
+  for (const extra of [{ orbit_seconds: 0 }, { orbit_seconds: 121 }, { orbit_seconds: 1.5 }, { connectors: 'yes' },
+    { overlap: 51 }, { overlap: -1 }, { layers: [1, 2, 3, 3, 5] }, { layers: [1, 2] }, { layers: [1, 2, 3, 4, 6] },
+    { rows: [2, 2] }, { weights: [2, 1, 1, 1, 1] }, { anchor: 'left' }, { transform: 'rotate(90deg)' }]) {
+    assert.throws(() => planViews({ ...input, arrangement: { orbit_seconds: 10, ...extra } }));
+  }
+  assert.throws(() => planViews({ ...input, copies: 2, arrangement: { orbit_seconds: 10 } }));
+});
+
+test('orbit advances one station, stays inside the board and keeps layers independent of order', () => {
+  for (const [w, h] of [[1440, 820], [375, 690], [840, 360]]) {
+    for (let n = 3; n <= 12; n++) {
+      const ring = orbitLayout(w, h, Array.from({ length: n }, (_, i) => i % 2 ? 9 / 16 : 16 / 9), { primary: 2 });
+      assert.deepEqual(ring.position(1, .5), { x: w / 2, y: h / 2 });
+      assert.deepEqual(ring.position(0, 1), ring.position(2, 0));
+      const lead = ring.slots[1];
+      for (let step = 0; step <= 40; step++) {
+        const boxes = ring.slots.map(tile => ({ ...tile, ...ring.position(tile.index, step / 40) }));
+        for (const [i, a] of boxes.entries()) {
+          assert.ok(a.x >= a.width / 2 && a.x + a.width / 2 <= w && a.y >= a.height / 2 && a.y + a.height / 2 <= h);
+          if (i !== 1) assert.ok(a.width * a.height < lead.width * lead.height);
+          for (const b of boxes.slice(i + 1)) {
+            assert.ok(Math.abs(a.x - b.x) * 2 >= a.width + b.width || Math.abs(a.y - b.y) * 2 >= a.height + b.height);
+          }
+        }
+      }
+    }
+  }
+  const layered = orbitLayout(1280, 720, Array(5).fill(16 / 9), { layers: [2, 3, 4, 5, 1], overlap: 50 });
+  assert.deepEqual(layered.slots.map(t => t.layer), [5, 1, 2, 3, 4]);
+  const [center, side] = layered.slots;
+  const p = layered.position(1, 0);
+  assert.ok(p.x + side.width / 2 > layered.cx - center.width / 2 && p.y + side.height / 2 > layered.cy - center.height / 2);
+});
+
+test('unanchored copies share equal cells even when the last row is incomplete', () => {
+  for (const ratio of [9 / 16, 16 / 9]) {
+    for (const [width, height] of [[1470, 895], [500, 350]]) {
+      const boxes = fitLayout(width, height, Array(5).fill(ratio), { gap: 8 }, { minWidth: 202, minHeight: 240, gap: 8, bar: 0 });
+      assert.equal(boxes.length, 5);
+      for (const box of boxes) {
+        assert.ok(Math.abs(box.width - boxes[0].width) <= 1 && Math.abs(box.height - boxes[0].height) <= 1);
+      }
+      const last = boxes.filter(b => b.y === boxes.at(-1).y);
+      assert.ok(Math.abs(last[0].x + last.at(-1).x + last.at(-1).width - width) <= 1);
+    }
+  }
+});
+
+test('portrait leads stay within one viewport on row retry and narrow fallback', () => {
+  for (const anchor of ['left', 'right']) {
+    const boxes = fitLayout(1097, 637, Array(7).fill(9 / 16), { anchor, rows: [1, 1, 1, 1, 1, 1] },
+      { minWidth: 202, minHeight: 248, gap: 12, bar: 48 });
+    assert.equal(boxes[0].height, 637);
+    assert.equal(boxes[1].y, 0);
+    assert.ok(boxes[6].y > 637);
+  }
+  for (const anchor of ['top', 'bottom']) {
+    for (const height of [740, 700]) {
+      const boxes = fitLayout(1280, height, Array(5).fill(9 / 16), { anchor, rows: [2, 2] },
+        { minWidth: 202, minHeight: 240, gap: 6, bar: 0 });
+      assert.ok(boxes[0].height >= 240 && boxes[0].height <= height);
+      assert.equal(boxes[1].y, boxes[2].y);
+      assert.equal(boxes[3].y, boxes[4].y);
+      assert.ok(boxes[3].y >= boxes[1].y + boxes[1].height + 6);
+      assert.equal(boxes[0].y === 0, anchor === 'top');
+    }
+  }
+  for (const height of [500, 175]) {
+    const [lead, next] = fitLayout(900, height, [9 / 16, 9 / 16], { anchor: 'top' },
+      { minWidth: 202, minHeight: 248, gap: 12, bar: 48 });
+    assert.ok(lead.height >= 248 && lead.height <= Math.max(height, 248));
+    assert.equal(next.y, lead.height + 12);
+  }
+});
+
+test('layout respects the chosen lead, grouping, weights and playback order', () => {
+  const fit = (hints, width = 1280, height = 740, n = 5) => fitLayout(width, height, Array(n).fill(4 / 3), hints,
+    { minWidth: 202, minHeight: 240, gap: 4, bar: 0 });
+  for (const anchor of ['left', 'right', 'top', 'bottom', 'center']) {
+    const boxes = fit({ anchor, primary: 3 });
+    assert.deepEqual(boxes.map(b => b.index), [0, 1, 2, 3, 4]);
+    const main = boxes[2];
+    assert.ok(boxes.every(b => b === main || b.width * b.height < main.width * main.height));
+    assert.ok(({ left: main.x === 0, right: main.x + main.width === 1280, top: main.y === 0,
+      bottom: main.y + main.height === 740, center: Math.abs(2 * main.x + main.width - 1280) <= 1 })[anchor]);
+  }
+  const [first, a, b, c, d] = fit({ anchor: 'left', rows: [2, 2] });
+  assert.ok(first.width + 4 === a.x && a.y === b.y && c.y === d.y && c.y > a.y && b.x > a.x);
+  const [big, small] = fit({ weights: [4, 1], rows: [2] }, 1500, 960, 2);
+  assert.ok(big.width > small.width * 2);
+  assert.equal(new Set(fit({ rows: [1, 1, 1, 1, 1] }).map(b => b.y)).size, 5);
+  assert.equal(fit({ anchor: 'right', primary: 4 }, 350)[3].y, 0);
+});
+
+test('a weighted lead uses the wide screen instead of reserving large black bands', () => {
+  const width = 1470;
+  for (const height of [595, 648]) {
+    for (const ratio of [16 / 9, 4 / 3]) {
+      const boxes = fitLayout(width, height, Array(5).fill(ratio), { anchor: 'left', weights: [8, 4, 3, 2, 1] },
+        { minWidth: 202, minHeight: 240, gap: 2, bar: 0 });
+      const visible = boxes.map(b => Math.min(b.width, b.height * ratio) ** 2 / ratio);
+      assert.ok(visible[0] >= boxes[0].width * boxes[0].height * .72);
+      assert.ok(visible.reduce((a, b) => a + b) > width * height * .72);
+      assert.ok(visible.slice(1).every((area, i) => area >= .4 * boxes[i + 1].width * boxes[i + 1].height));
+    }
+  }
+});
+
+test('adaptive layouts keep mixed tiles distinct and in bounds from two to twelve players', () => {
+  const gap = 5;
+  function verify(boxes, width, height, count) {
+    assert.equal(boxes.length, count);
+    for (const [i, a] of boxes.entries()) {
+      assert.ok(a.width >= 202 && a.height >= 240 && a.x >= 0 && a.y >= 0 && a.x + a.width <= width && a.y + a.height <= height);
+      for (const b of boxes.slice(i + 1)) assert.ok(a.x + a.width + gap <= b.x || b.x + b.width + gap <= a.x ||
+        a.y + a.height + gap <= b.y || b.y + b.height + gap <= a.y);
+    }
+  }
+  const sizes = [[530, 330], [300, 440], [210, 250], [230, 290]].map(([width, height], index) => ({ index, width, height }));
+  verify(pack({ x: 0, y: 0, width: 1100, height: 800 }, sizes, gap), 1100, 800, 4);
+  for (let n = 2; n <= 12; n++) {
+    const ratios = Array.from({ length: n }, (_, i) => i % 2 ? 16 / 9 : 9 / 16);
+    for (const width of [360, 1613]) {
+      const boxes = fitLayout(width, 1017, ratios, { anchor: 'left' }, { minWidth: 202, minHeight: 240, gap, bar: 40 });
+      verify(boxes, width, width === 360 ? Infinity : 1017, n);
+    }
+  }
+});
+
 test('only explicit Video Grid copies can repeat one approved source', () => {
   const url = 'https://youtu.be/testVideo01';
   const args = { layout: 'video_grid', urls: [url], copies: 5, delay_seconds: 2 };
@@ -245,6 +459,101 @@ test('stagger keeps remaining time across pauses and cancels replaced tiles', t 
   sequence.cancel(tiles[2]);
   advance(6000);
   assert.deepEqual(plays, [0, 0, 1, 3, 4]);
+});
+
+test('stagger starts with the first available player after errors or an Instagram replacement', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const unavailable of [['error'], ['manual'], ['error', 'manual']]) {
+    const plays = [];
+    const tiles = Array.from({ length: 5 }, (_, i) => ({
+      state: unavailable[i] ?? 'ready',
+      player: unavailable[i] === 'manual' ? {} : { send: () => plays.push(i) },
+    }));
+    const first = unavailable.length;
+    const sequence = stagger(2000);
+    sequence.play(tiles);
+    t.mock.timers.tick(5000);
+    assert.deepEqual(plays, [first], 'the promoted player may still be buffering');
+    sequence.playing(tiles[first]);
+    t.mock.timers.tick(1999);
+    assert.deepEqual(plays, [first]);
+    t.mock.timers.tick(1);
+    assert.deepEqual(plays, [first, first + 1]);
+    t.mock.timers.tick(4000);
+    assert.deepEqual(plays, tiles.slice(first).map((_, i) => first + i));
+  }
+});
+
+test('changing the lead during a pause preserves time already played by the next copy', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const plays = [];
+  const tiles = Array.from({ length: 3 }, (_, i) => ({ state: 'ready', player: { send: () => plays.push(i) } }));
+  const sequence = stagger(2000);
+  sequence.play(tiles);
+  sequence.playing(tiles[0]);
+  now = 2500;
+  t.mock.timers.tick(now);
+  sequence.pause();
+  tiles[0] = { state: 'manual', player: {} };
+  tiles[1].state = 'paused';
+  sequence.play(tiles);
+  sequence.playing(tiles[1]);
+  t.mock.timers.tick(1499);
+  assert.deepEqual(plays, [0, 1, 1]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(plays, [0, 1, 1, 2]);
+});
+
+test('Play all resumes unfinished copies and waits for the run to finish before restarting ended copies', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const plays = [];
+  const tiles = Array.from({ length: 4 }, (_, i) => ({ state: 'ready', player: { send: () => plays.push(i) } }));
+  const sequence = stagger(1000);
+  sequence.play(tiles);
+  sequence.playing(tiles[0]);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(plays, [0, 1, 2, 3]);
+  tiles[0].state = tiles[1].state = 'ended';
+  tiles[2].state = 'playing';
+  tiles[3].state = 'paused';
+  sequence.play(tiles);
+  assert.deepEqual(plays.slice(4), [3]);
+  tiles[2].state = tiles[3].state = 'ended';
+  sequence.play(tiles);
+  assert.deepEqual(plays.slice(5), [0]);
+  sequence.playing(tiles[0]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(plays.slice(5), [0, 1]);
+});
+
+test('a silent lead accepts retry without duplicating queued starts and replay resets after blocked copies', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const plays = [];
+  const tiles = Array.from({ length: 4 }, (_, i) => ({ state: 'ready', player: { send: () => plays.push(i) } }));
+  const sequence = stagger(1000);
+  sequence.play(tiles);
+  now += 3000;
+  t.mock.timers.tick(3000);
+  sequence.play(tiles);
+  assert.deepEqual(plays, [0, 0]);
+  tiles[0].state = 'playing';
+  sequence.playing(tiles[0]);
+  sequence.play(tiles);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(plays, [0, 0, 1, 2, 3]);
+  tiles[0].state = tiles[1].state = 'ended';
+  tiles[2].state = 'blocked';
+  sequence.play(tiles);
+  assert.deepEqual(plays.slice(5), [0]);
+  sequence.playing(tiles[0]);
+  t.mock.timers.tick(999);
+  assert.deepEqual(plays.slice(5), [0]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(plays.slice(5), [0, 1]);
 });
 
 test('live views pin distinct web addresses and give equal billing by default', () => {

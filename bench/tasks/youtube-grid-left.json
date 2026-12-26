@@ -1,0 +1,11 @@
+{
+  "id": "youtube-grid-left",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Open five copies of https://www.youtube.com/watch?v=aircAruvnKk in one Video Grid. Put the largest on the left and four smaller players on the right. Keep sound on the first, start them two seconds apart when I press Play all, and leave this page open.",
+  "expected_tools": ["browser_layout"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 1, "youtubeIds": ["aircAruvnKk"], "copies": 5, "delaySeconds": 2, "largeLeft": true }
+  }
+}

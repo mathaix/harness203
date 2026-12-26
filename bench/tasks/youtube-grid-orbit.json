@@ -1,0 +1,11 @@
+{
+  "id": "youtube-grid-orbit",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Show five copies of https://www.youtube.com/watch?v=aircAruvnKk in one Video Grid tab. Keep the original large in the center. Move the other four clockwise one position every ten seconds and connect them to the center with lines. Start them two seconds apart when I press Play all. Keep sound on the first and leave this page open.",
+  "expected_tools": ["browser_layout"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 1, "youtubeIds": ["aircAruvnKk"], "copies": 5, "delaySeconds": 2, "orbitSeconds": 10 }
+  }
+}

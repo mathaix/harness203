@@ -2296,9 +2296,18 @@ try {
     check('returning to YouTube keeps the adjacent frame and scopes the rule to the new pair', await until(async () =>
       embeds.length === 3 && embeds[2].includes('/embed/testVideo03?') && await neighbor.evaluate(el => el.isConnected) &&
       (await rules())[0].condition.regexFilter.includes('testVideo03|testVideo02')));
-    await context.unroute(social);
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const defaults = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, playback: null, arrangement: null };
+    const defaultReply = say('fixture calls ' + JSON.stringify([['browser_layout', defaults]]));
+    await panel.waitForSelector('.approval .view-plan');
+    check('null option groups reach approval with the centered default and no model retry',
+      (await panel.innerText('.view-plan')).includes('tile 1 in the center and make it larger') &&
+      !fake.stats.lastChat.messages.some(m => m.role === 'tool'));
+    await panel.click('.approval .deny');
+    await defaultReply;
 
     await panel.click('#clear');
     const repeatReply = say('fixture repeated grid');
@@ -2306,6 +2315,7 @@ try {
     check('copies disclose one destination, count, timing and audio before loading', embeds.length === 3 &&
       (await panel.locator('.approval .ask').innerText()).includes('5 copies') &&
       (await panel.locator('.view-plan bdi').count()) === 1 &&
+      (await panel.locator('.view-plan').innerText()).includes('tile 1 in the center and make it larger') &&
       (await panel.locator('.view-plan').innerText()).includes('2 s apart. Only the first copy starts with sound.'));
     const newGrid = context.waitForEvent('page');
     await panel.click('.approval .allow');
@@ -2328,14 +2338,189 @@ try {
     await sleep(2150);
     check('Pause all cancels queued starts', (await Promise.all(copies.slice(1).map(f => f.evaluate(() => !window.playedAt)))).every(Boolean));
     await repeated.click('#play');
+    await repeated.hover('#pause');
+    await sleep(2800);
+    check('Cinema keeps controls under a resting pointer', await repeated.isVisible('#pause'));
+    await repeated.mouse.move(530, 310);
     const finished = await copies[4].waitForFunction(() => !!window.playedAt, null, { timeout: 12000 }).catch(() => null);
     const starts = await Promise.all(copies.map(f => f.evaluate(() => ({
       time: window.playedAt, audio: window.commands.filter(([cmd]) => cmd === 'mute' || cmd === 'unMute').at(-1)?.[0],
     }))));
     check('resume staggers plays two seconds apart with only the original audible', finished && starts.every(({ time, audio }, i) =>
       audio === (i ? 'mute' : 'unMute') && Math.abs(time - starts[0].time - i * 2000) < 900), JSON.stringify(starts));
+    const lead = repeated.locator('article').first();
+    const cinemaWidth = (await lead.boundingBox()).width;
+    check('five copies start in Cinema and idle controls leave the players clear', await repeated.isVisible('#reveal') &&
+      await repeated.getAttribute('#cinema', 'aria-pressed') === 'true' && await repeated.evaluate(() =>
+        [...document.querySelectorAll('article')].every(tile => tile.querySelector('iframe').offsetHeight === tile.offsetHeight)));
+    await repeated.locator('article').nth(1).hover();
+    const side = repeated.locator('article').nth(1);
+    check('hover reveals a single footer below the player', await side.evaluate(el =>
+      el.querySelector('footer').offsetHeight > 0 && el.querySelector('iframe').getBoundingClientRect().bottom <=
+        el.querySelector('footer').getBoundingClientRect().top) && !await lead.locator('footer').isVisible());
+    await side.locator('footer').hover();
+    await sleep(2800);
+    check('Cinema keeps the hovered footer available', await side.locator('footer').isVisible());
+    const player = await side.locator('iframe').boundingBox();
+    await repeated.mouse.move(player.x + player.width / 2, player.y + player.height / 2, { steps: 6 });
+    await side.locator('footer').waitFor({ state: 'hidden', timeout: 5000 });
+    check('the same player fills the tile again after leaving its footer', await side.evaluate(el =>
+      el.querySelector('iframe').offsetHeight === el.offsetHeight));
+    await lead.hover();
+    await side.hover();
+    await side.locator('.replace').click();
+    await repeated.mouse.move(10, 2);
+    check('the top edge brings back controls without closing the editor', await repeated.isVisible('#pause') &&
+      await side.locator('.editor').isVisible());
+    await repeated.keyboard.press('Escape');
+    await repeated.click('#cinema');
+    check('leaving Cinema restores labels and keeps the same five playing frames', (await lead.boundingBox()).width < cinemaWidth &&
+      await repeated.locator('footer:visible').count() === 5 &&
+      (await Promise.all(copies.map((frame, i) => frame.evaluate(start => window.playedAt === start &&
+        window.commands.at(-1)[0] === 'playVideo', starts[i].time)))).every(Boolean));
+    await repeated.click('#cinema');
+    await repeated.keyboard.press('Tab');
+    await repeated.mouse.move(530, 310);
+    await sleep(2800);
+    check('Cinema leaves the toolbar in place for keyboard navigation', await repeated.isVisible('#expand') &&
+      await repeated.locator('#expand').evaluate(el => el.matches(':focus-visible')));
+    await repeated.click('#audio');
+    await repeated.selectOption('#audio', '1');
+    // Chromium can consume the first move while closing the native
+    // picker. Move across the header and into the player.
+    await repeated.mouse.move(530, 310, { steps: 12 });
+    await repeated.waitForSelector('header:not(:hover)');
+    check('Cinema hides after a mouse selection without a click outside the audio menu',
+      await until(() => repeated.isVisible('#reveal'), 5000) && await repeated.inputValue('#audio') === '1');
     await repeated.close();
     check('closing a repeated grid clears its rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const arrangement = { anchor: 'left', rows: [2, 2], gap: 6, aspect_ratio: '4:3', cinema: true };
+    const args = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, playback: { delay_seconds: 2, audio: 'mute' }, arrangement };
+    const pagesBefore = context.pages().length;
+    const layoutDone = say('fixture calls ' + JSON.stringify([
+      ['browser_layout', { ...args, arrangement: { delay_seconds: 2 } }],
+      ['browser_layout', { ...args, arrangement: { anchor: 'left', rows: [5] } }],
+      ['browser_layout', args],
+    ]));
+    await panel.waitForSelector('.approval .view-plan');
+    const errors = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => JSON.stringify(m.content));
+    check('the model gets specific corrections before one approval and no new tab',
+      errors.length === 2 && errors[0].includes('playback.delay_seconds') && errors[1].includes('total 4') &&
+      context.pages().length === pagesBefore && await panel.locator('.approval').count() === 1);
+    const fields = fake.stats.lastChat.tools.find(t => t.function.name === 'browser_layout').function.parameters.properties;
+    check('the layout schema separates sound and timing from geometry',
+      !fields.audio && !fields.delay_seconds && fields.playback.additionalProperties === false &&
+      fields.playback.properties.audio.enum.includes('mute') && fields.playback.properties.delay_seconds.maximum === 60 &&
+      fields.arrangement.additionalProperties === false && !fields.arrangement.properties.delay_seconds);
+    check('approval reflects the corrected playback settings', (await panel.innerText('.view-plan')).includes('Starts are 2 s apart. All views start muted.'));
+    check('a custom layout keeps one approved destination and names the anchor and rows',
+      await panel.locator('.view-plan bdi').count() === 1 && (await panel.innerText('.view-plan')).includes('on the left and make it larger. Arrange the others in 2 rows of 2.'));
+    const layoutPage = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const adaptive = await layoutPage;
+    await layoutDone;
+    await adaptive.waitForSelector('article:nth-child(5) iframe');
+    await adaptive.waitForLoadState('load');
+    check('the grid applies the approved mute and start interval', await adaptive.locator('#mute').textContent() === 'Unmute' &&
+      (await adaptive.locator('article:last-child .listen').textContent()).includes('+8 s'));
+    const originalFrames = await adaptive.locator('iframe').elementHandles();
+    const aligned = () => adaptive.evaluate(() => {
+      const [main, a, b, c, d] = [...document.querySelectorAll('article')].map(el => el.getBoundingClientRect());
+      return main.left === 0 && main.width > a.width && a.left === main.right + 6 && a.right + 6 === b.left &&
+        a.top === b.top && c.top === d.top && c.top === a.bottom + 6;
+    });
+    check('the main video sits left of a two by two group with the requested spacing', await until(aligned));
+    await adaptive.setViewportSize({ width: 375, height: 780 });
+    check('a narrow grid wraps instead of obscuring players', await until(() => adaptive.evaluate(() => {
+      const main = document.querySelector('main');
+      return getComputedStyle(main).scrollbarGutter === 'stable' && main.scrollWidth === main.clientWidth &&
+        new Set([...main.children].map(el => el.offsetTop)).size === 5;
+    })));
+    await adaptive.setViewportSize({ width: 1280, height: 800 });
+    check('resizing restores the composition without replacing frames', await until(aligned) &&
+      (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    await adaptive.close();
+    check('closing an adaptive grid clears its rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const reel = 'https://instagram.com/guide/reel/TestInsta02/';
+    const tiktok = 'https://www.tiktok.com/@test/video/1234567890123456788';
+    const mixed = { layout: 'video_grid', urls: [reel, tiktok, 'https://youtu.be/testVideo01'], arrangement: { anchor: 'top' } };
+    const mixedDone = say('fixture calls ' + JSON.stringify([['browser_layout', mixed]]));
+    await panel.waitForSelector('.approval .view-plan');
+    const mixedPage = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const socialGrid = await mixedPage;
+    await mixedDone;
+    await socialGrid.setViewportSize({ width: 930, height: 595 });
+    await socialGrid.waitForSelector('article:nth-child(3) iframe');
+    const compact = () => socialGrid.evaluate(() => {
+      const board = document.querySelector('main');
+      const [first, second, third] = board.children;
+      return first.offsetHeight <= board.clientHeight && second.offsetTop > first.offsetHeight &&
+        third.offsetLeft > second.offsetLeft && board.scrollWidth === board.clientWidth &&
+        board.scrollHeight - third.offsetTop - third.offsetHeight === 14;
+    });
+    check('a portrait Reel above TikTok and YouTube fits the viewport and scrolls through the bottom padding',
+      await until(compact) && await socialGrid.locator('#audio option').count() === 3 &&
+      (await socialGrid.innerText('#status')).includes('Control Instagram separately'));
+    const sibling = await socialGrid.locator('iframe').nth(1).elementHandle();
+    await socialGrid.locator('.replace').last().press('Enter');
+    const edit = socialGrid.getByRole('textbox', { name: 'New video link' });
+    await edit.fill('https://www.tiktok.com/@test/video/1234567890123456787');
+    await edit.press('Enter');
+    await edit.waitFor({ state: 'detached' });
+    check('replacing the landscape tile keeps both portrait providers and removes YouTube controls',
+      await until(compact) && await sibling.evaluate(el => el.isConnected) && await socialGrid.isHidden('#level') &&
+      await socialGrid.locator('iframe[src*="tiktok.com"]').count() === 2);
+    await socialGrid.close();
+
+    await panel.click('#clear');
+    const orbit = { layout: 'video_grid', urls: [mixed.urls[2], reel, tiktok, 'https://youtu.be/testVideo02',
+      'https://instagram.com/reel/TestInsta03/'], arrangement: { orbit_seconds: 10, connectors: true, cinema: true } };
+    const ringReply = say('fixture calls ' + JSON.stringify([['browser_layout', orbit]]));
+    await panel.waitForSelector('.approval .view-plan');
+    const description = await panel.innerText('.view-plan');
+    check('the card names the center, orbit timing and connecting lines before opening',
+      description.includes('tile 1 in the center') && description.includes('one position every 10 s') &&
+      description.includes('Connect each video') && !description.includes('Starts are'));
+    const ringOpened = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const ring = await ringOpened;
+    await ringReply;
+    await ring.waitForSelector('main.orbit article:nth-child(5) iframe');
+    const sameFrames = await ring.locator('iframe').elementHandles();
+    const orbitBoxes = () => ring.locator('article').evaluateAll(tiles => tiles.map(tile => {
+      const { x, y, width, height } = tile.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2, area: width * height };
+    }));
+    const initial = await orbitBoxes();
+    check('mixed video frames orbit the stationary larger player', await until(async () => {
+      const boxes = await orbitBoxes();
+      return boxes[1].x > initial[1].x + 5 && boxes[0].x === initial[0].x && boxes[0].y === initial[0].y &&
+        boxes.slice(1).every(b => b.area < boxes[0].area);
+    }));
+    await ring.click('#orbit');
+    const stopped = await orbitBoxes();
+    await sleep(250);
+    check('Pause orbit holds all four lines on their players', JSON.stringify(stopped) === JSON.stringify(await orbitBoxes()) &&
+      await ring.evaluate(() => {
+        const lines = [...document.querySelectorAll('main line')];
+        const players = [...document.querySelectorAll('article')].map(el => el.getBoundingClientRect());
+        const board = document.querySelector('main').getBoundingClientRect();
+        const aligned = (x, y, r) => Math.abs(board.x + x - r.x - r.width / 2) < 1 && Math.abs(board.y + y - r.y - r.height / 2) < 1;
+        return lines.length === 4 && lines.every((line, i) => aligned(line.x1.baseVal.value, line.y1.baseVal.value, players[0]) &&
+          aligned(line.x2.baseVal.value, line.y2.baseVal.value, players[i + 1]));
+      }));
+    await ring.click('#orbit');
+    check('resuming orbit moves the same five player frames', await until(async () => (await orbitBoxes())[1].x > stopped[1].x + 2) &&
+      (await Promise.all(sameFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    await ring.emulateMedia({ reducedMotion: 'reduce' });
+    check('reduced motion pauses the orbit', await until(async () => await ring.innerText('#orbit') === 'Resume orbit'));
+    await ring.close();
+    await context.unroute(social);
 
     for (const navigate of [false, true]) {
       await panel.click('#clear');

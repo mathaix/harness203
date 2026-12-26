@@ -355,7 +355,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         topOrigin,
         };
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
+      const entry = tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
         if (hooks(m)) return run(args, own[m.applies]);
         // Local research needs no live tab or page privileges.
@@ -363,6 +363,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         const target = await bindTarget(m.name, args, signal);
         return run ? run(args, sdk(target, signal)) : callPage(m.name, args, { target, signal });
       });
+      if (run?.prepareArguments) entry.prepareArguments = run.prepareArguments;
+      return entry;
     });
 }
 

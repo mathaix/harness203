@@ -1,18 +1,65 @@
 import { videoPlan } from './videos.js';
+import { arrangementFor } from './arrangement.js';
+import manifest from './tool.json' with { type: 'json' };
+
+// Use the advertised field names so a misplaced setting gets the same
+// correction before schema validation and when the grid rechecks the plan.
+const fields = manifest.parameters;
+const groups = ['playback', 'arrangement'];
+export function checkLayoutFields(args) {
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  if (!object(args)) throw new Error('Supply a layout request with urls.');
+  // Some models emit null for omitted option groups. Remove those keys
+  // before schema validation. An explicit {} still requests equal copies.
+  if (groups.some(key => args[key] === null)) {
+    args = { ...args };
+    for (const key of groups) if (args[key] === null) delete args[key];
+  }
+  for (const group of ['', ...groups]) {
+    const input = group ? args[group] : args;
+    if (input === undefined) continue;
+    if (!object(input)) throw new Error(`Use an object for ${group}.`);
+    for (const key of Object.keys(input)) {
+      if (Object.hasOwn(group ? fields[group].properties : fields, key)) continue;
+      // Older calls and the internal plan carry playback fields at the top level.
+      if (!group && Object.hasOwn(fields.playback.properties, key)) {
+        if (args.playback?.[key] !== undefined) throw new Error(`Specify ${key} only once, in playback.${key}.`);
+        continue;
+      }
+      const owner = groups.find(name => Object.hasOwn(fields[name].properties, key));
+      if (owner) throw new Error(`Move ${key} to ${owner}.${key} and retry.`);
+      if (Object.hasOwn(fields, key)) throw new Error(`Move ${key} to the top level and retry.`);
+      throw new Error(`Use only supported ${group || 'browser_layout'} fields.`);
+    }
+  }
+  return args;
+}
 
 // Copy the exact destinations before approval. The same strings go to Chrome.
-export function planViews({ urls, layout = 'grid', audio = 'focus', labels, copies, delay_seconds = 0 }) {
+export function planViews(args) {
+  const { urls, layout = 'grid', labels, copies, arrangement, playback = {} } = checkLayoutFields(args);
+  const { audio = 'focus', delay_seconds = 0 } = { ...args, ...playback };
   const videos = layout === 'video_grid';
+  if (!videos && copies !== undefined && Array.isArray(urls) && urls.length === 1) {
+    throw new Error('Set "layout":"video_grid" for copies. Keep one URL, the total copies, playback.audio and any requested playback.delay_seconds.');
+  }
+  if (!videos && arrangement !== undefined) {
+    if (args.layout === 'grid' || args.layout === 'spotlight') throw new Error('Remove arrangement for separate windows. Keep layout and urls unchanged.');
+    throw new Error('Set layout to "video_grid" for videos together in one tab. Omit arrangement for separate windows.');
+  }
   const max = videos ? 12 : 6;
   if (copies !== undefined) {
     if (!videos || !Number.isInteger(copies) || copies < 2 || copies > max || !Array.isArray(urls) || urls.length !== 1) {
-      throw new Error('For copies, use Video Grid with one video link and 2 to 12 copies.');
+      throw new Error('For copies, set layout to "video_grid" with one video URL and 2 to 12 copies.');
     }
+  } else if (videos && Array.isArray(urls) && urls.length === 1) {
+    throw new Error('For an explicit repeat, set copies to the requested total. Otherwise supply 2 to 12 distinct video links.');
   } else if (!Array.isArray(urls) || urls.length < 2 || urls.length > max) throw new Error('Choose 2 to ' + max + ' links.');
   if (!Number.isInteger(delay_seconds) || delay_seconds < 0 || delay_seconds > 60 || (delay_seconds && !copies)) {
-    throw new Error('Use a delay of 0 to 60 whole seconds between copies.');
+    throw new Error('Use playback.delay_seconds only for copies, from 0 to 60 whole seconds.');
   }
-  if (!['grid', 'spotlight', 'video_grid'].includes(layout) || !['focus', 'mute', 'mix'].includes(audio)) throw new Error('Unknown layout or audio mode.');
+  if (!fields.layout.enum.includes(layout)) throw new Error('Choose grid, spotlight or video_grid for layout.');
+  if (!fields.playback.properties.audio.enum.includes(audio)) throw new Error('Choose focus, mute or mix for playback.audio.');
   const addresses = urls.map(value => {
     const invalid = new Error('Use full HTTP or HTTPS addresses without credentials.');
     if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) throw invalid;
@@ -25,7 +72,11 @@ export function planViews({ urls, layout = 'grid', audio = 'focus', labels, copi
   if (videos) {
     const sources = videoPlan(addresses, labels);
     if (delay_seconds && sources[0].provider === 'Instagram') throw new Error('Instagram starts each video manually.');
-    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds };
+    // Resolve the default before approval. Even an empty arrangement asks
+    // for peers, and five distinct links never imply a featured player.
+    const hints = arrangement === undefined && copies === 5 ? { anchor: 'center' } : arrangement;
+    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds,
+      arrangement: arrangementFor(hints, copies ?? sources.length) };
   }
   return { addresses, layout, audio };
 }

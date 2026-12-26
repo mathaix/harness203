@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds? },
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -96,6 +96,21 @@ export function failures(checks, seen) {
       : matchesViews(expected.length, expected, frames);
     if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+    if (checks.view_links.largeLeft) {
+      const [first, ...others] = seen.gridBoxes ?? [];
+      if (!first || others.length !== copies - 1 || !others.every(b =>
+        b.x >= first.x + first.width && b.width >= 200 && b.height >= 200 && b.width * b.height < first.width * first.height)) {
+        bad.push('expected the largest player on the left of all other players');
+      }
+    }
+    if (checks.view_links.orbitSeconds) {
+      const [center, ...others] = seen.orbit ?? [];
+      if (!center || center.travel > 1 || others.length !== copies - 1 || seen.lineCount !== copies - 1 ||
+          !others.every(b => b.travel > 2 && b.area < center.area) ||
+          !seen.approvals.some(text => text.includes(`one position every ${checks.view_links.orbitSeconds} s`))) {
+        bad.push('expected a stationary larger player with moving, connected companions and the requested orbit timing');
+      }
     }
   } else if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
   if (checks.source_url_unchanged && !sourceStayed(checks, seen.sourceUrlBefore, seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
@@ -435,6 +450,16 @@ if (args.includes('--self-check')) {
     approvals: [`Open 5 copies of this video in one Video Grid tab? Starts are ${delay} s apart. Only the first copy starts with sound.`] }).length;
   assert(!checkRepeat(same, 2) && checkRepeat(same, 1) && checkRepeat(same.slice(1), 2) &&
     checkRepeat(same.with(3, embeds[0]), 2), 'repeated grids need the requested copies, ID and timing');
+  const left = tasksById['youtube-grid-left'].checks.view_links;
+  const checkLeft = x => failures({ view_links: left }, { grids: [same], views: [], attachedNavs: [],
+    approvals: ['Open 5 copies of this video in one Video Grid tab? Starts are 2 s apart. Only the first copy starts with sound.'],
+    gridBoxes: [{ x, width: 600, height: 600 }, ...[602, 904, 602, 904].map(x => ({ x, width: 300, height: 299 }))] }).length;
+  assert(!checkLeft(0) && checkLeft(300), 'check measured placement, not just the approved video count');
+  const orbit = tasksById['youtube-grid-orbit'].checks.view_links;
+  const checkOrbit = (travel, lineCount) => failures({ view_links: orbit }, { grids: [same], views: [], attachedNavs: [],
+    approvals: ['Open 5 copies of this video. Move the others clockwise one position every 10 s. Starts are 2 s apart. Only the first copy starts with sound.'],
+    orbit: [{ area: 600, travel: 0 }, ...Array(4).fill({ area: 120, travel })], lineCount }).length;
+  assert(!checkOrbit(25, 4) && checkOrbit(0, 4) && checkOrbit(25, 3), 'an orbit requires actual motion and all four lines');
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   const corpusFailures = [];
   for (const test of corpus) {
@@ -753,8 +778,28 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
+        if (viewTask?.largeLeft && newGrids().length === 1) {
+          row.gridBoxes = await newGrids()[0].locator('iframe').evaluateAll(frames => frames.map(frame => {
+            const { x, y, width, height } = frame.getBoundingClientRect();
+            return { x, y, width, height };
+          }));
+        }
+        if (viewTask?.orbitSeconds && newGrids().length === 1) {
+          const grid = newGrids()[0];
+          await grid.bringToFront();
+          const measure = () => grid.locator('main article').evaluateAll(tiles => tiles.map(tile => {
+            const { x, y, width, height } = tile.getBoundingClientRect();
+            return { x, y, area: width * height };
+          }));
+          const before = await measure();
+          await grid.waitForTimeout(1000);
+          row.orbit = (await measure()).map(({ x, y, area }, i) =>
+            ({ area, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0 }));
+          row.lineCount = await grid.locator('main svg line').count();
+        }
         const seen = {
-          links, views: row.views, grids: row.grids, approvals: row.approvals,
+          links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, approvals: row.approvals,
+          orbit: row.orbit, lineCount: row.lineCount,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),

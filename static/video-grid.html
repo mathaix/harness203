@@ -12,6 +12,7 @@
     <svg hidden aria-hidden="true"><symbol id="i-replace" viewBox="0 0 20 20">
       <path d="M3 6h14l-4-4m4 12H3l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol></svg>
+    <button id="reveal" hidden aria-label="Show playback controls" title="Show playback controls" aria-controls="controls"></button>
     <header>
       <div class="title">
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg>
@@ -24,6 +25,10 @@
         <button id="mute">Mute all</button>
         <select id="audio" aria-label="Audio source"></select>
         <label id="level">Volume <input type="range" id="volume" min="0" max="100" value="70"><output for="volume">70%</output></label>
+        <button id="orbit" hidden>Pause orbit</button>
+        <button id="cinema" aria-pressed="false" title="Cinema mode · Hide borders and tuck away controls during playback">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="4" width="18" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 18h14" stroke="currentColor" stroke-width="1.5"/></svg>Cinema
+        </button>
         <button id="expand" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       </div>
     </header>

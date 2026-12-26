@@ -3,6 +3,8 @@ import { planViews } from '../../tools/browser-layout/plan.js';
 import { identifyGrid } from './identity.js';
 import { replacementEditor } from './replace.js';
 import { stagger } from './stagger.js';
+import { cinemaMode } from './cinema.js';
+import { positionPlayers } from './layout.js';
 import { player } from './players.js';
 
 const board = document.querySelector('main');
@@ -11,11 +13,10 @@ const states = {
   ended: 'Ended', error: 'Unavailable', blocked: 'Press play',
 };
 
-function mount({ sources: approved, audio, copies, delay_seconds }) {
+function mount({ sources: approved, audio, copies, delay_seconds, arrangement }) {
   // Expand only after the receiving tab has validated the single approved link.
   const repeated = copies && approved[0].url;
   const sources = copies ? Array(copies).fill(approved[0]) : approved;
-  board.classList.toggle('centered', copies === 5);
   const sequence = stagger(delay_seconds * 1000);
   window.addEventListener('pagehide', sequence.pause);
   const tiles = [];
@@ -88,6 +89,7 @@ function mount({ sources: approved, audio, copies, delay_seconds }) {
     const failed = total('error');
     const manual = total('manual');
     const managed = count - manual;
+    reportPlayback(total('playing') > 0);
     play.disabled = loading > 0 || failed === managed;
     pause.disabled = loading + failed === managed;
     if (!managed) {
@@ -158,14 +160,15 @@ function mount({ sources: approved, audio, copies, delay_seconds }) {
   };
 
   // Keep the players at least 200 px tall. Scroll on smaller displays.
-  const resize = () => {
+  const resize = arrangement ? positionPlayers(board, sources, arrangement) : () => {
     const portrait = sources.every(s => s.provider !== 'YouTube');
     const max = Math.max(1, Math.floor((board.clientWidth - 16) / 260));
     const preferred = portrait ? Math.ceil(count / (count > 6 ? 2 : 1)) : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
     const rows = Math.ceil(count / Math.min(max, preferred));
     board.style.setProperty('--columns', Math.ceil(count / rows));
   };
-  window.addEventListener('resize', resize);
+  if (!arrangement) window.addEventListener('resize', resize);
+  const reportPlayback = cinemaMode(arrangement?.cinema ?? (copies === 5), resize);
   $('controls').hidden = false;
   resize();
   configure(audio === 'mix' ? 'mix' : '0');
@@ -182,7 +185,7 @@ function receivePlan() {
     channel.onmessage = null;
     try {
       const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio,
-        copies: data.copies, delay_seconds: data.delay_seconds, labels: data.sources.map(s => s.label) });
+        copies: data.copies, delay_seconds: data.delay_seconds, arrangement: data.arrangement, labels: data.sources.map(s => s.label) });
       await identifyGrid(plan.sources);
       mount(plan);
       channel.postMessage('opened');

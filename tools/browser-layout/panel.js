@@ -1,5 +1,5 @@
 import { openVideoGrid } from './grid.js';
-import { planViews, tiles } from './plan.js';
+import { checkLayoutFields, planViews, tiles } from './plan.js';
 
 const sound = {
   focus: 'Sound follows the view you select.',
@@ -7,7 +7,10 @@ const sound = {
   mix: 'All views can play sound.',
 };
 
-export default async function (args, { approve, signal, incognito, windowId, manageViews }) {
+// Tell the model where misplaced fields belong before Pi rejects them.
+openViews.prepareArguments = checkLayoutFields;
+
+export default async function openViews(args, { approve, signal, incognito, windowId, manageViews }) {
   const plan = planViews(args);
   const { addresses, layout, audio } = plan;
   if (layout === 'video_grid') {
@@ -19,10 +22,22 @@ export default async function (args, { approve, signal, incognito, windowId, man
     const shared = providers.filter(p => p !== 'Instagram');
     const timing = plan.delay_seconds ? 'Starts are ' + plan.delay_seconds + ' s apart.' : '';
     const volume = plan.copies && audio === 'focus' ? 'Only the first copy starts with sound.' : sound[audio];
+    const { anchor, primary = 1, rows, orbit_seconds, connectors, overlap, layers } = plan.arrangement ?? {};
+    const position = { center: 'in the center', left: 'on the left', right: 'on the right', top: 'at the top', bottom: 'at the bottom' };
+    const placement = anchor ? `Place tile ${primary} ${position[anchor]} and make it larger.` : '';
+    const grouping = rows ? `Arrange the ${anchor ? 'others' : 'videos'} in ${new Set(rows).size === 1
+      ? rows.length + (rows.length === 1 ? ' row of ' : ' rows of ') + rows[0]
+      : 'rows of ' + rows.join(', ')}.` : '';
+    const ring = [
+      orbit_seconds && `Move the others clockwise one position every ${orbit_seconds} s.`,
+      connectors && 'Connect each video to the center with a line.',
+      overlap && `Move the outer videos inward by ${overlap}% of their size.`,
+      layers && `Stack tiles back to front in this order — ${layers.join(', ')}.`,
+    ].filter(Boolean).join(' ');
     const playback = shared.length ? [`Use Play all for ${shared.join(' and ')}.`, timing, volume].filter(Boolean).join(' ') : '';
     await approve(`Open ${subject} in one Video Grid tab?`, {
       addresses,
-      detail: [`This loads embedded players from ${providers.join(', ')}.`, playback, controls].filter(Boolean).join(' '),
+      detail: [`This loads embedded players from ${providers.join(', ')}.`, placement, grouping, ring, playback, controls].filter(Boolean).join(' '),
     });
     await openVideoGrid(plan, windowId, signal);
     return {

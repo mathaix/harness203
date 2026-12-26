@@ -1,0 +1,124 @@
+// Only generated fixtures can enter this local prototype. No provider/settings imports.
+const encoder = new TextEncoder();
+const random = size => crypto.getRandomValues(new Uint8Array(size));
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+const invalid = () => new Error('Could not verify this vault. Check the recovery key and reconnect.');
+const keyFor = bytes => crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+export const recoveryKey = () => hex(random(32));
+export const fixtures = Object.freeze({
+  provider: 'Model provider', server: 'Tool server', webhook: 'Webhook',
+});
+
+function bytes(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]+$/.test(value) || value.length % 2) throw invalid();
+  return Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
+}
+
+function parameters(iv, account, generation, purpose, revision) {
+  const additionalData = encoder.encode(JSON.stringify(['Harness203', 1, account, generation, purpose, 'connections', revision]));
+  return { name: 'AES-GCM', iv, additionalData, tagLength: 128 };
+}
+
+async function seal(key, data, ...context) {
+  const iv = random(12);
+  const encrypted = await crypto.subtle.encrypt(parameters(iv, ...context), key, data);
+  return hex(iv) + hex(new Uint8Array(encrypted));
+}
+
+async function open(key, value, ...context) {
+  const data = bytes(value);
+  return new Uint8Array(await crypto.subtle.decrypt(parameters(data.slice(0, 12), ...context), key, data.slice(12)));
+}
+
+export function connection(kind) {
+  if (!Object.hasOwn(fixtures, kind)) throw invalid();
+  return { kind, label: fixtures[kind], endpoint: `http://127.0.0.1:8790/test/${kind}` };
+}
+
+function validate(items) {
+  if (!Array.isArray(items) || items.length > 3 || new Set(items.map(i => i.kind)).size !== items.length) throw invalid();
+  for (const item of items) {
+    const expected = connection(item.kind);
+    if (item.label !== expected.label || item.endpoint !== expected.endpoint ||
+        typeof item.secret !== 'string' || !/^synthetic-[0-9a-f]{64}$/.test(item.secret) ||
+        Object.keys(item).length !== 4) throw invalid();
+  }
+}
+
+export function checkVersion(snapshot, prior) {
+  const { generation, revision, wrapped, sealed } = snapshot;
+  if (!Number.isSafeInteger(revision) || !Number.isSafeInteger(generation) || revision < generation || generation < 0 ||
+      (generation === 0 && revision !== 0) || (wrapped === null ? sealed !== null :
+        (!generation || wrapped?.length !== 120 || typeof sealed !== 'string' || sealed.length > 65536)) ||
+      (prior && (prior.revision > revision || prior.generation > generation ||
+        (prior.revision === revision && prior.generation !== generation)))) throw invalid();
+  return { generation, revision };
+}
+
+// One authenticated snapshot keeps removal, replacement and rotation atomic.
+async function pack(account, key, { generation, revision, wrapped }, start, items) {
+  validate(items);
+  if (revision - start >= 65536) throw new Error('Rotate the recovery key before saving more changes.');
+  const payload = encoder.encode(JSON.stringify({ start, items }));
+  const sealed = await seal(key, payload, account, generation, 'snapshot', revision);
+  return { generation, revision, wrapped, sealed };
+}
+
+export async function setupVault(account, snapshot, recovery, previous) {
+  if (recovery.length !== 64 || (!!snapshot.wrapped !== !!previous)) throw invalid();
+  const generation = snapshot.generation + 1, revision = snapshot.revision + 1;
+  const raw = random(32);
+  try {
+    const key = await keyFor(raw);
+    // The wrapping object is immutable for the entire generation.
+    const wrapped = await seal(await keyFor(bytes(recovery)), raw, account, generation, 'wrap', generation);
+    const staged = await pack(account, key, { generation, revision, wrapped }, revision, previous?.items ?? []);
+    return await unlockVault(account, staged, recovery);
+  } finally { raw.fill(0); }
+}
+
+async function readItems(account, snapshot, key) {
+  const { generation, revision, sealed } = snapshot;
+  const data = await open(key, sealed, account, generation, 'snapshot', revision);
+  try {
+    const { start, items } = JSON.parse(new TextDecoder().decode(data));
+    if (!Number.isSafeInteger(start) || start < 1 || start > revision || revision - start >= 65536) throw invalid();
+    validate(items);
+    return { key, snapshot, start, items };
+  } finally { data.fill(0); }
+}
+
+export async function unlockVault(account, snapshot, recovery) {
+  try {
+    checkVersion(snapshot);
+    if (recovery.length !== 64) throw invalid();
+    const { generation, wrapped } = snapshot;
+    const raw = await open(await keyFor(bytes(recovery)), wrapped, account, generation, 'wrap', generation);
+    try { return await readItems(account, snapshot, await keyFor(raw)); }
+    finally { raw.fill(0); }
+  } catch { throw invalid(); }
+}
+
+export async function editVault(account, vault, kind, remove = false) {
+  const { key, snapshot, start } = vault;
+  const items = vault.items.filter(item => item.kind !== kind);
+  if (remove && items.length === vault.items.length) throw invalid();
+  if (!remove) items.push({ ...connection(kind), secret: 'synthetic-' + hex(random(32)) });
+  const staged = await pack(account, key, { ...snapshot, revision: snapshot.revision + 1 }, start, items);
+  return readItems(account, staged, key);
+}
+
+export function sameSnapshot(a, b) {
+  return ['revision', 'generation', 'sealed', 'wrapped'].every(field => a[field] === b[field]);
+}
+
+export async function testConnection(item, signal) {
+  validate([item]);
+  const headers = item.kind === 'server' ? { Authorization: 'Bearer ' + item.secret } :
+    { [item.kind === 'provider' ? 'X-Api-Key' : 'X-Webhook-Secret']: item.secret };
+  const response = await fetch(item.endpoint, {
+    method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  });
+  if (response.status !== 204) throw new Error('The local test endpoint refused the connection.');
+}

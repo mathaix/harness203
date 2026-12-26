@@ -24,6 +24,8 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
   return {
     close: () => controller.abort(),
     me: () => read('/me'),
+    vault: () => read('/vault'),
+    writeVault: body => read('/vault', { method: 'POST', body }),
     devices: () => read('/devices'),
     revoke: id => read('/devices/' + encodeURIComponent(id), { method: 'DELETE' }),
     logout: () => read('/logout', { method: 'POST' }),

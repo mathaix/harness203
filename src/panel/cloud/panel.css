@@ -28,6 +28,9 @@
 }
 .cloud-dialog::backdrop { background: #0006; }
 .cloud-dialog h3 { margin-top: 0; }
+.cloud-vault code { display: block; padding: 10px; background: var(--bg); user-select: all; }
+.cloud-vault section .hint { margin-top: 4px; }
+.cloud-vault [role=alert]:empty { display: none; }
 .cloud-device {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding-block: 12px; border-bottom: 1px solid var(--line);

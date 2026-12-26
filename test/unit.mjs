@@ -9,12 +9,36 @@ import { cloudClient } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryPlan } from '../src/panel/cloud/memory.js';
 import { memoryBlock } from '../src/panel/memory.js';
-import { checkVersion, editVault, recoveryKey, setupVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+import { beginVault, checkVersion, editVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+
+test('each account and rotation has independent vault and recovery keys', async () => {
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const alice = beginVault('alice', blank);
+  const bob = beginVault('bob', blank);
+  assert(alice.recovery !== bob.recovery);
+  await assert.rejects(alice.confirm(bob.recovery), /verify/);
+  const a = await alice.confirm(alice.recovery), b = await bob.confirm(bob.recovery);
+  await assert.rejects(alice.confirm(alice.recovery), /verify/);
+  await assert.rejects(unlockVault('bob', b.snapshot, alice.recovery), /verify/);
+  await assert.rejects(unlockVault('alice', a.snapshot, bob.recovery), /verify/);
+  await assert.rejects(editVault('bob', a, 'provider'), /verify/);
+  assert.throws(() => beginVault('alice', b.snapshot, b), /verify/);
+  const rotate = beginVault('alice', a.snapshot, a);
+  const next = await rotate.confirm(rotate.recovery);
+  assert(rotate.recovery !== alice.recovery);
+  // Compare key behavior without exporting either key or relying on differing account metadata.
+  const params = { name: 'AES-GCM', iv: crypto.getRandomValues(new Uint8Array(12)) };
+  const probe = await crypto.subtle.encrypt(params, a.key, new Uint8Array(8));
+  const original = await unlockVault('alice', a.snapshot, alice.recovery);
+  await crypto.subtle.decrypt(params, original.key, probe);
+  for (const { key } of [b, next]) await assert.rejects(crypto.subtle.decrypt(params, key, probe), { name: 'OperationError' });
+  await unlockVault('bob', b.snapshot, bob.recovery);
+});
 
 test('vault authenticates the account, generation, revision and exact fixture connection', async () => {
   const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
-  const recovery = recoveryKey();
-  const setup = await setupVault('one', blank, recovery);
+  const { recovery, confirm } = beginVault('one', blank);
+  const setup = await confirm(recovery);
   assert.equal(setup.key.extractable, false);
   const saved = await editVault('one', setup, 'provider');
   const { snapshot, items } = saved;
@@ -23,7 +47,7 @@ test('vault authenticates the account, generation, revision and exact fixture co
   const opened = await unlockVault('one', snapshot, recovery);
   assert(opened.items[0].secret === items[0].secret);
   await assert.rejects(unlockVault('two', snapshot, recovery), /verify/);
-  await assert.rejects(unlockVault('one', snapshot, recoveryKey()), /verify/);
+  await assert.rejects(unlockVault('one', snapshot, beginVault('one', blank).recovery), /verify/);
   const flip = text => (text[0] === 'a' ? 'b' : 'a') + text.slice(1);
   for (const change of [{ generation: 2 }, { revision: 3 }, { wrapped: flip(snapshot.wrapped) },
     { sealed: flip(snapshot.sealed) }, { sealed: setup.snapshot.sealed }]) {
@@ -34,7 +58,8 @@ test('vault authenticates the account, generation, revision and exact fixture co
   await assert.rejects(editVault('one', opened, 'oauth'), /verify/);
   const changed = await editVault('one', opened, 'provider');
   assert(changed.items[0].secret !== items[0].secret);
-  const rotated = await setupVault('one', changed.snapshot, recoveryKey(), changed);
+  const rotation = beginVault('one', changed.snapshot, changed);
+  const rotated = await rotation.confirm(rotation.recovery);
   assert(rotated.items[0].secret === changed.items[0].secret);
   await assert.rejects(unlockVault('one', rotated.snapshot, recovery), /verify/);
   assert.equal((await editVault('one', rotated, 'provider', true)).items.length, 0);

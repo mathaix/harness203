@@ -45,9 +45,13 @@ body:has(.cloud-bar) .datahead { flex-wrap: wrap; }
 body:not(.cloud-connected) .save-table { display: none; }
 .cloud-dialog select { min-width: 0; flex: 1; max-width: 100%; }
 .library-heading { margin: 20px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.cloud-table details button { padding-inline: 6px; }
-.cloud-table details[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cloud-table summary { grid-column: 1 / -1; }
+.cloud-dialog textarea[aria-label="Document text"] {
+  resize: vertical; padding: 8px; border-radius: 8px; border: 1px solid var(--border-control);
+  color: var(--text); background: var(--bg); font: inherit; line-height: 1.5;
+}
+:is(.cloud-table, .cloud-document) details button { padding-inline: 6px; }
+:is(.cloud-table, .cloud-document) details[open] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:is(.cloud-table, .cloud-document) summary { grid-column: 1 / -1; }
 @media (max-width: 390px) {
   .cloud-connected .datahead:has(.save-table) .cols { flex-basis: 60%; }
   .cloud-connected .datahead:has(.save-table) { justify-content: space-between; }

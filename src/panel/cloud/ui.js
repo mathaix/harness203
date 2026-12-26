@@ -9,7 +9,8 @@ import { cloudClient } from './client.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStore } from './store.js';
 import { portableTable, tableLibrary } from './library.js';
-import { cloudStatus, queueCloud, resolveCloud, syncCloud } from './sync.js';
+import { documents, portableDocument } from './documents.js';
+import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from './sync.js';
 
 const destination = 'Local test service · This computer';
 const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', text, onclick });
@@ -25,8 +26,10 @@ export function wireCloud({ clear, running }) {
   const list = h('div');
   const actions = h('div', { class: 'historybar' });
   const dialog = h('dialog', { class: 'cloud-dialog' });
-  const library = tableLibrary({ button, label, confirm, destination, queue, refresh, sync, viewRows, exportData, secrets,
-    active: current => current === session, dialog });
+  const controls = { button, label, confirm, destination, queue, refresh, sync, exportData, secrets,
+    active: current => current === session, dialog };
+  const library = tableLibrary({ ...controls, viewRows });
+  const notes = documents(controls);
   document.body.append(dialog);
   const save = button('Save chat', () => {
     if (!session) { showView('history'); return; }
@@ -52,10 +55,10 @@ export function wireCloud({ clear, running }) {
   const bar = h('div', { class: 'cloud-bar' }, titleBar, chatStatus, updates, save, stop, exportLocal);
   $('composer').prepend(bar);
   const search = $('history-search');
-  search.placeholder = 'Search chats, tables and history';
+  search.placeholder = 'Search saved work and history';
   search.addEventListener('input', () => attempt(refresh));
   search.after(
-    h('section', { class: 'cloud-history' }, h('h3', { text: 'Saved chats' }), actions, notice, list),
+    h('section', { class: 'cloud-history' }, h('h3', { text: 'Saved work' }), actions, notice, list),
     h('h3', { text: 'On this device' }),
   );
 
@@ -198,17 +201,29 @@ export function wireCloud({ clear, running }) {
         h('div', { class: 'cloud-heading' }, select, h('time', { text: recent(chat.updatedAt) })),
         h('div', { class: 'cloud-summary', text: summary }),
         h('div', { class: 'hint', text: deleted ? 'This chat was deleted on another device' :
-          conflict ? 'Two versions of ' + title : deleting ? 'Deleting · Sync pending' :
+          conflict?.problem === 'capacity' ? status : conflict ? 'Two versions of ' + title : deleting ? 'Deleting · Sync pending' :
           failures && pending.length ? 'Saved on this device. Waiting to sync.' : status }),
-        conflict && button(deleted ? 'Save as copy' : 'Review changes', () => review(current, chat, remote, pending, conflict)),
+        conflict && conflict.problem !== 'capacity' && button(deleted ? 'Save as copy' : 'Review changes', () => review(current, chat, remote, pending, conflict)),
         h('details', { open: expanded.has(id) }, h('summary', { text: 'More', 'aria-label': 'More actions for ' + title }),
           status === 'Saved' && button('Rename', () => edit(current, remote, false, chat)),
           button('Export chat', () => exportChat({ ...chat, title })),
           status === 'Saved' && button('Delete', () => edit(current, remote, true, chat))));
       return row;
     });
-    if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved chats.' : 'Save a chat to continue it in another tab.' }));
+    if (rows.length) rows.unshift(h('h3', { class: 'library-heading', text: 'Saved chats' }));
     rows.push(...library.entries(current, cache, q, expanded));
+    rows.push(...notes.entries(current, cache, q, expanded));
+    if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved work.' : 'Save a chat to continue it in another tab.' }));
+    if (cache.pending.some(op => op.problem === 'capacity')) {
+      rows.unshift(h('div', { class: 'historybar' },
+        h('p', { class: 'hint', text: 'Account full. Export pending work or delete saved items to free space, then retry.' }),
+        button('Retry pending saves', () => attempt(async () => {
+          await retryCapacity(current.store);
+          if (session !== current) return;
+          if (current.syncing) current.queued = true;
+          else sync();
+        }))));
+    }
     if (paused) {
       const local = button('Return to local draft', () => attempt(() => open(current, 'local')));
       local.dataset.draft = 'local';
@@ -276,7 +291,8 @@ export function wireCloud({ clear, running }) {
     if (current !== session) throw new Error('Connect to the local test service first.');
     return queueCloud(current.store, id, ops, draft).then(() => {
       if (current !== session) return;
-      if (draft?.kind === 'table' && ops.some(op => op.kind === 'table.create' || op.kind === 'rows.append')) {
+      if (ops.some(op => op.kind === 'document.create' || op.kind === 'document.update') ||
+          draft?.kind === 'table' && ops.some(op => op.kind === 'table.create' || op.kind === 'rows.append')) {
         search.value = '';
         search.dispatchEvent(new Event('input'));
         showView('history');
@@ -544,16 +560,17 @@ export function wireCloud({ clear, running }) {
 
   async function signOut() {
     const current = session;
-    const { pending, chats, tables } = await current.store.read();
+    const { pending, chats, tables, documents } = await current.store.read();
     if (current !== session) return;
     if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
-    const fields = [h('p', { text: 'Clears saved chats, tables and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
+    const fields = [h('p', { text: 'Clears saved work and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
-      const mixed = ids.some(id => tables?.[id]);
+      const mixed = ids.some(id => tables?.[id] || documents?.[id]);
       fields.push(h('p', { text: `${plural(ids.length, mixed ? 'item' : 'chat')} with unsynced changes will be discarded.` }),
         button(mixed ? 'Export pending work' : 'Export pending chats', () => exportData(mixed ? 'pending-work.json' : 'pending-chats.json',
-          ids.map(id => tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id])))));
+          ids.map(id => documents?.[id] ? portableDocument(documents[id]) :
+            tables?.[id] ? portableTable(tables[id]) : portableChat(chats[id])))));
     }
     confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
       if (session !== current) return;
@@ -607,7 +624,7 @@ export function wireCloud({ clear, running }) {
 
   function connectForm() {
     const token = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Local test token', placeholder: 'Local test token' });
-    notice.textContent = 'Connect to the local test service to see saved chats. Use synthetic data only.';
+    notice.textContent = 'Connect to the local test service to see saved work. Use synthetic data only.';
     list.replaceChildren();
     const connect = button('Connect', () => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
@@ -630,7 +647,7 @@ export function wireCloud({ clear, running }) {
           else attempt(refresh);
         });
         notice.textContent = destination;
-        actions.replaceChildren(button('Refresh saved chats', sync),
+        actions.replaceChildren(button('New document', () => notes.editor(current)), button('Refresh saved work', sync),
           button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
         await refresh();
         sync();

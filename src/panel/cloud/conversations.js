@@ -30,6 +30,21 @@ export function visibleTurn(question, replies, secrets) {
   };
 }
 
+export function documentPlan({ title, body, format, labels, source }, previous, secrets) {
+  const clean = value => cloudText(value, secrets);
+  const data = { title: clean(title).trim(), body: clean(body), format,
+    source: source ? citationUrl(clean(source)) : null,
+    labels: [...new Set(labels.map(value => clean(value).trim()).filter(Boolean))] };
+  if (!data.title || data.title.length > 300) throw new Error('Use a title of up to 300 characters.');
+  if (!data.body.trim() || data.body.includes('\0') || data.body.length > 65536) throw new Error('Use 1–65,536 characters of text.');
+  if (data.labels.length > 10 || data.labels.some(label => label.length > 40)) throw new Error('Use up to 10 labels of 40 characters each.');
+  if (source && (!data.source || data.source.length > 2048)) throw new Error('Use a shorter HTTP or HTTPS source or remove it.');
+  if (!['text', 'markdown'].includes(format)) throw new Error('Choose plain text or Markdown.');
+  const id = previous?.id ?? uuid();
+  const operation = previous ? { kind: 'document.update', expectedRevision: previous.revision } : { kind: 'document.create' };
+  return { draft: { kind: 'document', id, ...data }, operations: [{ ...operation, id, ...data }] };
+}
+
 export function snapshotTable(table, prior, sourceFor, secrets) {
   const columns = table.columns.map(column => cloudText(column, secrets).trim().slice(0, 100) || 'Column');
   if (!columns.length || columns.length > 30 || table.rows.length > 10000) throw new Error('This table exceeds the local service limits.');

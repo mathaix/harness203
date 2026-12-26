@@ -103,3 +103,4 @@ body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 
 .nav-util .cloud-account:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .nav-util .cloud-account.signed-in { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 .nav-util .cloud-account.signed-in:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.cloud-google { padding-bottom: 12px; border-bottom: 1px solid var(--line); }

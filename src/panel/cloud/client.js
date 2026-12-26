@@ -11,14 +11,50 @@ export async function signIn(email, login, create, fetcher = globalThis.fetch) {
   return (await response.json()).token;
 }
 
-export function cloudClient(token, fetcher = globalThis.fetch) {
+// The hosted pilot. Only the staging host; production has no account service.
+export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
+const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const refusals = { access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
+  not_invited: 'This Google account is not part of the pilot.' };
+
+// Google sign-in for the extension: Chrome opens the service's start page in its own window and hands back the
+// address it returned to. The one-time code in it is worth nothing without the verifier kept here.
+// `launch` opens the window (chrome.identity.launchWebAuthFlow) and `redirect` is this extension's return address.
+export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetch }) {
+  const verifier = random(48), state = random(24);
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))))
+    .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  let back;
+  try {
+    back = new URL(await launch(hosted + '/v1/hosted/start?' + new URLSearchParams({
+      redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
+  } catch { throw new Error('Google sign-in did not finish. Try again.'); }
+  // Check the return is ours before reading anything else from it.
+  if (back.origin + back.pathname !== redirect || back.searchParams.get('state') !== state) {
+    throw new Error('Google sign-in did not finish. Try again.');
+  }
+  const refused = back.searchParams.get('error'), code = back.searchParams.get('code');
+  if (refused || !code) throw new Error(refusals[refused] ?? 'Google sign-in did not finish. Try again.');
+  const response = await fetcher(hosted + '/v1/hosted/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, verifier, redirect }), credentials: 'omit', redirect: 'error',
+    cache: 'no-store', signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? 'Wait a minute before signing in again.' :
+    response.status === 503 ? 'Google sign-in is switched off.' : 'Google sign-in did not finish. Try again.');
+  return (await response.json()).token;
+}
+
+export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
   const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
     const headers = { Authorization: 'Bearer ' + token };
     if (key) headers['Idempotency-Key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetcher(origin + '/v1' + path, {
+    const response = await fetcher(base + '/v1' + path, {
       method, headers, body: JSON.stringify(body),
       credentials: 'omit', redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),

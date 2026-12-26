@@ -248,7 +248,11 @@ export async function submit(text, selections = state.selections, routine = null
         if (ran.done) told += ` Steps 1 to ${ran.done} are already done.`;
       }
     }
-    if (pick) state.pickedSkills.set(picked, await pick);
+    if (pick) {
+      state.pickedSkills.set(picked, await pick);
+      // An explicit pick can offer the scene schema before signed reasoning begins.
+      if (picked === 'video-workspace') refreshAgent(true);
+    }
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;
       const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';

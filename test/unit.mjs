@@ -9,6 +9,10 @@ import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
 import { fitLayout } from '../src/layout/fit.js';
+import layoutManifest from '../tools/browser-layout/tool.json' with { type: 'json' };
+import sceneManifest from '../tools/video-scene/tool.json' with { type: 'json' };
+import { describePlan } from '../tools/browser-layout/describe.js';
+import { sceneTracks, timeline as sceneTimeline } from '../src/layout/timeline.js';
 import { orbitLayout } from '../src/layout/orbit.js';
 import { pack } from '../src/layout/pack.js';
 import { memoryBlock } from '../src/panel/memory.js';
@@ -20,7 +24,7 @@ import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
 import { checkSchedule, nextRun, onHookAlarm, syncAlarms } from '../src/panel/schedule.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../src/style-hooks.js';
-import { activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
+import { activeVideoWorkspace, activeViewControls, changeSkillHook, hookMay, hookSites, planBinding, securityToolAllowed, ATTACHED_TAB_TOOLS, hookSkillAvailable, matchesHookVisit, stylePrint, styleAllowed, checkTools, detachTabMessage, free, isApprovedTabLanding, isAttachableUrl, isAttachedTabTool, mayUseAttachedTab, mayUseAttachedTabFrame, routineSites, skillPrint, skillResourceHash, verifySkillResource, toolsPrint } from '../src/panel/grants.js';
 import { findLibraries, isAtLeast } from '../src/panel/library-check.js';
 import { headerGaps, hideFolders, hideKeys, inlineScripts, pageMeta, policyGaps, recordCookies, recordHop, scanScript, securityLines } from '../src/panel/security-log.js';
 import { _seedWatchSession, explainAttachError, findFrameChain, formatConsoleEntries, formatNetworkEntries, handleTabNavigation, isSiteRealInputEnabled, isWatchingTab, redactHeaders, redactText, redactUrl, detachIfUnused, readConsole, readNetwork, readSecurity, startWatchingTab, stopWatchingTab, verifyPointUnchanged, watchCounts } from '../src/panel/cdp.js';
@@ -269,6 +273,12 @@ test('only five copies with no arrangement get a centered lead before approval',
     assert.deepEqual(planViews({ ...input, arrangement }).arrangement, arrangement);
     assert.equal(planViews({ ...input, arrangement: { gap: 8 } }).arrangement.anchor, undefined);
     assert.equal(planViews({ ...input, arrangement: {} }).arrangement.anchor, undefined);
+    const peers = planViews({ ...input, arrangement: { cinema: false } }).arrangement;
+    assert.equal(peers.anchor, undefined);
+    assert.equal(peers.cinema, false);
+    const centered = planViews({ ...input, arrangement: { anchor: 'center', cinema: false } }).arrangement;
+    assert.equal(centered.anchor, 'center');
+    assert.equal(centered.cinema, false);
   }
   assert.equal(planViews({ layout, urls: Array.from({ length: 5 }, (_, i) => 'https://youtu.be/testVideo0' + i) }).arrangement, undefined);
 });
@@ -288,6 +298,126 @@ test('a ring approves only bounded motion and a complete stacking order, indepen
     assert.throws(() => planViews({ ...input, arrangement: { orbit_seconds: 10, ...extra } }));
   }
   assert.throws(() => planViews({ ...input, copies: 2, arrangement: { orbit_seconds: 10 } }));
+});
+
+test('approval covers every declared arrangement field, including explicit zero and false', () => {
+  const args = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 3 };
+  const card = (arrangement, tool) => {
+    const { detail, preview } = describePlan(planViews({ ...args, arrangement }, tool.parameters));
+    return [detail, ...preview].join('\n');
+  };
+  const examples = {
+    anchor: 'left', primary: 2, weights: [5, 2, 1], rows: [1, 2], gap: 0, aspect_ratio: '4:3', cinema: false,
+    connectors: true, orbit_seconds: 10, overlap: 0, layers: [2, 3, 1],
+    tracks: [{ frames: [{ at: 0, shape: 'spiral' }] }],
+    draw: [{ kind: 'arrow', from: 2, to: 1, label: 'Detail' }], cards: [{ title: 'Facts', text: 'Shown before approval' }],
+  };
+  for (const tool of [layoutManifest, sceneManifest]) {
+    for (const key of Object.keys(tool.parameters.arrangement.properties)) {
+      const base = tool === sceneManifest ? key === 'tracks' ? { draw: examples.draw } : { tracks: examples.tracks }
+        : key === 'primary' ? { anchor: 'left' } : ['orbit_seconds', 'connectors', 'overlap', 'layers'].includes(key) ? { anchor: 'center' } : {};
+      assert.ok(Object.hasOwn(examples, key), key);
+      assert.notEqual(card(base, tool), card({ ...base, [key]: examples[key] }, tool), key);
+    }
+  }
+  const text = 'x'.repeat(500);
+  const preview = card({ draw: examples.draw, cards: [
+    { title: 'Text', text }, { title: 'Costs', table: [['City','Cost'],['London','£25']] }, { title: 'Views', bars: [0, 8, 21] },
+  ] }, sceneManifest);
+  for (const word of ['Detail', text, 'City', 'London', '£25', '0, 8, 21']) assert.ok(preview.includes(word));
+  assert.throws(() => planViews({ ...args, arrangement: { tracks: examples.tracks } }), /video_scene/);
+});
+
+test('orbit shortcut uses a ring track with the original timing, overlap and stacking', () => {
+  const ratios = [16 / 9, 9 / 16, 1, 16 / 9, 1];
+  for (const seconds of [undefined, 2, 120]) {
+    const hints = { primary: 2, orbit_seconds: seconds, overlap: 35, gap: 12 };
+    const reference = orbitLayout(1200, 760, ratios, hints);
+    const tracks = sceneTracks(hints, ratios.length);
+    const sample = sceneTimeline(1200, 760, ratios, { ...hints, tracks });
+    for (const time of [0, .25, 2, 4, 7.999, 8, 240]) {
+      const step = seconds ? time / seconds : 0;
+      const phase = step - .55 * Math.sin(2 * Math.PI * step) / (2 * Math.PI);
+      for (const tile of sample(time)) {
+        const point = reference.position(tile.index, phase);
+        assert.ok(Math.hypot(tile.x - point.x, tile.y - point.y) < .00001);
+        assert.equal(tile.layer, reference.slots[tile.index].layer);
+      }
+    }
+  }
+});
+
+test('scene validation covers every tile and copies only bounded declarative data', () => {
+  const input = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 3 };
+  const scenePlan = args => planViews(args, sceneManifest.parameters);
+  const plan = arrangement => scenePlan({ ...input, arrangement });
+  const track = { frames: [{ at: 0, shape: 'ring' }, { at: 4, primary: 2, phase: -90 }] };
+  const cards = [{ title: 'Notes', text: 'Hello' }, { title: 'Counts', bars: [0, 4] },
+    { title: 'Table', table: [['City'], ['Tokyo']] }];
+  const composition = { tracks: [track], cards, draw: [{ kind: 'arrow', from: 2, to: 4, label: 'compare' }] };
+  const approved = plan(composition);
+  cards[1].bars[1] = 9;
+  track.frames[1].phase = 360;
+  assert.equal(approved.arrangement.cards[1].bars[1], 4);
+  assert.equal(approved.arrangement.tracks[0].frames[1].phase, -90);
+  assert.deepEqual(plan(approved.arrangement), approved);
+  const single = tiles => ({ tiles, frames: [{ at: 0 }] });
+  for (const invalid of [
+    { tracks: [] }, { tracks: [track], anchor: 'left' }, { tracks: [track], orbit_seconds: 2 },
+    { tracks: [single([1, 2]), single([2, 3])] }, { tracks: [single([1, 2])] }, { tracks: [single([1, 2, 4])] },
+    { tracks: [{ ...track, repeat: 'forever' }] }, { tracks: [{ ...track, frames: [{ at: 1 }] }] },
+    { tracks: [{ frames: [{ at: 0 }, { at: 0 }] }] }, { tracks: [{ frames: [{ at: 0, shape: 'ring', primary: 4 }] }] },
+    { draw: [{ kind: 'line', from: 1, to: 1 }] }, { draw: [{ kind: 'text', x: 1, y: 2 }] },
+    { draw: [{ kind: 'arrow', from: 1, to: 4 }] }, { draw: [{ kind: 'circle', from: 1, onclick: 'code' }] },
+    { cards: [{ title: 'A', bars: [-1] }] }, { cards: [{ title: 'A', table: [['A'], ['1', '2']] }] },
+    { cards: [{ title: 'A', text: 'B', bars: [3] }] }, { cards: [{ title: 'A', url: 'https://example.org' }] },
+  ]) assert.throws(() => plan(invalid));
+  for (const field of [{ shape: 'code' }, { ease: 'evil' }, { x: Infinity }, { y: -1 }, { opacity: 0 },
+    { rotate: NaN }, { radius: 2 }, { scale: 4 }, { phase: 9000 }, { css: 'display:none' }]) {
+    assert.throws(() => plan({ tracks: [{ frames: [{ at: 0, ...field }] }] }));
+  }
+  const follow = { ...input, playback: { audio: 'follow' }, arrangement: { tracks: [track] } };
+  assert.equal(scenePlan(follow).audio, 'follow');
+  assert.throws(() => scenePlan({ ...follow, arrangement: {} }));
+  assert.throws(() => scenePlan({ ...follow, urls: ['https://instagram.com/reel/TestInsta01/'] }));
+});
+
+test('independent rings turn in opposite directions, alternate and loop without a seam', () => {
+  const group = (tiles, phase, at, radius, repeat) => ({ tiles, repeat,
+    frames: [{ at: 0, shape: 'circle', scale: .4, radius }, { at, phase }] });
+  const scene = sceneTimeline(1000, 800, Array(8).fill(1), { tracks: [
+    group([1, 3, 5, 7], 360, 4, .5, 'alternate'), group([2, 4, 6, 8], -360, 8, 1, 'loop'),
+  ], layers: [8, 7, 6, 5, 4, 3, 2, 1] });
+  assert.ok(scene(1)[0].x > 500 && scene(1)[1].x < 500);
+  assert.equal(scene(1)[0].y, 400);
+  assert.ok(scene(0)[0].y > scene(0)[1].y);
+  assert.equal(scene(1)[0].layer, 8);
+  assert.deepEqual(scene(3)[0], scene(5)[0]);
+  assert.deepEqual(scene(0), scene(8));
+});
+
+test('shape transitions, holds and transforms are deterministic and fit after rotation', () => {
+  const tracks = [{ frames: [{ at: 0 }, { at: 1 }, { at: 3, shape: 'ring', primary: 3, ease: 'smooth' },
+    { at: 4, primary: 2, ease: 'step' }, { at: 5, shape: 'arc' }, { at: 6, shape: 'scatter' },
+    { at: 7, shape: 'spiral', phase: 180, opacity: .6, x: 98, y: 12, rotate: 135, scale: 2 }] }];
+  for (const [w, h] of [[375, 740], [1400, 800]]) {
+    const sample = sceneTimeline(w, h, [9 / 16, 16 / 9, 1, 9 / 16], { tracks });
+    assert.deepEqual(sample(0), sample(1));
+    assert.ok(sample(3.9)[2].primary && sample(4)[1].primary);
+    assert.equal(sample(3)[2].x, w / 2);
+    assert.equal(sample(3)[2].y, h / 2);
+    assert.deepEqual(sample(7), sample(100));
+    assert.equal(sample(7)[1].opacity, .6);
+    for (let t = 0; t <= 7; t += .125) {
+      for (const tile of sample(t)) {
+        const angle = tile.rotate * Math.PI / 180;
+        const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+        const dx = (c * tile.width + s * tile.height) / 2, dy = (s * tile.width + c * tile.height) / 2;
+        assert.ok(dx > 0 && dy > 0 && tile.x >= dx - 1e-6 && tile.x + dx <= w + 1e-6 &&
+          tile.y >= dy - 1e-6 && tile.y + dy <= h + 1e-6);
+      }
+    }
+  }
 });
 
 test('orbit advances one station, stays inside the board and keeps layers independent of order', () => {
@@ -3311,7 +3441,7 @@ test('a hook keeps the tools it was saved with, and a new tool needs a new list'
   assert.ok(names.length > 25);
   // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
   // troubleshooting in Chat, where reading it asks first. Search and live layouts are Chat-only.
-  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file']);
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file', 'video_scene']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {
@@ -3514,12 +3644,15 @@ test('controls require the exact enabled built-in loaded this turn and stay out 
     state.agentSkillsOff = [];
     state.loadedSkills = new Map([[skill.name, await skillPrint({ ...skill, controls: null })]]);
     assert.equal(await activeViewControls(), undefined);
+    assert.equal(await activeVideoWorkspace(), undefined);
     state.loadedSkills.set(skill.name, await skillPrint(skill));
     assert.equal(await activeViewControls(), controls);
+    assert.equal(await activeVideoWorkspace(), skill);
     assert.equal(hookSkillAvailable(skill), false);
     await assert.rejects(skillResourceHash(skill, 'assets/controls.json'));
     state.agentSkillsOff = [skill.name];
     assert.equal(await activeViewControls(), undefined);
+    assert.equal(await activeVideoWorkspace(), undefined);
   } finally {
     Object.assign(state, { builtinSkills, loadedSkills, agentSkillsOff });
   }

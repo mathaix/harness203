@@ -227,7 +227,9 @@ export async function approve(request, { target: destination, signal = state.run
           h('ol', {}, addresses.map((url, index) => h('li', {},
             risks[index] && h('strong', { text: RISK_SAYS[risks[index]] }),
             h('bdi', { text: url })))),
-          h('span', { text: request.detail })),
+          h('span', { text: request.detail }),
+          request.preview?.length > 0 && h('div', { class: 'view-preview', tabindex: 0, role: 'region', 'aria-label': 'Grid content' },
+            h('b', { text: 'Grid content' }), request.preview.map(text => h('div', { text, dir: 'auto' })))),
         routine && h('div', { class: 'more', text: 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' }),
         // What leaves the browser is always shown. For a click or typing the sentence above says it all.
         kind === 'server' && h('pre', { text: JSON.stringify(request.params ?? {}, null, 2) }),

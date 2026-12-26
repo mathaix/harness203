@@ -158,6 +158,16 @@ To change one video, hover over it, use Tab to focus its controls, or tap the st
 
 You can close Chat while videos play. Each video runs to its own end. Closing or reloading the grid ends the session.
 
+For more control, choose **Video Workspace** in Chat and describe a sequence. You can also ask in plain language. If your model requires a fixed tool list, choose the skill before sending your message. The approval shows the drawing labels and full card contents under **Grid content**. Try one of these prompts with your links.
+
+- “Start in a grid. After five seconds, take three seconds to form a ring around the second video. Draw an arrow from the second video to the third and label it Detail.”
+- “Arrange eight videos in two concentric circles of four. Turn the inner circle clockwise every 15 seconds and the outer circle counterclockwise every 30 seconds. Keep the players upright and loop.”
+- “Put the videos in a spiral. Slowly expand and contract it every ten seconds. Add a card showing these weekly counts as bars, 12, 20, 15 and 28.”
+
+**Pause motion** holds a scene while videos continue. **Replay motion** restarts a finished sequence. Motion starts when the grid opens. Playback waits for you. If you prefer reduced motion, the scene waits at its first frame until you press **Resume motion**.
+
+You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show the supplied values and stay local to the grid. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
+
 When Chat suggests **Show 6 YouTube time-lapses in one tab**, choose it to see six cities in one grid. The shared volume slider adjusts all YouTube players. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
 
 For separate windows, choose **Video workspace** from the `/` menu and ask “Find two videos

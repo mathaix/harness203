@@ -40,9 +40,17 @@ main.adaptive.centered { scrollbar-gutter: stable both-edges; }
 main.adaptive::after { content: ""; display: block; height: var(--layout-height); }
 main.adaptive article { position: absolute; }
 main.orbit { position: relative; display: block; overflow: clip; padding: 0; isolation: isolate; }
-main.orbit article { position: absolute; top: 0; left: 0; transform-origin: top left; }
-main.orbit article:has(.editor, footer :focus-visible) { z-index: 13 !important; }
-main.orbit > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; stroke: var(--accent); stroke-width: 1.5; opacity: .8; }
+main.orbit > :is(article, .data-card) { position: absolute; top: 0; left: 0; }
+main.orbit article:has(.editor, footer :focus-visible) { z-index: 17 !important; }
+main.orbit > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.5; }
+main.orbit text { text-anchor: middle; dominant-baseline: central; fill: #fff3d7; stroke: #100f0e; stroke-width: 6; paint-order: stroke; font: 600 15px system-ui, sans-serif; }
+.data-card { overflow: auto; padding: 18px; color: var(--text, #fff); background: #201f1c; border: 1px solid var(--line); border-radius: 12px; font: 15px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+.data-card h2 { margin: 0 0 12px; color: var(--accent); font: 700 19px 'Chakra Petch', sans-serif; }
+.data-card table { border-collapse: collapse; width: 100%; text-align: left; }
+.data-card :is(td, th) { padding: 6px; border-bottom: 1px solid var(--line); }
+.data-card ol { margin: 0; padding: 0; }
+.data-card li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.data-card li span { display: block; height: 10px; background: var(--accent); border-radius: 2px; }
 #orbit { min-width: 114px; }
 iframe { width: 100%; height: 100%; min-height: 200px; border: 0; background: #080808; }
 footer, .editor { padding: 0 10px; min-width: 0; }

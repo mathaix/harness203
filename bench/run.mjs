@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks? },
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -102,6 +102,14 @@ export function failures(checks, seen) {
       if (!first || others.length !== copies - 1 || !others.every(b =>
         b.x >= first.x + first.width && b.width >= 200 && b.height >= 200 && b.width * b.height < first.width * first.height)) {
         bad.push('expected the largest player on the left of all other players');
+      }
+    }
+    if (checks.view_links.oppositeTracks) {
+      const tracks = seen.orbit ?? [];
+      const inside = tracks.slice(0, 4), outside = tracks.slice(4);
+      if (tracks.length !== 8 || seen.arrowCount !== 1 || !inside.every(b => b.turn > .001) ||
+          !outside.every(b => b.turn < -.001) || Math.max(...inside.map(b => b.radius)) >= Math.min(...outside.map(b => b.radius))) {
+        bad.push('expected four inner players moving clockwise, four outer players moving counterclockwise and one arrow');
       }
     }
     if (checks.view_links.orbitSeconds) {
@@ -460,6 +468,14 @@ if (args.includes('--self-check')) {
     approvals: ['Open 5 copies of this video. Move the others clockwise one position every 10 s. Starts are 2 s apart. Only the first copy starts with sound.'],
     orbit: [{ area: 600, travel: 0 }, ...Array(4).fill({ area: 120, travel })], lineCount }).length;
   assert(!checkOrbit(25, 4) && checkOrbit(0, 4) && checkOrbit(25, 3), 'an orbit requires actual motion and all four lines');
+  const tracks = tasksById['youtube-grid-tracks'].checks.view_links;
+  const checkTracks = (turn, radius, arrowCount) => failures({ view_links: tracks }, {
+    grids: [Array(8).fill(same[0])], views: [], attachedNavs: [], arrowCount,
+    approvals: ['Open 8 copies of this video. Starts are 2 s apart. Only the first copy starts with sound.'],
+    orbit: [...Array(4).fill({ turn: .1, radius: .2 }), ...Array(4).fill({ turn, radius })],
+  }).length;
+  assert(!checkTracks(-.1, .4, 1) && checkTracks(.1, .4, 1) && checkTracks(-.1, .15, 1) &&
+    checkTracks(-.1, .4, 0), 'two tracks require distinct radii, opposing movement and an arrow');
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   const corpusFailures = [];
   for (const test of corpus) {
@@ -784,22 +800,28 @@ for (let run = 1; run <= runs; run++) {
             return { x, y, width, height };
           }));
         }
-        if (viewTask?.orbitSeconds && newGrids().length === 1) {
+        if ((viewTask?.orbitSeconds || viewTask?.oppositeTracks) && newGrids().length === 1) {
           const grid = newGrids()[0];
           await grid.bringToFront();
           const measure = () => grid.locator('main article').evaluateAll(tiles => tiles.map(tile => {
             const { x, y, width, height } = tile.getBoundingClientRect();
-            return { x, y, area: width * height };
+            const board = tile.parentNode.getBoundingClientRect();
+            return { x, y, area: width * height, dx: (x + width / 2 - board.x) / board.width - .5,
+              dy: (y + height / 2 - board.y) / board.height - .5 };
           }));
           const before = await measure();
           await grid.waitForTimeout(1000);
-          row.orbit = (await measure()).map(({ x, y, area }, i) =>
-            ({ area, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0 }));
+          // Screen y grows downward, so a positive cross product means clockwise.
+          row.orbit = (await measure()).map(({ x, y, area, dx, dy }, i) => ({
+            area, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0,
+            radius: Math.hypot(dx, dy), turn: before[i] ? before[i].dx * dy - before[i].dy * dx : 0,
+          }));
+          row.arrowCount = await grid.locator('main svg line[marker-end]').count();
           row.lineCount = await grid.locator('main svg line').count();
         }
         const seen = {
           links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, approvals: row.approvals,
-          orbit: row.orbit, lineCount: row.lineCount,
+          orbit: row.orbit, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),

@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|browser_search|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|video_scene|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -2410,6 +2410,8 @@ try {
       errors.length === 2 && errors[0].includes('playback.delay_seconds') && errors[1].includes('total 4') &&
       context.pages().length === pagesBefore && await panel.locator('.approval').count() === 1);
     const fields = fake.stats.lastChat.tools.find(t => t.function.name === 'browser_layout').function.parameters.properties;
+    check('ordinary chats omit the scene tool and its schema', !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene') &&
+      ['tracks', 'draw', 'cards'].every(field => !fields.arrangement.properties[field]));
     check('the layout schema separates sound and timing from geometry',
       !fields.audio && !fields.delay_seconds && fields.playback.additionalProperties === false &&
       fields.playback.properties.audio.enum.includes('mute') && fields.playback.properties.delay_seconds.maximum === 60 &&
@@ -2502,6 +2504,17 @@ try {
       return boxes[1].x > initial[1].x + 5 && boxes[0].x === initial[0].x && boxes[0].y === initial[0].y &&
         boxes.slice(1).every(b => b.area < boxes[0].area);
     }));
+    check('frequent player status updates leave the orbit moving', await ring.evaluate(async () => {
+      const status = document.querySelector('article .state');
+      const tile = document.querySelectorAll('article')[1];
+      const start = tile.style.translate;
+      for (let i = 0; i < 10; i++) {
+        // Replace the text node as player messages do, preserving the displayed state.
+        status.textContent = status.textContent;
+        await new Promise(requestAnimationFrame);
+      }
+      return tile.style.translate !== start;
+    }));
     await ring.click('#orbit');
     const stopped = await orbitBoxes();
     await sleep(250);
@@ -2520,6 +2533,72 @@ try {
     await ring.emulateMedia({ reducedMotion: 'reduce' });
     check('reduced motion pauses the orbit', await until(async () => await ring.innerText('#orbit') === 'Resume orbit'));
     await ring.close();
+
+    async function openScene(args) {
+      await panel.click('#clear');
+      const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], ['video_scene', args]]));
+      await panel.waitForSelector('.approval .allow');
+      check('before approving Video Workspace, scene tools are absent', !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene'));
+      await panel.click('.approval .allow');
+      await panel.waitForSelector('.approval .view-plan');
+      check('loading Video Workspace adds the scene tool for this turn', fake.stats.lastChat.tools.some(t =>
+        t.function.name === 'video_scene' && t.function.parameters.properties.arrangement.properties.tracks));
+      const description = await panel.innerText('.view-plan');
+      check('the grid preview never parses model markup', !await panel.locator('.view-preview img, .view-preview link').count());
+      const opening = context.waitForEvent('page');
+      await panel.click('.approval .allow');
+      const page = await opening;
+      await done;
+      await page.waitForSelector('main.orbit article iframe');
+      await page.waitForLoadState('load');
+      return { page, description };
+    }
+    const scene = await openScene({ ...mixed, arrangement: {
+      tracks: [{ frames: [{ at: 0 }, { at: 1, shape: 'ring', primary: 2, ease: 'smooth' }, { at: 1.5, phase: -45 }] }],
+      draw: [{ kind: 'arrow', from: 2, to: 1, label: '<link>' }, { kind: 'rectangle', from: 3 },
+        { kind: 'circle', from: 4 }, { kind: 'text', x: 50, y: 8, label: 'Samples' }],
+      cards: [{ title: 'Views', bars: [2, 4] }, { title: 'Cities', table: [['City'], ['Seoul']] },
+        { title: 'Notes', text: '<img src=x>' }],
+    } });
+    const canvas = scene.page;
+    const players = await canvas.locator('iframe').elementHandles();
+    check('scene approval names the transition, time, center and local cards',
+      scene.description.includes('grid → ring with center 2') && scene.description.includes('1.5 s') &&
+      scene.description.includes('Views') && scene.description.includes('4 annotations'));
+    check('scene approval includes the full chart, table, card and drawing labels as plain text',
+      ['2, 4', 'City', 'Seoul', '<img src=x>', '<link>', 'Samples'].every(s => scene.description.includes(s)));
+    check('scene reaches the final frame and offers replay', await until(async () => await canvas.innerText('#orbit') === 'Replay motion'));
+    check('drawings and data cards use inert text and local shapes', await canvas.evaluate(() =>
+      document.querySelector('main line').hasAttribute('marker-end') && document.querySelector('main circle') &&
+      document.querySelector('main rect') && document.querySelector('main text').textContent === '<link>' &&
+      document.querySelector('.data-card td').textContent === 'Seoul' && document.querySelectorAll('.data-card li').length === 2 &&
+      document.querySelector('.data-card p').textContent === '<img src=x>' && !document.querySelector('main img')));
+    await canvas.click('#orbit');
+    await canvas.click('#orbit');
+    await canvas.setViewportSize({ width: 420, height: 760 });
+    check('motion pauses and resizes without replacing the original player frames',
+      await canvas.innerText('#orbit') === 'Resume motion' && players.length === 3 &&
+      (await Promise.all(players.map(node => node.evaluate(el => el.isConnected)))).every(Boolean));
+    await canvas.close();
+
+    const following = await openScene({ ...defaults, copies: 3, playback: { audio: 'follow' }, arrangement: {
+      tracks: [{ frames: [{ at: 0, shape: 'ring' }, { at: 1, primary: 2, ease: 'smooth' }], repeat: 'alternate' }],
+    } });
+    const show = following.page;
+    const speakers = show.frames().filter(frame => frame.url().includes('/embed/'));
+    await Promise.all(speakers.map(observePlayer));
+    await show.waitForSelector('#play:enabled');
+    const audible = index => speakers[index].evaluate(() =>
+      window.commands.filter(([cmd]) => ['unMute', 'mute'].includes(cmd)).at(-1)?.[0] === 'unMute');
+    check('only the center is audible when follow is requested', following.description.includes('Sound follows the center') &&
+      await until(async () => await audible(1) && !await audible(0)));
+    await show.selectOption('#audio', '2');
+    check('manual audio selection takes priority over the changing center', await until(async () => await audible(2)) &&
+      await until(async () => await show.locator('article').first().evaluate(el => el.style.zIndex === '2')) &&
+      await audible(2) && !await audible(0));
+    await show.close();
+    check('the next request in this same chat drops the scene tool', await say('fixture calls []') &&
+      !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene'));
     await context.unroute(social);
 
     for (const navigate of [false, true]) {
@@ -2569,6 +2648,8 @@ try {
     await panel.click('.approval .' + choice);
     check('layout request finished after ' + choice, await reply);
     if (choice === 'deny') check('declining the layout opens nothing', !(await layoutTabs()).length);
+    else check('the model receives the window count and approved sound behavior',
+      fake.stats.lastChat.messages.findLast(m => m.role === 'tool')?.content.includes('Opened 4 windows in order (grid). Sound follows the view you select.'));
   }
   const openedViews = await until(async () => {
     const tabs = await layoutTabs();

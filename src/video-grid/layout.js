@@ -1,11 +1,11 @@
 import { fitLayout } from '../layout/fit.js';
-import { orbitPlayers } from './orbit.js';
+import { scenePlayers } from './scene.js';
 
 // Third-party frames don't expose their picture dimensions. Use the
 // requested aspect ratio or a provider hint, without inspecting the embed.
-export function positionPlayers(board, sources, hints) {
-  if (hints.orbit_seconds || hints.connectors || hints.overlap !== undefined || hints.layers) {
-    return orbitPlayers(board, sources, hints);
+export function positionPlayers(board, sources, hints, onCenter) {
+  if (hints.tracks || hints.orbit_seconds || hints.connectors || hints.overlap !== undefined || hints.layers) {
+    return scenePlayers(board, sources, hints, onCenter);
   }
   const [w, h] = hints.aspect_ratio?.split(':').map(Number) ?? [];
   board.classList.add('adaptive');

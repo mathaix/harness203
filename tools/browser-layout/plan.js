@@ -4,9 +4,8 @@ import manifest from './tool.json' with { type: 'json' };
 
 // Use the advertised field names so a misplaced setting gets the same
 // correction before schema validation and when the grid rechecks the plan.
-const fields = manifest.parameters;
 const groups = ['playback', 'arrangement'];
-export function checkLayoutFields(args) {
+export function checkLayoutFields(args, fields = manifest.parameters) {
   const object = value => value && typeof value === 'object' && !Array.isArray(value);
   if (!object(args)) throw new Error('Supply a layout request with urls.');
   // Some models emit null for omitted option groups. Remove those keys
@@ -26,6 +25,9 @@ export function checkLayoutFields(args) {
         if (args.playback?.[key] !== undefined) throw new Error(`Specify ${key} only once, in playback.${key}.`);
         continue;
       }
+      if (['tracks', 'cards', 'draw'].includes(key) && !fields.arrangement.properties.tracks) {
+        throw new Error('For custom scenes load video-workspace with use_skill, then call video_scene.');
+      }
       const owner = groups.find(name => Object.hasOwn(fields[name].properties, key));
       if (owner) throw new Error(`Move ${key} to ${owner}.${key} and retry.`);
       if (Object.hasOwn(fields, key)) throw new Error(`Move ${key} to the top level and retry.`);
@@ -36,8 +38,8 @@ export function checkLayoutFields(args) {
 }
 
 // Copy the exact destinations before approval. The same strings go to Chrome.
-export function planViews(args) {
-  const { urls, layout = 'grid', labels, copies, arrangement, playback = {} } = checkLayoutFields(args);
+export function planViews(args, fields = manifest.parameters) {
+  const { urls, layout = 'grid', labels, copies, arrangement, playback = {} } = checkLayoutFields(args, fields);
   const { audio = 'focus', delay_seconds = 0 } = { ...args, ...playback };
   const videos = layout === 'video_grid';
   if (!videos && copies !== undefined && Array.isArray(urls) && urls.length === 1) {
@@ -59,7 +61,7 @@ export function planViews(args) {
     throw new Error('Use playback.delay_seconds only for copies, from 0 to 60 whole seconds.');
   }
   if (!fields.layout.enum.includes(layout)) throw new Error('Choose grid, spotlight or video_grid for layout.');
-  if (!fields.playback.properties.audio.enum.includes(audio)) throw new Error('Choose focus, mute or mix for playback.audio.');
+  if (!fields.playback.properties.audio.enum.includes(audio) || (!videos && audio === 'follow')) throw new Error('Choose focus, mute or mix for playback.audio.');
   const addresses = urls.map(value => {
     const invalid = new Error('Use full HTTP or HTTPS addresses without credentials.');
     if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) throw invalid;
@@ -75,8 +77,14 @@ export function planViews(args) {
     // Resolve the default before approval. Even an empty arrangement asks
     // for peers, and five distinct links never imply a featured player.
     const hints = arrangement === undefined && copies === 5 ? { anchor: 'center' } : arrangement;
-    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds,
-      arrangement: arrangementFor(hints, copies ?? sources.length) };
+    if (fields.arrangement.properties.tracks && !arrangement) throw new Error('Supply a scene arrangement.');
+    const resolved = arrangementFor(hints, copies ?? sources.length, fields.arrangement);
+    if (audio === 'follow' && (resolved?.tracks?.length !== 1 || resolved.tracks[0].frames[0].shape !== 'ring' ||
+        resolved.tracks[0].frames.some(frame => frame.shape && frame.shape !== 'ring') ||
+        resolved.cards || sources.some(s => s.provider === 'Instagram'))) {
+      throw new Error('Follow sound needs one ring track with only YouTube or TikTok videos.');
+    }
+    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds, arrangement: resolved };
   }
   return { addresses, layout, audio };
 }

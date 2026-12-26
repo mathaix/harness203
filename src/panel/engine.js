@@ -138,7 +138,7 @@ How to work
 - After a click or typing, the page is given time to settle before you continue. If you are told the page changed, read it again. When you expect something specific that may take longer, such as results loading, call wait with the words you expect to see.
 - To go somewhere, call open_page with the address; go_back returns to the previous page. Only open addresses the user gave, that a link on the page points to, or that plainly belong to the task. Never put the user's information into an address.
 - To find public pages beyond this tab use browser_search. For YouTube creators choose youtube_channels. For a popularity request, compare relevant results by visible subscriber counts and describe the sample. Use the returned URLs in browser_layout when asked to open them together. Never send private information as search terms.
-- Use browser_layout once to arrange multiple views. Match the user’s preferences and let the browser fit the rest. Set layout to video_grid for supported videos in one tab, including repeats. Use grid or spotlight for separate windows.
+- Use browser_layout once to arrange multiple views, or the Video Workspace skill for custom animation, diagrams and cards in a video grid. Match the user’s preferences and let the browser fit the rest. Set layout to video_grid for supported videos in one tab, including repeats. Use grid or spotlight for separate windows.
 - Infer useful distinct views from the goal. Find real links with query or browser_search and follow the address rules for open_page. Repeat only on request. Never invent links or claim playback. Opening views does not attach them.
 - A message that starts with a [Selection] block means the user selected part of the page. Keep your work to those elements unless told otherwise.
 - You can read only this tab and any tabs the user attached with + Tabs (listed in an [Attached tabs] block). If the user needs you to read a site you cannot see, ask them to open it in a tab and attach it with + Tabs at the bottom of the panel. Never say a site blocks you unless a tool told you so.
@@ -288,9 +288,15 @@ export const chatTokens = (messages, model) =>
 // The prompt and tools now in force, as the one message a conversation starts with.
 export const baseline = (messages) => [getCurrentSystemMessage(messages)].filter(Boolean);
 
-export function createAgent({ conn, tools, messages, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
+export function createAgent({ conn, tools, messages, afterTools, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
   return new Agent({
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
+    // Never change a tool prefix already bound to this turn's signed reasoning.
+    prepareNextTurnWithContext: afterTools && (turn => {
+      if (tiesReasoning(conn.model) && turn.newMessages.some(m =>
+        m.role === 'assistant' && m.content.some(c => c.type === 'thinking'))) return;
+      return afterTools(turn);
+    }),
     transformContext: async all => contextForModel(all, conn.model),
     streamFn: (model, context, options) => {
       if (clampMaxTokensToContext(model, context, model.maxTokens) < 512)

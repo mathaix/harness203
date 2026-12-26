@@ -1,0 +1,11 @@
+{
+  "id": "youtube-grid-tracks",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "In one Video Grid tab show eight copies of https://www.youtube.com/watch?v=aircAruvnKk in two concentric circles of four with an empty center. Keep the videos upright. Loop copies 1–4 clockwise on the inner circle and 5–8 counterclockwise on the outer circle. Draw an arrow from tile 1 to tile 5. Stagger starts by two seconds on Play all and keep sound on the first. Leave this page open.",
+  "expected_tools": ["use_skill", "video_scene"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": { "count": 1, "youtubeIds": ["aircAruvnKk"], "copies": 8, "delaySeconds": 2, "oppositeTracks": true }
+  }
+}

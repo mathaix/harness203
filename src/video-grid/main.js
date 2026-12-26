@@ -1,4 +1,6 @@
+import { gridAudio } from './audio.js';
 import { $, h } from '../panel/dom.js';
+import scene from '../../tools/video-scene/tool.json' with { type: 'json' };
 import { planViews } from '../../tools/browser-layout/plan.js';
 import { identifyGrid } from './identity.js';
 import { replacementEditor } from './replace.js';
@@ -21,18 +23,15 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   window.addEventListener('pagehide', sequence.pause);
   const tiles = [];
   const count = sources.length;
-  let muted = audio === 'mute';
   const nameOf = (source, i) => {
     if (source.url !== repeated) return source.label || source.provider + ' ' + (i + 1);
     if (!i) return source.label || 'Original';
     if (delay_seconds) return '+' + i * delay_seconds + ' s' + (source.label ? ' · ' + source.label : '');
     return (source.label || 'Copy') + ' ' + (i + 1);
   };
-  const volume = $('volume');
-  const mix = $('audio');
+  const sound = gridAudio(audio, tiles, sources, nameOf);
   const play = $('play');
   const pause = $('pause');
-  const mute = $('mute');
   // Touching the footer reveals its actions without intercepting taps inside the player.
   document.addEventListener('pointerdown', event => {
     board.querySelector('.touched')?.classList.remove('touched');
@@ -43,52 +42,20 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
     await identifyGrid(next);
     sequence.cancel(tiles[index]);
     sources[index] = source;
-    const selected = mix.value;
     renderTile(source, index);
-    configure(selected, index);
+    sound.configure(index);
+    report();
     resize();
     tiles[index].article.querySelector('.replace').focus({ preventScroll: true });
   }, repeated);
 
-  function configure(selected, replaced) {
-    const shared = tiles.filter(t => t.player.send);
-    mix.replaceChildren(h('option', { value: 'mix', text: 'Mix audio' }));
-    for (const [i, tile] of tiles.entries()) {
-      if (tile.player.send) mix.append(h('option', { value: i, text: nameOf(sources[i], i) }));
-    }
-    mix.value = selected;
-    if (!mix.value && shared.length) {
-      mix.selectedIndex = 1;
-      // Replacing the audible player with Instagram must not unmute a neighbor.
-      if (replaced !== undefined) muted = true;
-    }
-    for (const control of [play, pause, mute, mix]) control.hidden = !shared.length;
-    $('level').hidden = !sources.some(s => s.provider === 'YouTube');
-    $('level').firstChild.textContent = sources.some(s => s.provider !== 'YouTube') ? 'YouTube volume ' : 'Volume ';
-    audioChanged(replaced);
-    report();
-  }
-
-  function applyAudio(tile, i) {
-    if (!tile.player.send) return;
-    const audible = !muted && (mix.value === 'mix' || i === Number(mix.value));
-    tile.listen.setAttribute('aria-pressed', String(audible));
-    if (tile.state === 'loading' || tile.state === 'error') return;
-    tile.player.send('volume', Number(volume.value));
-    tile.player.send(audible ? 'unmute' : 'mute');
-  }
-  function audioChanged(replaced) {
-    mute.textContent = muted ? 'Unmute' : 'Mute all';
-    document.querySelector('output').textContent = volume.value + '%';
-    if (replaced === undefined) tiles.forEach(applyAudio);
-    else applyAudio(tiles[replaced], replaced);
-  }
   function report() {
     const total = state => tiles.filter(t => t.state === state).length;
     const loading = total('loading');
     const failed = total('error');
     const manual = total('manual');
     const managed = count - manual;
+    play.hidden = pause.hidden = !managed;
     reportPlayback(total('playing') > 0);
     play.disabled = loading > 0 || failed === managed;
     pause.disabled = loading + failed === managed;
@@ -111,11 +78,7 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
     if (!manual) {
       listen.title = 'Listen to ' + name;
       listen.setAttribute('aria-label', listen.title);
-      listen.onclick = () => {
-        mix.value = String(index);
-        muted = false;
-        audioChanged();
-      };
+      listen.onclick = () => sound.listen(index);
     }
     const status = h('span', { class: 'state', text: manual ? 'Manual' : states.loading });
     const link = h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer',
@@ -137,22 +100,19 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
       listen.disabled = state === 'error';
       if (state === 'playing') sequence.playing(tile);
       if (state === 'error' || state === 'blocked') sequence.cancel(tile);
-      if (state === 'ready') applyAudio(tile, index);
+      if (state === 'ready') sound.applyAudio(tile, index);
       report();
     });
   }
   sources.forEach(renderTile);
   play.onclick = () => {
-    audioChanged();
+    sound.refresh();
     sequence.play(tiles);
   };
   pause.onclick = () => {
     sequence.pause();
     tiles.forEach(tile => tile.player.send?.('pause'));
   };
-  mute.onclick = () => { muted = !muted; audioChanged(); };
-  mix.onchange = () => { muted = false; audioChanged(); };
-  volume.oninput = () => { muted = false; audioChanged(); };
   $('expand').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   document.onfullscreenchange = () => {
     $('expand').title = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
@@ -160,7 +120,7 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   };
 
   // Keep the players at least 200 px tall. Scroll on smaller displays.
-  const resize = arrangement ? positionPlayers(board, sources, arrangement) : () => {
+  const resize = arrangement ? positionPlayers(board, sources, arrangement, sound.followCenter) : () => {
     const portrait = sources.every(s => s.provider !== 'YouTube');
     const max = Math.max(1, Math.floor((board.clientWidth - 16) / 260));
     const preferred = portrait ? Math.ceil(count / (count > 6 ? 2 : 1)) : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
@@ -171,7 +131,8 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   const reportPlayback = cinemaMode(arrangement?.cinema ?? (copies === 5), resize);
   $('controls').hidden = false;
   resize();
-  configure(audio === 'mix' ? 'mix' : '0');
+  sound.configure();
+  report();
 }
 
 function receivePlan() {
@@ -185,7 +146,8 @@ function receivePlan() {
     channel.onmessage = null;
     try {
       const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio,
-        copies: data.copies, delay_seconds: data.delay_seconds, arrangement: data.arrangement, labels: data.sources.map(s => s.label) });
+        copies: data.copies, delay_seconds: data.delay_seconds, arrangement: data.arrangement, labels: data.sources.map(s => s.label) },
+        data.arrangement?.tracks ? scene.parameters : undefined);
       await identifyGrid(plan.sources);
       mount(plan);
       channel.postMessage('opened');

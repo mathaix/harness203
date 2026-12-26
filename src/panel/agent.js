@@ -6,7 +6,7 @@ import { showHtml } from './cards.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSecurityRead } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { connect, createAgent, systemPrompt, textOf } from './engine.js';
-import { securityToolAllowed } from './grants.js';
+import { activeVideoWorkspace, securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
@@ -60,7 +60,7 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
       approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
       // changes the tools partway through an answer, and newer Claude models refuse that.
-      has: { ...state.pageHas, realInput, watching, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
+      has: { ...state.pageHas, realInput, watching, videoScene: false, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
@@ -77,8 +77,23 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   return tools;
 }
 
+function sceneTool() {
+  return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === 'videoScene'),
+    { bindTarget, approve, has: { videoScene: true } })[0];
+}
+
+// Pi declares additions on the following request. Keep the original tools
+// unchanged and let the next user turn start from the ordinary set again.
+async function afterTools({ context, toolResults }) {
+  if (!toolResults.some(result => result.toolName === 'use_skill' && !result.isError) ||
+      !context.tools.some(t => t.name === 'browser_layout') || context.tools.some(t => t.name === 'video_scene') ||
+      !await activeVideoWorkspace()) return;
+  return { context: { ...context, tools: [...context.tools, guarded(sceneTool())] } };
+}
+
 function buildTools() {
   const tools = builtinTools();
+  if (state.pickedSkills.has('video-workspace') && tools.some(t => t.name === 'browser_layout')) tools.push(sceneTool());
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
@@ -89,19 +104,18 @@ function buildTools() {
       state.toolLabels.set(t.name, t.label);
     }
   }
-  // A skill can be loaded halfway through a turn. Enforce the scope at
-  // dispatch without changing the tool definitions between model requests.
-  // Wrap only execute. Copying the tool would evaluate the server's live
-  // executionMode getter before the user has approved the creator skill.
-  for (const tool of tools) {
-    const execute = tool.execute.bind(tool);
-    tool.execute = async (id, params, ...rest) => {
-      if (tool.name === 'read_security') state.securityReview = true;
-      if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
-      return execute(id, params, ...rest);
-    };
-  }
-  return tools;
+  return tools.map(guarded);
+}
+
+// Wrap only execute so a server's live executionMode getter stays live.
+function guarded(tool) {
+  const execute = tool.execute.bind(tool);
+  tool.execute = async (id, params, ...rest) => {
+    if (tool.name === 'read_security') state.securityReview = true;
+    if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
+    return execute(id, params, ...rest);
+  };
+  return tool;
 }
 
 export function ensureAgent() {
@@ -109,7 +123,7 @@ export function ensureAgent() {
   if (!conn) return null;
   if (!state.agent || state.agentConn !== conn) {
     const messages = state.agent?.state.messages;
-    state.agent = createAgent({ conn, tools: buildTools(), messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    state.agent = createAgent({ conn, tools: buildTools(), afterTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
     state.agentConn = conn;
     state.agent.subscribe(onAgentEvent);
   } else {

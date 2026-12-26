@@ -30,13 +30,17 @@ export const skillPrint = (s) => {
   return sha(JSON.stringify(fields));
 };
 
-// Only a bundled skill approved in this turn can supply a live controller.
-export async function activeViewControls() {
+// Only an enabled built-in approved and loaded in this turn can supply
+// a scene tool or a live controller. Match its packaged content as well.
+async function loadedBuiltin(matches) {
   for (const skill of state.builtinSkills) {
-    if (skill.controls && !state.agentSkillsOff.includes(skill.name) &&
-        state.loadedSkills.get(skill.name) === await skillPrint(skill)) return skill.controls;
+    if (matches(skill) && !state.agentSkillsOff.includes(skill.name) &&
+        state.loadedSkills.get(skill.name) === await skillPrint(skill)) return skill;
   }
 }
+
+export const activeVideoWorkspace = () => loadedBuiltin(skill => skill.name === 'video-workspace');
+export const activeViewControls = async () => (await loadedBuiltin(skill => skill.controls))?.controls;
 
 // A resource is part of a built-in skill already approved for this turn.
 // Match an exact packaged name and verify its bytes before returning it.

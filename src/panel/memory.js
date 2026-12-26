@@ -15,7 +15,7 @@ export async function loadMemory() {
 }
 
 // origin null means the note applies on every site.
-export async function saveNote({ text, origin, preserveExisting = false }) {
+export async function saveNote({ text, origin, preserveExisting = false, localOnly = false }) {
   text = tidy(text);
   if (!text) throw new Error('The note is empty.');
   const memory = await loadMemory();
@@ -23,7 +23,7 @@ export async function saveNote({ text, origin, preserveExisting = false }) {
   const same = list.find((n) => n.text.toLowerCase() === text.toLowerCase());
   if (same) return same;
   if (preserveExisting && list.length >= LIMITS.perList) throw new Error('Remove a local note in Settings to make room first.');
-  const note = { id: uid(), text, at: Date.now() };
+  const note = { id: uid(), text, at: Date.now(), ...(localOnly && { localOnly }) };
   list.push(note);
   while (list.length > LIMITS.perList) list.shift(); // the oldest note makes room
   await store.set({ memory });

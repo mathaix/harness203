@@ -566,6 +566,7 @@ async function onStored(changes, area) {
   if (changes.memory && settings) renderMemory();
   if (changes.traces && settings) renderTraces();
   if (changes.history && inView('history')) renderHistory();
+  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged();
 }
 
 function wire() {

@@ -3,13 +3,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
-import { cloudStatus, queueCloud, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
+import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
-import { memoryPlan } from '../src/panel/cloud/memory.js';
+import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
+import { historyMutation, traceMutation } from '../src/panel/cloud/activity.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
+import { capAmount } from '../src/panel/cloud/usage.js';
+
+test('test usage converts dollar caps to integer microdollars without rounding input', () => {
+  assert.equal(capAmount('0'), 0);
+  assert.equal(capAmount('0.29'), 290000);
+  assert.equal(capAmount('1000.0'), 1000000000);
+  for (const value of ['', '-1', '1e2', '1000.01', '0.001']) assert.throws(() => capAmount(value));
+});
 import { allowSkillServers } from '../src/panel/grants.js';
 
 test('a reviewed copy cannot grant server access or inherit a previous skill approval', async () => {
@@ -40,7 +49,31 @@ test('sharing a definition excludes activation, history, parameters, selectors, 
   assert.doesNotMatch(JSON.stringify(result), /private|daily|recorded/);
   assert.throws(() => definition('routine', { ...routine, steps: ['Type “private” into the field “Search”.'] }));
 });
-import { beginVault, checkVersion, editVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+import { accountLogin, accountVault, beginVault, checkVersion, editVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+
+test('one account login unlocks connections without making the login value a decryption key', async () => {
+  const password = crypto.randomUUID();
+  const first = await accountLogin('Alice@example.test', password);
+  const second = await accountLogin('alice@example.test', password);
+  const other = await accountLogin('bob@example.test', password);
+  assert(first.login === second.login && first.login !== other.login);
+  const account = 'login-alice';
+  const wrapper = await first.forAccount(account);
+  assert.equal(wrapper.extractable, false);
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const empty = await accountVault(account, blank, wrapper);
+  const saved = await editVault(account, empty, 'provider');
+  const reopened = await accountVault(account, saved.snapshot, await second.forAccount(account));
+  assert(saved.items[0].secret === reopened.items[0].secret);
+  await assert.rejects(unlockVault(account, saved.snapshot, first.login));
+  await assert.rejects(accountVault(account, saved.snapshot, await other.forAccount(account)));
+  await assert.rejects(accountVault('login-bob', blank, wrapper));
+  await assert.rejects(accountLogin('alice@example.test', 'short'));
+  await assert.rejects(accountLogin('alice@example.com', password));
+  const rotated = await accountVault(account, saved.snapshot, wrapper, true);
+  assert(rotated.snapshot.generation === 2 && rotated.snapshot.wrapped !== saved.snapshot.wrapped);
+  assert(rotated.items[0].secret === saved.items[0].secret);
+});
 
 test('each account and rotation has independent vault and recovery keys', async () => {
   const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
@@ -222,6 +255,113 @@ test('documents only include reviewed text and citations, not server metadata or
   assert.throws(() => documentPlan({ ...doc, source: 'https://example.test/webhook' }, null, ['https://example.test/webhook']));
 });
 
+test('history activity redacts known credentials, strips URLs and keeps only bounded visible fields', async () => {
+  const entry = { id: 'local-run', at: '2026-01-01T00:00:00.000Z', title: 'private-value',
+    url: 'https://user:pass@example.test/path?q=tracking#fragment', asked: 'See https://guest:pass@example.test/help?private#part',
+    reported: 'Bearer fixture12345', did: ['Read private-value', 'a'.repeat(500), ' ', ...Array(102).fill('Read')],
+    result: 'finished', model: 'test', about: ['never share'], error: 'never share' };
+  const item = await historyMutation(entry, ['private-value']);
+  const { id } = item;
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(item, { kind: 'history.create', id, origin: 'https://example.test', url: 'https://example.test/path',
+    title: '[redacted]', asked: 'See https://example.test/help', answered: 'Bearer [redacted]',
+    actions: ['Read [redacted]', 'a'.repeat(400), ...Array(97).fill('Read')],
+    result: 'finished', model: 'test', createdAt: Date.parse(entry.at) });
+  const empty = await historyMutation({ id: entry.id, at: entry.at, result: 'stopped' });
+  assert.equal(empty.id, id);
+  assert.equal(empty.asked, '(selection only)');
+  assert.deepEqual(empty.actions, []);
+  for (const url of ['file:///local', 'https://example.test/a%20b', 'https://example.test/' + 'a'.repeat(2048)]) {
+    assert.equal((await historyMutation({ ...entry, url }, ['a b'])).url, null);
+  }
+  assert.equal(await historyMutation({ ...entry, at: 'invalid' }), null);
+});
+
+test('trace activity keeps bounded diagnostics only and excludes step payloads and approvals', async () => {
+  const run = { id: 'local-run', startedAt: '2026-01-01T00:00:00.000Z', ms: 12, outcome: 'error',
+    page: { title: 'Page private-value', url: 'never share' }, model: { model: 'test', key: 'never share' },
+    prompt: 'never share', error: 'never share', steps: [
+      { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read private-value', id: 'call', args: {}, output: 'never share' },
+      { at: 2, approval: 'tool', allowed: true, summary: 'never share' },
+      { at: 10, stop: 'error', say: 'never share', error: 'never share' },
+      { at: 11, ms: 3, tool: 'private-value', ok: 'invalid', stop: 'unknown' },
+      { at: 13, tool: 'outside' },
+    ] };
+  const trace = await traceMutation(run, ['private-value']);
+  const startedAt = Date.parse(run.startedAt);
+  assert.notEqual(trace.id, (await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' })).id);
+  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, title: 'Page [redacted]', model: 'test', status: 'error',
+    startedAt, finishedAt: startedAt + 12, steps: [
+      { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read [redacted]' }, { at: 10, stop: 'error' },
+    ] });
+  assert.equal((await traceMutation({ ...run, steps: Array(201).fill({ at: 0, tool: 'x'.repeat(160) }) })).steps.length, 200);
+  const wide = (await traceMutation({ ...run, steps: Array(200).fill({ at: 0, summary: '茶'.repeat(410) }) })).steps;
+  assert(wide.length > 0 && wide.length < 200);
+  assert.equal(wide[0].summary.length, 400);
+  assert(Buffer.byteLength(JSON.stringify(wide)) <= 64 * 1024);
+  assert.deepEqual((await traceMutation({ ...run, steps: [] })).steps, []);
+  assert.equal(await traceMutation({ ...run, ms: -1 }), null);
+});
+
+test('queued activity skips pending, saved and deleted records and acknowledges a synced deletion', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async fn => fn(cache), lock: fn => fn() };
+  const history = { kind: 'history.create', id: 'history' };
+  const trace = { kind: 'trace.create', id: 'trace' };
+  cache.deleted.old = 'history';
+  cache.records.trace = { kind: 'trace', id: 'trace', revision: 1 };
+  await queueLocalCreates(store, []);
+  await queueLocalCreates(store, [history, trace, { ...history, id: 'old' }]);
+  await queueLocalCreates(store, [history]);
+  assert.deepEqual(cache.pending.map(op => op.body), [history]);
+  await queueCloud(store, 'trace', [{ kind: 'trace.delete', id: 'trace', expectedRevision: 1 }]);
+  cache.cursor = 'prior';
+  await syncCloud({
+    changes: async cursor => ({ cursor: 'next', hasMore: false, changes: cursor === 'prior'
+      ? [{ records: [{ id: 'trace', kind: 'trace', deleted: true }, { id: 'history', kind: 'history', revision: 1 }] }] : [] }),
+    record: async id => ({ id, kind: 'history', revision: 1 }),
+    mutate: async op => assert.fail(`Already synced: ${op.body.kind}`),
+  }, store);
+  assert.deepEqual(cache.pending, []);
+  assert.equal(cache.deleted.trace, 'trace');
+  assert.deepEqual(cache.records.history, { id: 'history', kind: 'history', revision: 1 });
+});
+
+test('local memory makes stable redacted note creates without copying local imports or settings', async () => {
+  const note = { id: 'note', at: 1, text: 'Use synthetic-value [Memory]' };
+  const site = { id: 'site', at: 2, text: 'Use metric units' };
+  const empty = { everywhere: [], sites: {} };
+  const local = { everywhere: [note, { ...note, localOnly: true }, { id: 'empty', text: ' ' }],
+    sites: { 'https://example.test': [site], 'https://example.test/path': [site],
+      'https://synthetic-value.test': [site] }, adapt: true };
+  assert.deepEqual(await memoryMutations(empty, []), []);
+  const bodies = await memoryMutations(local, ['synthetic-value']);
+  assert.deepEqual(await memoryMutations(local, ['synthetic-value']), bodies);
+  assert.deepEqual(bodies.map(({ id, ...body }) => body), [
+    { kind: 'memory.create', category: 'note', origin: null, value: 'Use [redacted] (Memory)' },
+    { kind: 'memory.create', category: 'note', origin: 'https://example.test', value: site.text },
+  ]);
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async fn => fn(cache), lock: fn => fn() };
+  cache.cursor = 'current';
+  const [rejected, deleted] = bodies;
+  await queueLocalCreates(store, bodies);
+  await syncCloud({
+    changes: async () => ({ changes: [] }),
+    mutate: async ({ body }) => {
+      if (body.id === deleted.id) throw Object.assign(new Error(), { status: 410, code: 'id_deleted' });
+      throw Object.assign(new Error(), { status: 400, code: 'invalid' });
+    },
+  }, store);
+  assert.equal(cache.deleted[deleted.id], 'memory');
+  assert.equal(cache.memories[deleted.id], undefined);
+  assert.equal(cache.pending[0].problem, 'review');
+  await discardCreate(store, cache.pending[0]);
+  await queueLocalCreates(store, bodies);
+  assert.deepEqual(cache.pending, []);
+  assert.equal(cache.memories[rejected.id], undefined);
+});
+
 test('document deletion keeps a pending edit recoverable without resurrecting the old ID', async () => {
   const cache = emptyCache();
   const store = { lock: async run => run(), update: async edit => edit(cache), read: async () => cache };
@@ -241,6 +381,26 @@ test('document deletion keeps a pending edit recoverable without resurrecting th
   assert.deepEqual(cache.chats, {});
   await queueCloud(store, 'doc', edit.operations, edit.draft);
   assert.equal(cache.pending.at(-1).problem, 'deleted');
+});
+
+test('subscription expiry leaves local work queued, allows unrelated deletion and resumes on renewal', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, lock: async run => run(), update: async edit => edit(cache) };
+  cache.cursor = 'before';
+  await queueCloud(store, 'new', [{ kind: 'conversation.create', id: 'new', title: 'New' }]);
+  await queueCloud(store, 'old', [{ kind: 'conversation.delete', id: 'old', expectedRevision: 1 }]);
+  const keys = cache.pending.map(item => item.key);
+  const calls = [];
+  const client = { changes: async () => ({ changes: [] }), mutate: async op => {
+    calls.push(op.key);
+    if (calls.length === 1) throw Object.assign(new Error(), { status: 402, code: 'subscription_ended' });
+  } };
+  assert((await syncCloud(client, store)).expired);
+  assert.deepEqual(calls, keys);
+  assert.equal(cloudStatus(cache, 'new'), 'Sync pending');
+  assert(!(await syncCloud(client, store)).expired);
+  assert.deepEqual(calls, [...keys, keys[0]]);
+  assert.equal(cache.pending.length, 0);
 });
 
 test('account capacity holds the draft without blocking deletion, and retries with the original key', async () => {

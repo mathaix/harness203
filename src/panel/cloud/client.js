@@ -1,5 +1,16 @@
 const origin = 'http://127.0.0.1:8787';
 
+export async function signIn(email, login, create, fetcher = globalThis.fetch) {
+  const response = await fetcher(origin + (create ? '/v1/register' : '/v1/login'), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, login }), credentials: 'omit', redirect: 'error',
+    cache: 'no-store', signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? 'Wait a minute before signing in again.' :
+    response.status === 401 ? 'Check your test account and password.' : 'Test sign-in is unavailable.');
+  return (await response.json()).token;
+}
+
 export function cloudClient(token, fetcher = globalThis.fetch) {
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
@@ -24,6 +35,9 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
   return {
     close: () => controller.abort(),
     me: () => read('/me'),
+    usage: () => read('/usage'),
+    changeCap: (cap, capVersion) => read('/usage/cap', { method: 'PUT', body: { cap, capVersion } }),
+    simulate: (key, body) => read('/usage/simulate', { key, body }),
     vault: () => read('/vault'),
     writeVault: body => read('/vault', { method: 'POST', body }),
     devices: () => read('/devices'),

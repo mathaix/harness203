@@ -65,7 +65,10 @@ export function wireCloud({ clear, running }) {
   }
 
   function attempt(fn) {
+    const current = session;
     Promise.resolve().then(fn).catch(error => {
+      if (session !== current) return;
+      if (current && handleAccessError(current, error)) return;
       notice.textContent = error.message || 'The local test service is unavailable.';
       chatStatus.textContent = notice.textContent;
     });
@@ -202,10 +205,14 @@ export function wireCloud({ clear, running }) {
       return row;
     });
     if (!rows.length) rows.push(h('p', { class: 'hint', text: q ? 'No matching saved chats.' : 'Save a chat to continue it in another tab.' }));
-    if (paused) rows.push(button('Return to local draft', () => attempt(() => open(current, 'local'))));
+    if (paused) {
+      const local = button('Return to local draft', () => attempt(() => open(current, 'local')));
+      local.dataset.draft = 'local';
+      rows.push(local);
+    }
     for (const [id, text] of drafts) {
       if (!cache.deleted[id] || id === prior?.id) continue;
-      rows.push(button('View unsent draft', () => {
+      const recover = button('View unsent draft', () => {
         const input = h('textarea', { readonly: true, rows: 5, 'aria-label': 'Unsent text' });
         input.value = text;
         dialog.setAttribute('aria-label', 'Unsent draft');
@@ -214,10 +221,15 @@ export function wireCloud({ clear, running }) {
           button('Close', () => dialog.close()));
         dialog.showModal();
         input.select();
-      }));
+      });
+      recover.dataset.draft = id;
+      rows.push(recover);
     }
     list.replaceChildren(...rows);
-    if (active) {
+    if (focus.dataset.draft) {
+      const replacement = rows.find(row => row.dataset.draft === focus.dataset.draft);
+      (replacement ?? search).focus({ preventScroll: true });
+    } else if (active) {
       const row = rows.find(row => row.dataset.id === active);
       const replacement = row && [...row.querySelectorAll('button, summary')].find(el => el.textContent === focus.textContent);
       (replacement ?? row?.querySelector('button') ?? search).focus({ preventScroll: true });
@@ -243,10 +255,7 @@ export function wireCloud({ clear, running }) {
       notice.textContent = destination;
     }, error => {
       if (session !== current) return;
-      if (error.status === 401 || error.status === 403) {
-        disconnect();
-        notice.textContent = 'Local test session ended. Connect again to resume syncing.';
-      } else {
+      if (!handleAccessError(current, error)) {
         notice.textContent = 'Local test service unavailable. Changes stay on this device until they sync.';
         retryTimer = setTimeout(sync, Math.min(30000, 1000 * 2 ** failures++) + Math.random() * 500);
       }
@@ -270,14 +279,17 @@ export function wireCloud({ clear, running }) {
   }
 
   function confirm(title, fields, verb, action, alternatives = []) {
+    const current = session;
     if (dialog.open) dialog.close();
     const cancel = button('Cancel', () => dialog.close());
     const error = h('p', { class: 'hint', role: 'alert' });
     const choices = [...alternatives, [verb, action]].map(([name, run]) => button(name, async () => {
       for (const choice of choices) choice.disabled = true;
       error.textContent = '';
-      try { await run(); dialog.close(); }
-      catch (err) { error.textContent = err.message; }
+      try { await run(); if (dialog.contains(error)) dialog.close(); }
+      catch (err) {
+        if (!current || !handleAccessError(current, err)) error.textContent = err.message;
+      }
       finally { for (const choice of choices) choice.disabled = false; }
     }));
     dialog.setAttribute('aria-label', title);
@@ -285,9 +297,8 @@ export function wireCloud({ clear, running }) {
     dialog.showModal();
   }
 
-  function exportChat(chat) {
-    const sensitive = secrets();
-    const portable = {
+  function portableChat(chat) {
+    return {
       title: chat.title ?? 'Local chat',
       turns: chat.turns.map(({ status, messages }) => ({ status, messages: messages.map(({ role, text }) => ({ role, text })) })),
       tables: Object.values(chat.tables).map(({ columns, rows }) => ({
@@ -295,8 +306,16 @@ export function wireCloud({ clear, running }) {
       })),
       sources: Object.keys(chat.sources ?? {}).filter(url => url !== 'https://local-table.invalid/'),
     };
-    const text = JSON.stringify(portable, (_, value) => typeof value === 'string' ? cloudText(value, sensitive) : value, 2);
-    download('saved-chat.json', text, 'application/json');
+  }
+
+  function exportData(file, data) {
+    const sensitive = secrets();
+    const text = JSON.stringify(data, (_, value) => typeof value === 'string' ? cloudText(value, sensitive) : value, 2);
+    download(file, text, 'application/json');
+  }
+
+  function exportChat(chat) {
+    exportData('saved-chat.json', portableChat(chat));
   }
 
   function review(current, chat, remote, pending, conflict) {
@@ -472,11 +491,86 @@ export function wireCloud({ clear, running }) {
     dialog.showModal();
   }
 
-  function disconnect() {
+  async function devices() {
+    const current = session;
+    const { devices } = await current.client.devices();
+    if (session !== current || dialog.open) return;
+    const rows = devices.map(device => {
+      const { deviceId, lastSeen } = device;
+      const revoke = () => confirm(`Revoke ${deviceId}?`, [
+        h('p', { text: 'This blocks future requests. It cannot erase copies the device already received.' }),
+      ], 'Revoke access', async () => {
+        if (session !== current) return;
+        await current.client.revoke(deviceId);
+        if (session === current) notice.textContent = `Revoked access for ${deviceId}.`;
+      });
+      return h('div', { class: 'cloud-device' },
+        h('div', {}, h('strong', { text: deviceId }),
+          h('div', { class: 'hint', text: device.current ? 'This browser' : 'Last seen · ' + recent(lastSeen) })),
+        !device.current && button('Revoke', revoke));
+    });
+    dialog.setAttribute('aria-label', 'Connected devices');
+    dialog.replaceChildren(h('h3', { text: 'Connected devices' }), h('p', { class: 'hint', text: destination }),
+      ...rows, h('div', { class: 'historybar' }, button('Close', () => dialog.close())));
+    dialog.showModal();
+  }
+
+  function handleAccessError(current, error) {
+    if (session !== current) return true;
+    if (error.code === 'signed_out' && !error.status) {
+      disconnect();
+      notice.textContent = 'Signed out in another panel.';
+      return true;
+    }
+    if (error.status !== 401 && error.status !== 403) return false;
+    const revoked = error.code === 'device_revoked';
+    const clearing = revoked || error.code === 'signed_out' ? current.store.clear() : null;
+    disconnect(clearing);
+    notice.textContent = revoked ? 'Access revoked for this device.' : 'Local test session ended.';
+    return true;
+  }
+
+  async function signOut() {
+    const current = session;
+    const { pending, chats } = await current.store.read();
+    if (current !== session) return;
+    if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
+    const fields = [h('p', { text: 'Clears saved chats and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
+    const ids = [...new Set(pending.map(op => op.chatId))];
+    if (ids.length) {
+      fields.push(h('p', { text: `${plural(ids.length, 'chat')} with unsynced changes will be discarded.` }),
+        button('Export pending chats', () => exportData('pending-chats.json', ids.map(id => portableChat(chats[id])))));
+    }
+    confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
+      if (session !== current) return;
+      await current.store.clear(cache => {
+        if (pending.length !== cache.pending.length || pending.some((op, i) => cache.pending[i].key !== op.key)) {
+          throw new Error('Pending changes have changed. Cancel and review them again.');
+        }
+      });
+      if (session !== current) return;
+      const logoutClient = cloudClient(current.token);
+      disconnect();
+      notice.textContent = 'Signed out of this profile.';
+      try { await logoutClient.logout(); }
+      catch (error) {
+        if (!session && error.status !== 401 && error.code !== 'device_revoked') {
+          notice.textContent = 'Signed out locally. Revoke this device from another browser or wait for the session to expire.';
+        }
+      } finally { logoutClient.close(); }
+    });
+  }
+
+  function disconnect(clearing) {
     const current = session;
     session = null;
     current?.client.close();
-    current?.store.close();
+    clearTimeout(current?.expiry);
+    if (clearing) {
+      clearing.catch(err => {
+        if (!session && err.code !== 'signed_out') notice.textContent += ' Couldn’t clear the local cache.';
+      }).finally(() => current.store.close());
+    } else current?.store.close();
     clearTimeout(retryTimer);
     failures = 0;
     if (dialog.open) dialog.close();
@@ -508,10 +602,18 @@ export function wireCloud({ clear, running }) {
       try {
         const me = await client.me();
         const store = await cloudStore(me.accountId);
-        store.listen(() => attempt(refresh));
-        session = { client, store, token: value };
+        const current = { client, store, token: value };
+        session = current;
+        current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),
+          Math.min(me.expiresAt - Date.now(), 2 ** 31 - 1));
+        store.listen(event => {
+          if (current !== session) return;
+          if (event.data === 'signed_out') handleAccessError(current, { code: 'signed_out' });
+          else attempt(refresh);
+        });
         notice.textContent = destination;
-        actions.replaceChildren(button('Refresh saved chats', sync), button('Disconnect', disconnect));
+        actions.replaceChildren(button('Refresh saved chats', sync),
+          button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
         await refresh();
         sync();
       } catch (error) {
@@ -528,7 +630,7 @@ export function wireCloud({ clear, running }) {
   onView('history', () => { attempt(refresh); sync(); });
   window.addEventListener('focus', () => { attempt(refresh); sync(); });
   window.addEventListener('online', sync);
-  setInterval(() => { if (prior || !$('history-view').hidden) sync(); }, 30000);
+  setInterval(sync, 30000);
   updateSave();
   return {
     busy: on => { updateSave(); if (!on && prior) attempt(refresh); },

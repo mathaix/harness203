@@ -3,11 +3,11 @@ const origin = 'http://127.0.0.1:8787';
 export function cloudClient(token, fetcher = globalThis.fetch) {
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
-  const read = async (path, { key, body } = {}) => {
+  const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
     const headers = { Authorization: 'Bearer ' + token };
     if (key) Object.assign(headers, { 'Content-Type': 'application/json', 'Idempotency-Key': key });
     const response = await fetcher(origin + '/v1' + path, {
-      method: key ? 'POST' : 'GET', headers, body: key ? JSON.stringify(body) : undefined,
+      method, headers, body: key ? JSON.stringify(body) : undefined,
       credentials: 'omit', redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
     });
@@ -20,6 +20,9 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
   return {
     close: () => controller.abort(),
     me: () => read('/me'),
+    devices: () => read('/devices'),
+    revoke: id => read('/devices/' + encodeURIComponent(id), { method: 'DELETE' }),
+    logout: () => read('/logout', { method: 'POST' }),
     inventory: (after, watermark) => read('/inventory' + (after ? '?' + new URLSearchParams({ after, watermark }) : '')),
     changes: after => read('/changes?' + new URLSearchParams({ after })),
     mutate: ({ key, body }) => read('/mutations', { key, body }),

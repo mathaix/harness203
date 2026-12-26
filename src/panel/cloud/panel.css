@@ -26,6 +26,11 @@
 }
 .cloud-dialog::backdrop { background: #0006; }
 .cloud-dialog h3 { margin-top: 0; }
+.cloud-device {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-block: 12px; border-bottom: 1px solid var(--line);
+}
+.cloud-device button { flex: none; }
 .cloud-dialog label { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
 .cloud-dialog textarea { display: block; width: 100%; margin-bottom: 8px; }
 .cloud-dialog p, .saved-text { white-space: pre-wrap; overflow-wrap: anywhere; }

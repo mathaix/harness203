@@ -9,26 +9,41 @@ export async function cloudStore(accountId) {
   });
   const channel = new BroadcastChannel('harness203-cloud:' + accountId);
   let closed = false;
-  const transaction = edit => new Promise((resolve, reject) => {
-    const tx = db.transaction('accounts', edit ? 'readwrite' : 'readonly');
+  // A suspended panel may miss the broadcast. Never let it refill a signed-out cache.
+  const epochKey = ['epoch', accountId];
+  let epoch;
+  const transaction = (edit, clear = false) => new Promise((resolve, reject) => {
+    const tx = db.transaction('accounts', edit || clear ? 'readwrite' : 'readonly');
     const store = tx.objectStore('accounts');
+    const version = store.get(epochKey);
     const request = store.get(accountId);
     let cache, error;
     request.onsuccess = () => {
-      cache = request.result ?? emptyCache();
-      if (!edit) return;
-      try { edit(cache); store.put(cache, accountId); }
+      try {
+        epoch ??= version.result ?? 0;
+        if (epoch !== (version.result ?? 0)) {
+          throw Object.assign(new Error('Signed out in another panel.'), { code: 'signed_out' });
+        }
+        cache = request.result ?? emptyCache();
+        edit?.(cache);
+        if (clear) {
+          store.delete(accountId);
+          store.put(epoch + 1, epochKey);
+        } else if (edit) store.put(cache, accountId);
+      }
       catch (err) { error = err; tx.abort(); }
     };
     tx.onabort = () => reject(error ?? tx.error);
     tx.oncomplete = () => {
-      if (edit && !closed) channel.postMessage('changed');
+      if (clear && !closed) channel.postMessage('signed_out');
+      else if (edit && !closed) channel.postMessage('changed');
       resolve(cache);
     };
   });
   return {
     read: () => transaction(),
-    update: transaction,
+    update: edit => transaction(edit),
+    clear: check => transaction(check, true),
     lock: run => navigator.locks.request('harness203-cloud:' + accountId, run),
     listen: listener => channel.addEventListener('message', listener),
     close: () => { closed = true; channel.close(); db.close(); },

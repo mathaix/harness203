@@ -157,6 +157,17 @@ test('local Cloud client never fetches without a fixture, rejects redirects and 
   assert.equal(request.redirect, 'error');
   assert.equal(request.credentials, 'omit');
   assert.equal(request.headers['Idempotency-Key'], 'retry-id');
+  await client.devices();
+  assert.equal(request.method, 'GET');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/devices');
+  await client.revoke('profile-b');
+  assert.equal(request.method, 'DELETE');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/devices/profile-b');
+  assert.equal(request.body, undefined);
+  await client.logout();
+  assert.equal(request.method, 'POST');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/logout');
+  assert.equal(request.body, undefined);
   client.close();
   assert.equal(request.signal.aborted, true);
 });

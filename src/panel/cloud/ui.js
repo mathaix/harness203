@@ -19,7 +19,6 @@ import { sharedDefinitions } from './definitions.js';
 import { isActivityMutation, localActivityMutations, sharedActivity } from './activity.js';
 import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from './sync.js';
 
-const destination = 'Local test service · This computer';
 const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', text, onclick });
 const label = (text, input) => h('label', {}, text, input);
 
@@ -28,6 +27,8 @@ export function wireCloud({ clear, running }) {
   let retryTimer, failures = 0;
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
+  // Every card that saves or shows saved work names where it goes, read when the card opens.
+  const destination = () => session?.base ? 'HarnessCloud staging · staging.harness203.dev' : 'Local test service · This computer';
   const notice = h('p', { role: 'status', class: 'hint' });
   const chatStatus = h('span', { class: 'hint', role: 'status' });
   const list = h('div');
@@ -300,7 +301,7 @@ export function wireCloud({ clear, running }) {
     syncLocal(current).then(result => {
       if (session !== current || !result) return;
       failures = 0;
-      notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' : destination;
+      notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' : destination();
     }, error => {
       if (session !== current) return;
       if (!handleAccessError(current, error)) {
@@ -410,7 +411,7 @@ export function wireCloud({ clear, running }) {
       await refresh();
     };
     const options = [];
-    const fields = [h('p', { class: 'hint', text: destination })];
+    const fields = [h('p', { class: 'hint', text: destination() })];
     if (!deleted && remote && ['conversation.rename', 'conversation.delete'].includes(local.kind)) {
       const deleting = local.kind === 'conversation.delete';
       fields.push(h('p', { text: `This device · ${stamp(conflict.queuedAt)}\n${deleting ? 'Delete chat' : local.title}` }),
@@ -426,7 +427,7 @@ export function wireCloud({ clear, running }) {
   function edit(current, chat, deleting, snapshot) {
     const title = h('input', { value: chat.title, maxlength: 300 });
     confirm(deleting ? 'Delete saved chat?' : 'Rename saved chat',
-      [h('p', { class: 'hint', text: destination }), deleting ? h('p', { text: chat.title }) : label('Title', title)],
+      [h('p', { class: 'hint', text: destination() }), deleting ? h('p', { text: chat.title }) : label('Title', title)],
       deleting ? 'Delete chat' : 'Rename chat', async () => {
         const name = cloudText(title.value, secrets()).trim();
         if (!name && !deleting) throw new Error('Enter a title.');
@@ -477,7 +478,7 @@ export function wireCloud({ clear, running }) {
     const captured = [...turns];
     const paths = [...new Set(tables.flatMap(([, table]) => table.rows.map(row => row.url).filter(Boolean)))];
     confirm('Save chat', [
-      h('p', { text: destination }), label('Title', title),
+      h('p', { text: destination() }), label('Title', title),
       h('p', { class: 'hint', text: 'Use synthetic data only. Future completed turns will save automatically with these choices until you stop syncing.' }),
       h('details', {}, h('summary', { text: 'Review visible messages' }), captured.flatMap(turn => turn.messages.map(message =>
         h('p', { text: message.role + ': ' + cloudText(message.text, sensitive) })))),
@@ -585,7 +586,7 @@ export function wireCloud({ clear, running }) {
         !device.current && button('Revoke', revoke));
     });
     dialog.setAttribute('aria-label', 'Connected devices');
-    dialog.replaceChildren(h('h3', { text: 'Connected devices' }), h('p', { class: 'hint', text: destination }),
+    dialog.replaceChildren(h('h3', { text: 'Connected devices' }), h('p', { class: 'hint', text: destination() }),
       ...rows, accountActions(current, { ...controls,
         canDelete: () => !running() && !saving && !errorText,
         deleted: receipt => {
@@ -726,7 +727,7 @@ export function wireCloud({ clear, running }) {
           if (event.data === 'signed_out') handleAccessError(current, { code: 'signed_out' });
           else attempt(refresh);
         });
-        notice.textContent = base ? 'HarnessCloud staging · Signed in with Google' : destination;
+        notice.textContent = destination();
         // Saved connections are switched off for Google accounts on the service, so the button is not offered.
         actions.replaceChildren(button('New document', () => notes.editor(current)),
           ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...controls, handleAccessError }))]),

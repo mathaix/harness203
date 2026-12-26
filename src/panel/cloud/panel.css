@@ -1,0 +1,40 @@
+.cloud-bar, .cloud-heading, .cloud-history .historybar, .cloud-dialog .historybar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+}
+.cloud-bar { padding-bottom: 6px; font-size: 14px; }
+.cloud-bar strong, .cloud-heading button.ghost, .cloud-summary {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.cloud-bar strong, .cloud-heading button.ghost { flex: 1 1 110px; min-width: 0; text-align: left; }
+.cloud-bar .hint, .cloud-history .hint, .cloud-dialog .hint, .cloud-heading time {
+  font-size: 12px; color: var(--muted); margin: 0; overflow-wrap: anywhere;
+}
+.cloud-history { margin-block: 12px 18px; padding: 0; overflow: visible; }
+.cloud-history input, .cloud-dialog input:not([type=checkbox]) {
+  min-width: 0; max-width: 100%; flex: 1; background: var(--bg); color: var(--text);
+  padding: 8px; border-radius: 8px; border: 1px solid var(--border-control);
+}
+.cloud-chat.entry { margin-block: 8px; font-size: 14px; }
+.cloud-heading button.ghost { display: block; padding: 4px 0; color: var(--text); font-size: 14px; font-weight: 650; }
+.cloud-summary { margin-bottom: 6px; }
+.cloud-chat details, .cloud-dialog details { margin-top: 6px; }
+.cloud-chat summary, .cloud-dialog summary { color: var(--accent); cursor: pointer; padding-block: 4px; }
+.cloud-dialog {
+  width: min(30rem, 92vw); max-height: 85vh; overflow: auto; overflow-wrap: anywhere;
+  background: var(--panel); color: var(--text); font-size: 14px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+}
+.cloud-dialog::backdrop { background: #0006; }
+.cloud-dialog h3 { margin-top: 0; }
+.cloud-dialog label { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
+.cloud-dialog textarea { display: block; width: 100%; margin-bottom: 8px; }
+.cloud-dialog p, .saved-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cloud-dialog .historybar { justify-content: flex-end; margin: 12px 0 0; }
+.cloud-dialog .historybar button:last-child { background: var(--accent); color: var(--accent-ink); }
+.cloud-dialog .cloud-rows { max-height: 55vh; overflow: auto; }
+.cloud-dialog .cloud-rows td { min-width: 8em; white-space: pre-wrap; }
+.cloud-dialog .historybar span { flex-basis: 100%; font-size: 12px; }
+.cloud-dialog button, .cloud-history button, .cloud-bar button { white-space: normal; min-height: 28px; }
+.cloud-bar button, .cloud-history .historybar button { font-size: 12px; }
+body:has(.cloud-bar) .datahead { flex-wrap: wrap; }
+body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 14px; }

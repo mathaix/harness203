@@ -21,9 +21,9 @@ export function cloudText(value, secrets = []) {
 }
 
 export function visibleTurn(question, replies, secrets) {
-  const user = cloudText(question, secrets).trim().slice(0, 65536);
+  const user = cloudText(question, secrets).trim();
   if (!user) return null;
-  const answer = cloudText(replies.join('\n\n'), secrets).trim().slice(0, 65536);
+  const answer = cloudText(replies.join('\n\n'), secrets).trim();
   return {
     id: uuid(), status: answer ? 'complete' : 'interrupted',
     messages: [{ role: 'user', text: user }, ...(answer ? [{ role: 'assistant', text: answer }] : [])],
@@ -35,7 +35,7 @@ export function snapshotTable(table, prior, sourceFor, secrets) {
   if (!columns.length || columns.length > 30 || table.rows.length > 10000) throw new Error('This table exceeds the local service limits.');
   if (prior && JSON.stringify(columns) !== JSON.stringify(prior.columns)) throw new Error('Columns changed. Save this chat as a new copy.');
   const rows = table.rows.map((row, i) => {
-    const cells = columns.map((_, j) => typeof row[j] === 'boolean' || Number.isFinite(row[j]) ? row[j] : cloudText(row[j], secrets));
+    const cells = columns.map((_, j) => row[j] === null || typeof row[j] === 'boolean' || Number.isFinite(row[j]) ? row[j] : cloudText(row[j], secrets));
     const existing = prior?.rows[i];
     if (existing && JSON.stringify(existing.cells) !== JSON.stringify(cells)) throw new Error('A saved row changed. Save this chat as a new copy.');
     return existing ?? { id: uuid(), cells, url: citationUrl(cloudText(sourceFor(row), secrets)) };
@@ -44,11 +44,11 @@ export function snapshotTable(table, prior, sourceFor, secrets) {
   return { id: prior?.id ?? uuid(), columns, schemaVersion: prior?.schemaVersion ?? 1, rows };
 }
 
-export function planSave({ title, turns, tables, prior, includeSources, includeTables, secrets }) {
+export function planSave({ title, turns, tables, prior, includeSources, includeTables, secrets, citations = [] }) {
   const id = prior?.id ?? uuid();
   title = cloudText(title, secrets).trim().slice(0, 300);
   if (!title || !turns.length) throw new Error('Enter a title and complete a question first.');
-  const operations = prior ? [] : [{ kind: 'conversation.create', id, title }];
+  const operations = prior ? [] : [{ kind: 'conversation.create', id, title, includeTables: !!includeTables, includeSources: !!includeSources }];
   const sources = { ...prior?.sources };
   function sourceId(url) {
     url = includeSources && url ? url : UNSPECIFIED;
@@ -62,6 +62,10 @@ export function planSave({ title, turns, tables, prior, includeSources, includeT
   const artifacts = { ...prior?.tables };
   const refs = [];
   const linkedSources = new Set();
+  if (includeSources) for (const citation of citations) {
+    const url = citationUrl(cloudText(citation, secrets));
+    if (url && url !== UNSPECIFIED) linkedSources.add(sourceId(url));
+  }
   if (includeTables) for (const [alias, table] of tables) {
     const previous = artifacts[alias];
     if (!previous) operations.push({ kind: 'table.create', id: table.id, title: 'Table ' + alias, columns: table.columns, separatelySaved: false });
@@ -96,6 +100,9 @@ export function planSave({ title, turns, tables, prior, includeSources, includeT
   let parentTurnId = prior?.turns.at(-1)?.id ?? null;
   const added = turns.filter(turn => !sent.has(turn.id));
   for (const [index, turn] of added.entries()) {
+    if (turn.messages.some(message => message.text.length > 65536)) {
+      throw new Error('Message exceeds 65,536 characters. Export this chat to keep the full text.');
+    }
     const last = index === added.length - 1;
     operations.push({ kind: 'turn.append', id: turn.id, conversationId: id, parentTurnId,
       status: turn.status, messages: turn.messages.map(({ role, text }) => ({ role, text: cloudText(text, secrets) })),
@@ -103,13 +110,17 @@ export function planSave({ title, turns, tables, prior, includeSources, includeT
     parentTurnId = turn.id;
   }
   if (!added.length) throw new Error('There are no new turns to save.');
-  return { operations, draft: { id, title, turns, tables: artifacts, sources, includeTables, includeSources } };
+  return { operations, draft: { id, title, turns: [...turns], tables: artifacts, sources, includeTables, includeSources, updatedAt: Date.now() } };
 }
 
 export function confirmedChat(cache, id) {
   const chat = cache.records[id];
   if (chat?.kind !== 'conversation') return null;
   const tables = {}, sources = {};
+  for (const turn of chat.turns) for (const sourceId of turn.sourceIds ?? []) {
+    const url = citationUrl(cache.records[sourceId]?.url);
+    if (url && url !== UNSPECIFIED) sources[url] = sourceId;
+  }
   const ids = new Set(chat.turns.flatMap(turn => turn.artifacts.filter(ref => !ref.deleted).map(ref => ref.id)));
   for (const id of ids) {
     const record = cache.records[id];
@@ -120,10 +131,21 @@ export function confirmedChat(cache, id) {
       if (url && url !== UNSPECIFIED) sources[url] = row.sourceId;
       return { id: row.id, cells: row.cells, url: url === UNSPECIFIED ? '' : citationUrl(url) };
     }) };
-    for (const source of record.sources) sources[source.url] = source.id;
+    for (const source of record.sources) if (source.url !== UNSPECIFIED) sources[source.url] = source.id;
   }
-  return { id, title: chat.title, turns: chat.turns, tables, sources, includeTables: Object.keys(tables).length > 0,
-    includeSources: Object.keys(sources).some(url => url !== UNSPECIFIED) };
+  return { id, title: chat.title, updatedAt: chat.updatedAt, turns: chat.turns, tables, sources,
+    includeTables: chat.includeTables ?? Object.keys(tables).length > 0,
+    includeSources: chat.includeSources ?? Object.keys(sources).some(url => url !== UNSPECIFIED) };
+}
+
+export function copyChat(chat, title, secrets) {
+  const tables = Object.entries(chat.tables).map(([alias, table]) => {
+    const rows = table.rows.map(row => row.cells);
+    const sources = new Map(table.rows.map(row => [row.cells, row.url]));
+    return [alias, snapshotTable({ columns: table.columns, rows }, null, row => sources.get(row), secrets)];
+  });
+  return planSave({ title, turns: chat.turns.map(turn => ({ ...turn, id: uuid() })), tables,
+    includeTables: chat.includeTables, includeSources: chat.includeSources, citations: Object.keys(chat.sources), secrets });
 }
 
 export function clearResumeState(state) {

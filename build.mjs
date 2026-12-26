@@ -74,6 +74,7 @@ const buildTools = () => {
 // Chrome permissions the tools ask for. The worker is bundled separately.
 const copyStatic = () => {
   cpSync('static', 'extension', { recursive: true, filter: (path) => basename(path) !== 'background.js' });
+  if (cloudLocal) writeFileSync('extension/panel.css', readFileSync('src/panel/cloud/panel.css'), { flag: 'a' });
   // The licence and its notices travel with every copy, as the licence requires.
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));

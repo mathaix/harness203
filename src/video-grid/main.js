@@ -2,6 +2,7 @@ import { $, h } from '../panel/dom.js';
 import { planViews } from '../../tools/browser-layout/plan.js';
 import { identifyGrid } from './identity.js';
 import { replacementEditor } from './replace.js';
+import { stagger } from './stagger.js';
 import { player } from './players.js';
 
 const board = document.querySelector('main');
@@ -10,11 +11,22 @@ const states = {
   ended: 'Ended', error: 'Unavailable', blocked: 'Press play',
 };
 
-function mount({ sources, audio }) {
+function mount({ sources: approved, audio, copies, delay_seconds }) {
+  // Expand only after the receiving tab has validated the single approved link.
+  const repeated = copies && approved[0].url;
+  const sources = copies ? Array(copies).fill(approved[0]) : approved;
+  board.classList.toggle('centered', copies === 5);
+  const sequence = stagger(delay_seconds * 1000);
+  window.addEventListener('pagehide', sequence.pause);
   const tiles = [];
   const count = sources.length;
   let muted = audio === 'mute';
-  const nameOf = (source, i) => source.label || source.provider + ' ' + (i + 1);
+  const nameOf = (source, i) => {
+    if (source.url !== repeated) return source.label || source.provider + ' ' + (i + 1);
+    if (!i) return source.label || 'Original';
+    if (delay_seconds) return '+' + i * delay_seconds + ' s' + (source.label ? ' · ' + source.label : '');
+    return (source.label || 'Copy') + ' ' + (i + 1);
+  };
   const volume = $('volume');
   const mix = $('audio');
   const play = $('play');
@@ -28,13 +40,14 @@ function mount({ sources, audio }) {
   const replaceButton = replacementEditor(sources, async (index, source) => {
     const next = sources.with(index, source);
     await identifyGrid(next);
+    sequence.cancel(tiles[index]);
     sources[index] = source;
     const selected = mix.value;
     renderTile(source, index);
     configure(selected, index);
     resize();
     tiles[index].article.querySelector('.replace').focus({ preventScroll: true });
-  });
+  }, repeated);
 
   function configure(selected, replaced) {
     const shared = tiles.filter(t => t.player.send);
@@ -120,6 +133,8 @@ function mount({ sources, audio }) {
       tile.state = status.dataset.state = state;
       status.textContent = states[state];
       listen.disabled = state === 'error';
+      if (state === 'playing') sequence.playing(tile);
+      if (state === 'error' || state === 'blocked') sequence.cancel(tile);
       if (state === 'ready') applyAudio(tile, index);
       report();
     });
@@ -127,9 +142,12 @@ function mount({ sources, audio }) {
   sources.forEach(renderTile);
   play.onclick = () => {
     audioChanged();
-    for (const tile of tiles) if (tile.state !== 'error') tile.player.send?.('play');
+    sequence.play(tiles);
   };
-  pause.onclick = () => tiles.forEach(tile => tile.player.send?.('pause'));
+  pause.onclick = () => {
+    sequence.pause();
+    tiles.forEach(tile => tile.player.send?.('pause'));
+  };
   mute.onclick = () => { muted = !muted; audioChanged(); };
   mix.onchange = () => { muted = false; audioChanged(); };
   volume.oninput = () => { muted = false; audioChanged(); };
@@ -164,7 +182,7 @@ function receivePlan() {
     channel.onmessage = null;
     try {
       const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio,
-        labels: data.sources.map(s => s.label) });
+        copies: data.copies, delay_seconds: data.delay_seconds, labels: data.sources.map(s => s.label) });
       await identifyGrid(plan.sources);
       mount(plan);
       channel.postMessage('opened');

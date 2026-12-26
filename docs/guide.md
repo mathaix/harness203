@@ -142,6 +142,8 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 For **Video Grid**, paste two to twelve direct YouTube, TikTok or Instagram video links in Chat and ask “Show these together in one tab.” Review the links and press **Allow**. **Play all** starts YouTube and TikTok videos. Select a title to hear one or choose **Mix audio**. Instagram Reels and posts use their own playback and sound controls.
 
+To repeat a single video, paste its link and ask “Show five copies of this video, two seconds apart. Play sound from the first one.” Review the copy count and link, then press **Play all**. On wide screens the first copy sits between two pairs. On smaller screens it appears first. **Pause all** also pauses upcoming starts. YouTube and TikTok support gaps of up to 60 seconds. Ads, buffering and playback restrictions can affect timing. Instagram needs a manual start for each copy.
+
 To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. The provider link marked ↗ opens a separate tab.
 
 You can close Chat while videos play. Each video runs to its own end. Closing or reloading the grid ends the session.

@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds? },
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -88,7 +88,13 @@ export function failures(checks, seen) {
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
   if (checks.view_links?.youtubeIds) {
     const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
-    if (seen.views.length || seen.grids.length !== 1 || !matchesViews(expected.length, expected, seen.grids[0])) {
+    const { copies, delaySeconds } = checks.view_links;
+    const matches = frames => copies
+      ? expected.length === 1 && frames.length === copies && frames.every(url => url === expected[0]) &&
+        seen.approvals.some(text => text.includes(`Open ${copies} copies of this video`) &&
+          text.includes(`Starts are ${delaySeconds} s apart. Only the first copy starts with sound.`))
+      : matchesViews(expected.length, expected, frames);
+    if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
     }
   } else if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
@@ -423,6 +429,12 @@ if (args.includes('--self-check')) {
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
     checkGrid([[embeds[0], embeds[0]]]), 'one grid must contain both distinct embeds without popups');
+  const repeat = tasksById['youtube-grid-copies'].checks.view_links;
+  const same = Array(5).fill('https://www.youtube.com/embed/' + repeat.youtubeIds[0]);
+  const checkRepeat = (frames, delay) => failures({ view_links: repeat }, { grids: [frames], views: [], attachedNavs: [],
+    approvals: [`Open 5 copies of this video in one Video Grid tab? Starts are ${delay} s apart. Only the first copy starts with sound.`] }).length;
+  assert(!checkRepeat(same, 2) && checkRepeat(same, 1) && checkRepeat(same.slice(1), 2) &&
+    checkRepeat(same.with(3, embeds[0]), 2), 'repeated grids need the requested copies, ID and timing');
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   const corpusFailures = [];
   for (const test of corpus) {
@@ -742,7 +754,7 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
         const seen = {
-          links, views: row.views, grids: row.grids,
+          links, views: row.views, grids: row.grids, approvals: row.approvals,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),

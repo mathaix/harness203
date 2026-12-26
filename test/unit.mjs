@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/search.js';
+import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
 import { memoryBlock } from '../src/panel/memory.js';
@@ -194,6 +195,56 @@ test('Video Grid limits the provider, video count, labels and identity of each a
     'https://youtube.com.evil.test/watch?v=01234567890', 'https://www.tiktok.com/@name/video/no', 'https://www.instagram.com/reel/a/']) {
     assert.throws(() => grid([yt, url]), url);
   }
+});
+
+test('only explicit Video Grid copies can repeat one approved source', () => {
+  const url = 'https://youtu.be/testVideo01';
+  const args = { layout: 'video_grid', urls: [url], copies: 5, delay_seconds: 2 };
+  const plan = planViews(args);
+  assert.deepEqual(plan.addresses, ['https://www.youtube.com/watch?v=testVideo01']);
+  assert.equal(plan.copies, 5);
+  assert.equal(plan.delay_seconds, 2);
+  assert.equal(plan.audio, 'focus');
+  for (const copies of [null, true, 0, 1, 2.5, '5', 13]) assert.throws(() => planViews({ ...args, copies }));
+  for (const delay_seconds of [null, '2', -1, 0.1, 61, NaN]) assert.throws(() => planViews({ ...args, delay_seconds }));
+  for (const layout of ['grid', 'spotlight']) assert.throws(() => planViews({ ...args, layout }));
+  for (const urls of [[url, url], [url, 'https://youtu.be/testVideo02'], ['https://example.org/']]) {
+    assert.throws(() => planViews({ ...args, urls }));
+  }
+  assert.throws(() => planViews({ layout: args.layout, urls: [url, 'https://youtu.be/testVideo02'], delay_seconds: 2 }));
+  const reel = ['https://www.instagram.com/reel/TestInsta01/'];
+  assert.throws(() => planViews({ ...args, urls: reel }));
+  assert.equal(planViews({ ...args, urls: reel, delay_seconds: 0 }).copies, 5);
+  assert.equal(planViews({ ...args, urls: ['https://www.tiktok.com/@name/video/1234567890123456789'], copies: 12 }).copies, 12);
+});
+
+test('stagger keeps remaining time across pauses and cancels replaced tiles', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const advance = ms => { now += ms; t.mock.timers.tick(ms); };
+  const plays = [];
+  const tiles = Array.from({ length: 5 }, (_, i) => ({ state: 'ready', player: { send: () => plays.push(i) } }));
+  const sequence = stagger(2000);
+  sequence.play(tiles);
+  advance(3100);
+  assert.deepEqual(plays, [0], 'initial buffering must not consume the gap');
+  sequence.playing(tiles[0]);
+  advance(1500);
+  sequence.pause();
+  advance(3000);
+  assert.deepEqual(plays, [0]);
+  sequence.play(tiles);
+  sequence.play(tiles);
+  advance(700);
+  sequence.playing(tiles[0]);
+  advance(499);
+  assert.deepEqual(plays, [0, 0]);
+  advance(1);
+  assert.deepEqual(plays, [0, 0, 1]);
+  sequence.cancel(tiles[2]);
+  advance(6000);
+  assert.deepEqual(plays, [0, 0, 1, 3, 4]);
 });
 
 test('live views pin distinct web addresses and give equal billing by default', () => {

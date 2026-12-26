@@ -1,10 +1,17 @@
 import { videoPlan } from './videos.js';
 
 // Copy the exact destinations before approval. The same strings go to Chrome.
-export function planViews({ urls, layout = 'grid', audio = 'focus', labels }) {
+export function planViews({ urls, layout = 'grid', audio = 'focus', labels, copies, delay_seconds = 0 }) {
   const videos = layout === 'video_grid';
   const max = videos ? 12 : 6;
-  if (!Array.isArray(urls) || urls.length < 2 || urls.length > max) throw new Error('Choose 2 to ' + max + ' links.');
+  if (copies !== undefined) {
+    if (!videos || !Number.isInteger(copies) || copies < 2 || copies > max || !Array.isArray(urls) || urls.length !== 1) {
+      throw new Error('For copies, use Video Grid with one video link and 2 to 12 copies.');
+    }
+  } else if (!Array.isArray(urls) || urls.length < 2 || urls.length > max) throw new Error('Choose 2 to ' + max + ' links.');
+  if (!Number.isInteger(delay_seconds) || delay_seconds < 0 || delay_seconds > 60 || (delay_seconds && !copies)) {
+    throw new Error('Use a delay of 0 to 60 whole seconds between copies.');
+  }
   if (!['grid', 'spotlight', 'video_grid'].includes(layout) || !['focus', 'mute', 'mix'].includes(audio)) throw new Error('Unknown layout or audio mode.');
   const addresses = urls.map(value => {
     const invalid = new Error('Use full HTTP or HTTPS addresses without credentials.');
@@ -17,7 +24,8 @@ export function planViews({ urls, layout = 'grid', audio = 'focus', labels }) {
   if (new Set(addresses).size !== addresses.length) throw new Error('Choose different addresses for each view.');
   if (videos) {
     const sources = videoPlan(addresses, labels);
-    return { addresses: sources.map(s => s.url), layout, audio, sources };
+    if (delay_seconds && sources[0].provider === 'Instagram') throw new Error('Instagram starts each video manually.');
+    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds };
   }
   return { addresses, layout, audio };
 }

@@ -2229,14 +2229,22 @@ try {
       action.type === 'modifyHeaders' && action.requestHeaders.length === 1 &&
       action.requestHeaders[0].header.toLowerCase() === 'referer' && action.requestHeaders[0].value.endsWith('.' + extId + '/'));
     const frames = grid.frames().filter(f => f.url().startsWith('https://www.youtube.com/embed/'));
-    for (const frame of frames) await frame.evaluate(() => {
-      window.commands = [];
-      window.addEventListener('message', e => {
-        const { event, func, args } = JSON.parse(e.data);
-        if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
-        if (event === 'command') window.commands.push([func, ...args]);
+    async function observePlayer(frame) {
+      await frame.evaluate(() => {
+        window.commands = [];
+        window.addEventListener('message', e => {
+          const { event, func, args } = JSON.parse(e.data);
+          if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
+          if (event === 'command') window.commands.push([func, ...args]);
+          // The five frames have different navigation times. Use one monotonic timeline.
+          if (func === 'playVideo' || func === 'pauseVideo') {
+            if (func === 'playVideo') window.playedAt = performance.timeOrigin + performance.now();
+            parent.postMessage(JSON.stringify({ event: 'onStateChange', info: func === 'playVideo' ? 1 : 2 }), '*');
+          }
+        });
       });
-    });
+    }
+    await Promise.all(frames.map(observePlayer));
     await grid.waitForSelector('#play:enabled');
     await grid.fill('#volume', '35');
     await grid.click('#play');
@@ -2291,6 +2299,43 @@ try {
     await context.unroute(social);
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const repeatReply = say('fixture repeated grid');
+    await panel.waitForSelector('.approval .view-plan');
+    check('copies disclose one destination, count, timing and audio before loading', embeds.length === 3 &&
+      (await panel.locator('.approval .ask').innerText()).includes('5 copies') &&
+      (await panel.locator('.view-plan bdi').count()) === 1 &&
+      (await panel.locator('.view-plan').innerText()).includes('2 s apart. Only the first copy starts with sound.'));
+    const newGrid = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const repeated = await newGrid;
+    await repeatReply;
+    await repeated.waitForSelector('article:nth-child(5) iframe');
+    await repeated.waitForLoadState('load');
+    const copies = await Promise.all((await repeated.locator('iframe').elementHandles()).map(el => el.contentFrame()));
+    await Promise.all(copies.map(observePlayer));
+    await repeated.waitForSelector('#play:enabled');
+    check('the original is centered and one rule covers five idle copies', copies.length === 5 &&
+      copies.every(f => f.url() === copies[0].url()) && (await rules())[0].condition.regexFilter.split('testVideo01').length === 2 &&
+      await repeated.evaluate(() => {
+        const [first, side] = document.querySelectorAll('article');
+        return first.offsetWidth > side.offsetWidth && Math.abs(first.offsetLeft * 2 + first.offsetWidth - innerWidth) <= 1;
+      }) && (await Promise.all(copies.map(f => f.evaluate(() => !window.playedAt)))).every(Boolean));
+    await repeated.click('#play');
+    await until(() => copies[0].evaluate(() => !!window.playedAt));
+    await repeated.click('#pause');
+    await sleep(2150);
+    check('Pause all cancels queued starts', (await Promise.all(copies.slice(1).map(f => f.evaluate(() => !window.playedAt)))).every(Boolean));
+    await repeated.click('#play');
+    const finished = await copies[4].waitForFunction(() => !!window.playedAt, null, { timeout: 12000 }).catch(() => null);
+    const starts = await Promise.all(copies.map(f => f.evaluate(() => ({
+      time: window.playedAt, audio: window.commands.filter(([cmd]) => cmd === 'mute' || cmd === 'unMute').at(-1)?.[0],
+    }))));
+    check('resume staggers plays two seconds apart with only the original audible', finished && starts.every(({ time, audio }, i) =>
+      audio === (i ? 'mute' : 'unMute') && Math.abs(time - starts[0].time - i * 2000) < 900), JSON.stringify(starts));
+    await repeated.close();
+    check('closing a repeated grid clears its rule', await until(async () => !(await rules()).length));
 
     for (const navigate of [false, true]) {
       await panel.click('#clear');

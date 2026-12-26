@@ -5,13 +5,21 @@
   "description": "Open 2–6 approved pages in tiled windows or 2–12 YouTube videos, TikToks or Instagram Reels in one Video Grid tab. This does not start playback or read the new pages.",
   "parameters": {
     "urls": {
-      "type": "array", "minItems": 2, "maxItems": 12, "uniqueItems": true,
+      "type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
       "items": { "type": "string" },
-      "description": "Full web addresses in reading order. Use distinct section links, channels or other relevant pages. Put the main one first."
+      "description": "Use 2–12 distinct video links or 2–6 distinct web pages, main one first. With copies use exactly one video link."
     },
     "layout": {
       "type": "string", "enum": ["grid", "spotlight", "video_grid"],
       "description": "Use video_grid for direct YouTube, TikTok or Instagram video links together in one tab. For separate windows use grid (default) or spotlight with the first window larger."
+    },
+    "copies": {
+      "type": "integer", "minimum": 2, "maximum": 12,
+      "description": "Only when the user asks to repeat one video in video_grid. Five copies put the first in the center on wide screens."
+    },
+    "delay_seconds": {
+      "type": "integer", "minimum": 0, "maximum": 60,
+      "description": "Seconds between successive starts after Play all, only with YouTube or TikTok copies. Default 0."
     },
     "labels": {
       "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 60 },

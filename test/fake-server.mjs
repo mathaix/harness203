@@ -45,6 +45,10 @@ export function startFakeServer() {
     const step = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').length;
     const call = (name, args) => ({ tool: { name, args } });
 
+    if (user.includes('fixture repeated grid')) {
+      if (step) return { text: 'Done checking repeated players.' };
+      return call('browser_layout', { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, delay_seconds: 2 });
+    }
     if (user.includes('fixture youtube grid')) {
       if (step) return { text: 'Done checking YouTube players.' };
       const urls = ['testVideo01', 'testVideo02'].map(id => 'https://www.youtube.com/watch?v=' + id);

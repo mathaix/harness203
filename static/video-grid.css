@@ -68,3 +68,14 @@ a { text-decoration: none; padding: 6px 3px; }
 @media (hover: hover) and (pointer: fine) {
   article:not(:hover) iframe { pointer-events: none; }
 }
+
+/* Five copies put the sound source between two pairs. Keep the first
+   player above its companions when there isn't room for three columns. */
+@media (min-width: 900px) {
+  main.centered { grid-template-columns: 1fr 2fr 1fr; }
+  main.centered article:first-child { grid-column: 2; grid-row: 1 / 3; }
+}
+@media (min-width: 450px) and (max-width: 899px) {
+  main.centered { grid-template-columns: repeat(2, minmax(202px, 1fr)); }
+  main.centered article:first-child { grid-column: 1 / -1; }
+}

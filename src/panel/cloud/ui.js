@@ -44,7 +44,7 @@ export function wireCloud({ clear, running }) {
   function takeSaved(current, saved) {
     if (saved.accountId === current.accountId) {
       current.held.token = saved.token;
-      keepSignedIn(current, saved.expiresAt);
+      keepSignedIn(current, saved.expiresAt, saved.renewedAt);
       return;
     }
     disconnect(undefined, true);
@@ -53,7 +53,7 @@ export function wireCloud({ clear, running }) {
   }
 
   // Swaps the bearer for a new one a few minutes before it runs out, for as long as the service allows.
-  function keepSignedIn(current, expiresAt) {
+  function keepSignedIn(current, expiresAt, renewedAt = Date.now()) {
     clearTimeout(current.expiry);
     current.expiry = setTimeout(async () => {
       if (current !== session) return;
@@ -61,14 +61,16 @@ export function wireCloud({ clear, running }) {
         const next = await renewSession(current.held.token, current.accountId);
         if (current !== session) return;
         current.held.token = next.token;
-        keepSignedIn(current, next.expiresAt);
+        keepSignedIn(current, next.expiresAt, next.renewedAt);
       } catch (error) {
         if (current !== session) return;
         if (endsSession(error)) handleAccessError(current, error);
         // Offline or the service is down: try again in a minute while the bearer still has time.
-        else keepSignedIn(current, Date.now() + 6 * 60_000);
+        else keepSignedIn(current, Date.now() + 6 * 60_000, renewedAt);
       }
-    }, Math.max(1000, Math.min(expiresAt - Date.now() - 5 * 60_000, 2 ** 31 - 1)));
+    // Once a day, or a few minutes before the bearer runs out if that is sooner. Daily renewal is what lets
+    // someone who opens the panel now and then stay signed in.
+    }, Math.max(1000, Math.min(expiresAt - Date.now() - 5 * 60_000, renewedAt + 24 * 3_600_000 - Date.now(), 2 ** 31 - 1)));
   }
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
@@ -594,8 +596,10 @@ export function wireCloud({ clear, running }) {
     if (links.length) append(h('div', { class: 'note' }, h('strong', { text: 'Sources (not attached)' }),
       links.map(url => h('p', {}, h('a', { href: url, rel: 'noreferrer noopener', target: '_blank', text: url })))));
     resumed = true;
-    resumeExcerpt = turns.slice(-3).flatMap(turn => turn.messages)
-      .map(message => message.role + ': ' + message.text).join('\n').slice(-4000);
+    // The model gets the conversation the person can see, not only its last few exchanges.
+    // ponytail: the newest 40,000 characters; summarise older turns if longer chats lose their thread.
+    resumeExcerpt = turns.flatMap(turn => turn.messages)
+      .map(message => message.role + ': ' + message.text).join('\n').slice(-40000);
     showView('chat');
     updateSave();
     scrollDown(true);
@@ -710,7 +714,9 @@ export function wireCloud({ clear, running }) {
         }
       });
       if (session !== current) return;
-      const logoutClient = cloudClient(current.token, undefined, current.base);
+      // Another panel may have renewed a moment ago: end the newest bearer, not this panel's older copy.
+      const newest = current.base ? await clearSession({ accountId: current.accountId }).catch(() => null) : null;
+      const logoutClient = cloudClient(newest ?? current.token, undefined, current.base);
       disconnect();
       notice.textContent = 'Signed out of this profile.';
       try { await logoutClient.logout(); }
@@ -724,7 +730,7 @@ export function wireCloud({ clear, running }) {
 
   function disconnect(clearing, keepSaved) {
     const current = session;
-    if (current?.base && !keepSaved) clearSession().catch(() => {});
+    if (current?.base && !keepSaved) clearSession({ accountId: current.accountId }).catch(() => {});
     current?.lockVault?.();
     current?.endLogin?.();
     session = null;
@@ -766,7 +772,7 @@ export function wireCloud({ clear, running }) {
     const submit = mode => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
       google.disabled = connect.disabled = login.disabled = register.disabled = connecting = true;
-      let client, store;
+      let client, store, saved = null;
       try {
         // Only the local test account has an address and password. Google sign-in asks for neither.
         const credentials = mode === 'login' || mode === 'register' ? accountLogin(email.value, password.value) : null;
@@ -775,7 +781,7 @@ export function wireCloud({ clear, running }) {
         token.value = '';
         const derived = await credentials;
         const base = mode === 'google' || mode === 'resume' ? hosted : undefined;
-        const saved = mode === 'resume' ? await savedSession() : null;
+        if (mode === 'resume') saved = await savedSession();
         if (mode === 'resume' && (!saved || session)) return;
         const value = saved ? saved.token : base ? await hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
           launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) })
@@ -801,7 +807,7 @@ export function wireCloud({ clear, running }) {
         updateAccount();
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
-        if (base) keepSignedIn(current, me.expiresAt);
+        if (base) keepSignedIn(current, me.expiresAt, saved?.renewedAt);
         else current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),
           Math.min(me.expiresAt - Date.now(), 2 ** 31 - 1));
         store.listen(event => {
@@ -829,12 +835,12 @@ export function wireCloud({ clear, running }) {
             if (endsSession(error)) {
               // Revoked or deleted while this browser was closed: what the account left here goes, as it would
               // have in an open panel.
-              const account = (await savedSession())?.accountId;
-              if (account && (error.code === 'device_revoked' || error.code === 'account_deleted')) {
-                await forgetConnections(account).catch(() => {});
-                await cloudStore(account).then(cache => cache.clear().finally(() => cache.close())).catch(() => {});
+              // The account is the one whose bearer was just refused, not whatever is saved by now.
+              if (saved.accountId && (error.code === 'device_revoked' || error.code === 'account_deleted')) {
+                await forgetConnections(saved.accountId).catch(() => {});
+                await cloudStore(saved.accountId).then(cache => cache.clear().finally(() => cache.close())).catch(() => {});
               }
-              await clearSession().catch(() => {});
+              await clearSession({ token: saved.token }).catch(() => {});
             }
           }
           else if (client && mode !== 'fixture') await client.logout().catch(() => {});

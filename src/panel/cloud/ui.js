@@ -25,7 +25,7 @@ const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', 
 const label = (text, input) => h('label', {}, text, input);
 
 export function wireCloud({ clear, running }) {
-  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, keptLocal, turns = [];
+  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, keptLocal, startedFor, turns = [];
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
@@ -186,7 +186,8 @@ export function wireCloud({ clear, running }) {
     if ($('input').value) drafts.set(id, $('input').value);
     else drafts.delete(id);
     if (!prior && (turns.length || $('input').value)) {
-      paused = { turns: [...turns], tables: Object.fromEntries(snapshots(null)), sources: {} };
+      // A chat set aside keeps its choice to stay local and the account it began under.
+      paused = { turns: [...turns], tables: Object.fromEntries(snapshots(null)), sources: {}, keptLocal, startedFor };
     }
   }
 
@@ -601,6 +602,8 @@ export function wireCloud({ clear, running }) {
     if (current !== session) return;
     prior = chat.id ? chat : null;
     turns = [...chat.turns];
+    keptLocal = !!chat.keptLocal;
+    startedFor = chat.startedFor ?? null;
     if (turns.length) append(h('div', { class: 'note', text: 'Historical messages · No actions or approvals restored' }));
     const positions = new Map();
     for (const [i, turn] of turns.entries()) {
@@ -948,9 +951,12 @@ export function wireCloud({ clear, running }) {
       question = '';
       if (turn && (!prior || turn.status === 'complete')) {
         exported = false;
+        // Only a chat begun while signed in to this account saves by itself. One begun signed out, or under
+        // another account, goes up only when Save chat is pressed.
+        if (!turns.length) startedFor = session?.base ? session.accountId : null;
         turns.push(turn);
         if (prior && session) await continueChat();
-        else if (session?.base && !keptLocal) await autoSave();
+        else if (session?.base && !keptLocal && startedFor === session.accountId) await autoSave();
       }
       updateSave();
     },
@@ -963,7 +969,7 @@ export function wireCloud({ clear, running }) {
     },
     reset: () => {
       if (!switching && prior) { rememberDraft(); $('input').value = ''; }
-      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; keptLocal = false; updateSave();
+      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; keptLocal = false; startedFor = null; updateSave();
     },
   };
 }

@@ -7,6 +7,7 @@ import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
 import { claimConnections, forgetConnections, syncConnections } from './connections.js';
+import { clearSession, renewSession, savedSession, saveSession } from './hosted-session.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -28,6 +29,36 @@ export function wireCloud({ clear, running }) {
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
+  // Signed in once, signed in everywhere: another panel signing in or renewing reaches this one through storage.
+  let resume = () => {}, resumeTried = false;
+  chrome.storage.onChanged.addListener(changes => {
+    const next = changes.cloudSession?.newValue;
+    if (!next) return;
+    if (!session) resume();
+    else if (session.base && next.token !== session.held.token) {
+      session.held.token = next.token;
+      keepSignedIn(session, next.expiresAt);
+    }
+  });
+
+  // Swaps the bearer for a new one a few minutes before it runs out, for as long as the service allows.
+  function keepSignedIn(current, expiresAt) {
+    clearTimeout(current.expiry);
+    current.expiry = setTimeout(async () => {
+      if (current !== session) return;
+      try {
+        const next = await renewSession(current.held.token);
+        if (current !== session) return;
+        current.held.token = next.token;
+        keepSignedIn(current, next.expiresAt);
+      } catch (error) {
+        if (current !== session) return;
+        if (endsSession(error)) handleAccessError(current, error);
+        // Offline or the service is down: try again in a minute while the bearer still has time.
+        else keepSignedIn(current, Date.now() + 6 * 60_000);
+      }
+    }, Math.max(1000, Math.min(expiresAt - Date.now() - 5 * 60_000, 2 ** 31 - 1)));
+  }
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
   // Every card that saves or shows saved work names where it goes, read when the card opens.
@@ -624,6 +655,19 @@ export function wireCloud({ clear, running }) {
       return true;
     }
     if (!endsSession(error)) return false;
+    // Another panel may have renewed the bearer a moment ago, which makes this panel's copy worthless. Then
+    // take the new one and carry on, instead of signing the person out.
+    if (current.base && error.status === 401 && !error.checked) {
+      savedSession().then(saved => {
+        if (current !== session) return;
+        if (saved && saved.token !== current.held.token) {
+          current.held.token = saved.token;
+          keepSignedIn(current, saved.expiresAt);
+          sync();
+        } else handleAccessError(current, Object.assign(error, { checked: true }));
+      });
+      return true;
+    }
     const revoked = error.code === 'device_revoked';
     const deleted = error.code === 'account_deleted';
     if (current.base && (revoked || deleted)) forgetConnections(current.accountId).catch(() => {});
@@ -668,8 +712,9 @@ export function wireCloud({ clear, running }) {
     });
   }
 
-  function disconnect(clearing) {
+  function disconnect(clearing, keepSaved) {
     const current = session;
+    if (current?.base && !keepSaved) clearSession().catch(() => {});
     current?.lockVault?.();
     current?.endLogin?.();
     session = null;
@@ -719,17 +764,20 @@ export function wireCloud({ clear, running }) {
         const fixture = token.value.trim();
         token.value = '';
         const derived = await credentials;
-        // ponytail: a Google session ends after its hour and asks again; add renewal when longer sessions matter.
-        const base = mode === 'google' ? hosted : undefined;
-        const value = base ? await hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
+        const base = mode === 'google' || mode === 'resume' ? hosted : undefined;
+        const saved = mode === 'resume' ? await savedSession() : null;
+        if (mode === 'resume' && (!saved || session)) return;
+        const value = saved ? saved.token : base ? await hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
           launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) })
           : derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
-        client = cloudClient(value, undefined, base);
+        const held = { token: value };
+        client = cloudClient(base ? () => held.token : value, undefined, base);
         const me = await client.me();
         // Before anything is fetched: connections held for a different account leave this browser.
         if (base) await claimConnections(me.accountId);
         store = await cloudStore(me.accountId);
-        const current = { client, store, token: value, accountId: me.accountId, base };
+        const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base };
+        if (base) await saveSession(held.token, me.expiresAt);
         if (derived) {
           current.wrapper = await derived.forAccount(me.accountId);
           const snapshot = await client.vault();
@@ -742,7 +790,8 @@ export function wireCloud({ clear, running }) {
         updateAccount();
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
-        current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),
+        if (base) keepSignedIn(current, me.expiresAt);
+        else current.expiry = setTimeout(() => handleAccessError(current, { status: 401 }),
           Math.min(me.expiresAt - Date.now(), 2 ** 31 - 1));
         store.listen(event => {
           if (current !== session) return;
@@ -761,10 +810,12 @@ export function wireCloud({ clear, running }) {
         await refresh();
         sync();
       } catch (error) {
-        if (client && session?.client === client) disconnect();
+        // A saved session that the network could not reach is kept for next time. One the service refused is dropped.
+        if (client && session?.client === client) disconnect(undefined, base && !endsSession(error));
         else {
           store?.close();
-          if (client && mode !== 'fixture') await client.logout().catch(() => {});
+          if (mode === 'resume') { if (endsSession(error)) await clearSession().catch(() => {}); }
+          else if (client && mode !== 'fixture') await client.logout().catch(() => {});
           client?.close();
         }
         throw error;
@@ -775,6 +826,9 @@ export function wireCloud({ clear, running }) {
     const login = button('Sign in', () => submit('login'));
     const register = button('Create test account', () => submit('register'));
     const google = button('Sign in with Google', () => submit('google'));
+    resume = () => submit('resume');
+    // Once per panel: pick up the session this browser already has.
+    if (!resumeTried) { resumeTried = true; resume(); }
     password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
     actions.replaceChildren(h('div', { class: 'cloud-login cloud-google' },
       h('strong', { text: 'Sign in to sync saved work' }),

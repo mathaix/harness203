@@ -52,11 +52,13 @@ const unavailable = code => /_unavailable$/.test(code ?? '');
 // Only these replies mean the session is over and the panel should sign out.
 export const endsSession = error => (error.status === 401 || error.status === 403) && !unavailable(error.code);
 
+// `token` may be a function, for a session whose bearer is renewed while the client is in use.
 export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
-  if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
+  const bearer = typeof token === 'function' ? token : () => token;
+  if (!/^[A-Za-z0-9_-]{22,128}$/.test(bearer() ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
   const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
-    const headers = { Authorization: 'Bearer ' + token };
+    const headers = { Authorization: 'Bearer ' + bearer() };
     if (key) headers['Idempotency-Key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetcher(base + '/v1' + path, {

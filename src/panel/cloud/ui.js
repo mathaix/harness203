@@ -35,11 +35,22 @@ export function wireCloud({ clear, running }) {
     const next = changes.cloudSession?.newValue;
     if (!next) return;
     if (!session) resume();
-    else if (session.base && next.token !== session.held.token) {
-      session.held.token = next.token;
-      keepSignedIn(session, next.expiresAt);
-    }
+    else if (session.base && next.token !== session.held.token) takeSaved(session, next);
   });
+
+  // A newer saved bearer is taken only if it is for this panel's account. If another account signed in from
+  // another panel, this panel lets go of its own account first and then joins the new one, so one account's
+  // saved work is never sent with another's bearer.
+  function takeSaved(current, saved) {
+    if (saved.accountId === current.accountId) {
+      current.held.token = saved.token;
+      keepSignedIn(current, saved.expiresAt);
+      return;
+    }
+    disconnect(undefined, true);
+    notice.textContent = 'Another account signed in from another panel.';
+    resume();
+  }
 
   // Swaps the bearer for a new one a few minutes before it runs out, for as long as the service allows.
   function keepSignedIn(current, expiresAt) {
@@ -47,7 +58,7 @@ export function wireCloud({ clear, running }) {
     current.expiry = setTimeout(async () => {
       if (current !== session) return;
       try {
-        const next = await renewSession(current.held.token);
+        const next = await renewSession(current.held.token, current.accountId);
         if (current !== session) return;
         current.held.token = next.token;
         keepSignedIn(current, next.expiresAt);
@@ -661,9 +672,8 @@ export function wireCloud({ clear, running }) {
       savedSession().then(saved => {
         if (current !== session) return;
         if (saved && saved.token !== current.held.token) {
-          current.held.token = saved.token;
-          keepSignedIn(current, saved.expiresAt);
-          sync();
+          takeSaved(current, saved);
+          if (current === session) sync();
         } else handleAccessError(current, Object.assign(error, { checked: true }));
       });
       return true;
@@ -777,7 +787,8 @@ export function wireCloud({ clear, running }) {
         if (base) await claimConnections(me.accountId);
         store = await cloudStore(me.accountId);
         const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base };
-        if (base) await saveSession(held.token, me.expiresAt);
+        // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
+        if (base && saved?.accountId !== me.accountId) await saveSession(held.token, me.expiresAt, me.accountId);
         if (derived) {
           current.wrapper = await derived.forAccount(me.accountId);
           const snapshot = await client.vault();
@@ -814,7 +825,18 @@ export function wireCloud({ clear, running }) {
         if (client && session?.client === client) disconnect(undefined, base && !endsSession(error));
         else {
           store?.close();
-          if (mode === 'resume') { if (endsSession(error)) await clearSession().catch(() => {}); }
+          if (mode === 'resume') {
+            if (endsSession(error)) {
+              // Revoked or deleted while this browser was closed: what the account left here goes, as it would
+              // have in an open panel.
+              const account = (await savedSession())?.accountId;
+              if (account && (error.code === 'device_revoked' || error.code === 'account_deleted')) {
+                await forgetConnections(account).catch(() => {});
+                await cloudStore(account).then(cache => cache.clear().finally(() => cache.close())).catch(() => {});
+              }
+              await clearSession().catch(() => {});
+            }
+          }
           else if (client && mode !== 'fixture') await client.logout().catch(() => {});
           client?.close();
         }

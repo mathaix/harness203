@@ -16,7 +16,7 @@ export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
 const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
   .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const refusals = { access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
-  not_invited: 'This Google account is not part of the pilot.' };
+  not_invited: 'This Google account does not have access yet.' };
 
 // Google sign-in for the extension: Chrome opens the service's start page in its own window and hands back the
 // address it returned to. The one-time code in it is worth nothing without the verifier kept here.
@@ -83,6 +83,8 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
     simulate: (key, body) => read('/usage/simulate', { key, body }),
     vault: () => read('/vault'),
     writeVault: body => read('/vault', { method: 'POST', body }),
+    connections: () => read('/connections'),
+    saveConnections: body => read('/connections', { method: 'PUT', body }),
     devices: () => read('/devices'),
     revoke: id => read('/devices/' + encodeURIComponent(id), { method: 'DELETE' }),
     logout: () => read('/logout', { method: 'POST' }),

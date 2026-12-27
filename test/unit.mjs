@@ -85,7 +85,9 @@ test('one account login unlocks connections without making the login value a dec
   await assert.rejects(accountVault(account, saved.snapshot, await other.forAccount(account)));
   await assert.rejects(accountVault('login-bob', blank, wrapper));
   await assert.rejects(accountLogin('alice@example.test', 'short'));
-  await assert.rejects(accountLogin('alice@example.com', password));
+  // Any email address may be used (owner decision, 2026-12-26). Something that is not an address is still refused.
+  assert.equal((await accountLogin('Alice@Example.com', password)).email, 'alice@example.com');
+  await assert.rejects(accountLogin('not an address', password));
   const rotated = await accountVault(account, saved.snapshot, wrapper, true);
   assert(rotated.snapshot.generation === 2 && rotated.snapshot.wrapped !== saved.snapshot.wrapped);
   assert(rotated.items[0].secret === saved.items[0].secret);
@@ -4729,7 +4731,7 @@ test('Google sign-in sends a fresh challenge, trusts only its own return, and tr
   await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /did not finish/);
   await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /did not finish/);
   await assert.rejects(run(back({})), /did not finish/);
-  await assert.rejects(run(back({ error: 'not_invited' })), /not part of the pilot/);
+  await assert.rejects(run(back({ error: 'not_invited' })), /does not have access yet/);
   await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
   await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), /did not finish/);
   assert.equal(sent, null);
@@ -4745,4 +4747,16 @@ test('a feature switched off for Google accounts is refused without ending the s
   assert.equal(endsSession({ status: 500 }), false);
   const client = cloudClient('hc1_' + 'a'.repeat(40), async () => ({ ok: false, status: 403, json: async () => ({ error: { code: 'export_unavailable' } }) }), hosted);
   await assert.rejects(client.exportPage({}), error => !endsSession(error) && /not available for Google accounts/.test(error.message));
+});
+
+test('model providers merge with the account copy: newer account wins, removals carry over, new local ones stay', async () => {
+  const { mergeProviders } = await import('../src/panel/cloud/connections.js');
+  const p = (id, apiKey = 'k-' + id) => ({ id, name: id, api: 'openai', baseUrl: 'https://example.com', apiKey, models: ['m'] });
+  const seen = { revision: 1, ids: ['a', 'b'] };
+  assert.deepEqual(mergeProviders([p('a'), p('b'), p('new')], { revision: 1, providers: [p('a'), p('b')] }, seen).map(x => x.id), ['a', 'b', 'new']);
+  const merged = mergeProviders([p('a'), p('b'), p('new')], { revision: 2, providers: [p('a', 'changed'), { id: 'bad' },
+    { ...p('plan'), auth: 'chatgpt' }, { ...p('x'), extra: 'dropped' }] }, seen);
+  assert.deepEqual(merged.map(x => x.id), ['a', 'x', 'new']);
+  assert.equal(merged[0].apiKey, 'changed');
+  assert.equal('extra' in merged[1], false);
 });

@@ -9,8 +9,8 @@ const wrappers = new WeakMap();
 
 export async function accountLogin(email, password) {
   email = email.trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9._+-]{0,62}@example\.test$/.test(email) || password.length < 16 || password.length > 256) {
-    throw new Error('Use an @example.test address and a unique test password of 16–256 characters.');
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email) || password.length < 8 || password.length > 256) {
+    throw new Error('Enter an email address and a password of 8–256 characters.');
   }
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bytes = new Uint8Array(await crypto.subtle.deriveBits({

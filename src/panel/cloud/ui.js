@@ -6,6 +6,7 @@ import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
+import { syncConnections } from './connections.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -25,6 +26,8 @@ const label = (text, input) => h('label', {}, text, input);
 export function wireCloud({ clear, running }) {
   let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, turns = [];
   let retryTimer, failures = 0;
+  // A model key added, changed or removed in Settings goes to the account straight away.
+  chrome.storage.onChanged.addListener(changes => { if (changes.providers && session?.base) sync(); });
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
   // Every card that saves or shows saved work names where it goes, read when the card opens.
@@ -340,7 +343,13 @@ export function wireCloud({ clear, running }) {
     await current.store.protect('shared', () => {
       if (current === session) return queueLocalCreates(current.store, [...activity, ...notes]);
     });
-    if (current === session) return syncCloud(current.client, current.store);
+    if (current !== session) return;
+    const result = await syncCloud(current.client, current.store);
+    // Model keys sync for Google accounts. A failure here must not hold up saved work; only a lost session matters.
+    if (current.base && current === session) {
+      await syncConnections(current.client, current.accountId).catch(error => { if (endsSession(error)) throw error; });
+    }
+    return result;
   }
 
   async function discardActivity(current, pending) {
@@ -685,9 +694,9 @@ export function wireCloud({ clear, running }) {
 
   function connectForm() {
     const token = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Local test token', placeholder: 'Local test token' });
-    const email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.test' });
+    const email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.com' });
     const password = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Test password',
-      placeholder: 'Test password · 16+ characters', maxlength: 256 });
+      placeholder: 'Password · 8+ characters', maxlength: 256 });
     notice.textContent = '';
     list.replaceChildren();
     const submit = mode => attempt(async () => {
@@ -758,11 +767,11 @@ export function wireCloud({ clear, running }) {
     password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
     actions.replaceChildren(h('div', { class: 'cloud-login cloud-google' },
       h('strong', { text: 'Sign in to sync saved work' }),
-      h('p', { class: 'hint', text: 'For invited pilot accounts. Recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
+      h('p', { class: 'hint', text: 'Your model keys, recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
       h('div', { class: 'historybar' }, google)),
     h('div', { class: 'cloud-login' },
-      h('strong', { text: 'Or use a local test account' }),
-      h('p', { class: 'hint', text: 'Local test only. Use a made-up address and password, never real credentials. Connecting also syncs recent history, diagnostic traces and memory notes to the test account.' }),
+      h('strong', { text: 'Or sign in with email' }),
+      h('p', { class: 'hint', text: 'For the account service running on this computer. Signing in also syncs recent history, diagnostic traces and memory notes to that account.' }),
       email, password, h('div', { class: 'historybar' }, login, register)),
     h('details', { class: 'cloud-fixtures' }, h('summary', { text: 'Developer fixtures' }),
       h('div', { class: 'historybar' }, token, connect)));

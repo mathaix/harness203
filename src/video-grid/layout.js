@@ -3,9 +3,9 @@ import { scenePlayers } from './scene.js';
 
 // Third-party frames don't expose their picture dimensions. Use the
 // requested aspect ratio or a provider hint, without inspecting the embed.
-export function positionPlayers(board, sources, hints, onCenter) {
+export function positionPlayers(board, sources, hints, onCenter, signal) {
   if (hints.tracks || hints.orbit_seconds || hints.connectors || hints.overlap !== undefined || hints.layers) {
-    return scenePlayers(board, sources, hints, onCenter);
+    return scenePlayers(board, sources, hints, onCenter, signal);
   }
   const [w, h] = hints.aspect_ratio?.split(':').map(Number) ?? [];
   board.classList.add('adaptive');
@@ -28,6 +28,8 @@ export function positionPlayers(board, sources, hints, onCenter) {
   }
   // Cinema, the toolbar and fullscreen can change the usable size
   // without firing a window resize event.
-  new ResizeObserver(resize).observe(board);
+  const observer = new ResizeObserver(resize);
+  observer.observe(board);
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   return resize;
 }

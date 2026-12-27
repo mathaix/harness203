@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|video_scene|visual_explainer|browser_search|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -2506,6 +2506,44 @@ try {
     await adaptive.setViewportSize({ width: 1280, height: 800 });
     check('resizing restores the composition without replacing frames', await until(aligned) &&
       (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    async function canvasTurn(name, params = {}, before, choice = 'allow') {
+      const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], [name, params]]));
+      await panel.waitForSelector('.approval .allow');
+      await panel.click('.approval .allow');
+      if (name !== 'canvas_inspect') {
+        await panel.waitForSelector('.approval .view-preview');
+        await before?.();
+        await panel.click('.approval .' + choice);
+      }
+      await done;
+      return JSON.stringify(fake.stats.lastChat.messages.filter(m => m.role === 'tool').at(-1)?.content);
+    }
+    const frameDocs = adaptive.frames().filter(f => f.url().includes('/embed/'));
+    await Promise.all(frameDocs.map(observePlayer));
+    const inspection = await canvasTurn('canvas_inspect');
+    check('inspection returns geometry without URLs or player text', inspection.includes('Canvas ') &&
+      inspection.includes('5 YouTube') && !/testVideo|Offline player|https:|playing|paused|loading|ready/.test(inspection));
+    const ringEdit = { shape: 'ring', primary: 3, connectors: true, orbit_seconds: 10 };
+    await canvasTurn('canvas_patch', ringEdit, null, 'deny');
+    check('a declined canvas edit changes nothing', await aligned() && !await adaptive.locator('main > svg').count());
+    const stale = await canvasTurn('canvas_patch', ringEdit, () => adaptive.click('#cinema'));
+    check('the grid refuses a stale approval after a manual Cinema change', stale.includes('Canvas changed') &&
+      !await adaptive.locator('main > svg').count() && await adaptive.locator('main.adaptive').count() === 1);
+    await adaptive.click('#cinema');
+    await adaptive.click('#mixer-toggle');
+    await adaptive.locator('#channels input').first().fill('47');
+    await adaptive.click('#mixer-toggle');
+    const result = await canvasTurn('canvas_patch', ringEdit);
+    check('a canvas edit changes the same five players into a linked ring and preserves mute and faders',
+      result.includes('ring') && await adaptive.locator('main svg line').count() === 4 &&
+      await adaptive.locator('#channels input').first().inputValue() === '47' && await adaptive.innerText('#mute') === 'Unmute');
+    await canvasTurn('canvas_undo');
+    check('undo restores the geometry, removes the motion clock and never reloads a player',
+      await until(aligned) && !await adaptive.isVisible('#orbit') && !await adaptive.locator('main > svg').count() &&
+      frameDocs.length === 5 && (await Promise.all(frameDocs.map(f => f.evaluate(() => Array.isArray(window.commands))))).every(Boolean));
+    await panel.click('#clear');
+    const forgotten = await canvasTurn('canvas_inspect');
+    check('a new chat cannot inspect the previous canvas', forgotten.includes('No Video Grid in this chat'));
     await adaptive.close();
     check('closing an adaptive grid clears its rule', await until(async () => !(await rules()).length));
 
@@ -2643,6 +2681,56 @@ try {
       await canvas.innerText('#orbit') === 'Resume motion' && players.length === 3 &&
       (await Promise.all(players.map(node => node.evaluate(el => el.isConnected)))).every(Boolean));
     await canvas.close();
+
+    const faded = await openScene({ urls: ['https://youtu.be/testVideo01', 'https://youtu.be/testVideo02'],
+      labels: ['Dawn', 'Dusk'], playback: { audio: 'mix', volumes: [80, 20], keyframes: [{ at: 2, volumes: [0, 100] }] } });
+    const desk = faded.page;
+    const decks = desk.frames().filter(frame => frame.url().includes('/embed/'));
+    await Promise.all(decks.map(observePlayer));
+    await desk.waitForSelector('#play:enabled');
+    const gains = async () => Promise.all(decks.map(frame => frame.evaluate(() =>
+      window.commands.filter(([cmd]) => cmd === 'setVolume').at(-1)?.[1])));
+    const soundOn = async () => Promise.all(decks.map(frame => frame.evaluate(() =>
+      window.commands.filter(([cmd]) => ['unMute', 'mute'].includes(cmd)).at(-1)?.[0] === 'unMute')));
+    check('mix approval and initial channel gains match, with no fades before playback',
+      faded.description.includes('80%, 20% of master') && faded.description.includes('2 s · 0%, 100%') &&
+      await until(async () => (await gains()).join() === '56,14'));
+    await desk.click('#mixer-toggle');
+    await desk.fill('#volume', '50');
+    const fader = desk.locator('#channels input').first();
+    await fader.fill('60');
+    check('manual fader and hover slider agree at half master', await until(async () =>
+      (await gains()).join() === '30,10' && await desk.locator('.actions input').first().inputValue() === '60'));
+    await desk.getByRole('button', { name: 'Mute Dawn' }).click();
+    check('mute one channel', await until(async () => (await soundOn()).join() === 'false,true'));
+    await desk.getByRole('button', { name: 'Solo Dawn' }).click();
+    check('solo one channel', await until(async () => (await soundOn()).join() === 'true,false'));
+    await desk.getByRole('button', { name: 'Solo Dawn' }).click();
+    await desk.click('#play');
+    check('manual level survives a timed fade on its neighbor', await until(async () => {
+      const [a, b] = await gains();
+      return a === 30 && b > 10 && b < 50;
+    }));
+    await desk.click('#pause');
+    await desk.waitForFunction(() => document.querySelector('#status').textContent.includes('0 of 2'));
+    const frozen = (await gains()).join();
+    await desk.waitForTimeout(200);
+    check('Pause all holds the mix', (await gains()).join() === frozen);
+    await desk.click('#restore-mix');
+    await desk.click('#mute');
+    await desk.click('#play');
+    check('restoring fades reaches the target without overriding mute all', await until(async () =>
+      (await gains()).join() === '0,50' && (await soundOn()).join() === 'false,false', 4500));
+    await desk.click('#mute');
+    check('only the nonzero channel returns after unmuting', await until(async () => (await soundOn()).join() === 'false,true'));
+    const plays = () => Promise.all(decks.map(f => f.evaluate(() => window.commands.filter(([cmd]) => cmd === 'playVideo').length)));
+    const beforeEdit = await plays();
+    await canvasTurn('canvas_patch', { volumes: [40, 60] });
+    check('changing live volumes leaves the playing documents and playback clock alone',
+      await until(async () => (await gains()).join() === '20,30') && (await plays()).join() === beforeEdit.join());
+    await canvasTurn('canvas_undo');
+    check('undo returns channels to the current fade without replaying it', await until(async () => (await gains()).join() === '0,50'));
+    await desk.close();
 
     const following = await openScene({ ...defaults, copies: 3, playback: { audio: 'follow' }, arrangement: {
       tracks: [{ frames: [{ at: 0, shape: 'ring' }, { at: 1, primary: 2, ease: 'smooth' }], repeat: 'alternate' }],

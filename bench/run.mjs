@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix? },
 // explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
@@ -22,6 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { canvasCheck } from './canvas.mjs';
 import { startStores } from './stores/serve.mjs';
 
 // Everything below runs as the file loads, and a run costs money. So it loads only as the program
@@ -105,6 +106,16 @@ export function failures(checks, seen) {
       : matchesViews(expected.length, expected, frames);
     if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+    const mix = checks.view_links.mix;
+    if (mix) {
+      const levels = values => values.map(n => n + '%').join(', ');
+      const schedule = mix.keyframes.map(f => f.at + ' s · ' + levels(f.volumes)).join(' ');
+      if (seen.grids[0]?.join() !== expected.join() || seen.channelLevels?.join() !== mix.volumes.join() ||
+          !seen.approvals.some(text => text.includes('Mix in video order at ' + levels(mix.volumes) + ' of master') &&
+            text.includes('Grid content ' + schedule))) {
+        bad.push('expected the requested player order, initial mixer levels and approved fade times');
+      }
     }
     if (checks.view_links.largeLeft) {
       const [first, ...others] = seen.gridBoxes ?? [];
@@ -466,6 +477,11 @@ if (args.includes('--self-check')) {
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
     checkGrid([[embeds[0], embeds[0]]]), 'one grid must contain both distinct embeds without popups');
+  const mix = tasksById['youtube-grid-mix'].checks.view_links;
+  const checkMix = (frames, channelLevels, end) => failures({ view_links: mix }, { grids: [frames], views: [], attachedNavs: [],
+    channelLevels, approvals: [`Mix in video order at 80%, 20% of master volume. Grid content 10 s · 80%, 20% ${end} s · 0%, 100%`] }).length;
+  assert(!checkMix(embeds, [80, 20], 15) && checkMix(embeds, [20, 80], 15) && checkMix(embeds, [80, 20], 14) &&
+    checkMix([...embeds].reverse(), [80, 20], 15), 'mix needs ordered players, faders and a timed crossfade');
   const repeat = tasksById['youtube-grid-copies'].checks.view_links;
   const same = Array(5).fill('https://www.youtube.com/embed/' + repeat.youtubeIds[0]);
   const checkRepeat = (frames, delay) => failures({ view_links: repeat }, { grids: [frames], views: [], attachedNavs: [],
@@ -715,6 +731,7 @@ for (let run = 1; run <= runs; run++) {
         await panel.press('#input', 'Enter');
         await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
         row.asked = 0;
+        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas);
         let done = false;
         for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
           if (Math.floor((Date.now() - started) / 20000) !== (globalThis.__t ?? -1)) { globalThis.__t = Math.floor((Date.now() - started) / 20000); console.error('  t+' + Math.round((Date.now() - started) / 1000), 'asked', row.asked); }
@@ -742,6 +759,13 @@ for (let run = 1; run <= runs; run++) {
               await approval.locator('.allow').click().catch(() => {});
             }
           } else if (!(await panel.evaluate(() => document.body.classList.contains('busy')))) {
+            const next = canvas && await canvas(newGrids(), row);
+            if (next) {
+              await panel.fill('#input', next);
+              await panel.press('#input', 'Enter');
+              await panel.waitForSelector('body.busy', { timeout: 10000 });
+              continue;
+            }
             done = true;
             break;
           }
@@ -752,7 +776,7 @@ for (let run = 1; run <= runs; run++) {
         row.seconds = Math.round((Date.now() - started) / 100) / 10;
         if (!done) row.failed.push('ran out of time');
         await panel.waitForTimeout(800);
-        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1)?.steps ?? [];
+        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.slice(-(row.canvas?.length || 1)).flatMap(trace => trace.steps) ?? [];
         console.error('  steps', steps.length);
         const says = steps.filter((s) => s.usage);
         const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
@@ -760,6 +784,7 @@ for (let run = 1; run <= runs; run++) {
         row.tools = steps.filter((s) => s.tool).map((s) => s.tool + (s.ok === false ? '!' : '')).join(' ');
         row.failedCalls = steps.filter((s) => s.tool && s.ok === false).length;
         row.missing = (task.expected_tools ?? []).filter((t) => !steps.some((s) => s.tool === t));
+        if (viewTask?.canvas && row.missing.length) row.failed.push('missing canvas tools: ' + row.missing.join(', '));
         // The trace, cut to size: what the model said, each call, what came back.
         const cut = (v, n) => hide(typeof v === 'string' ? v : JSON.stringify(v ?? '')).slice(0, n);
         row.steps = steps.map((s) => (s.tool ? { tool: s.tool, args: cut(s.args, 400), ok: s.ok !== false, ms: s.ms, output: cut(s.output ?? s.error, 1500) } : s.approval ? { approval: s.approval, allowed: s.allowed } : { say: cut(s.say, 1500), stop: s.stop, error: s.error ? cut(s.error, 400) : undefined, usage: s.usage && { input: s.usage.input, cached: s.usage.cacheRead, written: s.usage.cacheWrite, output: s.usage.output } }));
@@ -808,6 +833,9 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
+        if (viewTask?.mix && newGrids().length === 1) {
+          row.channelLevels = await newGrids()[0].locator('#channels input').evaluateAll(inputs => inputs.map(i => Number(i.value)));
+        }
         if (viewTask?.largeLeft && newGrids().length === 1) {
           row.gridBoxes = await newGrids()[0].locator('iframe').evaluateAll(frames => frames.map(frame => {
             const { x, y, width, height } = frame.getBoundingClientRect();
@@ -844,7 +872,7 @@ for (let run = 1; run <= runs; run++) {
         }
         const seen = {
           explainer: row.explainer,
-          links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, approvals: row.approvals,
+          links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, channelLevels: row.channelLevels, approvals: row.approvals,
           orbit: row.orbit, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,

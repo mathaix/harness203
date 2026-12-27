@@ -14,13 +14,13 @@ function place(node, { width, height, x, y, layer, rotate, opacity }) {
   });
 }
 
-export function scenePlayers(board, sources, hints, onCenter) {
+export function scenePlayers(board, sources, hints, onCenter, signal) {
   const { cards = [] } = hints;
   const tracks = sceneTracks(hints, sources.length);
   const composition = { ...hints, tracks };
   board.classList.add('orbit');
   for (const card of cards) board.append(dataCard(card));
-  const draw = diagram(board, sources.length, hints);
+  const draw = diagram(board, sources.length + cards.length, hints);
   const duration = Math.max(...tracks.map(({ repeat, frames }) =>
     repeat && repeat !== 'once' ? Infinity : frames.at(-1).at));
   let sample;
@@ -31,7 +31,7 @@ export function scenePlayers(board, sources, hints, onCenter) {
     draw(tiles);
     if (onCenter) onCenter(tiles.findIndex(tile => tile.primary));
   }
-  const elapsed = motionClock(board, duration, hints.tracks ? 'motion' : 'orbit', paint);
+  const elapsed = motionClock(board, duration, hints.tracks ? 'motion' : 'orbit', paint, signal);
   const [w, h] = hints.aspect_ratio?.split(':').map(Number) ?? [];
   function resize() {
     const { clientWidth: width, clientHeight: height } = board;
@@ -42,6 +42,6 @@ export function scenePlayers(board, sources, hints, onCenter) {
   }
   const observer = new ResizeObserver(resize);
   observer.observe(board);
-  window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   return resize;
 }

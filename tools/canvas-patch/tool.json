@@ -1,0 +1,14 @@
+{
+  "sdk": 1, "name": "canvas_patch", "label": "Edit canvas", "applies": "videoScene",
+  "description": "Edit this chat's latest Video Grid in place. Send only changes. Shape replaces layout tracks. Cards, drawings and tracks replace their respective lists.",
+  "parameters": {
+    "shape": {"type":"string","enum":["grid","left","right","top","bottom","center","ring","circle","arc","spiral","scatter"]},
+    "primary": {"type":"integer","minimum":1,"maximum":16,"description":"One-based lead for a side, center or ring."},
+    "orbit_seconds": {"type":"integer","minimum":0,"maximum":120,"description":"Seconds per clockwise ring position, zero stops rotation."},
+    "connectors": {"type":"boolean","description":"Lines from the ring center to its neighbors."},
+    "gap": {"type":"integer","minimum":0,"maximum":32},
+    "cinema": {"type":"boolean"},
+    "volumes": {"type":"array","minItems":2,"maxItems":12,"items":{"type":"integer","minimum":0,"maximum":100},"description":"Set all YouTube faders in order as percentages of master. Preserves mute and solo."}
+  },
+  "required": []
+}

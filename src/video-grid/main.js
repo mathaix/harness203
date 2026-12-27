@@ -1,3 +1,4 @@
+import { liveCanvas } from './canvas.js';
 import { gridAudio } from './audio.js';
 import { $, h } from '../panel/dom.js';
 import scene from '../../tools/video-scene/tool.json' with { type: 'json' };
@@ -15,7 +16,7 @@ const states = {
   ended: 'Ended', error: 'Unavailable', blocked: 'Press play',
 };
 
-function mount({ sources: approved, audio, copies, delay_seconds, arrangement }) {
+function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangement }) {
   // Expand only after the receiving tab has validated the single approved link.
   const repeated = copies && approved[0].url;
   const sources = copies ? Array(copies).fill(approved[0]) : approved;
@@ -29,7 +30,8 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
     if (delay_seconds) return '+' + i * delay_seconds + ' s' + (source.label ? ' · ' + source.label : '');
     return (source.label || 'Copy') + ' ' + (i + 1);
   };
-  const sound = gridAudio(audio, tiles, sources, nameOf);
+  const sound = gridAudio(audio, tiles, sources, nameOf, mix);
+  if (sound.fades) window.addEventListener('pagehide', sound.fades.stop, { once: true });
   const play = $('play');
   const pause = $('pause');
   // Touching the footer reveals its actions without intercepting taps inside the player.
@@ -40,6 +42,7 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   const replaceButton = replacementEditor(sources, async (index, source) => {
     const next = sources.with(index, source);
     await identifyGrid(next);
+    canvas.replaced();
     sequence.cancel(tiles[index]);
     sources[index] = source;
     renderTile(source, index);
@@ -56,7 +59,9 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
     const manual = total('manual');
     const managed = count - manual;
     play.hidden = pause.hidden = !managed;
-    reportPlayback(total('playing') > 0);
+    const playing = total('playing') > 0;
+    sound.fades?.playing(playing);
+    reportPlayback(playing);
     play.disabled = loading > 0 || failed === managed;
     pause.disabled = loading + failed === managed;
     if (!managed) {
@@ -106,11 +111,13 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   }
   sources.forEach(renderTile);
   play.onclick = () => {
+    if (sequence.replay(tiles)) sound.fades?.reset();
     sound.refresh();
     sequence.play(tiles);
   };
   pause.onclick = () => {
     sequence.pause();
+    sound.fades?.playing(false);
     tiles.forEach(tile => tile.player.send?.('pause'));
   };
   $('expand').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -120,19 +127,33 @@ function mount({ sources: approved, audio, copies, delay_seconds, arrangement })
   };
 
   // Keep the players at least 200 px tall. Scroll on smaller displays.
-  const resize = arrangement ? positionPlayers(board, sources, arrangement, sound.followCenter) : () => {
+  function basicGrid() {
     const portrait = sources.every(s => s.provider !== 'YouTube');
     const max = Math.max(1, Math.floor((board.clientWidth - 16) / 260));
     const preferred = portrait ? Math.ceil(count / (count > 6 ? 2 : 1)) : count === 2 ? 2 : Math.ceil(Math.sqrt(count));
     const rows = Math.ceil(count / Math.min(max, preferred));
     board.style.setProperty('--columns', Math.ceil(count / rows));
-  };
-  if (!arrangement) window.addEventListener('resize', resize);
-  const reportPlayback = cinemaMode(arrangement?.cinema ?? (copies === 5), resize);
+  }
+  let controller, resize;
+  function arrange(hints) {
+    controller?.abort();
+    controller = new AbortController();
+    board.classList.remove('adaptive', 'centered', 'orbit');
+    board.style.removeProperty('--layout-height');
+    board.querySelectorAll(':scope > svg, :scope > .data-card').forEach(node => node.remove());
+    for (const tile of tiles) tile.article.removeAttribute('style');
+    resize = hints ? positionPlayers(board, sources, hints, sound.followCenter, controller.signal) : basicGrid;
+    if (!hints) window.addEventListener('resize', resize, { signal: controller.signal });
+    resize();
+  }
+  window.addEventListener('pagehide', () => controller.abort(), { once: true });
+  const reportPlayback = cinemaMode(arrangement?.cinema ?? (copies === 5), () => resize());
   $('controls').hidden = false;
-  resize();
+  arrange(arrangement);
   sound.configure();
   report();
+  const canvas = liveCanvas({ board, sources, sound, arrangement, arrange });
+  return { opened: canvas.opened, receipt: canvas.receipt };
 }
 
 function receivePlan() {
@@ -151,12 +172,11 @@ function receivePlan() {
         channel.postMessage('opened');
         return;
       }
-      const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio,
+      const plan = planViews({ layout: 'video_grid', urls: data.addresses, audio: data.audio, playback: data.mix,
         copies: data.copies, delay_seconds: data.delay_seconds, arrangement: data.arrangement, labels: data.sources.map(s => s.label) },
         data.arrangement?.tracks ? scene.parameters : undefined);
       await identifyGrid(plan.sources);
-      mount(plan);
-      channel.postMessage('opened');
+      channel.postMessage(mount(plan));
     } catch {
       $('status').textContent = 'Could not open these videos. Return to Chat to try again.';
       channel.postMessage('failed');

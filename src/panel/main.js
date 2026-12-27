@@ -198,6 +198,11 @@ export async function submit(text, selections = state.selections, routine = null
       context += '\n[End of selection]';
     }
 
+    // The grid outlives the turn. Its tools require a fresh skill check.
+    if (state.canvas && !routine && !state.agentSkillsOff.includes('video-workspace')) {
+      context += '\n[Video Grid] This chat opened a canvas. For any follow-up on it call use_skill with name video-workspace again this turn. This makes canvas_inspect, canvas_patch and canvas_undo available. Never open a replacement for an edit.';
+    }
+
     // Something done without the model since its last turn, so it knows where things stand.
     if (state.carry && !routine) {
       context += `\n${state.carry}`;
@@ -603,6 +608,8 @@ function newChat() {
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
+  state.canvas?.close();
+  state.canvas = null;
   for (const entry of state.tables.values()) entry.close?.();
   state.tables = new Map();
   state.tableSeq = 0;

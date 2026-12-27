@@ -83,9 +83,9 @@ export const workspaceTools = new Map([
   ['visual-explainer', 'visualExplainer'],
 ]);
 
-function workspaceTool(applies) {
+function workspaceEntries(applies) {
   return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === applies),
-    { bindTarget, approve, has: { [applies]: true } })[0];
+    { bindTarget, approve, has: { [applies]: true } });
 }
 
 // Pi declares additions on the following request. The next user turn
@@ -96,8 +96,9 @@ async function afterTools({ context, toolResults }) {
   const tools = [...context.tools];
   for (const [skill, applies] of workspaceTools) {
     if (!await activeBuiltin(skill)) continue;
-    const tool = workspaceTool(applies);
-    if (!tools.some(t => t.name === tool.name)) tools.push(guarded(tool));
+    for (const tool of workspaceEntries(applies)) {
+      if (!tools.some(t => t.name === tool.name)) tools.push(guarded(tool));
+    }
   }
   if (tools.length !== context.tools.length) return { context: { ...context, tools } };
 }
@@ -106,7 +107,12 @@ function buildTools() {
   const tools = builtinTools();
   if (tools.some(t => t.name === 'browser_layout')) {
     for (const [skill, applies] of workspaceTools) {
-      if (state.pickedSkills.has(skill)) tools.push(workspaceTool(applies));
+      if (state.pickedSkills.has(skill)) tools.push(...workspaceEntries(applies));
+      else if (skill === 'video-workspace' && state.canvas && !state.agentSkillsOff.includes(skill)) {
+        // Signed reasoning can freeze the schema before use_skill returns.
+        // Declare the edits now. Execution still requires this turn's fingerprint.
+        tools.push(...workspaceEntries(applies).filter(t => t.name.startsWith('canvas_')));
+      }
     }
   }
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));

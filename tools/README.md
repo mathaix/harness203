@@ -15,6 +15,8 @@ provides `tavily_search` and `tavily_extract`.
 
 [Video Scene](video-scene/) is available only with the built-in Video Workspace skill. Its panel function receives `openGrid` so scenes share the Video Grid planner, approval and transfer code. The panel checks the skill fingerprint before dispatch. Page capabilities cannot activate this tool.
 
+[Canvas inspect](canvas-inspect/), [patch](canvas-patch/) and [undo](canvas-undo/) share the Video Workspace skill check. Their SDK exposes `canvas(action, args)` for the current chat’s grid. The patch schema reuses tracks, cards and drawings from Video Scene. The grid validates the complete proposed edit before Chat asks for approval.
+
 [Visual Explainer](visual-explainer/) follows the same per-turn skill rules. Its SDK exposes local evidence lookup, the plan compiler, approval and the one-time Video Grid transfer. Recording is a user action in the player.
 
 ## Create a built-in tool

@@ -1,9 +1,21 @@
 ---
 name: video-workspace
-description: Arrange, animate and annotate YouTube videos, TikToks or Instagram Reels in one tab, repeat a video with staggered starts, or tile pages in separate windows.
+description: Inspect, edit or undo changes to an open Video Grid canvas in place. Mix and crossfade YouTube audio, arrange, animate and annotate YouTube videos, TikToks or Instagram Reels in one tab, repeat a video with staggered starts, or tile pages in separate windows.
 ---
 
-Use browser_layout once for ordinary layouts. Use video_scene instead for custom animation, diagrams or cards. Prefer links the user supplied. To find videos use browser_search with engine youtube and choose distinct matching watch links. Skip channel pages. Say when there are too few matches.
+Use browser_layout once for ordinary layouts. Use video_scene for crossfades, custom animation, diagrams or cards. Prefer links the user supplied. To find videos use browser_search with engine youtube and choose distinct matching watch links. Skip channel pages. Say when there are too few matches.
+
+## Edit an open canvas
+
+For follow-ups on this chat’s latest Video Grid use canvas_inspect to see current tile numbers and sizes. Use canvas_patch with only the requested changes. Never open another tab for an edit. Use canvas_undo to reverse one patch. If the grid is gone, tell the user. An edit leaves the players mounted. It cannot change sources or start playback.
+
+- Move the third video left with {"shape":"left","primary":3}. Return to peers with {"shape":"grid"}.
+- Connect a ring with {"shape":"ring","primary":2,"orbit_seconds":10,"connectors":true}. The period is seconds per position.
+- Set YouTube faders with {"volumes":[75,25]}. Master, mute and solo still apply. A new level overrides that channel’s fades.
+- Tracks, cards and draw use the scene format below. Each supplied list replaces that list. Use [] to remove cards or drawings. Shape replaces tracks. Keep all tile references valid, including cards after the videos.
+- Each result reports measured geometry. Check the result before claiming success. Never retry a decline.
+
+## Open new views
 
 Choose one layout:
 
@@ -29,6 +41,14 @@ Use rows only for explicit groups, excluding the anchor. Omit rows with center. 
 For a ring use at least three videos. Omit rows and weights. Orbit timing controls movement independently of playback. Use overlap only when requested. Pause orbit holds the current positions without pausing videos.
 
 Only YouTube and TikTok copies can stagger. Point out Play all and selecting a title to hear one player. Use mix only when requested. Shared volume controls YouTube. Adjust TikTok volume in its player. Instagram uses its own playback and sound controls. Starts may drift or be blocked. Never claim playback started.
+
+## Mixing YouTube audio
+
+For requested levels, set playback.audio to mix and supply playback.volumes in video order. Each integer from 0 to 100 is a percentage of the master slider. Include each copy and exclude cards. Every video must be YouTube. For a static mix use browser_layout with e.g. `"playback":{"audio":"mix","volumes":[80,20]}`.
+
+For timed changes use video_scene. Omit arrangement for a plain grid or supply a scene as below. Start with volumes, then give increasing target times in playback seconds. Repeat levels to hold. For example, hold for 30 seconds and crossfade over eight seconds with `"playback":{"audio":"mix","volumes":[80,20],"keyframes":[{"at":30,"volumes":[80,20]},{"at":38,"volumes":[0,100]}]}`.
+
+Fades start with the first playing video, pause when all players stop and hold the last mix. They run independently of visual motion. Avoid promising beat sync. Point out Mixer for individual faders, mute and solo. Moving a fader overrides that channel until Restore fades.
 
 ## Custom motion and diagrams
 

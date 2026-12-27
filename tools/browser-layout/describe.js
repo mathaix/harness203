@@ -65,7 +65,11 @@ export function describePlan(plan) {
   const controls = providers.includes('Instagram') ? 'Use Instagram’s own controls for its posts.' : '';
   const shared = providers.filter(p => p !== 'Instagram');
   const timing = plan.delay_seconds ? 'Starts are ' + plan.delay_seconds + ' s apart.' : '';
-  const volume = plan.copies && audio === 'focus' ? 'Only the first copy starts with sound.' : sound[audio];
+  const levels = values => values.map(n => n + '%').join(', ');
+  const volume = plan.mix
+    ? 'Mix in video order at ' + levels(plan.mix.volumes) + ' of master volume.' +
+      (plan.mix.keyframes ? ' Fade between levels from the first playback.' : '')
+    : plan.copies && audio === 'focus' ? 'Only the first copy starts with sound.' : sound[audio];
   const { anchor, primary = 1, rows, orbit_seconds, connectors, overlap, layers, weights, gap, aspect_ratio, cinema } = plan.arrangement ?? {};
   const position = { center: 'in the center', left: 'on the left', right: 'on the right', top: 'at the top', bottom: 'at the bottom' };
   const placement = anchor ? `Place tile ${primary} ${position[anchor]} and make it larger.` : '';
@@ -88,7 +92,11 @@ export function describePlan(plan) {
   return {
     ask: `Open ${subject} in one Video Grid tab?`,
     detail: [`This loads embedded players from ${providers.join(', ')}.`, placement, grouping, scene, options, playback, controls].filter(Boolean).join(' '),
-    preview: previewFor(plan.sources, plan.arrangement),
+    preview: [
+      ...(plan.mix?.keyframes ?? []).map(frame => frame.at + ' s · ' + levels(frame.volumes)),
+      ...previewFor(plan.sources, plan.arrangement),
+    ],
+    geometry: [placement, grouping, scene, options].filter(Boolean).join(' '),
     subject, playback, controls,
   };
 }

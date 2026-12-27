@@ -91,6 +91,7 @@ export async function approve(request, { target: destination, signal = state.run
   if (hook) throw new Error(seen?.missing ?? outsideHook(hook, kind)); // nobody is there to ask
   const address = kind === 'open' ? request.url : kind === 'routine' ? request.startUrl : '';
   const addresses = kind === 'tool' ? request.addresses : null;
+  const previewLabel = request.tool?.startsWith('canvas_') ? 'Canvas changes' : addresses ? 'Grid content' : 'Presentation';
   const risks = addresses?.map(navigationRisk) ?? [];
   const linkRisk = (address && navigationRisk(address)) || (risks.includes('pay') ? 'pay' : risks.find(Boolean));
   const why = linkRisk ? RISK_SAYS[linkRisk] : '';
@@ -228,8 +229,8 @@ export async function approve(request, { target: destination, signal = state.run
             risks[index] && h('strong', { text: RISK_SAYS[risks[index]] }),
             h('bdi', { text: url })))),
           request.detail && h('span', { text: request.detail }),
-          request.preview?.length > 0 && h('div', { class: 'view-preview', tabindex: 0, role: 'region', 'aria-label': addresses ? 'Grid content' : 'Presentation' },
-            h('b', { text: addresses ? 'Grid content' : 'Presentation' }), request.preview.map(text => h('div', { text, dir: 'auto' })))),
+          request.preview?.length > 0 && h('div', { class: 'view-preview', tabindex: 0, role: 'region', 'aria-label': previewLabel },
+            h('b', { text: previewLabel }), request.preview.map(text => h('div', { text, dir: 'auto' })))),
         routine && h('div', { class: 'more', text: 'It clicks and types without asking each time, but still asks before buying, sending or deleting.' }),
         // What leaves the browser is always shown. For a click or typing the sentence above says it all.
         kind === 'server' && h('pre', { text: JSON.stringify(request.params ?? {}, null, 2) }),

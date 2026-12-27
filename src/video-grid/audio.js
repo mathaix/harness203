@@ -1,13 +1,50 @@
 import { $, h } from '../panel/dom.js';
+import { fadeClock } from './fades.js';
+import { mixer } from './mixer.js';
 
 // One selection survives layout changes. Only a deliberate choice or
 // Follow center may transfer sound to a different player.
-export function gridAudio(audio, tiles, sources, nameOf) {
+export function gridAudio(audio, tiles, sources, nameOf, program) {
   const volume = $('volume');
   const mix = $('audio');
   const mute = $('mute');
   let muted = audio === 'mute';
   let center = 0;
+  const silenced = new Set();
+  const manual = new Map();
+  let levels = program?.volumes ?? sources.map(() => 100);
+  const fades = program?.keyframes && fadeClock(program, next => {
+    const previous = levels;
+    levels = next;
+    tiles.forEach((tile, i) => {
+      if (next[i] !== previous[i] && !manual.has(i)) applyAudio(tile, i);
+    });
+  });
+  const controls = mixer({
+    timed: !!fades,
+    change(i, level) {
+      manual.set(i, level);
+      controls.canRestore(true);
+      applyAudio(tiles[i], i);
+    },
+    mute(i) {
+      if (silenced.has(i)) silenced.delete(i);
+      else silenced.add(i);
+      audioChanged();
+    },
+    solo(i) {
+      if (mix.value !== String(i)) listen(i);
+      else {
+        mix.value = 'mix';
+        audioChanged();
+      }
+    },
+    restore() {
+      manual.clear();
+      controls.canRestore(false);
+      audioChanged();
+    },
+  });
   function followCenter(index) {
     if (index === center) return;
     center = index;
@@ -28,35 +65,60 @@ export function gridAudio(audio, tiles, sources, nameOf) {
       // Replacing the audible player with Instagram must not unmute a neighbor.
       if (replaced !== undefined) muted = true;
     }
+    // A TikTok replacement cannot honor a YouTube fade or a low fader.
+    if (replaced !== undefined && sources[replaced].provider === 'TikTok') silenced.add(replaced);
     for (const control of [mute, mix]) control.hidden = !shared.length;
     $('level').hidden = !sources.some(s => s.provider === 'YouTube');
-    $('level').firstChild.textContent = sources.some(s => s.provider !== 'YouTube') ? 'YouTube volume ' : 'Volume ';
-    audioChanged(replaced);
+    $('level').firstChild.textContent = sources.some(s => s.provider !== 'YouTube') ? 'YouTube volume ' : 'Master ';
+    controls.configure(tiles, sources, nameOf, replaced);
+    audioChanged();
   }
 
-  function applyAudio(tile, i) {
+  function applyAudio(tile, i, force = false) {
     if (!tile.player.send) return;
     const selected = mix.value === 'follow' ? center : Number(mix.value);
-    const audible = !muted && (mix.value === 'mix' || i === selected);
+    const youtube = sources[i].provider === 'YouTube';
+    const level = manual.get(i) ?? levels[i];
+    const gain = youtube ? Math.round(volume.value * level / 100) : undefined;
+    const audible = !muted && !silenced.has(i) && gain !== 0 && (mix.value === 'mix' || i === selected);
+    controls.show(i, level, silenced.has(i), mix.value === String(i), manual.has(i));
     tile.listen.setAttribute('aria-pressed', String(audible));
     if (tile.state === 'loading' || tile.state === 'error') return;
-    tile.player.send('volume', Number(volume.value));
-    tile.player.send(audible ? 'unmute' : 'mute');
+    // A fade can change level twenty times a second. Send only changed
+    // commands and set the gain before unmuting a newly audible player.
+    if (youtube && (force || tile.gain !== gain)) tile.player.send('volume', gain);
+    if (force || tile.audible !== audible) tile.player.send(audible ? 'unmute' : 'mute');
+    tile.gain = gain;
+    tile.audible = audible;
   }
-  function audioChanged(replaced) {
+  function audioChanged(force = false) {
     mute.textContent = muted ? 'Unmute' : 'Mute all';
-    document.querySelector('output').textContent = volume.value + '%';
-    if (replaced === undefined) tiles.forEach(applyAudio);
-    else applyAudio(tiles[replaced], replaced);
+    $('level').querySelector('output').textContent = volume.value + '%';
+    tiles.forEach((tile, i) => applyAudio(tile, i, force));
   }
 
   function listen(index) {
     mix.value = String(index);
+    silenced.delete(index);
     muted = false;
+    audioChanged(true);
+  }
+  mute.onclick = () => { muted = !muted; audioChanged(true); };
+  mix.onchange = () => {
+    muted = false;
+    silenced.delete(Number(mix.value));
+    audioChanged(true);
+  };
+  volume.oninput = () => audioChanged();
+  // A live fader edit uses the same override as the mixer. Undoing one
+  // releases it back to the running fade, without restarting the clock.
+  function overrides(values) {
+    if (!values) return sources.map((_, i) => manual.get(i) ?? null);
+    manual.clear();
+    values.forEach((level, i) => { if (level !== null) manual.set(i, level); });
+    controls.canRestore(manual.size > 0);
     audioChanged();
   }
-  mute.onclick = () => { muted = !muted; audioChanged(); };
-  mix.onchange = () => { muted = false; audioChanged(); };
-  volume.oninput = () => { muted = false; audioChanged(); };
-  return { configure, applyAudio, listen, refresh: () => audioChanged(), followCenter: audio === 'follow' ? followCenter : null };
+  const faders = () => sources.map((s, i) => s.provider === 'YouTube' ? manual.get(i) ?? levels[i] : null);
+  return { configure, applyAudio, listen, overrides, faders, fades, refresh: () => audioChanged(true), followCenter: audio === 'follow' ? followCenter : null };
 }

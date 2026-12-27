@@ -5,17 +5,18 @@ import { checkLayoutFields, planViews, tiles } from './plan.js';
 // Tell the model where misplaced fields belong before Pi rejects them.
 openViews.prepareArguments = checkLayoutFields;
 
-export default async function openViews(args, { approve, signal, incognito, windowId, manageViews }, fields) {
+export default async function openViews(args, { approve, signal, incognito, windowId, manageViews, onCanvas }, fields) {
   const plan = planViews(args, fields);
   const { addresses, layout, audio } = plan;
   if (layout === 'video_grid' && incognito) throw new Error('Video Grid needs a regular Chrome tab. You can use tiled windows in Incognito.');
   const { ask, detail, preview, subject, playback, controls } = describePlan(plan);
   await approve(ask, { addresses, detail, preview });
   if (layout === 'video_grid') {
-    await openVideoGrid(plan, windowId, signal);
+    const { opened, receipt } = await openVideoGrid(plan, windowId, signal);
+    onCanvas?.(opened);
     return {
       summary: `Opened Video Grid with ${subject}`,
-      result: ['Opened one Video Grid tab.', playback, controls, 'Player availability and playback are unverified.'].filter(Boolean).join(' '),
+      result: ['Opened one Video Grid tab.', receipt, playback, controls, 'Player availability and playback are unverified.'].filter(Boolean).join(' '),
     };
   }
   const bounds = tiles(addresses.length, layout, screen);

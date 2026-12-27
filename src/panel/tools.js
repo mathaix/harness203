@@ -1,6 +1,8 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
 import { searchTab } from './tab.js';
+import { connectCanvas, editCanvas } from './canvas.js';
+import { patchFields } from '../video-grid/patch.js';
 import { timeline, describeAct } from '../explainer/plan.js';
 import { openVideoGrid } from '../../tools/browser-layout/grid.js';
 import openViews from '../../tools/browser-layout/panel.js';
@@ -329,6 +331,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
         ...(['browserLayout', 'videoScene'].includes(m.applies) ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
+          onCanvas: connectCanvas,
           manageViews: (views, audio, urls) => manageViews(views, audio, urls, target.tab.windowId) } : {}),
         ...(m.applies === 'browserSearch' ? {
           searchResults: (plan, matches) => searchTab(target, signal, plan, matches),
@@ -359,7 +362,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         topOrigin,
         };
       };
-      const entry = tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
+      const parameters = m.name === 'canvas_patch' ? patchFields : m.parameters ?? {};
+      const entry = tool(m.name, m.label, m.description, parameters, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
         if (hooks(m)) return run(args, own[m.applies]);
         // Local research needs no live tab or page privileges.
@@ -375,11 +379,13 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         }
         if (m.applies === 'videoScene') {
           if (!await activeBuiltin('video-workspace')) throw new Error('Load the built-in video-workspace skill first.');
-          return run(args, { openGrid: input => openViews(input, sdk(target, signal), m.parameters) });
+          const api = sdk(target, signal);
+          return run(args, { openGrid: input => openViews(input, api, m.parameters),
+            canvas: (action, changes) => editCanvas(action, changes, api) });
         }
         return run ? run(args, sdk(target, signal)) : callPage(m.name, args, { target, signal });
       });
-      if (m.applies === 'videoScene') entry.prepareArguments = args => openViews.prepareArguments(args, m.parameters);
+      if (m.name === 'video_scene') entry.prepareArguments = args => openViews.prepareArguments(args, m.parameters);
       else if (run?.prepareArguments) entry.prepareArguments = run.prepareArguments;
       return entry;
     });

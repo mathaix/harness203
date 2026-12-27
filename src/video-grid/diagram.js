@@ -66,12 +66,14 @@ export function diagram(board, count, hints) {
   }
   const draws = (hints.draw ?? []).map(item => element(svg, item));
   if (hints.connectors) {
-    const lead = (hints.primary ?? 1) - 1;
-    for (let i = 0; i < count; i++) {
-      if (i === lead) continue;
-      const line = add(svg, 'line');
-      draws.push(tiles => set(line, { x1: tiles[lead].x, y1: tiles[lead].y, x2: tiles[i].x, y2: tiles[i].y }));
-    }
+    const lines = Array.from({ length: count - 1 }, () => add(svg, 'line'));
+    draws.push(tiles => {
+      const lead = tiles.find(tile => tile.primary);
+      let index = 0;
+      for (const tile of tiles) {
+        if (tile !== lead) set(lines[index++], { x1: lead.x, y1: lead.y, x2: tile.x, y2: tile.y });
+      }
+    });
   }
   // Paint labels last so no connector crosses the lettering.
   svg.append(...svg.querySelectorAll('text'));

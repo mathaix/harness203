@@ -1,7 +1,7 @@
 import { $ } from '../panel/dom.js';
 
 // One clock per board. Rendering and playback have independent pause controls.
-export function motionClock(board, duration, name, draw) {
+export function motionClock(board, duration, name, draw, signal) {
   if (!duration) return () => 0;
   const button = $('orbit');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,7 +40,9 @@ export function motionClock(board, duration, name, draw) {
   const edits = new MutationObserver(update);
   edits.observe(board, { childList: true, subtree: true });
   setPaused(reduced.matches);
-  window.addEventListener('pagehide', () => {
+  signal.addEventListener('abort', () => {
+    button.hidden = true;
+    button.onclick = null;
     cancelAnimationFrame(frame);
     edits.disconnect();
     document.removeEventListener('visibilitychange', update);

@@ -106,7 +106,7 @@ One tool approval shows every normalized HTTP(S) address, its navigation warning
 
 ### Video Grid
 
-The `video_grid` layout opens one extension tab after a tool approval naming each video. The panel normalizes direct video links, rejects duplicate IDs in link lists and sends the plan once on a random extension-only BroadcastChannel. The tab URL contains only a random ID. A reload cannot replay the approval. Stopping a pending request closes the new tab only if it still points to that grid in its original window. The grid never sends player data back to Chat. It requires a regular profile.
+The `video_grid` layout opens one extension tab after a tool approval naming each video. The panel normalizes direct video links, rejects duplicate IDs in link lists and sends the plan once on a random extension-only BroadcastChannel. The tab URL contains only a random ID. A reload cannot replay the approval. Stopping a pending request closes the new tab only if it still points to that grid in its original window. The grid reports geometry and fader settings to Chat without returning playback status, embedded content or replacement links. It requires a regular profile.
 
 The system prompt asks the model to honor layout preferences and leave the rest to the browser. The [Video Workspace skill](skills/video-workspace/SKILL.md) gives composition examples. Both tools group sound and timing in `playback` and geometry in `arrangement`. [The planner](tools/browser-layout/plan.js) checks field placement before schema validation and again at execution. A misplaced field or invalid row total returns a correction to the model before approval. Older calls can still supply top-level `audio` and `delay_seconds`. Each setting may appear only once. Both formats produce the same internal plan. A null `playback` or `arrangement` group counts as omitted before schema validation. Null values inside either group remain invalid.
 
@@ -131,6 +131,26 @@ A track owns one group of numbered tiles. Together the tracks cover every tile e
 - [The clock](src/video-grid/motion.js) pauses on tab hiding, reduced motion or editing. One-shot timelines stop on their last frame and offer replay. A loop restarts at zero and alternate retraces the same path. Time starts at grid opening, independently of Play all.
 - [Diagrams](src/video-grid/diagram.js) use fixed SVG primitives behind the players. [Cards](src/video-grid/card.js) are local snapshots of text, bar values or table cells. They are numbered after the videos and share the same geometry without entering the player list. These elements use plain text and cannot execute model markup or fetch resources.
 - [Sound](src/video-grid/audio.js) follows the center only with explicit `playback.audio` set to `follow` on one YouTube or TikTok ring track. The center changes at the midpoint of the eased transition. Selecting a different audio source overrides it. Muting persists through transitions.
+
+#### Editing the open canvas
+
+A grid returns a new, random channel name to the opening panel, separate from the one-time transfer ID. Only the latest grid in that chat is addressable. [The panel](src/panel/canvas.js) keeps the channel in memory and releases it on New chat, opening another grid or receiving the grid’s close notice. The explainer has no edit channel. No tool accepts a channel name, a tab ID or a URL to edit.
+
+The three canvas tools use Video Workspace. On follow-up turns with an open grid, the panel declares the schemas up front for models that bind the tool list to signed reasoning. The enabled built-in still needs to load and match its fingerprint on each turn. Hooks cannot use these tools.
+
+- `canvas_inspect` returns the board size, tile numbers, provider types, bounds and YouTube faders. All measurements come from the layout containers.
+- `canvas_patch` sends only the requested fields. [The compiler](src/video-grid/patch.js) validates the patch, combines it with the active layout and checks the resulting grid or scene. Shapes replace geometry. Lists replace the corresponding list. A patch cannot load a new player, start playback or change the master volume.
+- `canvas_undo` restores the previous composition and any faders or Cinema state changed by that edit. [The grid](src/video-grid/canvas.js) keeps up to 20 edits in memory. Replacing a player clears pending approval and undo history.
+
+For edits and undo the grid holds the proposed change and returns a preview and single-use ticket. Chat submits the ticket through the existing tool approval flow. A second proposal, changed faders or a Cinema change invalidates that preview. Committing a layout retires the old observer and motion clock, then positions the original player elements. Visual motion restarts with the new layout. Playback, stagger timers and timed audio continue independently.
+
+#### Audio mixer
+
+Both grid tools accept `playback.volumes` with `audio: "mix"` for YouTube. Each video or copy gets one integer percentage of the master level, initially 70%. Cards have no channel. Only Video Workspace exposes `video_scene` with `playback.keyframes`. Each target supplies all channel levels and an increasing time in seconds. A timed mix without visual instructions gets a stationary grid. Approval lists the starting levels and each target in video order. Both ends validate the plan.
+
+The [fade clock](src/video-grid/fades.js) interpolates levels linearly from the first playing event. It pauses when playback stops, holds the final levels and resets on Play all after the run ends. Its time is independent of visual motion and individual player seeks. Buffering and background timer throttling can affect timing. The grid sends volume commands to the existing players. It never reads audio samples.
+
+The [mixer](src/video-grid/mixer.js) shares channel state with each tile's fader. A manual adjustment takes over only that channel until Restore fades. Master volume scales the levels without clearing mutes. Solo uses the shared source selector. TikTok has mute and solo in mixed grids and its own volume control. Instagram audio stays manual. Replacing a channel with TikTok starts it muted to avoid an unexpected jump in volume.
 
 [Cinema mode](src/video-grid/cinema.js) is local to the grid tab and starts on for five copies. Switching layouts resizes the existing frames without changing their URLs, playback or audio. During reported playback the shared toolbar checks for inactivity after 2.5 seconds. It stays visible for keyboard focus, mouse hover, active controls and open menus. Touch hover and focus left by a mouse selection do not pin it open. Moving from a tile footer back to its player restarts the footer timer. A separate handle at the top restores it. Tile controls use their own row on hover or keyboard focus and stay available on touch screens. Tiles stay separate by default. Explicit overlap can obscure parts of other tiles.
 

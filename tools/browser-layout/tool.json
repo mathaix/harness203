@@ -17,7 +17,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "audio": {"type": "string", "enum": ["focus", "mute", "mix"], "description": "Focus selects one player. Mix only on request. Instagram controls its own audio."},
+        "audio": {"type": "string", "enum": ["focus", "mute", "mix"], "description": "Focus selects one player. Mix only on request. For crossfades load video-workspace. Instagram controls its own audio."},
+        "volumes": {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 100}, "description": "YouTube mix only. One percent of master per video or copy in order."},
         "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 60, "description": "Between starts of YouTube or TikTok copies on Play all."}
       }
     },

@@ -27,6 +27,8 @@ export function stagger(gap) {
       }, entry.delay);
     }
   }
+  const replay = tiles => !waiting.size && tiles.some(t => t.state === 'ended') &&
+    tiles.every(t => ['ended', 'error', 'manual', 'blocked', 'ready'].includes(t.state));
   function play(tiles) {
     if (waiting.size) {
       // A provider can ignore play without reporting a blocked start.
@@ -37,16 +39,15 @@ export function stagger(gap) {
       }
       return;
     }
-    const replay = tiles.some(t => t.state === 'ended') &&
-      tiles.every(t => ['ended', 'error', 'manual', 'blocked', 'ready'].includes(t.state));
-    if (replay) {
+    const restarting = replay(tiles);
+    if (restarting) {
       started = undefined;
       elapsed = 0;
     }
     // While later copies finish, restarting the earlier ones would
     // collapse their offsets. Ordinary independent videos can replay.
     const playable = tile => tile.player.send && tile.state !== 'error' &&
-      (!gap || replay || tile.state !== 'ended');
+      (!gap || restarting || tile.state !== 'ended');
     const firstIndex = tiles.findIndex(playable);
     if (firstIndex < 0) return;
     const first = tiles[firstIndex];
@@ -67,5 +68,5 @@ export function stagger(gap) {
     // A player already running may not emit another state change.
     if (staggered && first.state === 'playing') playing(first);
   }
-  return { play, playing, pause, cancel };
+  return { play, playing, pause, cancel, replay };
 }

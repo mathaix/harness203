@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/search.js';
+import { patchLayout } from '../src/video-grid/patch.js';
+import { fadeClock } from '../src/video-grid/fades.js';
 import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
@@ -202,6 +204,100 @@ test('Video Grid limits the provider, video count, labels and identity of each a
     'https://youtube.com.evil.test/watch?v=01234567890', 'https://www.tiktok.com/@name/video/no', 'https://www.instagram.com/reel/a/']) {
     assert.throws(() => grid([yt, url]), url);
   }
+});
+
+test('canvas patches keep unrelated settings and reject invalid references and new sources', () => {
+  const start = { anchor: 'left', rows: [2, 2], gap: 6, aspect_ratio: '4:3' };
+  const ring = patchLayout(start, { shape: 'ring', primary: 3, orbit_seconds: 10, connectors: true }, 5);
+  assert.equal(ring.tracks[0].frames[1].at, 40);
+  assert.equal(ring.tracks[0].frames[0].primary, 3);
+  assert.equal(ring.connectors, true);
+  assert.equal(ring.aspect_ratio, '4:3');
+  assert.equal(ring.rows, undefined);
+  assert.equal(patchLayout(ring, { cinema: false }, 5), ring);
+  assert.equal(patchLayout(ring, { volumes: [0, 20, 40, 60, 80] }, 5), ring);
+  const cards = patchLayout(ring, { cards: [{ title: 'A', text: 'Hello' }], draw: [{ kind: 'arrow', from: 2, to: 6 }] }, 5);
+  const shifted = patchLayout(cards, { primary: 2, connectors: false }, 5);
+  assert.equal(shifted.tracks[0].frames[0].primary, 2);
+  assert.equal(shifted.draw[0].to, 6);
+  assert.equal(shifted.connectors, undefined);
+  assert.equal(shifted.gap, 6);
+  assert.throws(() => patchLayout(cards, { cards: [] }, 5), /Connect/);
+  assert.equal(patchLayout(cards, { cards: [], draw: [], shape: 'grid' }, 5).cards, undefined);
+  assert.deepEqual(start.rows, [2, 2]);
+  for (const bad of [{}, { primary: 7 }, { shape: 'bad' }, { urls: ['https://example.org'] },
+    { volumes: [1, 2] }, { orbit_seconds: -1 }, { tracks: [] }, { cards: [{ title: 'T', html: '<p>' }] }]) {
+    assert.throws(() => patchLayout(ring, bad, 5));
+  }
+  assert.throws(() => patchLayout(ring, { shape: 'grid' }, 5, true), /Follow audio/);
+  assert.throws(() => patchLayout(undefined, { shape: 'ring' }, 2), /three/);
+});
+
+test('Video Grid mix validates and snapshots one level per video and previews every transition', () => {
+  const args = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01', 'https://youtu.be/testVideo02'] };
+  const playback = { audio: 'mix', volumes: [80, 20] };
+  assert.deepEqual(planViews({ ...args, playback }).mix, { volumes: [80, 20] });
+  const scene = (overrides = {}) => planViews({ ...args, playback, ...overrides }, sceneManifest.parameters);
+  playback.keyframes = [{ at: 5, volumes: [80, 20] }, { at: 8.5, volumes: [0, 100] }];
+  assert.throws(() => planViews({ ...args, playback }), /video_scene/);
+  const approved = scene();
+  const again = scene({ playback: approved.mix, audio: approved.audio, arrangement: approved.arrangement });
+  assert.deepEqual(again, approved);
+  const copy = scene({ urls: [args.urls[0]], copies: 2, arrangement: { cards: [{ title: 'A', text: 'B' }] } });
+  assert.deepEqual(copy.mix, approved.mix);
+  for (const change of [
+    { audio: 'focus' }, { audio: 'mute' }, { audio: 'follow' }, { volumes: null }, { volumes: [1] },
+    { volumes: [0, 0, 1] }, { volumes: [101, 0] }, { volumes: [0, -1] }, { volumes: [0.4, 2] },
+    { keyframes: [] }, { keyframes: null }, { keyframes: [...playback.keyframes].reverse() },
+    ...[{ at: 0 }, { at: Infinity }, { at: 3601 }, { extra: true }, { volumes: [1] }, { volumes: [0, 101] }]
+      .map(frame => ({ keyframes: [{ at: 10, volumes: [1, 1], ...frame }] })),
+  ]) assert.throws(() => scene({ playback: { ...playback, ...change } }));
+  assert.throws(() => planViews({ ...args, layout: 'grid', playback: { audio: 'mix', volumes: [10, 50] } }));
+  for (const link of ['https://www.tiktok.com/@test/video/1234567890123456789', 'https://instagram.com/reel/testReel01/']) {
+    assert.throws(() => scene({ urls: [args.urls[0], link] }), /YouTube/);
+  }
+  playback.volumes[0] = playback.keyframes[1].volumes[1] = 1;
+  const { detail, preview } = describePlan(approved);
+  assert.match(detail, /80%, 20% of master/);
+  assert.deepEqual(preview, ['5 s · 80%, 20%', '8.5 s · 0%, 100%']);
+});
+
+test('crossfades hold, interpolate, pause, finish and restart without duplicate clocks', t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const advance = ms => { now += ms; t.mock.timers.tick(ms); };
+  const samples = [];
+  const clock = fadeClock({ volumes: [80, 20], keyframes: [
+    { at: 2, volumes: [80, 20] }, { at: 4, volumes: [0, 100] },
+  ] }, levels => samples.push(levels));
+  advance(1000);
+  assert.equal(samples.length, 0);
+  clock.playing(true);
+  advance(1000);
+  assert.deepEqual(samples.at(-1), [80, 20]);
+  clock.playing(true);
+  advance(2000);
+  assert.deepEqual(samples.at(-1), [40, 60]);
+  clock.playing(false);
+  const paused = samples.length;
+  advance(5000);
+  assert.equal(samples.length, paused);
+  clock.playing(true);
+  advance(500);
+  assert.deepEqual(samples.at(-1), [20, 80]);
+  advance(600);
+  assert.deepEqual(samples.at(-1), [0, 100]);
+  const finished = samples.length;
+  clock.playing(true);
+  advance(1000);
+  assert.equal(samples.length, finished);
+  clock.reset();
+  assert.deepEqual(samples.at(-1), [80, 20]);
+  clock.playing(true);
+  advance(2500);
+  assert.deepEqual(samples.at(-1), [60, 40]);
+  clock.stop();
 });
 
 test('grouped playback and legacy layout calls produce the same approved plan', () => {
@@ -3441,7 +3537,7 @@ test('a hook keeps the tools it was saved with, and a new tool needs a new list'
   assert.ok(names.length > 25);
   // upload_file opens a file picker, and a hook has nobody there to choose a file. What /watch records is for
   // troubleshooting in Chat, where reading it asks first. Search and live layouts are Chat-only.
-  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'read_console', 'read_network', 'read_security', 'upload_file', 'video_scene', 'visual_explainer']);
+  assert.deepEqual(names.filter((name) => !hookMay(now, name)).sort(), ['browser_layout', 'browser_search', 'canvas_inspect', 'canvas_patch', 'canvas_undo', 'read_console', 'read_network', 'read_security', 'upload_file', 'video_scene', 'visual_explainer']);
 });
 
 test('an edit cannot widen a hook or turn a button into a run', async () => {

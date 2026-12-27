@@ -25,6 +25,9 @@
         <button id="pause"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h4v12H3zM10 2h4v12h-4z"/></svg>Pause all</button>
         <button id="mute">Mute all</button>
         <select id="audio" aria-label="Audio source"></select>
+        <button id="mixer-toggle" aria-expanded="false" aria-controls="mixer" hidden>
+          <svg viewBox="0 0 18 18" aria-hidden="true" fill="none"><path d="M3 2v14m6-14v14m6-14v14M1 6h4m2 6h4m2-7h4" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"/></svg>Mixer
+        </button>
         <label id="level">Volume <input type="range" id="volume" min="0" max="100" value="70"><output for="volume">70%</output></label>
         <button id="orbit" hidden>Pause orbit</button>
         <button id="cinema" aria-pressed="false" title="Cinema mode · Hide borders and tuck away controls during playback">
@@ -32,6 +35,13 @@
         </button>
         <button id="expand" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       </div>
+      <section id="mixer" aria-label="Audio mixer" hidden>
+        <div class="mixer-info">
+          <span id="mix-mode">Channel levels relative to master</span>
+          <button id="restore-mix" hidden>Restore levels</button>
+        </div>
+        <div id="channels"></div>
+      </section>
     </header>
     <main aria-label="Video players"></main>
   </body>

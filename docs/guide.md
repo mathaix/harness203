@@ -142,6 +142,10 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 For **Video Grid**, paste two to twelve direct YouTube, TikTok or Instagram video links in Chat and ask “Show these together in one tab.” Review the links and press **Allow**. **Play all** starts YouTube and TikTok videos. Select a title to hear one or choose **Mix audio**. Instagram Reels and posts use their own playback and sound controls.
 
+Keep the grid open and return to the same chat to change it. For example, ask “Put the third video in the center and connect it to the others with lines.” Then try “Move them clockwise one position every ten seconds” or “Undo that last edit.” Choose **Video Workspace** if prompted. The videos stay loaded. The model can check tile sizes, positions and YouTube fader settings without reading the videos.
+
+Edits apply to the most recent grid opened in this chat. You can undo up to 20 edits. Replacing a video clears those edits from the undo history. Starting a new chat leaves the grid open and disconnects it from Chat.
+
 To repeat a single video, paste its link and ask “Show five copies of this video, two seconds apart. Play sound from the first one.” Review the copy count and link, then press **Play all**. By default on wide screens the first of five copies sits between two pairs. Ask for “five equal copies” to give them the same size. On smaller screens it appears first. **Pause all** also pauses upcoming starts. YouTube and TikTok support gaps of up to 60 seconds. If the first player stays idle, press **Play all** again to retry it. Ads, buffering and playback restrictions can affect timing. Instagram needs a manual start for each copy.
 
 **Cinema** removes the tile borders and hides the toolbar during playback. Five copies open in Cinema automatically. Move the pointer to the top edge or tap the handle to bring the toolbar back. Hover over a video or tab to its controls to see the title and replace button. Touch screens keep the title row visible. Select **Cinema** again to restore the regular grid without restarting the videos. Black bars inside a video can remain.

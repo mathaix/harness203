@@ -1,5 +1,6 @@
 import { videoPlan } from './videos.js';
 import { arrangementFor } from './arrangement.js';
+import { check } from './check.js';
 import manifest from './tool.json' with { type: 'json' };
 
 // Use the advertised field names so a misplaced setting gets the same
@@ -21,11 +22,11 @@ export function checkLayoutFields(args, fields = manifest.parameters) {
     for (const key of Object.keys(input)) {
       if (Object.hasOwn(group ? fields[group].properties : fields, key)) continue;
       // Older calls and the internal plan carry playback fields at the top level.
-      if (!group && Object.hasOwn(fields.playback.properties, key)) {
+      if (!group && ['audio', 'delay_seconds'].includes(key)) {
         if (args.playback?.[key] !== undefined) throw new Error(`Specify ${key} only once, in playback.${key}.`);
         continue;
       }
-      if (['tracks', 'cards', 'draw'].includes(key) && !fields.arrangement.properties.tracks) {
+      if (['tracks', 'cards', 'draw', 'keyframes'].includes(key) && !fields.arrangement.properties.tracks) {
         throw new Error('For custom scenes load video-workspace with use_skill, then call video_scene.');
       }
       const owner = groups.find(name => Object.hasOwn(fields[name].properties, key));
@@ -37,11 +38,33 @@ export function checkLayoutFields(args, fields = manifest.parameters) {
   return args;
 }
 
+function mixFor({ volumes, keyframes, audio }, sources, count, schema) {
+  if (volumes === undefined && keyframes === undefined) return;
+  if (audio !== 'mix' || sources.some(s => s.provider !== 'YouTube')) {
+    throw new Error('Per-video levels need playback.audio set to mix and only YouTube videos.');
+  }
+  if (!volumes) throw new Error('Supply playback.volumes for the starting mix.');
+  const mix = { volumes };
+  if (keyframes !== undefined) mix.keyframes = keyframes;
+  check(mix, schema, 'playback');
+  if (volumes.length !== count || keyframes?.some(frame => frame.volumes.length !== count)) {
+    throw new Error(`Supply ${count} volumes in video order, including copies and excluding cards.`);
+  }
+  if (keyframes?.some((frame, i) => i && frame.at <= keyframes[i - 1].at)) {
+    throw new Error('Use increasing playback.keyframes times in seconds.');
+  }
+  return structuredClone(mix);
+}
+
 // Copy the exact destinations before approval. The same strings go to Chrome.
 export function planViews(args, fields = manifest.parameters) {
   const { urls, layout = 'grid', labels, copies, arrangement, playback = {} } = checkLayoutFields(args, fields);
-  const { audio = 'focus', delay_seconds = 0 } = { ...args, ...playback };
+  const sound = { ...args, ...playback };
+  const { audio = 'focus', delay_seconds = 0 } = sound;
   const videos = layout === 'video_grid';
+  if (!videos && (sound.volumes !== undefined || sound.keyframes !== undefined)) {
+    throw new Error('Use video_grid for individual volumes.');
+  }
   if (!videos && copies !== undefined && Array.isArray(urls) && urls.length === 1) {
     throw new Error('Set "layout":"video_grid" for copies. Keep one URL, the total copies, playback.audio and any requested playback.delay_seconds.');
   }
@@ -73,18 +96,20 @@ export function planViews(args, fields = manifest.parameters) {
   if (new Set(addresses).size !== addresses.length) throw new Error('Choose different addresses for each view.');
   if (videos) {
     const sources = videoPlan(addresses, labels);
+    const mix = mixFor(sound, sources, copies ?? sources.length, fields.playback);
     if (delay_seconds && sources[0].provider === 'Instagram') throw new Error('Instagram starts each video manually.');
     // Resolve the default before approval. Even an empty arrangement asks
     // for peers, and five distinct links never imply a featured player.
-    const hints = arrangement === undefined && copies === 5 ? { anchor: 'center' } : arrangement;
-    if (fields.arrangement.properties.tracks && !arrangement) throw new Error('Supply a scene arrangement.');
+    const hints = arrangement ?? (mix?.keyframes ? { tracks: [{ frames: [{ at: 0, shape: 'grid' }] }] }
+      : copies === 5 ? { anchor: 'center' } : undefined);
+    if (fields.arrangement.properties.tracks && !arrangement && !mix?.keyframes) throw new Error('Supply a scene arrangement.');
     const resolved = arrangementFor(hints, copies ?? sources.length, fields.arrangement);
     if (audio === 'follow' && (resolved?.tracks?.length !== 1 || resolved.tracks[0].frames[0].shape !== 'ring' ||
         resolved.tracks[0].frames.some(frame => frame.shape && frame.shape !== 'ring') ||
         resolved.cards || sources.some(s => s.provider === 'Instagram'))) {
       throw new Error('Follow sound needs one ring track with only YouTube or TikTok videos.');
     }
-    return { addresses: sources.map(s => s.url), layout, audio, sources, copies, delay_seconds, arrangement: resolved };
+    return { addresses: sources.map(s => s.url), layout, audio, mix, sources, copies, delay_seconds, arrangement: resolved };
   }
   return { addresses, layout, audio };
 }

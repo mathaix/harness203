@@ -25,7 +25,7 @@ const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', 
 const label = (text, input) => h('label', {}, text, input);
 
 export function wireCloud({ clear, running }) {
-  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, keptLocal, startedFor, turns = [];
+  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, keptLocal, started, startedFor, turns = [];
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
@@ -187,7 +187,7 @@ export function wireCloud({ clear, running }) {
     else drafts.delete(id);
     if (!prior && (turns.length || $('input').value)) {
       // A chat set aside keeps its choice to stay local and the account it began under.
-      paused = { turns: [...turns], tables: Object.fromEntries(snapshots(null)), sources: {}, keptLocal, startedFor };
+      paused = { turns: [...turns], tables: Object.fromEntries(snapshots(null)), sources: {}, keptLocal, started, startedFor };
     }
   }
 
@@ -603,6 +603,7 @@ export function wireCloud({ clear, running }) {
     prior = chat.id ? chat : null;
     turns = [...chat.turns];
     keptLocal = !!chat.keptLocal;
+    started = true;
     startedFor = chat.startedFor ?? null;
     if (turns.length) append(h('div', { class: 'note', text: 'Historical messages · No actions or approvals restored' }));
     const positions = new Map();
@@ -944,16 +945,23 @@ export function wireCloud({ clear, running }) {
     },
     busy: on => { updateSave(); if (!on && prior) attempt(refresh); },
     switching: () => !!switching,
-    begin: text => { question = text; replies = []; },
+    begin: text => {
+      // Only a chat begun while signed in to this account saves by itself. One begun signed out, or under
+      // another account, goes up only when Save chat is pressed. The account is fixed at the chat's first
+      // activity, a routine run included, so nothing made before it can ride along.
+      if (!started) {
+        started = true;
+        startedFor = session?.base ? session.accountId : null;
+      }
+      question = text;
+      replies = [];
+    },
     reply: text => { if (question) replies.push(text); },
     finish: async interrupted => {
       const turn = visibleTurn(question, interrupted ? [] : replies ?? [], secrets());
       question = '';
       if (turn && (!prior || turn.status === 'complete')) {
         exported = false;
-        // Only a chat begun while signed in to this account saves by itself. One begun signed out, or under
-        // another account, goes up only when Save chat is pressed.
-        if (!turns.length) startedFor = session?.base ? session.accountId : null;
         turns.push(turn);
         if (prior && session) await continueChat();
         else if (session?.base && !keptLocal && startedFor === session.accountId) await autoSave();
@@ -969,7 +977,7 @@ export function wireCloud({ clear, running }) {
     },
     reset: () => {
       if (!switching && prior) { rememberDraft(); $('input').value = ''; }
-      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; keptLocal = false; startedFor = null; updateSave();
+      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; keptLocal = false; started = false; startedFor = null; updateSave();
     },
   };
 }

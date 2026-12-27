@@ -189,7 +189,7 @@ A playback click uses the existing video tool on the main document of each remai
 The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
 `node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
 exercise the developer fixtures in History. The default and Store builds exclude both.
-The staging panel sends eligible work and connections to the staging service after sign-in.
+The staging panel sends eligible work and connections to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
 The service holds the keys needed to decrypt connections. ChatGPT credentials, OAuth tool
 connections and grants stay local. The panel binds new chats and notes to their original
 account and excludes raw history and traces from Google sync, including older queued uploads.

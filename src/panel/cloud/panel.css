@@ -137,3 +137,7 @@ body[data-view=chat]:has(#cloud-start) #nav-account, #cloud-start ~ :is(#message
 #cloud-start h2 { font: 700 29px/1.12 var(--display); margin: 0; }
 #cloud-start .account-disclosure { border-top: 1px solid var(--line); padding-top: 16px; }
 body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
+#cloud-start:not(:has(.account-options)) { display: grid; gap: 12px; }
+#cloud-start:not(:has(.account-options)) .cloud-brand { margin-bottom: 12px; }
+#cloud-start:has(.account-options) .cloud-brand { font-size: 29px; line-height: 1.12; margin-bottom: 14px; }
+#cloud-start:has(.account-options) .cloud-brand .icon { width: 22px; height: 22px; }

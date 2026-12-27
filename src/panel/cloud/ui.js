@@ -35,7 +35,7 @@ export function wireCloud({ clear, running }) {
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
   // Signed in once, signed in everywhere: another panel signing in or renewing reaches this one through storage.
-  let resume = () => {}, resumeTried = false, reconnect = false;
+  let resume = () => {}, resumeTried = false, reconnect = false, resumeTimer, resumeFailures = 0;
   chrome.storage.onChanged.addListener(changes => {
     const next = changes.cloudSession?.newValue;
     if (!next) return;
@@ -80,7 +80,7 @@ export function wireCloud({ clear, running }) {
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
   // Every card that saves or shows saved work names where it goes, read when the card opens.
-  const destination = () => session?.base ? 'HarnessCloud staging · staging.harness203.dev' : 'Local test service · This computer';
+  const destination = () => session?.base ? 'Harness203 Cloud staging · staging.harness203.dev' : 'Local test service · This computer';
   const notice = h('p', { role: 'status', class: 'hint' });
   const chatStatus = h('span', { class: 'hint', role: 'status' });
   const list = h('div');
@@ -145,7 +145,7 @@ export function wireCloud({ clear, running }) {
     Promise.resolve().then(fn).catch(error => {
       if (session !== current) return;
       if (current && handleAccessError(current, error)) return;
-      notice.textContent = error.message || (session?.base ? 'HarnessCloud staging is unavailable.' : 'The local test service is unavailable.');
+      notice.textContent = error.message || (session?.base ? 'Harness203 Cloud staging is unavailable.' : 'The local test service is unavailable.');
       chatStatus.textContent = notice.textContent;
       if (!current) menu.progress(false, notice.textContent, error.code);
     });
@@ -360,7 +360,7 @@ export function wireCloud({ clear, running }) {
     }, error => {
       if (session !== current) return;
       if (!handleAccessError(current, error)) {
-        notice.textContent = (current.base ? 'HarnessCloud staging' : 'Local test service') + ' unavailable. Changes stay on this device until they sync.';
+        notice.textContent = (current.base ? 'Harness203 Cloud staging' : 'Local test service') + ' unavailable. Changes stay on this device until they sync.';
         if (current.base) menu.showStatus('Offline or unavailable. Changes stay on this device until sync resumes.', true);
         retryTimer = setTimeout(sync, Math.min(30000, 1000 * 2 ** failures++) + Math.random() * 500);
       }
@@ -727,6 +727,9 @@ export function wireCloud({ clear, running }) {
     const clearing = revoked || deleted || error.code === 'signed_out' ? current.store.clear() : null;
     disconnect(clearing);
     notice.textContent = deleted ? (current.base ? 'Account deleted.' : 'Test account deleted.') : revoked ? 'Access revoked for this device.' : current.base ? 'Signed out. Sign in again to continue.' : 'Local test session ended.';
+    // Say why Google is being asked for again, where the person will look for it.
+    if (current.base && error.code !== 'signed_out') menu.progress(false, deleted ? 'This account was deleted.' :
+      revoked ? 'This browser’s access was removed from the account.' : 'You were signed out. Sync is paused.', 'ended');
     return true;
   }
 
@@ -735,8 +738,8 @@ export function wireCloud({ clear, running }) {
     const { pending, chats, tables, documents, memories, definitions: draftsById } = await current.store.read();
     if (current !== session) return;
     if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
-    const fields = [h('p', { text: 'Clears saved work and drafts from this profile’s Cloud panels. The service keeps synced copies.' })];
-    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections remain usable by anyone with this Chrome profile.' }));
+    const fields = [h('p', { text: 'Synced chats stay in your account and are removed from this browser.' })];
+    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections stay on this browser and keep working for anyone who uses it.' }));
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
       const activityById = new Map(pending.filter(op => isActivityMutation(op.body.kind)).map(op => [op.chatId, op.body]));
@@ -816,8 +819,9 @@ export function wireCloud({ clear, running }) {
     const submit = mode => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
       reconnect = false;
+      clearTimeout(resumeTimer);
       connect.disabled = login.disabled = register.disabled = connecting = true;
-      if (mode === 'google') menu.progress(true, 'Waiting for Google…');
+      if (mode === 'google') menu.progress(true, 'Finish in the Google window.');
       let client, store, saved = null;
       try {
         // Only the local test account has an address and password. Google sign-in asks for neither.
@@ -829,9 +833,14 @@ export function wireCloud({ clear, running }) {
         const base = mode === 'google' || mode === 'resume' ? hosted : undefined;
         if (mode === 'resume') saved = await savedSession();
         if (mode === 'resume' && (!saved || session)) { if (!session) menu.progress(false); return; }
-        if (saved) menu.progress(true, 'Restoring your session…');
-        const value = saved ? saved.token : base ? await hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
-          launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) })
+        // Shown as signed in from the first moment: nobody already signed in is offered Google while this panel reconnects.
+        if (saved) menu.away(saved.email, 'Reconnecting…');
+        // One Google window for the whole browser. A second panel waits for the first: the session reaches it through storage.
+        const value = saved ? saved.token : base ? await navigator.locks.request('harness203-google-sign-in', { ifAvailable: true }, lock => {
+          if (!lock) throw Object.assign(new Error('Sign-in is open in another panel. Finish it there.'), { code: 'busy' });
+          return hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
+            launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) });
+        })
           : derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
         const held = { token: value };
         client = cloudClient(base ? () => held.token : value, undefined, base);
@@ -841,7 +850,7 @@ export function wireCloud({ clear, running }) {
         store = await cloudStore(me.accountId);
         const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base };
         // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
-        if (base && saved?.accountId !== me.accountId) await saveSession(held.token, me.expiresAt, me.accountId);
+        if (base && (saved?.accountId !== me.accountId || saved.email !== me.email)) await saveSession(held.token, me.expiresAt, me.accountId, me.email);
         if (derived) {
           current.wrapper = await derived.forAccount(me.accountId);
           const snapshot = await client.vault();
@@ -851,6 +860,7 @@ export function wireCloud({ clear, running }) {
           watchLogin(current);
         }
         session = current;
+        resumeFailures = 0;
         shared.hidden = false;
         if (base) menu.signedIn(me.email);
         else $('nav-account').hidden = true;
@@ -896,9 +906,19 @@ export function wireCloud({ clear, running }) {
         }
         if (mode === 'google' || mode === 'resume') {
           if (mode === 'resume' && !endsSession(error)) {
+            // Still signed in: local work carries on and this panel keeps trying by itself.
             reconnect = true;
-            menu.progress(false, 'Could not reconnect. Check your connection.');
-          } else menu.progress(false, mode === 'resume' ? 'Sign in again to resume sync.' : error.message, error.code);
+            const token = saved.token;
+            menu.away(saved.email, 'Offline. Your work is saved here and syncs when you’re back.', {
+              retry: () => resume(),
+              leave: () => attempt(async () => { clearTimeout(resumeTimer); reconnect = false; await clearSession({ token }); connectForm(); }),
+            });
+            resumeTimer = setTimeout(() => { if (reconnect && !session) resume(); }, Math.min(60000, 5000 * 2 ** resumeFailures++));
+          } else {
+            if (mode === 'resume') menu.signedOut(() => submit(reconnect ? 'resume' : 'google'));
+            menu.progress(false, mode === 'resume' ? 'You were signed out. Sync is paused.' : error.message,
+              mode === 'resume' ? 'ended' : error.code);
+          }
           return;
         }
         throw error;

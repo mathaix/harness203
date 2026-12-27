@@ -13,8 +13,9 @@ async function read() {
 
 export const savedSession = read;
 // The account is saved with the bearer, so a panel never takes a session that belongs to a different account.
-export const saveSession = (token, expiresAt, accountId) =>
-  locked(() => store.set({ cloudSession: { token, expiresAt, accountId, renewedAt: Date.now() } }));
+// The address is kept only to show who is signed in while the service cannot be reached.
+export const saveSession = (token, expiresAt, accountId, email) =>
+  locked(() => store.set({ cloudSession: { token, expiresAt, accountId, renewedAt: Date.now(), ...(email && { email }) } }));
 // Removes the saved session only if it is still the one meant: this account's, or exactly this bearer. A
 // panel letting go of an old session must not remove a newer one. Returns the bearer removed, so signing
 // out ends the newest one at the service too.
@@ -40,7 +41,7 @@ export const renewSession = (token, accountId, fetcher = globalThis.fetch) => lo
     throw Object.assign(new Error('Sign in again.'), { status: response.status, code: data?.error?.code });
   }
   const { token: next, expiresAt } = await response.json();
-  const renewed = { token: next, expiresAt, accountId, renewedAt: Date.now() };
+  const renewed = { token: next, expiresAt, accountId, renewedAt: Date.now(), ...(saved.email && { email: saved.email }) };
   await store.set({ cloudSession: renewed });
   return renewed;
 });

@@ -4747,17 +4747,17 @@ test('Google sign-in sends a fresh challenge, trusts only its own return, and tr
   assert.notEqual(started.searchParams.get('state'), first);
 
   sent = null;
-  await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /did not finish/);
-  await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /did not finish/);
-  await assert.rejects(run(back({})), /did not finish/);
+  await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /didn’t finish/);
+  await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /didn’t finish/);
+  await assert.rejects(run(back({})), /didn’t finish/);
   await assert.rejects(run(back({ error: 'not_invited' })), error =>
-    error.code === 'not_invited' && /does not have access yet/.test(error.message));
+    error.code === 'not_invited' && /doesn’t have access yet/.test(error.message));
   await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
   await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), error =>
-    error.code === 'access_denied' && /did not finish/.test(error.message));
+    error.code === 'access_denied' && /didn’t finish/.test(error.message));
   assert.equal(sent, null);
   await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
-  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Wait a minute/);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Too many attempts/);
 });
 
 test('a feature switched off for Google accounts is refused without ending the session', async () => {

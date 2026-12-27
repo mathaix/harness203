@@ -6,7 +6,7 @@ import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
-import { forgetConnections, syncConnections } from './connections.js';
+import { claimConnections, forgetConnections, syncConnections } from './connections.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -27,7 +27,7 @@ export function wireCloud({ clear, running }) {
   let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, turns = [];
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
-  chrome.storage.onChanged.addListener(changes => { if (changes.providers && session?.base) sync(); });
+  chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
   let errorText = '', exported = false, saving = false, refreshId = 0, paused;
   const drafts = new Map();
   // Every card that saves or shows saved work names where it goes, read when the card opens.
@@ -304,7 +304,10 @@ export function wireCloud({ clear, running }) {
     syncLocal(current).then(result => {
       if (session !== current || !result) return;
       failures = 0;
-      notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' : destination();
+      notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' :
+        // Said separately, so a failure here is never hidden behind saved work that did sync.
+        result.connections === 'failed' ? 'Saved work is in sync. Model keys and tool servers are not yet: trying again.' :
+        result.connections === 'other' ? 'Saved work is in sync. Model keys follow the account signed in most recently in this browser.' : destination();
     }, error => {
       if (session !== current) return;
       if (!handleAccessError(current, error)) {
@@ -347,7 +350,12 @@ export function wireCloud({ clear, running }) {
     const result = await syncCloud(current.client, current.store);
     // Model keys sync for Google accounts. A failure here must not hold up saved work; only a lost session matters.
     if (current.base && current === session) {
-      await syncConnections(current.client, current.accountId).catch(error => { if (endsSession(error)) throw error; });
+      const synced = await syncConnections(current.client, current.accountId).catch(error => {
+        if (endsSession(error)) throw error;
+        return 'failed';
+      });
+      if (result) result.connections = synced === 'failed' ? 'failed' : synced ? 'synced' : 'other';
+      if (synced === 'failed' && current === session) retryTimer = setTimeout(sync, 30000);
     }
     return result;
   }
@@ -618,7 +626,7 @@ export function wireCloud({ clear, running }) {
     if (!endsSession(error)) return false;
     const revoked = error.code === 'device_revoked';
     const deleted = error.code === 'account_deleted';
-    if (current.base && (revoked || deleted)) forgetConnections().catch(() => {});
+    if (current.base && (revoked || deleted)) forgetConnections(current.accountId).catch(() => {});
     const clearing = revoked || deleted || error.code === 'signed_out' ? current.store.clear() : null;
     disconnect(clearing);
     notice.textContent = deleted ? 'Test account deleted.' : revoked ? 'Access revoked for this device.' : current.base ? 'Signed out. Sign in again to continue.' : 'Local test session ended.';
@@ -718,6 +726,8 @@ export function wireCloud({ clear, running }) {
           : derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
         client = cloudClient(value, undefined, base);
         const me = await client.me();
+        // Before anything is fetched: connections held for a different account leave this browser.
+        if (base) await claimConnections(me.accountId);
         store = await cloudStore(me.accountId);
         const current = { client, store, token: value, accountId: me.accountId, base };
         if (derived) {
@@ -768,7 +778,7 @@ export function wireCloud({ clear, running }) {
     password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
     actions.replaceChildren(h('div', { class: 'cloud-login cloud-google' },
       h('strong', { text: 'Sign in to sync saved work' }),
-      h('p', { class: 'hint', text: 'Your model keys, recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
+      h('p', { class: 'hint', text: 'Your model keys and tool servers, recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
       h('div', { class: 'historybar' }, google)),
     h('div', { class: 'cloud-login' },
       h('strong', { text: 'Or sign in with email' }),

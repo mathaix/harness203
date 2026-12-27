@@ -206,10 +206,27 @@ test('Video Grid limits the provider, video count, labels and identity of each a
   }
 });
 
+test('Video Workspace composition examples compile with the real scene planner', () => {
+  const skill = parseSkill(readFileSync('skills/video-workspace/SKILL.md', 'utf8'));
+  const urls = [1, 2, 3].map(i => 'https://youtu.be/testVideo0' + i);
+  const plans = [...skill.body.matchAll(/^`(\{"playback":.*\})`$/gm)].map(([, json]) => {
+    const fragment = JSON.parse(json);
+    return planViews({ layout: 'video_grid', urls: urls.slice(0, fragment.playback.audio === 'follow' ? 3 : 2),
+      ...fragment }, sceneManifest.parameters);
+  });
+  assert.deepEqual(plans.map(p => p.audio), ['mix', 'follow', 'mute']);
+  assert.deepEqual(plans[0].mix.keyframes.at(-1).volumes, [0, 100]);
+  const sample = sceneTimeline(1200, 800, [1, 1, 1], plans[1].arrangement);
+  assert.deepEqual([0, 14, 15, 30, 45].map(t => sample(t).findIndex(box => box.primary)), [0, 0, 1, 2, 0]);
+  assert.equal(plans[2].arrangement.draw[0].to, plans[2].sources.length + 1);
+});
+
 test('canvas patches keep unrelated settings and reject invalid references and new sources', () => {
   const start = { anchor: 'left', rows: [2, 2], gap: 6, aspect_ratio: '4:3' };
   const ring = patchLayout(start, { shape: 'ring', primary: 3, orbit_seconds: 10, connectors: true }, 5);
   assert.equal(ring.tracks[0].frames[1].at, 40);
+  assert.deepEqual(ring.tracks[0].frames, sceneTracks({ primary: 3, orbit_seconds: 10 }, 5)[0].frames);
+  assert.throws(() => patchLayout(start, { tracks: [{ frames: [{ at: 0 }, { at: 1, ease: 'stations' }] }] }, 5), /ring/);
   assert.equal(ring.tracks[0].frames[0].primary, 3);
   assert.equal(ring.connectors, true);
   assert.equal(ring.aspect_ratio, '4:3');

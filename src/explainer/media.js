@@ -8,7 +8,7 @@ export function localMedia() {
     el.pause?.();
     URL.revokeObjectURL(el.src);
   }
-  async function attach(index, file) {
+  async function attach(index, file, onFrame) {
     if (!file) {
       release(files.get(index));
       files.delete(index);
@@ -19,10 +19,19 @@ export function localMedia() {
     el.src = URL.createObjectURL(file);
     try {
       if (el.decode) await el.decode();
-      else await new Promise((resolve, reject) => { el.onloadeddata = resolve; el.onerror = reject; });
+      else {
+        await new Promise((resolve, reject) => { el.onloadeddata = resolve; el.onerror = reject; });
+        // An audio-only WebM can fire loadeddata without a drawable frame.
+        if (!el.videoWidth || !el.videoHeight) throw new Error();
+        // Chrome may present the first frame after loadeddata. A paused
+        // chapter has no animation loop to repaint it when that happens.
+        el.requestVideoFrameCallback(() => {
+          if (files.get(index) === el) onFrame();
+        });
+      }
     } catch {
       release(el);
-      throw new Error('Choose a playable MP4, WebM, PNG or JPEG file.');
+      throw new Error('Choose a PNG, JPEG or WebP image, or an MP4 or WebM with video.');
     }
     release(files.get(index));
     files.set(index, el);

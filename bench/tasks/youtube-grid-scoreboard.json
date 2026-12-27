@@ -1,0 +1,16 @@
+{
+  "id": "youtube-grid-scoreboard",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Use Video Workspace to make a moving scoreboard in a single Video Grid. Keep one large, stationary card titled Round 7 in the middle with the exact text Amber 12 vs Jade 9. Have https://www.youtube.com/watch?v=aircAruvnKk and https://www.youtube.com/watch?v=IHZwWFHWa-w circle it clockwise continuously, staying upright. In that order, start their audio mix at 25% and 75% of master, hold for six seconds of playback, then trade levels over three seconds. Leave playback to me and this page open.",
+  "expected_tools": ["use_skill", "video_scene"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": {
+      "count": 2,
+      "youtubeIds": ["aircAruvnKk", "IHZwWFHWa-w"],
+      "centerCard": { "title": "Round 7", "text": "Amber 12 vs Jade 9" },
+      "mix": { "volumes": [25, 75], "keyframes": [{ "at": 6, "volumes": [25, 75] }, { "at": 9, "volumes": [75, 25] }] }
+    }
+  }
+}

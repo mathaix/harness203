@@ -3,6 +3,7 @@ import scene from '../../tools/video-scene/tool.json' with { type: 'json' };
 import grid from '../../tools/browser-layout/tool.json' with { type: 'json' };
 import { check } from '../../tools/browser-layout/check.js';
 import { arrangementFor } from '../../tools/browser-layout/arrangement.js';
+import { orbitFrame } from '../layout/timeline.js';
 
 // Reuse the scene grammar. Empty lists explicitly remove cards and drawings.
 const { cards, draw, tracks } = scene.parameters.arrangement.properties;
@@ -60,7 +61,7 @@ export function patchLayout(current, changes, count, follow) {
     let repeat = group.repeat ?? 'once';
     if (next.orbit_seconds !== undefined) {
       frames.splice(1);
-      if (next.orbit_seconds) frames.push({ at: next.orbit_seconds * (total - 1), phase: 360 });
+      if (next.orbit_seconds) frames.push(orbitFrame(next.orbit_seconds, total));
       repeat = next.orbit_seconds ? 'loop' : 'once';
     }
     next.tracks = [{ ...group, frames, repeat }];

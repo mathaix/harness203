@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "video_scene",
   "label": "Compose video scene",
-  "description": "Arrange video groups on timelines with YouTube crossfades, optional diagrams and local cards in one Video Grid tab. Playback waits for the user.",
+  "description": "First load video-workspace with use_skill this turn. Arrange video groups, YouTube crossfades, diagrams and local cards in one paused Video Grid.",
   "parameters": {
     "layout": {"type": "string", "enum": ["video_grid"]},
     "urls": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true, "items": {"type": "string"}, "description": "Distinct direct links in playback order. For copies supply exactly one video link."},
@@ -80,7 +80,7 @@
                     "scale": {"type": "number", "minimum": 0.1, "maximum": 3},
                     "radius": {"type": "number", "minimum": 0, "maximum": 1},
                     "opacity": {"type": "number", "minimum": 0.1, "maximum": 1},
-                    "ease": {"type": "string", "enum": ["linear", "smooth", "step"], "description": "Transition into this frame."}
+                    "ease": {"type": "string", "enum": ["linear", "smooth", "step", "stations"], "description": "Transition into this frame. Stations slows at each ring position."}
                   }
                 }
               }

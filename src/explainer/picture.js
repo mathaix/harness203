@@ -66,8 +66,9 @@ function chart(ctx, act, reveal) {
 }
 
 function feature(ctx, act, reveal, media) {
-  if (media && (media.readyState === undefined || media.readyState >= 2)) {
-    const w = media.videoWidth || media.naturalWidth, h = media.videoHeight || media.naturalHeight;
+  const w = media?.videoWidth ?? media?.naturalWidth, h = media?.videoHeight ?? media?.naturalHeight;
+  const drawable = w && h && (media.readyState === undefined || media.readyState >= 2);
+  if (drawable) {
     const scale = Math.min((act.figure ? 730 : 1424) / w, 510 / h);
     ctx.drawImage(media, (act.figure ? 1145 : 800) - w * scale / 2, 410 - h * scale / 2, w * scale, h * scale);
   } else {
@@ -86,7 +87,7 @@ function feature(ctx, act, reveal, media) {
     }
     ctx.restore();
   }
-  if (act.figure) text(ctx, act.figure, 88, 465 + 20 * (1 - reveal), media ? 640 : 1270, 171, gold, 'left', true);
+  if (act.figure) text(ctx, act.figure, 88, 465 + 20 * (1 - reveal), drawable ? 640 : 1270, 171, gold, 'left', true);
 }
 
 export function picture(canvas, story) {

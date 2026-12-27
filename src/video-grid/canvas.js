@@ -34,11 +34,12 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
   const controls = () => JSON.stringify([cinema(), sound.overrides()]);
   let pending;
   function prepare(action, args) {
+    pending = null;
     const undo = action === 'undo';
     if (undo && !history.length) throw new Error('No canvas edits left to undo.');
     const next = undo ? history.at(-1) : {
       layout: patchLayout(arrangement, args, sources.length, !!sound.followCenter),
-      cinema: args.cinema, volumes: args.volumes,
+      cinema: args.cinema === cinema() ? undefined : args.cinema, volumes: args.volumes,
     };
     if (next.volumes && sources.some(s => s.provider !== 'YouTube')) throw new Error('Faders require all YouTube videos.');
     const preview = [];

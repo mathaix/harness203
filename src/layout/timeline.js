@@ -10,12 +10,15 @@ function localTime(seconds, duration, repeat) {
   return Math.min(duration, seconds);
 }
 
-// Lower the simple orbit to a track once. Only the easing and default
-// stacking differ from a ring written with explicit keyframes.
+export function orbitFrame(seconds, count) {
+  return { at: seconds * (count - 1), phase: 360, ease: 'stations' };
+}
+
+// Lower the simple orbit to a track once.
 export function sceneTracks(hints, count) {
   if (hints.tracks) return hints.tracks;
   const frames = [{ at: 0, shape: 'ring', primary: hints.primary ?? 1 }];
-  if (hints.orbit_seconds) frames.push({ at: hints.orbit_seconds * (count - 1), phase: 360, ease: 'stations' });
+  if (hints.orbit_seconds) frames.push(orbitFrame(hints.orbit_seconds, count));
   return [{ frames, repeat: hints.orbit_seconds ? 'loop' : 'once', overlap: hints.overlap, centerBehind: true }];
 }
 

@@ -133,7 +133,10 @@ export async function present({ input, notes }) {
         ui.voice.setAttribute('aria-pressed', 'false');
         voiceOptions();
       } else {
-        await media.attach(act.index, file);
+        const chapter = act;
+        await media.attach(chapter.index, file, () => {
+          if (!playing && act === chapter) render();
+        });
         render(true);
       }
     } catch (error) {

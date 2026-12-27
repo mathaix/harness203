@@ -65,8 +65,12 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
       // Replacing the audible player with Instagram must not unmute a neighbor.
       if (replaced !== undefined) muted = true;
     }
-    // A TikTok replacement cannot honor a YouTube fade or a low fader.
-    if (replaced !== undefined && sources[replaced].provider === 'TikTok') silenced.add(replaced);
+    if (replaced !== undefined && sources[replaced].provider !== 'YouTube') {
+      // TikTok cannot honor a YouTube fade or reduced channel level.
+      const level = manual.get(replaced) ?? levels[replaced];
+      if (sources[replaced].provider === 'TikTok' && (fades || level < 100)) silenced.add(replaced);
+      if (manual.delete(replaced)) controls.canRestore(manual.size > 0);
+    }
     for (const control of [mute, mix]) control.hidden = !shared.length;
     $('level').hidden = !sources.some(s => s.provider === 'YouTube');
     $('level').firstChild.textContent = sources.some(s => s.provider !== 'YouTube') ? 'YouTube volume ' : 'Master ';

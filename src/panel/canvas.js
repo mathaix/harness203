@@ -2,7 +2,7 @@ import { state } from './state.js';
 
 // Each opened grid supplies a fresh, in-memory return address. Never expose
 // it to the model or reconstruct it from a tab URL.
-export function connectCanvas(key) {
+export function connectCanvas(key, onClose) {
   state.canvas?.close();
   const channel = new BroadcastChannel('canvas-' + key);
   state.canvas = channel;
@@ -10,6 +10,7 @@ export function connectCanvas(key) {
     if (data === 'closed' && state.canvas === channel) {
       channel.close();
       state.canvas = null;
+      onClose?.();
     }
   };
 }

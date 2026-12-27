@@ -2163,6 +2163,50 @@ try {
       check('explainer starts paused without embeds or private text in its URL',
         await page.innerText('#play') === 'Play' && !page.url().includes('Coffee') &&
         !await page.locator('iframe').count() && !/undefined|false/.test(await page.innerText('aside')));
+      // A real audio-only container can load successfully in a video element.
+      const [silent, clip] = await page.evaluate(async () => {
+        const audio = new AudioContext();
+        const c = document.createElement('canvas');
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#009080';
+        ctx.fillRect(0, 0, c.width, c.height);
+        const recorders = [new MediaRecorder(audio.createMediaStreamDestination().stream, { mimeType: 'audio/webm' }),
+          new MediaRecorder(c.captureStream(10), { mimeType: 'video/webm' })];
+        const data = recorders.map(r => new Promise(resolve => { r.ondataavailable = event => resolve(event.data); }));
+        await audio.resume();
+        recorders.forEach(r => r.start());
+        ctx.fillRect(0, 0, c.width, c.height);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        recorders.forEach(r => r.stop());
+        const blobs = await Promise.all(data);
+        recorders.forEach(r => r.stream.getTracks().forEach(t => t.stop()));
+        await audio.close();
+        return Promise.all(blobs.map(async blob => [...new Uint8Array(await blob.arrayBuffer())]));
+      });
+      await page.setInputFiles('#visual-file', { name: 'silent.webm', mimeType: 'video/webm', buffer: Buffer.from(silent) });
+      await page.waitForSelector('#visual:enabled');
+      check('an audio-only WebM is rejected without taking the visual slot', silent.length > 100 &&
+        (await page.innerText('#status')).includes('with video') && await page.innerText('#visual') === 'Add image or video');
+      await page.setInputFiles('#visual-file', { name: 'clip.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) });
+      await page.waitForSelector('#visual:enabled');
+      check('the first video frame appears without pressing Play', await page.innerText('#play') === 'Play' &&
+        await until(() => page.locator('canvas').evaluate(c => {
+          const [r, g, b] = c.getContext('2d').getImageData(1145, 410, 1, 1).data;
+          return r < 10 && g > 130 && b > 115;
+        })));
+      await page.click('#visual');
+      const png = await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 2;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#16b5ad';
+        ctx.fillRect(0, 0, 2, 2);
+        return c.toDataURL().split(',')[1];
+      });
+      await page.setInputFiles('#visual-file', { name: 'tile.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+      await page.waitForSelector('#visual:enabled');
+      check('a local PNG reaches the recorded canvas pixels', await page.innerText('#visual') === 'Remove visual' &&
+        await page.locator('canvas').evaluate(c => c.getContext('2d').getImageData(1145, 410, 1, 1).data.join() === '22,181,173,255'));
       await page.locator('nav button').last().click();
       check('chapter buttons change the clock, chart and sources',
         await page.inputValue('.transport input') === '3' && (await page.innerText('dl')).includes('65%') &&
@@ -2355,10 +2399,21 @@ try {
     await swap('https://www.tiktok.com/@test/video/1234567890123456789');
     check('a TikTok replacement loads only the requested player', await until(() =>
       loads[1] === 'https://www.tiktok.com/player/v1/1234567890123456789?autoplay=0'));
+    await grid.selectOption('#audio', '0');
+    await swap('https://www.tiktok.com/@test/video/1234567890123456788');
+    check('replacing a focused TikTok keeps the channel audible', await grid.inputValue('#audio') === '0' &&
+      await tile.locator('.listen').getAttribute('aria-pressed') === 'true');
     await swap('https://youtu.be/testVideo03');
     check('returning to YouTube keeps the adjacent frame and scopes the rule to the new pair', await until(async () =>
       embeds.length === 3 && embeds[2].includes('/embed/testVideo03?') && await neighbor.evaluate(el => el.isConnected) &&
       (await rules())[0].condition.regexFilter.includes('testVideo03|testVideo02')));
+    await grid.click('#mixer-toggle');
+    await grid.locator('#channels input').first().fill('15');
+    check('the low YouTube fader can be restored', await grid.isVisible('#restore-mix'));
+    await swap('https://www.tiktok.com/@test/video/1234567890123456789');
+    check('a TikTok replacing a reduced level stays muted and clears the old override',
+      await tile.locator('.listen').getAttribute('aria-pressed') === 'false' &&
+      await grid.locator('#restore-mix').evaluate(el => el.hidden));
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
 
@@ -2510,7 +2565,7 @@ try {
       const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], [name, params]]));
       await panel.waitForSelector('.approval .allow');
       await panel.click('.approval .allow');
-      if (name !== 'canvas_inspect') {
+      if (name !== 'canvas_inspect' && choice !== 'no-card') {
         await panel.waitForSelector('.approval .view-preview');
         await before?.();
         await panel.click('.approval .' + choice);
@@ -2537,6 +2592,8 @@ try {
     check('a canvas edit changes the same five players into a linked ring and preserves mute and faders',
       result.includes('ring') && await adaptive.locator('main svg line').count() === 4 &&
       await adaptive.locator('#channels input').first().inputValue() === '47' && await adaptive.innerText('#mute') === 'Unmute');
+    const unchanged = await canvasTurn('canvas_patch', { cinema: true }, null, 'no-card');
+    check('unchanged Cinema skips approval and leaves the ring edit on top of undo', unchanged.includes('No canvas changes requested'));
     await canvasTurn('canvas_undo');
     check('undo restores the geometry, removes the motion clock and never reloads a player',
       await until(aligned) && !await adaptive.isVisible('#orbit') && !await adaptive.locator('main > svg').count() &&
@@ -2748,8 +2805,8 @@ try {
       await until(async () => await show.locator('article').first().evaluate(el => el.style.zIndex === '2')) &&
       await audible(2) && !await audible(0));
     await show.close();
-    check('the next request in this same chat drops the scene tool', await say('fixture calls []') &&
-      !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene'));
+    check('the next request in this same chat drops scene and closed canvas tools', await say('fixture calls []') &&
+      !fake.stats.lastChat.tools.some(t => /^(video_scene$|canvas_)/.test(t.function.name)));
     await context.unroute(social);
 
     for (const navigate of [false, true]) {

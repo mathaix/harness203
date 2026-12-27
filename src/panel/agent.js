@@ -3,9 +3,10 @@ import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
+import { connectCanvas } from './canvas.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSecurityRead } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
-import { connect, createAgent, systemPrompt, textOf } from './engine.js';
+import { connect, createAgent, systemPrompt, textOf, tiesReasoning } from './engine.js';
 import { activeBuiltin, securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
@@ -42,6 +43,8 @@ function cdpSdk(target, signal) {
   };
 }
 
+const onCanvas = key => connectCanvas(key, refreshAgent);
+
 // The tools that come with Harness203. Chat adds skills, memory and tool servers to them. A hook
 // gets the same ones, with its own yes, and without what belongs to the chat: its attached tabs and saved reads.
 export function builtinTools({ ask = approve, callPage = callPageTool, isolated = false } = {}) {
@@ -56,6 +59,7 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   tools.push(
     ...folderTools(FOLDER_TOOLS, {
       bindTarget,
+      onCanvas,
       callPage,
       approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
@@ -85,7 +89,18 @@ export const workspaceTools = new Map([
 
 function workspaceEntries(applies) {
   return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === applies),
-    { bindTarget, approve, has: { [applies]: true } });
+    { bindTarget, approve, onCanvas, has: { [applies]: true } });
+}
+
+// A signed reply can freeze the tool list before use_skill returns.
+// Only the user's request can reserve the schema. It grants no access.
+export function prepareVideoScene(request) {
+  if (!tiesReasoning(state.agentConn.model) || !/\bvideo[ -](workspace|grid)\b/i.test(request) ||
+      state.agentSkillsOff.includes('video-workspace')) return;
+  const { tools } = state.agent.state;
+  if (!tools.some(t => t.name === 'browser_layout') || tools.some(t => t.name === 'video_scene')) return;
+  const scene = workspaceEntries('videoScene').find(t => t.name === 'video_scene');
+  state.agent.state.tools = [...tools, guarded(scene)];
 }
 
 // Pi declares additions on the following request. The next user turn

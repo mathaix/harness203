@@ -156,9 +156,9 @@ For moving videos, paste five links and ask “Keep the first video large in the
 
 You can also request a layered ring. For example, “Overlap the outer videos by 30% and keep the center video in front.” Overlap can hide part of another player. Tile order for playback and sound stays the same.
 
-The grid adjusts locally as you resize the window. On narrow screens the main video can move above the others and the grid may scroll. To request a different layout from Chat, open a new grid.
+The grid adjusts locally as you resize the window. On narrow screens the main video can move above the others and the grid may scroll. To change the layout in place, return to the chat that opened it.
 
-To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. The provider link marked ↗ opens a separate tab.
+To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. Replacing a YouTube channel with a TikTok during a fade or at a reduced channel level starts the TikTok muted. Select its title to listen. The provider link marked ↗ opens a separate tab.
 
 You can close Chat while videos play. Each video runs to its own end. Closing or reloading the grid ends the session.
 
@@ -166,11 +166,12 @@ For more control, choose **Video Workspace** in Chat and describe a sequence. Yo
 
 - “Start in a grid. After five seconds, take three seconds to form a ring around the second video. Draw an arrow from the second video to the third and label it Detail.”
 - “Arrange eight videos in two concentric circles of four. Turn the inner circle clockwise every 15 seconds and the outer circle counterclockwise every 30 seconds. Keep the players upright and loop.”
+- “Put a scorecard in the center that says Amber 12 vs Jade 9. Orbit these two YouTube videos around it clockwise. After six seconds of playback, crossfade from the first to the second over three seconds.”
 - “Put the videos in a spiral. Slowly expand and contract it every ten seconds. Add a card showing these weekly counts as bars, 12, 20, 15 and 28.”
 
 **Pause motion** holds a scene while videos continue. **Replay motion** restarts a finished sequence. Motion starts when the grid opens. Playback waits for you. If you prefer reduced motion, the scene waits at its first frame until you press **Resume motion**.
 
-You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show the supplied values and stay local to the grid. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
+You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show a snapshot. To update a score, ask the same chat to replace the card with the new values. The grid does not poll websites or wait for a video to end before changing positions. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
 
 When Chat suggests **Show 6 YouTube time-lapses in one tab**, choose it to see six cities in one grid. The shared volume slider adjusts all YouTube players. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
 
@@ -193,7 +194,7 @@ Choose **Visual Explainer** from the slash menu. Try this on a page with a few c
 
 Review the script and evidence before opening. The preview starts paused. Choose a chapter or drag the time slider. **Sources** shows the saved passage or table row behind that chapter. Check that the conclusion follows from it. A figure labeled “Illustrative example” is hypothetical.
 
-On a chapter without a chart, choose **Add image or video** to use a local image or muted clip. **Preview voice** is available when Chrome offers an on-device voice. The device voice is for listening only.
+On a chapter without a chart, choose **Add image or video** to use a PNG, JPEG, WebP or muted MP4 or WebM video. For an audio-only file, use **Add narration**. **Preview voice** is available when Chrome offers an on-device voice. The device voice is for listening only.
 
 **Record** starts at the beginning and includes the picture and captions. For sound, choose **Add narration** first and select an audio file covering the whole presentation. On a Mac with this repository and Node installed, choose **Save script** and run this optional command from the repository to make a timed WAV with your installed voice.
 

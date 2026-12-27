@@ -1,7 +1,7 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
 import { searchTab } from './tab.js';
-import { connectCanvas, editCanvas } from './canvas.js';
+import { editCanvas } from './canvas.js';
 import { patchFields } from '../video-grid/patch.js';
 import { timeline, describeAct } from '../explainer/plan.js';
 import { openVideoGrid } from '../../tools/browser-layout/grid.js';
@@ -317,7 +317,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}), ...own }) {
+export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, has = {}, live = () => ({}), ...own }) {
   // What applies to a hook is given by name to that hook alone, and never appears beside the ordinary tools.
   const hooks = (m) => /^hook/.test(m.applies ?? '');
   const withoutTab = (args) => {
@@ -331,7 +331,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
         ...(['browserLayout', 'videoScene'].includes(m.applies) ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
-          onCanvas: connectCanvas,
+          onCanvas,
           manageViews: (views, audio, urls) => manageViews(views, audio, urls, target.tab.windowId) } : {}),
         ...(m.applies === 'browserSearch' ? {
           searchResults: (plan, matches) => searchTab(target, signal, plan, matches),

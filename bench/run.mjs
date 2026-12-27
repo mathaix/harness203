@@ -11,7 +11,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard? },
 // explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
@@ -22,7 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { canvasCheck } from './canvas.mjs';
+import { approvedMix, canvasCheck } from './canvas.mjs';
 import { startStores } from './stores/serve.mjs';
 
 // Everything below runs as the file loads, and a run costs money. So it loads only as the program
@@ -109,12 +109,20 @@ export function failures(checks, seen) {
     }
     const mix = checks.view_links.mix;
     if (mix) {
-      const levels = values => values.map(n => n + '%').join(', ');
-      const schedule = mix.keyframes.map(f => f.at + ' s · ' + levels(f.volumes)).join(' ');
       if (seen.grids[0]?.join() !== expected.join() || seen.channelLevels?.join() !== mix.volumes.join() ||
-          !seen.approvals.some(text => text.includes('Mix in video order at ' + levels(mix.volumes) + ' of master') &&
-            text.includes('Grid content ' + schedule))) {
+          !seen.approvals.some(text => approvedMix(text, mix))) {
         bad.push('expected the requested player order, initial mixer levels and approved fade times');
+      }
+    }
+    const card = checks.view_links.centerCard;
+    if (card) {
+      const tiles = seen.orbit ?? [];
+      const center = tiles.at(-1);
+      if (tiles.length !== expected.length + 1 || center.radius > .005 || center.travel > 1 ||
+          center.title !== card.title || center.text !== card.text || seen.audio !== 'mix' ||
+          !tiles.slice(0, -1).every(t => t.turn > .001 && t.area > 0 && t.area < center.area && t.upright) ||
+          !seen.approvals.some(a => a.includes('on a loop') && a.includes(card.title) && a.includes(card.text))) {
+        bad.push('expected the approved score at center, upright players orbiting clockwise and the mixer selected');
       }
     }
     if (checks.view_links.largeLeft) {
@@ -387,7 +395,8 @@ if (args.includes('--rejudge')) {
   const result = JSON.parse(readFileSync(resultFile, 'utf8'));
   for (const row of result.rows ?? []) {
     const task = tasksById[row.task] ?? { id: row.task, stores: {}, checks: {} };
-    const priceOnlyCounts = row.pricesSeen && Object.values(row.pricesSeen).every((v) => typeof v === 'number');
+    const priceOnlyCounts = task.checks?.table_prices_from_pages && row.pricesSeen &&
+      Object.values(row.pricesSeen).every((v) => typeof v === 'number');
     const blocked = Array.isArray(row.blockedStores)
       ? Object.fromEntries(row.blockedStores.map((store) => [store, true]))
       : { ...(row.blockedStores ?? {}) };
@@ -395,7 +404,12 @@ if (args.includes('--rejudge')) {
       const pages = [row.sourceUrlBefore && { url: row.sourceUrlBefore }, ...(row.attached ?? [])];
       if (pages.some((p) => hostOf(p.url) === host.replace(/^www\./i, '') && blockedBySite(p.url, p.title, p.body))) blocked[store] = true;
     }
-    const oldFailed = row.failed ?? [];
+    let oldFailed = row.failed ?? [];
+    if (task.checks?.view_links?.mix && row.grids && row.views && row.approvals) {
+      // Keep failures from the runner, including declined actions and timeouts.
+      oldFailed = oldFailed.filter(f => !f.startsWith('expected the requested player order'));
+      oldFailed = [...new Set([...oldFailed, ...failures(task.checks, { ...row, attachedNavs: [] })])];
+    }
     // Catalogue failures are recomputed from the saved table below, so the old ones are dropped here.
     const withoutOldPriceChecks = oldFailed.filter((f) => !/table price|has no table row|row has no price| table lacks |presents a sponsored|must say not found|invented a price/.test(f));
     const catalogueFailures = task.checks?.table_matches_catalogue && row.tableCells ? compareTableCatalogue({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, expected: task.checks.table_matches_catalogue }).failed : [];
@@ -478,10 +492,24 @@ if (args.includes('--self-check')) {
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
     checkGrid([[embeds[0], embeds[0]]]), 'one grid must contain both distinct embeds without popups');
   const mix = tasksById['youtube-grid-mix'].checks.view_links;
+  const holds = (extra, tail = '') => approvedMix('Mix in video order at 80%, 20% of master volume. Grid content ' +
+    extra + '10 s · 80%, 20% 15 s · 0%, 100%' + tail, mix.mix);
+  assert(holds('0.1 s · 80%, 20% ') && !holds('0.1 s · 79%, 21% ') && !holds('', ' 16 s · 50%, 50%'),
+    'only equivalent fade schedules pass, including before and after the requested change');
   const checkMix = (frames, channelLevels, end) => failures({ view_links: mix }, { grids: [frames], views: [], attachedNavs: [],
     channelLevels, approvals: [`Mix in video order at 80%, 20% of master volume. Grid content 10 s · 80%, 20% ${end} s · 0%, 100%`] }).length;
   assert(!checkMix(embeds, [80, 20], 15) && checkMix(embeds, [20, 80], 15) && checkMix(embeds, [80, 20], 14) &&
     checkMix([...embeds].reverse(), [80, 20], 15), 'mix needs ordered players, faders and a timed crossfade');
+  const { centerCard, youtubeIds } = tasksById['youtube-grid-scoreboard'].checks.view_links;
+  const score = { ...centerCard, area: 500, radius: 0, travel: 0 };
+  const moving = { area: 150, turn: .03, upright: true };
+  const checkScore = (center, player, audio = 'mix') => failures({ view_links: { youtubeIds, centerCard } }, {
+    grids: [youtubeIds.map(id => 'https://www.youtube.com/embed/' + id)], views: [], attachedNavs: [],
+    approvals: ['on a loop Round 7 Amber 12 vs Jade 9'], audio, orbit: [moving, player, center],
+  }).length;
+  assert(!checkScore(score, moving) && checkScore({ ...score, text: 'wrong' }, moving) &&
+    checkScore({ ...score, travel: 20 }, moving) && checkScore(score, { ...moving, turn: -.03 }) &&
+    checkScore(score, moving, '0'), 'a scoreboard needs the right card, motion and sound together');
   const repeat = tasksById['youtube-grid-copies'].checks.view_links;
   const same = Array(5).fill('https://www.youtube.com/embed/' + repeat.youtubeIds[0]);
   const checkRepeat = (frames, delay) => failures({ view_links: repeat }, { grids: [frames], views: [], attachedNavs: [],
@@ -842,20 +870,22 @@ for (let run = 1; run <= runs; run++) {
             return { x, y, width, height };
           }));
         }
-        if ((viewTask?.orbitSeconds || viewTask?.oppositeTracks) && newGrids().length === 1) {
+        if ((viewTask?.orbitSeconds || viewTask?.oppositeTracks || viewTask?.centerCard) && newGrids().length === 1) {
           const grid = newGrids()[0];
           await grid.bringToFront();
-          const measure = () => grid.locator('main article').evaluateAll(tiles => tiles.map(tile => {
+          const measure = () => grid.locator('main article, main .data-card').evaluateAll(tiles => tiles.map(tile => {
             const { x, y, width, height } = tile.getBoundingClientRect();
             const board = tile.parentNode.getBoundingClientRect();
-            return { x, y, area: width * height, dx: (x + width / 2 - board.x) / board.width - .5,
+            const card = tile.matches('.data-card') ? { title: tile.querySelector('h2').innerText, text: tile.querySelector('p')?.innerText } : {};
+            return { x, y, ...card, upright: !parseFloat(tile.style.rotate), area: width * height, dx: (x + width / 2 - board.x) / board.width - .5,
               dy: (y + height / 2 - board.y) / board.height - .5 };
           }));
           const before = await measure();
           await grid.waitForTimeout(1000);
           // Screen y grows downward, so a positive cross product means clockwise.
-          row.orbit = (await measure()).map(({ x, y, area, dx, dy }, i) => ({
-            area, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0,
+          row.audio = await grid.inputValue('#audio');
+          row.orbit = (await measure()).map(({ x, y, dx, dy, ...tile }, i) => ({
+            ...tile, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0,
             radius: Math.hypot(dx, dy), turn: before[i] ? before[i].dx * dy - before[i].dy * dx : 0,
           }));
           row.arrowCount = await grid.locator('main svg line[marker-end]').count();
@@ -873,7 +903,7 @@ for (let run = 1; run <= runs; run++) {
         const seen = {
           explainer: row.explainer,
           links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, channelLevels: row.channelLevels, approvals: row.approvals,
-          orbit: row.orbit, lineCount: row.lineCount, arrowCount: row.arrowCount,
+          orbit: row.orbit, audio: row.audio, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),

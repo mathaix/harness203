@@ -1,5 +1,5 @@
 // harness203 side panel: the conversation. Starts everything else.
-import { ensureAgent, getConn, refreshAgent, workspaceTools } from './agent.js';
+import { ensureAgent, getConn, prepareVideoScene, refreshAgent, workspaceTools } from './agent.js';
 import { compactChat, needsRoom } from './compact.js';
 import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
@@ -268,6 +268,7 @@ export async function submit(text, selections = state.selections, routine = null
         if (made) addNote('Shortened the earlier chat to make room.');
         tracePhase(trace, { kind: 'model', label: 'Model is thinking' });
       }
+      if (!routine && !picked && !signal.aborted) prepareVideoScene(text);
       if (!signal.aborted) await promptChat(agent, context, told, memory);
     }
   } catch (e) {

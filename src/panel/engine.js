@@ -219,7 +219,7 @@ export function trimOldLooks(messages) {
 // messages before it, and refuse a request in which any of those changed. The page or the
 // user may change the tools between requests, so Claude gets no reasoning from earlier ones.
 // OpenRouter's automatic choice may be Claude, and its name does not say so.
-const tiesReasoning = (model) => model.api === 'anthropic-messages' || /\bclaude\b|^openrouter\/auto$/i.test(model.id ?? '');
+export const tiesReasoning = (model) => model.api === 'anthropic-messages' || /\bclaude\b|^openrouter\/auto$/i.test(model.id ?? '');
 
 // Pi keeps user messages across sites. Only the outgoing copy gets this
 // turn's notes. Keep it stable across tool calls, then release the text.

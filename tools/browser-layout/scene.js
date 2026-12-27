@@ -18,6 +18,7 @@ export function sceneFor({ tracks, cards, draw }, videoCount) {
     for (const frame of frames) {
       shape = frame.shape ?? shape;
       if (shape === 'ring' && tiles.length < 3) throw new Error('Include at least three tiles in a ring.');
+      if (frame.ease === 'stations' && shape !== 'ring') throw new Error('Use stations easing only on a ring.');
       if (frame.primary !== undefined && (shape !== 'ring' || !tiles.includes(frame.primary))) {
         throw new Error('Choose a primary from the tiles in this ring.');
       }

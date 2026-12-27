@@ -4760,3 +4760,13 @@ test('model providers merge with the account copy: newer account wins, removals 
   assert.equal(merged[0].apiKey, 'changed');
   assert.equal('extra' in merged[1], false);
 });
+
+test('keys synced with one account are never carried to another, and leave on revocation', async () => {
+  const { ownedBy } = await import('../src/panel/cloud/connections.js');
+  const providers = [{ id: 'from-a' }, { id: 'typed-here' }];
+  const marker = { account: 'a', revision: 3, ids: ['from-a'] };
+  assert.deepEqual(ownedBy(providers, marker, 'a'), { kept: providers, dropped: false });
+  assert.deepEqual(ownedBy(providers, marker, 'b'), { kept: [{ id: 'typed-here' }], dropped: true });
+  assert.deepEqual(ownedBy(providers, marker, null).kept, [{ id: 'typed-here' }]);
+  assert.deepEqual(ownedBy(providers, undefined, 'b'), { kept: providers, dropped: false });
+});

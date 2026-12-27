@@ -1,6 +1,6 @@
 // The Google account session, kept for the whole browser profile: sign in once and every panel, and Chrome
 // after a restart, is signed in. It lives in extension storage, which pages cannot read, like the model keys.
-// The service gives a bearer one hour and swaps it for a new one on renewal, for up to 30 days.
+// The service gives a bearer a limited life and swaps it for a new one on renewal, for up to 30 days.
 // Every change to the saved session happens under one lock, so a renewal can never undo a sign-out.
 import { store } from '../store.js';
 import { hosted } from './client.js';
@@ -13,8 +13,17 @@ async function read() {
 
 export const savedSession = read;
 // The account is saved with the bearer, so a panel never takes a session that belongs to a different account.
-export const saveSession = (token, expiresAt, accountId) => locked(() => store.set({ cloudSession: { token, expiresAt, accountId } }));
-export const clearSession = () => locked(() => store.remove('cloudSession'));
+export const saveSession = (token, expiresAt, accountId) =>
+  locked(() => store.set({ cloudSession: { token, expiresAt, accountId, renewedAt: Date.now() } }));
+// Removes the saved session only if it is still the one meant: this account's, or exactly this bearer. A
+// panel letting go of an old session must not remove a newer one. Returns the bearer removed, so signing
+// out ends the newest one at the service too.
+export const clearSession = ({ accountId, token } = {}) => locked(async () => {
+  const { cloudSession: saved } = await store.get('cloudSession');
+  if (!saved || (accountId && saved.accountId !== accountId) || (token && saved.token !== token)) return null;
+  await store.remove('cloudSession');
+  return saved.token;
+});
 
 // A renewal makes the old bearer worthless, so only one panel may do it. A panel that finds another has
 // already renewed takes that bearer instead, if it is for the same account.
@@ -31,6 +40,7 @@ export const renewSession = (token, accountId, fetcher = globalThis.fetch) => lo
     throw Object.assign(new Error('Sign in again.'), { status: response.status, code: data?.error?.code });
   }
   const { token: next, expiresAt } = await response.json();
-  await store.set({ cloudSession: { token: next, expiresAt, accountId } });
-  return { token: next, expiresAt, accountId };
+  const renewed = { token: next, expiresAt, accountId, renewedAt: Date.now() };
+  await store.set({ cloudSession: renewed });
+  return renewed;
 });

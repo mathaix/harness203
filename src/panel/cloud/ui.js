@@ -763,6 +763,9 @@ export function wireCloud({ clear, running }) {
 
   function disconnect(clearing, keepSaved) {
     const current = session;
+    // A chat that outlives its session no longer saves by itself, even if the same account signs in again:
+    // what was typed while signed out goes up only when Save chat is pressed.
+    startedFor = null;
     if (current?.base && !keepSaved) clearSession({ accountId: current.accountId }).catch(() => {});
     current?.lockVault?.();
     current?.endLogin?.();

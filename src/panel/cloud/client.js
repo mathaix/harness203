@@ -30,13 +30,18 @@ export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetc
   try {
     back = new URL(await launch(hosted + '/v1/hosted/start?' + new URLSearchParams({
       redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
-  } catch { throw new Error('Google sign-in did not finish. Try again.'); }
+  } catch (error) {
+    const cancelled = /user (did not approve|cancelled|canceled|closed)/i.test(error?.message);
+    throw Object.assign(new Error('Google sign-in did not finish. Try again.'), { code: cancelled ? 'access_denied' : undefined });
+  }
   // Check the return is ours before reading anything else from it.
   if (back.origin + back.pathname !== redirect || back.searchParams.get('state') !== state) {
     throw new Error('Google sign-in did not finish. Try again.');
   }
   const refused = back.searchParams.get('error'), code = back.searchParams.get('code');
-  if (refused || !code) throw new Error(refusals[refused] ?? 'Google sign-in did not finish. Try again.');
+  if (refused || !code) {
+    throw Object.assign(new Error(refusals[refused] ?? 'Google sign-in did not finish. Try again.'), { code: refused });
+  }
   const response = await fetcher(hosted + '/v1/hosted/token', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, verifier, redirect }), credentials: 'omit', redirect: 'error',

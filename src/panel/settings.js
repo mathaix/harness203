@@ -208,7 +208,7 @@ export function wireSettings() {
   const addOwnNote = async () => {
     const input = $('memory-input');
     if (!input.value.trim()) return;
-    await saveNote({ text: input.value, origin: null });
+    await saveNote({ text: input.value, origin: null, accountId: import.meta.cloudLocal && state.cloudMemoryOwner?.() });
     input.value = '';
   };
   $('memory-add').addEventListener('click', addOwnNote);

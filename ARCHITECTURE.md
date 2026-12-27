@@ -86,6 +86,16 @@ Each tab has its own chat, even if two tabs show the same site.
 | Visit another site in the same tab | The conversation continues. Permissions granted for that chat expire. |
 | Choose **New chat** or close the panel | The conversation ends and attachments clear. |
 
+### Optional HarnessCloud sign-in
+
+The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
+`node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
+exercise the developer fixtures in History. The default and Store builds exclude both.
+The staging panel sends eligible work and connections to the staging service after sign-in.
+The service holds the keys needed to decrypt connections. ChatGPT credentials, OAuth tool
+connections and grants stay local. The panel binds new chats and notes to their original
+account and excludes raw history and traces from Google sync, including older queued uploads.
+
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 
 ### Attached tabs

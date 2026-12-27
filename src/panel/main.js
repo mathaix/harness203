@@ -551,6 +551,7 @@ async function onStored(changes, area) {
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
+    if (import.meta.cloudStaging && current()) cloud?.connected();
     if ($('empty')) renderEmpty();
     renderProviders();
   }
@@ -559,14 +560,13 @@ async function onStored(changes, area) {
   if (changes.settings) {
     applySettings();
     if (inView('terms') && state.settings.termsAccepted) {
-      if (current()) showView('chat');
-      else openSettings(true);
+      startView();
     }
   }
   if (changes.memory && settings) renderMemory();
   if (changes.traces && settings) renderTraces();
   if (changes.history && inView('history')) renderHistory();
-  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged();
+  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
 }
 
 function wire() {
@@ -700,8 +700,7 @@ function wire() {
   $('terms-accept').addEventListener('click', async () => {
     state.settings.termsAccepted = new Date().toISOString().slice(0, 10);
     await saveSettings({ termsAccepted: state.settings.termsAccepted });
-    if (current()) showView('chat');
-    else openSettings(true);
+    startView();
   });
 
   wireNavigation();
@@ -742,6 +741,11 @@ function wire() {
   chrome.tabs.onUpdated.addListener((id, info) => (!fixedTab || id === fixedTab) && (info.status === 'complete' || info.url) && refreshTab());
 }
 
+function startView() {
+  if (current() || import.meta.cloudStaging) showView('chat');
+  else openSettings(true);
+}
+
 async function start() {
   await loadStore();
   await loadBuiltinSkills();
@@ -762,8 +766,7 @@ async function start() {
   await refreshTab();
   connectServers();
   if (!state.settings.termsAccepted) showView('terms');
-  else if (current()) showView('chat');
-  else openSettings(true);
+  else startView();
 }
 
 start();

@@ -8,44 +8,46 @@ export const manage = () => h('a', {
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
-const benefit = 'Bring your chats and model connections to this browser.';
-const disclosure = 'Signing in syncs new chats, tables, sources, saved documents and new notes with staging.harness203.dev. HarnessCloud can decrypt your existing and new API keys and tool server credentials to sync them.';
+// The name is in the heading above. What leaves this browser, API keys included, is one click away.
+const benefit = 'Sync your chats and models across browsers. Free for 14 days.';
+const synced = 'New chats, tables, sources, documents and notes go to staging.harness203.dev. So do your API keys and tool server logins, which Harness203 Cloud can read.';
+const kept = 'Earlier chats and notes, local history, diagnostics, and your ChatGPT and tool sign-ins stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
 
 // The same disclosure and action are available from a blank profile and over an existing chat.
 function choices(login, local, first) {
   const google = button('Continue with Google', login, 'account-primary');
   const status = h('p', { role: 'status' });
+  const title = h('h2', { hidden: true }), why = h('p', { text: benefit });
+  const more = h('details', {}, h('summary', { text: 'What’s synced?' }), h('p', { text: synced }), h('p', { text: kept }));
   const content = h('div', { class: 'account-options' },
-    h('h2', { text: 'Pick up where you left off' }), h('p', { text: benefit }),
-    h('p', { class: 'account-disclosure', text: disclosure }),
-    h('details', {}, h('summary', { text: 'What stays on this device?' }),
-      h('p', { text: 'Local history, diagnostics, older notes, ChatGPT sign-in and OAuth tool connections stay here. Save existing chats individually. Your model provider may charge for use.' })),
-    status, google, button(first ? 'Connect a model without an account' : 'Keep working locally', local));
-  return { content, google, status };
+    title, why, more, status, google, button(first ? 'Use without an account' : 'Not now', local));
+  return { content, google, status, title, why, more };
 }
 
 export function accountMenu({ signOut, devices, retry }) {
   const label = h('span');
   const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account',
     popovertarget: 'account-menu', 'aria-haspopup': 'dialog' }, label);
-  const menu = h('section', { id: 'account-menu', popover: 'auto', role: 'dialog', 'aria-label': 'HarnessCloud account' });
+  const menu = h('section', { id: 'account-menu', popover: 'auto', role: 'dialog', 'aria-label': 'Harness203 Cloud account' });
   document.querySelector('.nav-util').prepend(account);
   document.body.append(menu);
   const open = () => { if (!menu.matches(':popover-open')) menu.showPopover(); };
-  const close = () => {
-    if (!menu.matches(':popover-open')) return;
-    menu.hidePopover();
-    if (document.body.dataset.view === 'chat') $('input').focus({ preventScroll: true });
-  };
+  const close = () => { if (menu.matches(':popover-open')) menu.hidePopover(); };
+  // However the menu closes (its buttons, Escape, a click outside), typing carries on where it was.
+  menu.addEventListener('toggle', event => {
+    if (event.newState === 'closed' && document.body.dataset.view === 'chat' && !document.querySelector('dialog[open]')) {
+      $('input').focus({ preventScroll: true });
+    }
+  });
   const action = (text, run) => button(text, () => { close(); run(); });
   const dismiss = h('button', { type: 'button', class: 'ghost', 'aria-label': 'Close account menu', onclick: close }, icon('x'));
-  const heading = h('div', { class: 'account-heading' }, h('strong', {}, icon('logo'), 'HarnessCloud'), dismiss);
+  const heading = h('div', { class: 'account-heading' }, h('strong', {}, icon('logo'), 'Harness203 Cloud'), dismiss);
   const status = h('p', { role: 'status' });
   const retryButton = button('Retry sync', retry, 'link');
   const first = import.meta.cloudStaging && !current() ? h('div', { id: 'cloud-start' }) : null;
   if (first) $('chat-view').prepend(first);
-  const brand = () => h('strong', { class: 'cloud-brand' }, icon('logo'), 'HarnessCloud');
-  let forms = [];
+  const brand = () => h('strong', { class: 'cloud-brand' }, icon('logo'), 'Harness203 Cloud');
+  let forms = [], signedInAs = '';
   function connected() {
     if (!first?.isConnected) return;
     first.remove();
@@ -60,9 +62,17 @@ export function accountMenu({ signOut, devices, retry }) {
     retryButton.hidden = !problem;
     account.classList.toggle('attention', problem);
     if (first?.isConnected && account.classList.contains('signed-in')) {
-      first.replaceChildren(brand(), h('p', { role: 'status', text }));
+      // The wait between Google and the first chat: say who signed in and what is arriving.
+      first.replaceChildren(brand(), h('h2', { text: signedInAs ? 'Signed in as ' + signedInAs : 'You’re signed in' }),
+        h('p', { role: 'status', text: problem ? text : 'Getting your models…' }));
       if (problem) first.append(button('Retry sync', retry), button('Connect a model', setup));
     }
+  }
+  function initial(email, title) {
+    label.textContent = email ? email.slice(0, 1).toUpperCase() : 'Account';
+    account.classList.add('signed-in');
+    account.title = title + (email ? ' · ' + email : '');
+    account.setAttribute('aria-label', account.title);
   }
   function signedOut(login) {
     account.classList.remove('signed-in');
@@ -80,25 +90,41 @@ export function accountMenu({ signOut, devices, retry }) {
     }
   }
   function progress(busy, text = '', code) {
-    const cancelled = code === 'access_denied';
+    const cancelled = code === 'access_denied', ended = code === 'ended';
     if (cancelled) close();
-    for (const { google, status } of forms) {
+    // The header says so too, in case the menu was closed while Google's window is open.
+    if (forms.length) label.textContent = busy ? 'Signing in…' : 'Sign in';
+    account.classList.toggle('attention', ended);
+    for (const { google, status, title, why, more } of forms) {
+      // Someone whose session ended already knows what signing in is for.
+      if (ended) { title.textContent = 'Sign in again'; title.hidden = false; why.hidden = more.hidden = true; }
       google.disabled = busy;
       status.textContent = cancelled ? '' : text;
-      google.textContent = code === 'not_invited' ? 'Choose another account' :
-        !busy && text && !cancelled ? 'Try again' : 'Continue with Google';
+      google.textContent = code === 'not_invited' ? 'Use another account' : ended ? 'Sign in again' :
+        !busy && text && !cancelled && code !== 'busy' ? 'Try again' : 'Continue with Google';
     }
+  }
+  // Someone already signed in whose session this panel cannot reach right now. They are not asked for Google
+  // again: the header keeps their initial and the menu says what is happening.
+  function away(email, text, { retry: again, leave } = {}) {
+    forms = [];
+    initial(email, 'Account');
+    status.textContent = text;
+    retryButton.hidden = true;
+    account.classList.toggle('attention', !!again);
+    menu.replaceChildren(heading, h('h2', { text: email || 'Signed in with Google' }), status,
+      ...(again ? [action('Retry', again)] : []), ...(leave ? [action('Sign out', leave)] : []));
+    if (first?.isConnected) first.replaceChildren(brand(), h('h2', { text: 'Welcome back' }), h('p', { role: 'status', text }),
+      ...(again ? [button('Retry', again, 'account-primary'), button('Use without an account', setup)] : []));
   }
   function signedIn(email) {
     close();
     forms = [];
-    label.textContent = email ? email.slice(0, 1).toUpperCase() : 'Account';
-    account.classList.add('signed-in');
-    account.title = 'Account' + (email ? ' · ' + email : '');
-    account.setAttribute('aria-label', account.title);
+    initial(email, 'Account');
+    signedInAs = email;
     showStatus('Syncing…');
     menu.replaceChildren(heading, h('h2', { text: email || 'Signed in with Google' }), status, retryButton,
       manage(), action('Saved work', () => showView('history')), action('Devices', devices), action('Sign out', signOut));
   }
-  return { signedIn, signedOut, showStatus, open, progress, connected };
+  return { signedIn, signedOut, showStatus, open, progress, connected, away };
 }

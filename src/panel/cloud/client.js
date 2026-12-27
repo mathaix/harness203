@@ -16,7 +16,7 @@ export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
 const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
   .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const refusals = { access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
-  not_invited: 'This Google account does not have access yet.' };
+  not_invited: 'This Google account doesn’t have access yet.' };
 
 // Google sign-in for the extension: Chrome opens the service's start page in its own window and hands back the
 // address it returned to. The one-time code in it is worth nothing without the verifier kept here.
@@ -32,23 +32,23 @@ export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetc
       redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
   } catch (error) {
     const cancelled = /user (did not approve|cancelled|canceled|closed)/i.test(error?.message);
-    throw Object.assign(new Error('Google sign-in did not finish. Try again.'), { code: cancelled ? 'access_denied' : undefined });
+    throw Object.assign(new Error('Sign-in didn’t finish.'), { code: cancelled ? 'access_denied' : undefined });
   }
   // Check the return is ours before reading anything else from it.
   if (back.origin + back.pathname !== redirect || back.searchParams.get('state') !== state) {
-    throw new Error('Google sign-in did not finish. Try again.');
+    throw new Error('Sign-in didn’t finish.');
   }
   const refused = back.searchParams.get('error'), code = back.searchParams.get('code');
   if (refused || !code) {
-    throw Object.assign(new Error(refusals[refused] ?? 'Google sign-in did not finish. Try again.'), { code: refused });
+    throw Object.assign(new Error(refusals[refused] ?? 'Sign-in didn’t finish.'), { code: refused });
   }
   const response = await fetcher(hosted + '/v1/hosted/token', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, verifier, redirect }), credentials: 'omit', redirect: 'error',
     cache: 'no-store', signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok) throw new Error(response.status === 429 ? 'Wait a minute before signing in again.' :
-    response.status === 503 ? 'Google sign-in is switched off.' : 'Google sign-in did not finish. Try again.');
+  if (!response.ok) throw new Error(response.status === 429 ? 'Too many attempts. Try again in a minute.' :
+    response.status === 503 ? 'Google sign-in is switched off.' : 'Sign-in didn’t finish.');
   return (await response.json()).token;
 }
 
@@ -76,7 +76,7 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
     const message = code === 'fresh_session_required' ? (local ? 'Reconnect with a fresh local test token first.' : 'Sign in again first.') :
       code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
       unavailable(code) ? 'This is not available for Google accounts yet.' :
-      local ? 'The local test service refused the request.' : 'HarnessCloud refused the request.';
+      local ? 'The local test service refused the request.' : 'Harness203 Cloud refused the request.';
     if (!response.ok) throw Object.assign(new Error(message), {
       status: response.status, code: data?.error?.code,
     });

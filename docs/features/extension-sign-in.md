@@ -8,17 +8,17 @@ For the invited staging build, run `node build.mjs --cloud-staging` and load `ex
 
 **First use.** After the existing terms step, if there’s no model or saved session, show the following directly in the side panel. One click starts Google sign-in.
 
-> **Pick up where you left off**
+> **Harness203 Cloud**
 >
-> Bring your chats and model connections to this browser.
+> Sync your chats and models across browsers. Free for 14 days.
 >
-> Signing in syncs new chats, tables, sources, saved documents and new notes with staging.harness203.dev. HarnessCloud can decrypt your existing and new API keys and tool server credentials to sync them.
+> What’s synced? *(expands to the full list, the staging host, and what stays on this device)*
 >
 > **Continue with Google**
 >
-> Connect a model without an account
+> Use without an account
 
-**Already working.** Keep **Sign in** visible in the header. It opens the same disclosure and Google button in a small menu over the current view. Use **Keep working locally** to dismiss it. Escape and clicking outside do the same. Never open History or Settings as part of sign-in.
+**Already working.** Keep **Sign in** visible in the header. It opens the same disclosure and Google button in a small menu over the current view. Use **Not now** to dismiss it. Escape and clicking outside do the same. Never open History or Settings as part of sign-in.
 
 ## Coming back from Google
 
@@ -28,10 +28,12 @@ For the invited staging build, run `node build.mjs --cloud-staging` and load `ex
 | First use, model available | Go straight to Chat with the composer focused. |
 | First use, no model | Wait for connection sync to finish. Offer **Connect a model** once, only if needed. |
 | Cancelled | Return to the prior view. Keep local use available. No error banner or automatic retry. |
-| Failed | Keep one short reason and **Try again** beside the Google button. For an uninvited account, offer **Choose another account**. |
-| Returning user | Restore the session quietly across panels and Chrome restarts. A temporary network failure keeps local work available. Only ask for Google again when the session has ended. |
+| Failed | Keep one short reason and **Try again** beside the Google button. For an uninvited account, offer **Use another account**. |
+| Returning user | Restore the session quietly across panels and Chrome restarts. The header shows the account initial from the first moment, never **Sign in**. |
+| Returning user, service unreachable | Keep the initial and local work. The menu shows the email, says that sync resumes by itself, and offers **Retry** and **Sign out**. Retry in the background. Never offer Google. |
+| Session ended | Show **Sign in** again with one reason and **Sign in again** in the menu. No sales text. |
 
-While Google is open, show **Waiting for Google…** and prevent duplicate launches. Announce status to screen readers. Never send work or credentials before the account is verified. Keep login success separate from sync status.
+While Google is open, show **Finish in the Google window.** in the menu and **Signing in…** in the header, and prevent duplicate launches, in this panel and in every other one. A second panel says that a Google window is already open and signs in by itself when the first finishes. After a first sign-in, say who signed in and that model connections are arriving until Chat is ready. Announce status to screen readers. Never send work or credentials before the account is verified. Keep login success separate from sync status.
 
 ## Manual checks
 

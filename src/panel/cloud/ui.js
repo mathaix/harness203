@@ -25,7 +25,7 @@ const button = (text, onclick) => h('button', { type: 'button', class: 'ghost', 
 const label = (text, input) => h('label', {}, text, input);
 
 export function wireCloud({ clear, running }) {
-  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, turns = [];
+  let session, connecting, switching, question, replies, prior, resumed, resumeExcerpt, keptLocal, turns = [];
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
@@ -114,6 +114,8 @@ export function wireCloud({ clear, running }) {
       'Stop syncing', () => {
         turns = turns.map(turn => ({ ...turn, id: crypto.randomUUID() }));
         prior = null;
+        // Asked to stop: this chat stays on this device until it is cleared.
+        keptLocal = true;
         errorText = '';
         updateSave();
       });
@@ -526,8 +528,35 @@ export function wireCloud({ clear, running }) {
     }
   }
 
+  // Signed in to an account means chats sync by themselves (owner decision, 2026-12-27): the first exchange
+  // creates the saved chat with its tables and sources, and later ones are added to it. "Stop syncing"
+  // keeps one chat on this device.
+  async function autoSave() {
+    const current = session, captured = [...turns], sensitive = secrets();
+    saving = true;
+    errorText = '';
+    updateSave();
+    try {
+      const title = cloudText(captured[0].messages[0].text, sensitive).split('\n')[0].slice(0, 80).trim() || 'Chat';
+      const { operations, draft } = planSave({ title, turns: captured, tables: snapshots(null),
+        includeTables: true, includeSources: true, secrets: sensitive });
+      await queue(current, draft.id, operations, draft);
+      if (session === current && turns[0] === captured[0]) {
+        prior = draft;
+        chatStatus.textContent = 'Sync pending';
+      }
+    } catch (error) {
+      if (current === session) saveFailed(error);
+    } finally {
+      saving = false;
+      updateSave();
+      attempt(refresh);
+    }
+  }
+
   function preview() {
     if (prior) return continueChat();
+    if (session.base) return autoSave();
     const current = session;
     const sensitive = secrets();
     const title = h('input', { value: cloudText(turns[0].messages[0].text, sensitive).split('\n')[0].slice(0, 80), maxlength: 300 });
@@ -860,7 +889,7 @@ export function wireCloud({ clear, running }) {
     password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
     actions.replaceChildren(h('div', { class: 'cloud-login cloud-google' },
       h('strong', { text: 'Sign in to sync saved work' }),
-      h('p', { class: 'hint', text: 'Your model keys and tool servers, recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
+      h('p', { class: 'hint', text: 'Your chats, model keys and tool servers, recent history, diagnostic traces and memory notes from this browser are sent to your account on staging.harness203.dev.' }),
       h('div', { class: 'historybar' }, google)),
     h('div', { class: 'cloud-login' },
       h('strong', { text: 'Or sign in with email' }),
@@ -921,6 +950,7 @@ export function wireCloud({ clear, running }) {
         exported = false;
         turns.push(turn);
         if (prior && session) await continueChat();
+        else if (session?.base && !keptLocal) await autoSave();
       }
       updateSave();
     },
@@ -933,7 +963,7 @@ export function wireCloud({ clear, running }) {
     },
     reset: () => {
       if (!switching && prior) { rememberDraft(); $('input').value = ''; }
-      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; updateSave();
+      prior = null; question = ''; replies = []; turns = []; resumed = false; resumeExcerpt = ''; errorText = ''; keptLocal = false; updateSave();
     },
   };
 }

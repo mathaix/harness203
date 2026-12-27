@@ -12,7 +12,7 @@ export async function localRecordId(kind, localId, at) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
 }
 
-export async function queueLocalCreates(store, bodies) {
+export async function queueLocalCreates(store, bodies, owner) {
   const known = (cache, id) => cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
     cache.pending.some(op => op.chatId === id);
   const snapshot = await store.read();
@@ -21,7 +21,7 @@ export async function queueLocalCreates(store, bodies) {
     for (const body of bodies) {
       const { id } = body;
       if (known(cache, id)) continue;
-      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true });
+      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true, ...(owner && { owner }) });
       if (body.kind === 'memory.create') (cache.memories ??= {})[id] = { ...body, kind: 'memory' };
     }
   });
@@ -204,13 +204,16 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
   }));
 }
 
-export function syncCloud(client, store) {
+export function syncCloud(client, store, owner) {
   return store.lock(async () => {
     await pull(client, store);
     let expired = false;
     for (;;) {
       const { pending, records, deleted } = await store.read();
-      const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId]));
+      // Older builds queued unowned notes, history and traces. Retire those
+      // uploads before replay. The originals remain in local profile storage.
+      const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId] ||
+        op.owner !== owner || (owner && op.body.kind !== 'memory.create')));
       if (settled.length) {
         await store.update(cache => {
           for (const op of settled) acknowledge(cache, op);

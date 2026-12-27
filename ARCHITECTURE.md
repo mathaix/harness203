@@ -184,6 +184,16 @@ The controller uses CSS spring curves for button feedback, docking and folding. 
 
 A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
 
+### Optional HarnessCloud sign-in
+
+The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
+`node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
+exercise the developer fixtures in History. The default and Store builds exclude both.
+The staging panel sends eligible work and connections to the staging service after sign-in.
+The service holds the keys needed to decrypt connections. ChatGPT credentials, OAuth tool
+connections and grants stay local. The panel binds new chats and notes to their original
+account and excludes raw history and traces from Google sync, including older queued uploads.
+
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 
 ### Attached tabs

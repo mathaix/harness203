@@ -696,6 +696,7 @@ async function onStored(changes, area) {
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
+    if (import.meta.cloudStaging && current()) cloud?.connected();
     if ($('empty')) renderEmpty();
     renderProviders();
   }
@@ -704,14 +705,13 @@ async function onStored(changes, area) {
   if (changes.settings) {
     applySettings();
     if (inView('terms') && state.settings.termsAccepted) {
-      if (current()) showView('chat');
-      else openSettings(true);
+      startView();
     }
   }
   if (changes.memory && settings) renderMemory();
   if (changes.traces && settings) renderTraces();
   if (changes.history && inView('history')) renderHistory();
-  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged();
+  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
 }
 
 function wire() {
@@ -866,8 +866,7 @@ function wire() {
   $('terms-accept').addEventListener('click', async () => {
     state.settings.termsAccepted = new Date().toISOString().slice(0, 10);
     await saveSettings({ termsAccepted: state.settings.termsAccepted });
-    if (current()) showView('chat');
-    else openSettings(true);
+    startView();
   });
 
   wireNavigation();
@@ -911,6 +910,11 @@ function wire() {
   chrome.tabs.onUpdated.addListener((id, info) => (!fixedTab || id === fixedTab) && (info.status === 'complete' || info.url) && refreshTab());
 }
 
+function startView() {
+  if (current() || import.meta.cloudStaging) showView('chat');
+  else openSettings(true);
+}
+
 async function start() {
   // The message box shows before the panel can send. Keep an early Enter or Send until it can.
   let early = '';
@@ -943,11 +947,9 @@ async function start() {
   if (!state.settings.termsAccepted) showView('terms');
   // The buttons work before this point, so leave a view the user has already opened.
   else if (inView('chat')) {
-    if (current()) {
-      showView('chat');
-      // Changed since: it was sent already, or is still being written.
-      if (early.trim() && early === $('input').value && !state.busy) $('send').click();
-    } else openSettings(true);
+    startView();
+    // Changed since: it was sent already, or is still being written.
+    if (current() && early.trim() && early === $('input').value && !state.busy) $('send').click();
   }
 }
 

@@ -286,13 +286,14 @@ async function openPage({ url, tab: tabRef }, signal, ask = approve) {
 // A site suggestion lets the task continue. Only the user's Save button
 // writes it. A preference for every site still waits for approval.
 async function rememberNote({ note, scope }) {
+  const accountId = import.meta.cloudLocal && state.cloudMemoryOwner?.(true);
   if (!state.settings.memory) throw new Error('Memory is off.');
   const text = noteText(note);
   if (!text) throw new Error('The note is empty.');
   if (scope === 'everywhere') {
     await approve({ kind: 'note', note: text });
     if (!state.settings.memory) throw new Error('Memory is off.');
-    const saved = await saveNote({ text, origin: null });
+    const saved = await saveNote({ text, accountId, origin: null });
     return { result: 'Saved.', summary: `Remembered everywhere: “${saved.text}”` };
   }
   const origin = state.memoryOrigin;
@@ -301,6 +302,7 @@ async function rememberNote({ note, scope }) {
   return {
     result: 'Suggested in chat. Only the user can save it. Continue the task without waiting.',
     summary: 'Suggested a site note',
-    siteNote: { origin, text },
+    // The chat may belong to another account by the time the user presses Save, so its owner is fixed here.
+    siteNote: { origin, text, ...(accountId && { accountId }) },
   };
 }

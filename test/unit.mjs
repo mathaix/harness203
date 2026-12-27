@@ -345,6 +345,25 @@ test('queued activity skips pending, saved and deleted records and acknowledges 
   assert.deepEqual(cache.records.history, { id: 'history', kind: 'history', revision: 1 });
 });
 
+test('Google sync only uploads new notes for this account and retires old automatic activity retries', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  const note = { id: 'before', text: 'Local note', at: 1 };
+  const memory = { everywhere: [note, { ...note, id: 'mine', text: 'My note', accountId: 'a' },
+    { ...note, id: 'other', accountId: 'b' }, { ...note, id: 'private', accountId: 'a', localOnly: true }], sites: {} };
+  const bodies = await memoryMutations(memory, [], 'a');
+  assert.deepEqual(bodies.map(item => item.value), ['My note']);
+  await queueLocalCreates(store, [{ id: 'h', kind: 'history.create' }, { id: 't', kind: 'trace.create' },
+    { id: 'before', kind: 'memory.create' }]);
+  await queueLocalCreates(store, bodies, 'a');
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body) }, store, 'a');
+  assert.deepEqual(sent, bodies);
+  assert.deepEqual(cache.pending, []);
+  assert.deepEqual(cache.memories, {});
+});
+
 test('local memory makes stable redacted note creates without copying local imports or settings', async () => {
   const note = { id: 'note', at: 1, text: 'Use synthetic-value [Memory]' };
   const site = { id: 'site', at: 2, text: 'Use metric units' };
@@ -4731,9 +4750,11 @@ test('Google sign-in sends a fresh challenge, trusts only its own return, and tr
   await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /did not finish/);
   await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /did not finish/);
   await assert.rejects(run(back({})), /did not finish/);
-  await assert.rejects(run(back({ error: 'not_invited' })), /does not have access yet/);
+  await assert.rejects(run(back({ error: 'not_invited' })), error =>
+    error.code === 'not_invited' && /does not have access yet/.test(error.message));
   await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
-  await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), /did not finish/);
+  await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), error =>
+    error.code === 'access_denied' && /did not finish/.test(error.message));
   assert.equal(sent, null);
   await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
   await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Wait a minute/);

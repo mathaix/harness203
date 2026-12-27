@@ -170,7 +170,7 @@ export function addToolCard(ev) {
 }
 
 // Keep the reviewed text and origin together even if the tab navigates.
-function suggestSiteNote(card, { origin, text }) {
+function suggestSiteNote(card, { origin, text, accountId }) {
   card.status.replaceChildren();
   if (!state.settings.memory) {
     card.what.textContent = 'Site note dismissed.';
@@ -190,7 +190,7 @@ function suggestSiteNote(card, { origin, text }) {
       if (!state.settings.memory) return;
       save.disabled = dismiss.disabled = true;
       try {
-        const saved = await saveNote({ origin, text });
+        const saved = await saveNote({ origin, text, accountId });
         card.what.textContent = saved.created ? `Remembered for ${hostOf(origin)}: “${saved.text}”` : `Already saved for ${hostOf(origin)}.`;
         card.status.replaceChildren(icon('check', 'small'));
         if (saved.created) offerNoteUndo(card, saved.id);

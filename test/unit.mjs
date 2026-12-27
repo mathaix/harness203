@@ -4749,24 +4749,34 @@ test('a feature switched off for Google accounts is refused without ending the s
   await assert.rejects(client.exportPage({}), error => !endsSession(error) && /not available for Google accounts/.test(error.message));
 });
 
-test('model providers merge with the account copy: newer account wins, removals carry over, new local ones stay', async () => {
-  const { mergeProviders } = await import('../src/panel/cloud/connections.js');
-  const p = (id, apiKey = 'k-' + id) => ({ id, name: id, api: 'openai', baseUrl: 'https://example.com', apiKey, models: ['m'] });
-  const seen = { revision: 1, ids: ['a', 'b'] };
-  assert.deepEqual(mergeProviders([p('a'), p('b'), p('new')], { revision: 1, providers: [p('a'), p('b')] }, seen).map(x => x.id), ['a', 'b', 'new']);
-  const merged = mergeProviders([p('a'), p('b'), p('new')], { revision: 2, providers: [p('a', 'changed'), { id: 'bad' },
-    { ...p('plan'), auth: 'chatgpt' }, { ...p('x'), extra: 'dropped' }] }, seen);
-  assert.deepEqual(merged.map(x => x.id), ['a', 'x', 'new']);
-  assert.equal(merged[0].apiKey, 'changed');
-  assert.equal('extra' in merged[1], false);
+test('connections merge one at a time: an edit or a removal on either side stands, and neither undoes the other', async () => {
+  const { mergeItems, print } = await import('../src/panel/cloud/connections.js');
+  const p = (id, apiKey = 'k-' + id) => ({ id, apiKey });
+  const base = { x: print(p('x')), y: print(p('y')) };
+  // This browser removed X. Another browser edited Y and synced first. X must not come back.
+  assert.deepEqual(mergeItems([p('y')], [p('x'), p('y', 'edited')], base), [p('y', 'edited')]);
+  // The account removed X; this browser edited Y and added Z.
+  assert.deepEqual(mergeItems([p('x'), p('y', 'mine'), p('z')], [p('y')], base), [p('y', 'mine'), p('z')]);
+  // Both changed the same one: the account's copy wins. A new one from the account arrives.
+  assert.deepEqual(mergeItems([p('y', 'mine')], [p('y', 'theirs'), p('new')], base), [p('y', 'theirs'), p('new')]);
+  // Removed here but changed in the account since: the change is kept.
+  assert.deepEqual(mergeItems([], [p('x', 'changed')], base), [p('x', 'changed')]);
+  // Sent, reply lost, never recorded as agreed: still one copy.
+  assert.deepEqual(mergeItems([p('sent')], [p('sent')], {}), [p('sent')]);
 });
 
-test('keys synced with one account are never carried to another, and leave on revocation', async () => {
-  const { ownedBy } = await import('../src/panel/cloud/connections.js');
-  const providers = [{ id: 'from-a' }, { id: 'typed-here' }];
-  const marker = { account: 'a', revision: 3, ids: ['from-a'] };
-  assert.deepEqual(ownedBy(providers, marker, 'a'), { kept: providers, dropped: false });
-  assert.deepEqual(ownedBy(providers, marker, 'b'), { kept: [{ id: 'typed-here' }], dropped: true });
-  assert.deepEqual(ownedBy(providers, marker, null).kept, [{ id: 'typed-here' }]);
-  assert.deepEqual(ownedBy(providers, undefined, 'b'), { kept: providers, dropped: false });
+test('a connection belongs to the account it was synced with, including one whose upload reply was lost', async () => {
+  const { withoutOwned } = await import('../src/panel/cloud/connections.js');
+  const items = [{ id: 'agreed' }, { id: 'sent-reply-lost' }, { id: 'old-format' }, { id: 'typed-here' }];
+  assert.deepEqual(withoutOwned(items, { account: 'a', items: { agreed: '1' }, pending: ['sent-reply-lost'], ids: ['old-format'] }), [{ id: 'typed-here' }]);
+  assert.deepEqual(withoutOwned(items, undefined), items);
+});
+
+test('a tool server from the account always asks here, and a changed one loses this browser\'s saved answer', async () => {
+  const { applyServers } = await import('../src/panel/cloud/connections.js');
+  const mine = [{ id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't', ask: false, toolsPrint: 'abc' }];
+  const same = { id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't' };
+  assert.deepEqual(applyServers([same], mine), mine);
+  assert.deepEqual(applyServers([{ ...same, url: 'https://other.example/mcp' }], mine), [{ ...same, url: 'https://other.example/mcp', ask: true }]);
+  assert.deepEqual(applyServers([{ id: 'new', url: 'https://new.example/mcp' }], mine), [{ id: 'new', url: 'https://new.example/mcp', ask: true }]);
 });

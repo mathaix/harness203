@@ -918,6 +918,8 @@ export function wireCloud({ clear, running }) {
             if (mode === 'resume') menu.signedOut(() => submit(reconnect ? 'resume' : 'google'));
             menu.progress(false, mode === 'resume' ? 'You were signed out. Sync is paused.' : error.message,
               mode === 'resume' ? 'ended' : error.code);
+            // When the other panel's Google window closes without a sign-in, stop pointing at it.
+            if (error.code === 'busy') navigator.locks.request('harness203-google-sign-in', () => { if (!session && !connecting) menu.progress(false); });
           }
           return;
         }

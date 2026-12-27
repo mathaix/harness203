@@ -5,7 +5,7 @@ import test from 'node:test';
 import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
 import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
-import { cloudClient, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
+import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
 import { historyMutation, traceMutation } from '../src/panel/cloud/activity.js';
@@ -2846,4 +2846,14 @@ test('Google sign-in sends a fresh challenge, trusts only its own return, and tr
   assert.equal(sent, null);
   await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
   await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Wait a minute/);
+});
+
+test('a feature switched off for Google accounts is refused without ending the session', async () => {
+  for (const code of ['export_unavailable', 'deletion_unavailable', 'vault_unavailable']) assert.equal(endsSession({ status: 403, code }), false);
+  for (const error of [{ status: 401, code: 'invalid_session' }, { status: 401 }, { status: 403, code: 'device_revoked' }, { status: 403 }]) {
+    assert.equal(endsSession(error), true);
+  }
+  assert.equal(endsSession({ status: 500 }), false);
+  const client = cloudClient('hc1_' + 'a'.repeat(40), async () => ({ ok: false, status: 403, json: async () => ({ error: { code: 'export_unavailable' } }) }), hosted);
+  await assert.rejects(client.exportPage({}), error => !endsSession(error) && /not available for Google accounts/.test(error.message));
 });

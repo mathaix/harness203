@@ -47,6 +47,11 @@ export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetc
   return (await response.json()).token;
 }
 
+// The service switches some features off for Google accounts. Such a refusal says nothing about the session.
+const unavailable = code => /_unavailable$/.test(code ?? '');
+// Only these replies mean the session is over and the panel should sign out.
+export const endsSession = error => (error.status === 401 || error.status === 403) && !unavailable(error.code);
+
 export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
@@ -60,9 +65,11 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
     });
     const data = await response.json();
-    const message = data?.error?.code === 'fresh_session_required' ? 'Reconnect with a fresh local test token first.' :
-      data?.error?.code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
-      'The local test service refused the request.';
+    const code = data?.error?.code, local = base === origin;
+    const message = code === 'fresh_session_required' ? (local ? 'Reconnect with a fresh local test token first.' : 'Sign in again first.') :
+      code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
+      unavailable(code) ? 'This is not available for Google accounts yet.' :
+      local ? 'The local test service refused the request.' : 'HarnessCloud refused the request.';
     if (!response.ok) throw Object.assign(new Error(message), {
       status: response.status, code: data?.error?.code,
     });

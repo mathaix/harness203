@@ -5,7 +5,7 @@ import { keepTable, tableCard } from '../tables.js';
 import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
-import { cloudClient, hosted, hostedSignIn, signIn } from './client.js';
+import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -87,7 +87,7 @@ export function wireCloud({ clear, running }) {
     h('h3', { text: 'On this device' }),
   );
   $('history-view').querySelector('.fineprint').textContent =
-    'Up to 500 entries are kept on this device. Recent history syncs automatically while connected to a test account. You can switch off local history in Settings.';
+    'Up to 500 entries are kept on this device. Recent history syncs automatically while you are signed in. You can switch off local history in Settings.';
 
   function secrets() {
     return [
@@ -102,7 +102,7 @@ export function wireCloud({ clear, running }) {
     Promise.resolve().then(fn).catch(error => {
       if (session !== current) return;
       if (current && handleAccessError(current, error)) return;
-      notice.textContent = error.message || 'The local test service is unavailable.';
+      notice.textContent = error.message || (session?.base ? 'HarnessCloud staging is unavailable.' : 'The local test service is unavailable.');
       chatStatus.textContent = notice.textContent;
     });
   }
@@ -305,7 +305,7 @@ export function wireCloud({ clear, running }) {
     }, error => {
       if (session !== current) return;
       if (!handleAccessError(current, error)) {
-        notice.textContent = 'Local test service unavailable. Changes stay on this device until they sync.';
+        notice.textContent = (current.base ? 'HarnessCloud staging' : 'Local test service') + ' unavailable. Changes stay on this device until they sync.';
         retryTimer = setTimeout(sync, Math.min(30000, 1000 * 2 ** failures++) + Math.random() * 500);
       }
     }).finally(() => {
@@ -318,7 +318,7 @@ export function wireCloud({ clear, running }) {
   }
 
   function queue(current, id, ops, draft) {
-    if (current !== session) throw new Error('Connect to the local test service first.');
+    if (current !== session) throw new Error('Sign in first.');
     return current.store.protect('shared', () => queueCloud(current.store, id, ops, draft)).then(() => {
       if (current !== session) return;
       if (ops.some(op => ['document.create', 'document.update', 'memory.create', 'memory.update', 'definition.create', 'definition.update'].includes(op.kind)) ||
@@ -587,7 +587,8 @@ export function wireCloud({ clear, running }) {
     });
     dialog.setAttribute('aria-label', 'Connected devices');
     dialog.replaceChildren(h('h3', { text: 'Connected devices' }), h('p', { class: 'hint', text: destination() }),
-      ...rows, accountActions(current, { ...controls,
+      // The service refuses export and deletion for Google accounts, so say so and do not offer them.
+      ...rows, current.base ? h('p', { class: 'hint', text: 'Export and account deletion are not available for Google accounts yet.' }) : accountActions(current, { ...controls,
         canDelete: () => !running() && !saving && !errorText,
         deleted: receipt => {
           disconnect(current.store.clear());
@@ -605,12 +606,12 @@ export function wireCloud({ clear, running }) {
       notice.textContent = 'Signed out in another panel.';
       return true;
     }
-    if (error.status !== 401 && error.status !== 403) return false;
+    if (!endsSession(error)) return false;
     const revoked = error.code === 'device_revoked';
     const deleted = error.code === 'account_deleted';
     const clearing = revoked || deleted || error.code === 'signed_out' ? current.store.clear() : null;
     disconnect(clearing);
-    notice.textContent = deleted ? 'Test account deleted.' : revoked ? 'Access revoked for this device.' : 'Local test session ended.';
+    notice.textContent = deleted ? 'Test account deleted.' : revoked ? 'Access revoked for this device.' : current.base ? 'Signed out. Sign in again to continue.' : 'Local test session ended.';
     return true;
   }
 
@@ -687,14 +688,15 @@ export function wireCloud({ clear, running }) {
     const email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.test' });
     const password = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Test password',
       placeholder: 'Test password · 16+ characters', maxlength: 256 });
-    notice.textContent = 'Local test only. Use a made-up address and password, never real credentials.';
+    notice.textContent = '';
     list.replaceChildren();
     const submit = mode => attempt(async () => {
       if (connecting || switching || !state.settings.termsAccepted) return;
       google.disabled = connect.disabled = login.disabled = register.disabled = connecting = true;
       let client, store;
       try {
-        const credentials = mode === 'fixture' ? null : accountLogin(email.value, password.value);
+        // Only the local test account has an address and password. Google sign-in asks for neither.
+        const credentials = mode === 'login' || mode === 'register' ? accountLogin(email.value, password.value) : null;
         password.value = '';
         const fixture = token.value.trim();
         token.value = '';
@@ -731,7 +733,8 @@ export function wireCloud({ clear, running }) {
         // Saved connections are switched off for Google accounts on the service, so the button is not offered.
         actions.replaceChildren(button('New document', () => notes.editor(current)),
           ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...controls, handleAccessError }))]),
-          button('Test usage', () => attempt(() => usageDialog(current, { ...controls, handleAccessError }))),
+          // Simulated usage belongs to the local test service.
+          ...(base ? [] : [button('Test usage', () => attempt(() => usageDialog(current, { ...controls, handleAccessError })))]),
           button('Share skill or routine', () => attempt(() => definitions.choose(current))),
           button('Refresh saved work', sync),
           button('Devices', () => attempt(devices)), button('Sign out', () => attempt(signOut)));
@@ -759,7 +762,7 @@ export function wireCloud({ clear, running }) {
       h('div', { class: 'historybar' }, google)),
     h('div', { class: 'cloud-login' },
       h('strong', { text: 'Or use a local test account' }),
-      h('p', { class: 'hint', text: 'Connecting also syncs recent history, diagnostic traces and memory notes to the test account. Use synthetic data only.' }),
+      h('p', { class: 'hint', text: 'Local test only. Use a made-up address and password, never real credentials. Connecting also syncs recent history, diagnostic traces and memory notes to the test account.' }),
       email, password, h('div', { class: 'historybar' }, login, register)),
     h('details', { class: 'cloud-fixtures' }, h('summary', { text: 'Developer fixtures' }),
       h('div', { class: 'historybar' }, token, connect)));

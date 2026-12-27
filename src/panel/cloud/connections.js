@@ -19,12 +19,30 @@ export function mergeProviders(local, remote, seen) {
   return [...theirs, ...local.filter(p => !ids.has(p.id) && !seen.ids.includes(p.id))];
 }
 
+// Keys that were in step with another account belong to it. They leave this browser when a different account
+// signs in, and are never sent to that account. Keys only ever entered here stay and go with the new account.
+export function ownedBy(providers, marker, account) {
+  const theirs = marker && marker.account !== account ? new Set(marker.ids) : new Set();
+  const kept = providers.filter(p => !theirs.has(p.id));
+  return { kept, dropped: kept.length !== providers.length };
+}
+
+// When the account revokes this device or is deleted, the keys it shared with this browser go too.
+// A plain sign-out keeps them, so the model keeps working.
+export async function forgetConnections() {
+  const { providers = [], cloudConnections } = await store.get(['providers', 'cloudConnections']);
+  if (!cloudConnections) return;
+  await store.set({ providers: ownedBy(providers, cloudConnections, null).kept });
+  await store.remove('cloudConnections');
+}
+
 // ponytail: whole-list, last-writer-wins. Two browsers editing the same provider at once keep the later save.
 // Move to per-provider revisions if that ever loses someone's edit.
 export async function syncConnections(client, account) {
   const saved = await store.get(['providers', 'cloudConnections']);
   const all = saved.providers ?? [], plan = all.filter(p => p.auth === 'chatgpt');
-  const local = all.filter(p => p.auth !== 'chatgpt').map(clean).filter(Boolean);
+  const { kept, dropped } = ownedBy(all.filter(p => p.auth !== 'chatgpt'), saved.cloudConnections, account);
+  const local = kept.map(clean).filter(Boolean);
   const seen = saved.cloudConnections?.account === account ? saved.cloudConnections : { revision: 0, ids: [] };
   const remote = await client.connections();
   const next = mergeProviders(local, remote, seen);
@@ -33,6 +51,6 @@ export async function syncConnections(client, account) {
     ({ revision } = await client.saveConnections({ revision: revision + 1, providers: next }));
   }
   const patch = { cloudConnections: { account, revision, ids: next.map(p => p.id) } };
-  if (JSON.stringify(next) !== JSON.stringify(local)) patch.providers = [...plan, ...next];
+  if (dropped || JSON.stringify(next) !== JSON.stringify(local)) patch.providers = [...plan, ...next];
   if (patch.providers || JSON.stringify(patch.cloudConnections) !== JSON.stringify(saved.cloudConnections)) await store.set(patch);
 }

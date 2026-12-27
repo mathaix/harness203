@@ -6,7 +6,7 @@ import { onView, showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
-import { syncConnections } from './connections.js';
+import { forgetConnections, syncConnections } from './connections.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -618,6 +618,7 @@ export function wireCloud({ clear, running }) {
     if (!endsSession(error)) return false;
     const revoked = error.code === 'device_revoked';
     const deleted = error.code === 'account_deleted';
+    if (current.base && (revoked || deleted)) forgetConnections().catch(() => {});
     const clearing = revoked || deleted || error.code === 'signed_out' ? current.store.clear() : null;
     disconnect(clearing);
     notice.textContent = deleted ? 'Test account deleted.' : revoked ? 'Access revoked for this device.' : current.base ? 'Signed out. Sign in again to continue.' : 'Local test session ended.';

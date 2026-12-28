@@ -34,7 +34,9 @@ export function wireCloud({ clear, running }) {
   };
   // For a run that is starting: the Google account that has agreed to save its runs, if any. The answer is
   // stamped on the run then, so an upload never has to guess later whose it was.
-  state.cloudActivityOwner = () => (session?.base && session.consent ? { accountId: session.accountId,
+  // A chat the person kept on this device, or began signed out or under another account, is not theirs to
+  // upload from: the same rule as for its notes.
+  state.cloudActivityOwner = () => (session?.consent && state.cloudMemoryOwner(true) ? { accountId: session.accountId,
     device: session.device, detail: session.consent.detail === true } : undefined);
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.

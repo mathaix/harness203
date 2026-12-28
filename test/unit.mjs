@@ -2938,7 +2938,23 @@ test('runs upload only for the account and sign-in that agreed, from the moment 
   // With basic agreement only, nothing carries full details; with none, the caller never asks (scope is required to upload).
   const basic = await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: since, detail: false, detailSince: null } }, saved);
   assert.equal(basic.filter(body => body.detail).length, 0);
-  assert.deepEqual(await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: null, detail: false } }, saved), []);  // A burst of runs between two syncs all upload; only the local test account is capped at its newest ten.
+  assert.deepEqual(await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: null, detail: false } }, saved), []);  // Tool input is JSON, sometimes inside a string, and recorded text can stop partway through a saved secret.
+  const tricky = run('tricky', 50, stamp);
+  tricky.steps = [{ at: 1, tool: 'fill', ms: 5, ok: true, summary: 'Filled it',
+    args: '{"password":"hunter2-long","client_secret":"abcdef123456","body":"{\\"refresh_token\\":\\"zzzzzz999999\\"}","note":"kept words"}',
+    output: 'The key is private-val… (40 more characters)' }];
+  const [sentTricky] = (await localActivityMutations(['private-value'], scope, [[], [tricky]])).map(body => JSON.stringify(body));
+  for (const leaked of ['hunter2-long', 'abcdef123456', 'zzzzzz999999', 'private-val']) assert(!sentTricky.includes(leaked), leaked);
+  assert(sentTricky.includes('kept words') && sentTricky.includes('more characters'));
+  // A run too long to save whole says so, whichever limit stopped it; one that fits does not.
+  const long = count => ({ ...run('long', 60, stamp), steps: Array.from({ length: count }, () => ({ at: 1, tool: 'read', ok: true, summary: 'Read it', output: 'words' })) });
+  const detailOf = async trace => (await localActivityMutations([], scope, [[], [trace]]))[0].detail;
+  assert.equal((await detailOf(long(200))).cut, undefined);
+  assert.equal((await detailOf(long(201))).cut, true, 'more steps than are kept');
+  const chatty = { ...run('chatty', 60, stamp), steps: Array.from({ length: 401 }, () => ({ at: 1, say: 'Model words' })) };
+  assert.deepEqual([(await detailOf(chatty)).events.length, (await detailOf(chatty)).cut], [400, true], 'more entries than are kept');
+  assert.equal((await detailOf({ ...run('wide', 60, stamp), steps: Array.from({ length: 199 }, () => ({ at: 1, tool: 'read', ok: true, summary: '茶'.repeat(400) })) })).cut, true, 'more bytes than are kept');
+  // A burst of runs between two syncs all upload; only the local test account is capped at its newest ten.
   const burst = Array.from({ length: 25 }, (_, i) => 'burst ' + String(i).padStart(2, '0'));
   const many = [burst.map((id, i) => entry(id, 100 + i, stamp)), burst.map((id, i) => run(id, 100 + i, stamp))];
   const all = await localActivityMutations([], scope, many);

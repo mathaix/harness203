@@ -16,7 +16,8 @@ export function cloudText(value, secrets = []) {
   return text
     .replace(/\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi, '$1 [redacted]')
     .replace(/\b(?:sk-[\w-]{12,}|gh[pousr]_[\w-]{12,}|xox[baprs]-[\w-]{10,}|AIza[\w-]{20,}|eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,})\b/g, '[redacted]')
-    .replace(/\b(authorization|cookie|api[_-]?key|access[_-]?token|password|secret)\s*[:=]\s*["']?[^\s"',;]{6,}["']?/gi, '$1=[redacted]')
+    // The name may be one part of a longer one (client_secret) and, in JSON, sits in quotes that may be escaped.
+    .replace(/(?<![A-Za-z0-9])((?:[A-Za-z0-9]+[_-])*(?:authorization|cookie|api[_-]?key|token|passw(?:or)?d|secret))(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?[^\s"'\\,;]{6,}(?:\\*["'])?/gi, '$1=[redacted]')
     .replace(/https?:\/\/[^\s<>"')\]]+/gi, url => citationUrl(url) || '[link removed]');
 }
 

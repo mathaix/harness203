@@ -41,7 +41,7 @@ While Google is open, show **Finish in the Google window.** in the menu and **Si
 
 - [ ] Fresh profile reaches Google in one click after terms. Existing users reach Google in two clicks from any panel view.
 - [ ] Cancel, fail and retry with a half-written message. The draft survives and nothing is sent twice.
-- [ ] Successful login closes the menu. No extra tab opens. A second panel and a Chrome restart restore the same account without a prompt.
+- [ ] Successful login closes the menu and opens the Cloud account in a tab beside the page; “Back to Harness203” returns to that page. A second panel and a Chrome restart restore the same account without a prompt.
 - [ ] Local setup works without contacting HarnessCloud. Sign-out updates every panel and explains whether synced keys remain usable in this profile.
 
 ## Known gaps

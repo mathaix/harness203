@@ -43,10 +43,26 @@ const declined = step => step.ok === false && /declined this action/i.test(Strin
 
 // The fuller record of one step, for an account that agreed to save it: what a tool was given and returned,
 // what the model said, a question that was asked. Every word passes the same redaction as the rest.
+// Trace text is shortened when it is recorded, so it can end partway through a saved secret, which the
+// whole-secret filter cannot see. The unfinished end is removed.
+const SHORTENED = /… \(\d+ more characters\)$/;
+function cutSecret(value, secrets) {
+  const mark = typeof value === 'string' ? SHORTENED.exec(value) : null;
+  if (!mark) return value;
+  const head = value.slice(0, mark.index);
+  for (const secret of secrets) {
+    if (typeof secret !== 'string') continue;
+    for (let n = Math.min(secret.length - 1, head.length); n >= 3; n--) {
+      if (head.endsWith(secret.slice(0, n))) return head.slice(0, -n) + '[redacted]' + mark[0];
+    }
+  }
+  return value;
+}
+
 function detailEvent(step, index, secrets) {
   const event = { at: step.at, ...(index !== undefined && { step: index }) };
   for (const [key, limit] of DETAIL_TEXT) {
-    const value = clean(step[key], secrets, limit);
+    const value = clean(cutSecret(step[key], secrets), secrets, limit);
     if (value) event[key] = value;
   }
   if (declined(step)) event.declined = true;
@@ -67,15 +83,17 @@ export async function traceMutation(trace, secrets = [], full = false) {
   const steps = [];
   let bytes = 2, detailBytes = 0, cut = false;
   const events = [];
+  // Whatever limit stops the record, the rest is left out and the record says so.
   const note = (step, index) => {
-    const event = full && !cut && events.length < 400 && detailEvent(step, index, secrets);
+    const event = full && detailEvent(step, index, secrets);
     if (!event) return;
+    if (cut || events.length === 400) { cut = true; return; }
     detailBytes += encoder.encode(JSON.stringify(event)).length + 1;
-    // Past the limit the rest is left out, and the record says so.
     if (detailBytes > DETAIL_BYTES) cut = true;
     else events.push(event);
   };
-  for (const step of Array.isArray(trace.steps) ? trace.steps : []) {
+  const all = Array.isArray(trace.steps) ? trace.steps : [];
+  for (const [position, step] of all.entries()) {
     if (!nonnegative(step?.at) || step.at > trace.ms) continue;
     if (Object.hasOwn(step, 'approval')) { note(step); continue; }
     const safe = { at: step.at };
@@ -88,10 +106,10 @@ export async function traceMutation(trace, secrets = [], full = false) {
     if (stops.has(step.stop)) safe.stop = step.stop;
     if (Object.keys(safe).length === 1) { note(step); continue; }
     bytes += encoder.encode(JSON.stringify(safe)).length + (steps.length ? 1 : 0);
-    if (bytes > 64 * 1024) break;
+    if (bytes > 64 * 1024) { cut = true; break; }
     note(step, steps.length);
     steps.push(safe);
-    if (steps.length === 200) break;
+    if (steps.length === 200) { cut = position < all.length - 1; break; }
   }
   return { kind: 'trace.create', id: await localRecordId('trace', trace.id, startedAt),
     title: clean(trace.page?.title, secrets, 300) || 'Run trace', model: clean(trace.model?.model, secrets, 300),

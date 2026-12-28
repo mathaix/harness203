@@ -142,9 +142,40 @@ settings. You can then use **+ Tabs** to let the model read them.
 
 For **Video Grid**, paste two to twelve direct YouTube, TikTok or Instagram video links in Chat and ask “Show these together in one tab.” Review the links and press **Allow**. **Play all** starts YouTube and TikTok videos. Select a title to hear one or choose **Mix audio**. Instagram Reels and posts use their own playback and sound controls.
 
-To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. The provider link marked ↗ opens a separate tab.
+Keep the grid open and return to the same chat to change it. For example, ask “Put the third video in the center and connect it to the others with lines.” Then try “Move them clockwise one position every ten seconds” or “Undo that last edit.” Choose **Video Workspace** if prompted. The videos stay loaded. The model can check tile sizes, positions and YouTube fader settings without reading the videos.
+
+Edits apply to the most recent grid opened in this chat. You can undo up to 20 edits. Replacing a video clears those edits from the undo history. Starting a new chat leaves the grid open and disconnects it from Chat.
+
+To repeat a single video, paste its link and ask “Show five copies of this video, two seconds apart. Play sound from the first one.” Review the copy count and link, then press **Play all**. By default on wide screens the first of five copies sits between two pairs. Ask for “five equal copies” to give them the same size. On smaller screens it appears first. **Pause all** also pauses upcoming starts. YouTube and TikTok support gaps of up to 60 seconds. If the first player stays idle, press **Play all** again to retry it. Ads, buffering and playback restrictions can affect timing. Instagram needs a manual start for each copy.
+
+**Cinema** removes the tile borders and hides the toolbar during playback. Five copies open in Cinema automatically. Move the pointer to the top edge or tap the handle to bring the toolbar back. Hover over a video or tab to its controls to see the title and replace button. Touch screens keep the title row visible. Select **Cinema** again to restore the regular grid without restarting the videos. Black bars inside a video can remain.
+
+You can mix Instagram Reels, TikToks and YouTube videos. The grid assumes portrait for Reels and TikToks and landscape for YouTube, and adjusts when you replace a video. You can describe the arrangement in the same request. For example, “Put the original on the left and fit the four smaller copies on the right. Start them two seconds apart with sound on the original.” Add “two rows of two” for a specific grouping, or “make each copy smaller” to suggest relative sizes. You can also ask for a placement at the top, bottom, center or right, specify a picture shape such as 4:3, or request a gap in pixels. Choosing a different main tile changes its position and size while keeping the original playback order and audio choice.
+
+For moving videos, paste five links and ask “Keep the first video large in the center. Move the others clockwise one position every ten seconds. Connect them to the center with lines.” **Pause orbit** stops the movement while playback continues. With reduced motion enabled, choose **Resume orbit** to start moving. Four surrounding videos take forty seconds to make one full turn.
+
+You can also request a layered ring. For example, “Overlap the outer videos by 30% and keep the center video in front.” Overlap can hide part of another player. Tile order for playback and sound stays the same.
+
+To rearrange the videos yourself, choose **Arrange** beside the grid’s title. Pick **Grid**, **Left**, **Center**, **Ring**, **Orbit**, **Circle**, **Arc**, **Spiral** or **Scatter**. The videos keep playing and glide to their new places. Hover over a video and choose the star to feature it: it becomes the large or central one and stays featured as you switch layouts. The sound moves to it too, unless you chose **Mix audio** or **Mute all**. A moving scene waits while the pointer is on a video’s title bar, so its buttons hold still. **Undo** steps back through your changes and through edits made from Chat. A layout that cannot work, such as a ring of two videos, is greyed out and says why when you point at it.
+
+When a layout moves, the panel shows a time slider and **Speed**. Drag the slider to place the scene at any moment, with a tick at each stop. Speed runs the motion from a quarter to four times as fast. Neither one seeks, pauses or speeds up the videos. Nothing in the panel asks for approval or is sent to your model, because it only moves tiles in this tab.
+
+The grid adjusts locally as you resize the window. On narrow screens the main video can move above the others and the grid may scroll. To change the layout in place, return to the chat that opened it.
+
+To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. Replacing a YouTube channel with a TikTok during a fade or at a reduced channel level starts the TikTok muted. Select its title to listen. The provider link marked ↗ opens a separate tab.
 
 You can close Chat while videos play. Each video runs to its own end. Closing or reloading the grid ends the session.
+
+For more control, choose **Video Workspace** in Chat and describe a sequence. You can also ask in plain language. If your model requires a fixed tool list, choose the skill before sending your message. The approval shows the drawing labels and full card contents under **Grid content**. Try one of these prompts with your links.
+
+- “Start in a grid. After five seconds, take three seconds to form a ring around the second video. Draw an arrow from the second video to the third and label it Detail.”
+- “Arrange eight videos in two concentric circles of four. Turn the inner circle clockwise every 15 seconds and the outer circle counterclockwise every 30 seconds. Keep the players upright and loop.”
+- “Put a scorecard in the center that says Amber 12 vs Jade 9. Orbit these two YouTube videos around it clockwise. After six seconds of playback, crossfade from the first to the second over three seconds.”
+- “Put the videos in a spiral. Slowly expand and contract it every ten seconds. Add a card showing these weekly counts as bars, 12, 20, 15 and 28.”
+
+**Pause motion** holds a scene while videos continue. **Replay motion** restarts a finished sequence. Motion starts when the grid opens. Playback waits for you. If you prefer reduced motion, the scene waits at its first frame until you press **Resume motion**.
+
+You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show a snapshot. To update a score, ask the same chat to replace the card with the new values. The grid does not poll websites or wait for a video to end before changing positions. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
 
 When Chat suggests **Show 6 YouTube time-lapses in one tab**, choose it to see six cities in one grid. The shared volume slider adjusts all YouTube players. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
 
@@ -158,6 +189,24 @@ previous audio mode. A player’s own mute switch still applies.
 Choose **Detach** to move these controls into a small window. Leave the
 original panel open. Choose **Dock** or close the small window to return
 the controls to Chat. Using the controls does not call your model.
+
+### Turn research into a visual explainer
+
+Choose **Visual Explainer** from the slash menu. Try this on a page with a few comparable numbers.
+
+> /visual-explainer Compare the prices on this page in a one-minute narrated story. Show a chart and cite the figures.
+
+Review the script and evidence before opening. The preview starts paused. Choose a chapter or drag the time slider. **Sources** shows the saved passage or table row behind that chapter. Check that the conclusion follows from it. A figure labeled “Illustrative example” is hypothetical.
+
+On a chapter without a chart, choose **Add image or video** to use a PNG, JPEG, WebP or muted MP4 or WebM video. For an audio-only file, use **Add narration**. **Preview voice** is available when Chrome offers an on-device voice. The device voice is for listening only.
+
+**Record** starts at the beginning and includes the picture and captions. For sound, choose **Add narration** first and select an audio file covering the whole presentation. On a Mac with this repository and Node installed, choose **Save script** and run this optional command from the repository to make a timed WAV with your installed voice.
+
+```sh
+node scripts/explainer-voice.mjs ~/Downloads/script.json
+```
+
+Select the resulting `narration.wav` in **Add narration**. Keep the tab visible until the recording finishes. **Stop recording** or switching tabs ends it early. Choose **Save WebM** before closing or reloading. Local files, playback controls and the source notes panel stay outside the recording, except for the images, footage and audio you selected and the source labels on the picture.
 
 ### More things to try on a page
 

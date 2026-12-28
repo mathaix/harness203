@@ -1,6 +1,11 @@
 // Tool definitions the model sees. Page tools are carried out by the content
 // script; server tools are carried out by a connected tool server.
 import { searchTab } from './tab.js';
+import { editCanvas } from './canvas.js';
+import { patchFields } from '../video-grid/patch.js';
+import { timeline, describeAct } from '../explainer/plan.js';
+import { openVideoGrid } from '../../tools/browser-layout/grid.js';
+import openViews from '../../tools/browser-layout/panel.js';
 import { manageViews } from './view-controls.js';
 import { research } from './datasets.js';
 import { siteOf } from './urls.js';
@@ -8,7 +13,7 @@ import { executeAction } from './executor.js';
 import { state } from './state.js';
 import { clip, quoted } from '../lib.js';
 import { tameTabText } from './tame.js';
-import { creatorProvider, isAttachedTabTool, parallelSearch, serverApproval } from './grants.js';
+import { activeBuiltin, creatorProvider, isAttachedTabTool, parallelSearch, serverApproval } from './grants.js';
 import { creatorProviders } from './creator-servers.js';
 
 const text = (s) => ({ content: [{ type: 'text', text: String(s) }], details: {} });
@@ -312,7 +317,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
 // `has` is what the page holds right now; a tool that names one of those is offered only then.
 // `live` is asked each time a tool runs, not when the tools are built: the tab can go to
 // another site in the middle of a turn, and a tool must see where it is now.
-export function folderTools(entries, { bindTarget, callPage, approve, has = {}, live = () => ({}), ...own }) {
+export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, has = {}, live = () => ({}), ...own }) {
   // What applies to a hook is given by name to that hook alone, and never appears beside the ordinary tools.
   const hooks = (m) => /^hook/.test(m.applies ?? '');
   const withoutTab = (args) => {
@@ -325,7 +330,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
       const sdk = (target, signal) => {
         const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
         return {
-        ...(m.applies === 'browserLayout' ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
+        ...(['browserLayout', 'videoScene'].includes(m.applies) ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
+          onCanvas,
           manageViews: (views, audio, urls) => manageViews(views, audio, urls, target.tab.windowId) } : {}),
         ...(m.applies === 'browserSearch' ? {
           searchResults: (plan, matches) => searchTab(target, signal, plan, matches),
@@ -338,8 +344,9 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
           const o = opts && typeof opts === 'object' ? opts : {};
           return approve({
             tool: m.name,
+            ...(m.applies === 'visualExplainer' ? { preview: o.preview } : {}),
             ...(m.applies === 'browserSearch' ? { detail: o.detail, scope: String(o.scope) } : {}),
-            ...(m.applies === 'browserLayout' ? { addresses: o.addresses, detail: o.detail } : {}),
+            ...(['browserLayout', 'videoScene'].includes(m.applies) ? { addresses: o.addresses, detail: o.detail, preview: o.preview } : {}),
             ...(typeof o.risk === 'string' && o.risk ? { risk: o.risk } : {}),
             ...(typeof o.pointTarget === 'string' && o.pointTarget ? { pointTarget: o.pointTarget } : {}),
             ...(o.crossOriginFrame === true ? { crossOriginFrame: true } : {}),
@@ -355,14 +362,34 @@ export function folderTools(entries, { bindTarget, callPage, approve, has = {}, 
         topOrigin,
         };
       };
-      return tool(m.name, m.label, m.description, m.parameters ?? {}, m.required ?? [], async (params, signal) => {
+      const parameters = m.name === 'canvas_patch' ? patchFields : m.parameters ?? {};
+      const entry = tool(m.name, m.label, m.description, parameters, m.required ?? [], async (params, signal) => {
         const args = withoutTab(params);
         if (hooks(m)) return run(args, own[m.applies]);
         // Local research needs no live tab or page privileges.
         if (['evidence', 'records', 'comparison'].includes(m.applies)) return run(args, research(state.evidence, state.tables));
         const target = await bindTarget(m.name, args, signal);
+        if (m.applies === 'visualExplainer') {
+          if (!await activeBuiltin('visual-explainer')) throw new Error('Load the built-in visual-explainer skill first.');
+          // The player is an extension page, which Chrome opens outside Incognito. Refuse before asking.
+          if (target.tab.incognito) throw new Error('Visual Explainer needs a regular Chrome tab.');
+          return run(args, {
+            timeline, describeAct, approve: sdk(target, signal).approve,
+            sources: { passage: state.evidence.passage, table: id => state.tables.get(id)?.table },
+            open: plan => openVideoGrid(plan, target.tab.windowId, signal),
+          });
+        }
+        if (m.applies === 'videoScene') {
+          if (!await activeBuiltin('video-workspace')) throw new Error('Load the built-in video-workspace skill first.');
+          const api = sdk(target, signal);
+          return run(args, { openGrid: input => openViews(input, api, m.parameters),
+            canvas: (action, changes) => editCanvas(action, changes, api) });
+        }
         return run ? run(args, sdk(target, signal)) : callPage(m.name, args, { target, signal });
       });
+      if (m.name === 'video_scene') entry.prepareArguments = args => openViews.prepareArguments(args, m.parameters);
+      else if (run?.prepareArguments) entry.prepareArguments = run.prepareArguments;
+      return entry;
     });
 }
 

@@ -1,0 +1,8 @@
+{
+  "id":"books-explainer",
+  "site":"books.toscrape.com",
+  "url":"https://books.toscrape.com/",
+  "instruction":"/visual-explainer Read the prices of Sharp Objects and A Light in the Attic on this page. Build a 20-second, two-act visual explainer comparing their prices. Start with a labeled bar chart in pounds. Cite exact saved E passages in each act. Leave the presentation paused.",
+  "expected_tools":["use_skill","visual_explainer"],
+  "checks":{"source_url_unchanged":true,"explainer":{"seconds":20,"acts":2,"prices":["47.82","51.77"]}}
+}

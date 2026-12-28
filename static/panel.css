@@ -316,6 +316,9 @@ body:has(.approval) #composer .box.glow::after { opacity: 0.25; }
 .view-plan ol { padding-inline-start: 22px; margin: 0 0 8px; max-height: 30vh; overflow-y: auto; }
 .view-plan li { padding: 3px 0; color: var(--text); overflow-wrap: anywhere; }
 .view-plan li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.view-preview { margin-top: 8px; max-height: 28vh; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--raised); }
+.view-preview div { margin-top: 5px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.view-preview div + div { border-top: 1px solid var(--line); padding-top: 5px; }
 .view-plan strong { display: block; color: var(--bad); }
 #view-groups { max-height: 40vh; overflow-y: auto; }
 .view-controls { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }

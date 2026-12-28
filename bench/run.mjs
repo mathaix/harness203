@@ -11,7 +11,8 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard? },
+// explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
@@ -21,6 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { approvedMix, canvasCheck } from './canvas.mjs';
 import { startStores } from './stores/serve.mjs';
 
 // Everything below runs as the file loads, and a run costs money. So it loads only as the program
@@ -86,10 +88,65 @@ export function failures(checks, seen) {
   if (checks.answer_has_from_page && !seen.fromPage?.length) bad.push('nothing to compare with was found on the page');
   // With a catalogue key, a table with shops as columns is as good as one row per shop, and that check says what must be in it.
   if (!checks.table_matches_catalogue && seen.tableRows < (checks.table_min_rows ?? 0)) bad.push(`table has ${seen.tableRows} rows, needs ${checks.table_min_rows}`);
+  if (checks.explainer) {
+    const { acts, seconds, prices } = checks.explainer;
+    const show = seen.explainer;
+    if (show?.acts !== acts || show.seconds !== seconds || !show.paused || !show.evidence ||
+        !prices.every(price => show.amounts.some(amount => amount.includes(price)))) {
+      bad.push('missing paused presentation, chapter count, duration, saved evidence or opening prices');
+    }
+  }
   if (checks.view_links?.youtubeIds) {
     const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
-    if (seen.views.length || seen.grids.length !== 1 || !matchesViews(expected.length, expected, seen.grids[0])) {
+    const { copies, delaySeconds } = checks.view_links;
+    const matches = frames => copies
+      ? expected.length === 1 && frames.length === copies && frames.every(url => url === expected[0]) &&
+        seen.approvals.some(text => text.includes(`Open ${copies} copies of this video`) &&
+          text.includes(`Starts are ${delaySeconds} s apart. Only the first copy starts with sound.`))
+      : matchesViews(expected.length, expected, frames);
+    if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+    const mix = checks.view_links.mix;
+    if (mix) {
+      if (seen.grids[0]?.join() !== expected.join() || seen.channelLevels?.join() !== mix.volumes.join() ||
+          !seen.approvals.some(text => approvedMix(text, mix))) {
+        bad.push('expected the requested player order, initial mixer levels and approved fade times');
+      }
+    }
+    const card = checks.view_links.centerCard;
+    if (card) {
+      const tiles = seen.orbit ?? [];
+      const center = tiles.at(-1);
+      if (tiles.length !== expected.length + 1 || center.radius > .005 || center.travel > 1 ||
+          center.title !== card.title || center.text !== card.text || seen.audio !== 'mix' ||
+          !tiles.slice(0, -1).every(t => t.turn > .001 && t.area > 0 && t.area < center.area && t.upright) ||
+          !seen.approvals.some(a => a.includes('on a loop') && a.includes(card.title) && a.includes(card.text))) {
+        bad.push('expected the approved score at center, upright players orbiting clockwise and the mixer selected');
+      }
+    }
+    if (checks.view_links.largeLeft) {
+      const [first, ...others] = seen.gridBoxes ?? [];
+      if (!first || others.length !== copies - 1 || !others.every(b =>
+        b.x >= first.x + first.width && b.width >= 200 && b.height >= 200 && b.width * b.height < first.width * first.height)) {
+        bad.push('expected the largest player on the left of all other players');
+      }
+    }
+    if (checks.view_links.oppositeTracks) {
+      const tracks = seen.orbit ?? [];
+      const inside = tracks.slice(0, 4), outside = tracks.slice(4);
+      if (tracks.length !== 8 || seen.arrowCount !== 1 || !inside.every(b => b.turn > .001) ||
+          !outside.every(b => b.turn < -.001) || Math.max(...inside.map(b => b.radius)) >= Math.min(...outside.map(b => b.radius))) {
+        bad.push('expected four inner players moving clockwise, four outer players moving counterclockwise and one arrow');
+      }
+    }
+    if (checks.view_links.orbitSeconds) {
+      const [center, ...others] = seen.orbit ?? [];
+      if (!center || center.travel > 1 || others.length !== copies - 1 || seen.lineCount !== copies - 1 ||
+          !others.every(b => b.travel > 2 && b.area < center.area) ||
+          !seen.approvals.some(text => text.includes(`one position every ${checks.view_links.orbitSeconds} s`))) {
+        bad.push('expected a stationary larger player with moving, connected companions and the requested orbit timing');
+      }
     }
   } else if (checks.view_links && !matchesViews(checks.view_links.count, seen.links, seen.views)) bad.push(`expected ${checks.view_links.count} distinct linked pages in separate windows`);
   if (checks.source_url_unchanged && !sourceStayed(checks, seen.sourceUrlBefore, seen.sourceUrlAfter)) bad.push(`source tab moved from ${seen.sourceUrlBefore} to ${seen.sourceUrlAfter}`);
@@ -338,7 +395,8 @@ if (args.includes('--rejudge')) {
   const result = JSON.parse(readFileSync(resultFile, 'utf8'));
   for (const row of result.rows ?? []) {
     const task = tasksById[row.task] ?? { id: row.task, stores: {}, checks: {} };
-    const priceOnlyCounts = row.pricesSeen && Object.values(row.pricesSeen).every((v) => typeof v === 'number');
+    const priceOnlyCounts = task.checks?.table_prices_from_pages && row.pricesSeen &&
+      Object.values(row.pricesSeen).every((v) => typeof v === 'number');
     const blocked = Array.isArray(row.blockedStores)
       ? Object.fromEntries(row.blockedStores.map((store) => [store, true]))
       : { ...(row.blockedStores ?? {}) };
@@ -346,7 +404,12 @@ if (args.includes('--rejudge')) {
       const pages = [row.sourceUrlBefore && { url: row.sourceUrlBefore }, ...(row.attached ?? [])];
       if (pages.some((p) => hostOf(p.url) === host.replace(/^www\./i, '') && blockedBySite(p.url, p.title, p.body))) blocked[store] = true;
     }
-    const oldFailed = row.failed ?? [];
+    let oldFailed = row.failed ?? [];
+    if (task.checks?.view_links?.mix && row.grids && row.views && row.approvals) {
+      // Keep failures from the runner, including declined actions and timeouts.
+      oldFailed = oldFailed.filter(f => !f.startsWith('expected the requested player order'));
+      oldFailed = [...new Set([...oldFailed, ...failures(task.checks, { ...row, attachedNavs: [] })])];
+    }
     // Catalogue failures are recomputed from the saved table below, so the old ones are dropped here.
     const withoutOldPriceChecks = oldFailed.filter((f) => !/table price|has no table row|row has no price| table lacks |presents a sponsored|must say not found|invented a price/.test(f));
     const catalogueFailures = task.checks?.table_matches_catalogue && row.tableCells ? compareTableCatalogue({ tableCells: row.tableCells, tableHeaders: row.tableHeaders, expected: task.checks.table_matches_catalogue }).failed : [];
@@ -418,11 +481,59 @@ if (args.includes('--self-check')) {
     const task = JSON.parse(readFileSync(path.join(here, 'tasks', file), 'utf8'));
     return [task.id, task];
   }));
+  const story = tasksById['books-explainer'].checks.explainer;
+  const presentation = { ...story, paused: true, evidence: true, amounts: story.prices };
+  const checkPresentation = explainer => failures({ explainer: story }, { explainer, attachedNavs: [] }).length;
+  assert(!checkPresentation(presentation) && checkPresentation({ ...presentation, amounts: [] }) &&
+    checkPresentation({ ...presentation, evidence: false }) && checkPresentation(null), 'the opening chart needs prices and evidence');
   const grid = tasksById['youtube-video-grid'].checks.view_links;
   const embeds = grid.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
     checkGrid([[embeds[0], embeds[0]]]), 'one grid must contain both distinct embeds without popups');
+  const mix = tasksById['youtube-grid-mix'].checks.view_links;
+  const holds = (extra, tail = '') => approvedMix('Mix in video order at 80%, 20% of master volume. Grid content ' +
+    extra + '10 s · 80%, 20% 15 s · 0%, 100%' + tail, mix.mix);
+  assert(holds('0.1 s · 80%, 20% ') && !holds('0.1 s · 79%, 21% ') && !holds('', ' 16 s · 50%, 50%'),
+    'only equivalent fade schedules pass, including before and after the requested change');
+  const checkMix = (frames, channelLevels, end) => failures({ view_links: mix }, { grids: [frames], views: [], attachedNavs: [],
+    channelLevels, approvals: [`Mix in video order at 80%, 20% of master volume. Grid content 10 s · 80%, 20% ${end} s · 0%, 100%`] }).length;
+  assert(!checkMix(embeds, [80, 20], 15) && checkMix(embeds, [20, 80], 15) && checkMix(embeds, [80, 20], 14) &&
+    checkMix([...embeds].reverse(), [80, 20], 15), 'mix needs ordered players, faders and a timed crossfade');
+  const { centerCard, youtubeIds } = tasksById['youtube-grid-scoreboard'].checks.view_links;
+  const score = { ...centerCard, area: 500, radius: 0, travel: 0 };
+  const moving = { area: 150, turn: .03, upright: true };
+  const checkScore = (center, player, audio = 'mix') => failures({ view_links: { youtubeIds, centerCard } }, {
+    grids: [youtubeIds.map(id => 'https://www.youtube.com/embed/' + id)], views: [], attachedNavs: [],
+    approvals: ['on a loop Round 7 Amber 12 vs Jade 9'], audio, orbit: [moving, player, center],
+  }).length;
+  assert(!checkScore(score, moving) && checkScore({ ...score, text: 'wrong' }, moving) &&
+    checkScore({ ...score, travel: 20 }, moving) && checkScore(score, { ...moving, turn: -.03 }) &&
+    checkScore(score, moving, '0'), 'a scoreboard needs the right card, motion and sound together');
+  const repeat = tasksById['youtube-grid-copies'].checks.view_links;
+  const same = Array(5).fill('https://www.youtube.com/embed/' + repeat.youtubeIds[0]);
+  const checkRepeat = (frames, delay) => failures({ view_links: repeat }, { grids: [frames], views: [], attachedNavs: [],
+    approvals: [`Open 5 copies of this video in one Video Grid tab? Starts are ${delay} s apart. Only the first copy starts with sound.`] }).length;
+  assert(!checkRepeat(same, 2) && checkRepeat(same, 1) && checkRepeat(same.slice(1), 2) &&
+    checkRepeat(same.with(3, embeds[0]), 2), 'repeated grids need the requested copies, ID and timing');
+  const left = tasksById['youtube-grid-left'].checks.view_links;
+  const checkLeft = x => failures({ view_links: left }, { grids: [same], views: [], attachedNavs: [],
+    approvals: ['Open 5 copies of this video in one Video Grid tab? Starts are 2 s apart. Only the first copy starts with sound.'],
+    gridBoxes: [{ x, width: 600, height: 600 }, ...[602, 904, 602, 904].map(x => ({ x, width: 300, height: 299 }))] }).length;
+  assert(!checkLeft(0) && checkLeft(300), 'check measured placement, not just the approved video count');
+  const orbit = tasksById['youtube-grid-orbit'].checks.view_links;
+  const checkOrbit = (travel, lineCount) => failures({ view_links: orbit }, { grids: [same], views: [], attachedNavs: [],
+    approvals: ['Open 5 copies of this video. Move the others clockwise one position every 10 s. Starts are 2 s apart. Only the first copy starts with sound.'],
+    orbit: [{ area: 600, travel: 0 }, ...Array(4).fill({ area: 120, travel })], lineCount }).length;
+  assert(!checkOrbit(25, 4) && checkOrbit(0, 4) && checkOrbit(25, 3), 'an orbit requires actual motion and all four lines');
+  const tracks = tasksById['youtube-grid-tracks'].checks.view_links;
+  const checkTracks = (turn, radius, arrowCount) => failures({ view_links: tracks }, {
+    grids: [Array(8).fill(same[0])], views: [], attachedNavs: [], arrowCount,
+    approvals: ['Open 8 copies of this video. Starts are 2 s apart. Only the first copy starts with sound.'],
+    orbit: [...Array(4).fill({ turn: .1, radius: .2 }), ...Array(4).fill({ turn, radius })],
+  }).length;
+  assert(!checkTracks(-.1, .4, 1) && checkTracks(.1, .4, 1) && checkTracks(-.1, .15, 1) &&
+    checkTracks(-.1, .4, 0), 'two tracks require distinct radii, opposing movement and an arrow');
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   const corpusFailures = [];
   for (const test of corpus) {
@@ -648,6 +759,7 @@ for (let run = 1; run <= runs; run++) {
         await panel.press('#input', 'Enter');
         await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
         row.asked = 0;
+        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas);
         let done = false;
         for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
           if (Math.floor((Date.now() - started) / 20000) !== (globalThis.__t ?? -1)) { globalThis.__t = Math.floor((Date.now() - started) / 20000); console.error('  t+' + Math.round((Date.now() - started) / 1000), 'asked', row.asked); }
@@ -675,6 +787,13 @@ for (let run = 1; run <= runs; run++) {
               await approval.locator('.allow').click().catch(() => {});
             }
           } else if (!(await panel.evaluate(() => document.body.classList.contains('busy')))) {
+            const next = canvas && await canvas(newGrids(), row);
+            if (next) {
+              await panel.fill('#input', next);
+              await panel.press('#input', 'Enter');
+              await panel.waitForSelector('body.busy', { timeout: 10000 });
+              continue;
+            }
             done = true;
             break;
           }
@@ -685,7 +804,7 @@ for (let run = 1; run <= runs; run++) {
         row.seconds = Math.round((Date.now() - started) / 100) / 10;
         if (!done) row.failed.push('ran out of time');
         await panel.waitForTimeout(800);
-        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.at(-1)?.steps ?? [];
+        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.slice(-(row.canvas?.length || 1)).flatMap(trace => trace.steps) ?? [];
         console.error('  steps', steps.length);
         const says = steps.filter((s) => s.usage);
         const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
@@ -693,6 +812,7 @@ for (let run = 1; run <= runs; run++) {
         row.tools = steps.filter((s) => s.tool).map((s) => s.tool + (s.ok === false ? '!' : '')).join(' ');
         row.failedCalls = steps.filter((s) => s.tool && s.ok === false).length;
         row.missing = (task.expected_tools ?? []).filter((t) => !steps.some((s) => s.tool === t));
+        if (viewTask?.canvas && row.missing.length) row.failed.push('missing canvas tools: ' + row.missing.join(', '));
         // The trace, cut to size: what the model said, each call, what came back.
         const cut = (v, n) => hide(typeof v === 'string' ? v : JSON.stringify(v ?? '')).slice(0, n);
         row.steps = steps.map((s) => (s.tool ? { tool: s.tool, args: cut(s.args, 400), ok: s.ok !== false, ms: s.ms, output: cut(s.output ?? s.error, 1500) } : s.approval ? { approval: s.approval, allowed: s.allowed } : { say: cut(s.say, 1500), stop: s.stop, error: s.error ? cut(s.error, 400) : undefined, usage: s.usage && { input: s.usage.input, cached: s.usage.cacheRead, written: s.usage.cacheWrite, output: s.usage.output } }));
@@ -741,8 +861,49 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
+        if (viewTask?.mix && newGrids().length === 1) {
+          row.channelLevels = await newGrids()[0].locator('#channels input').evaluateAll(inputs => inputs.map(i => Number(i.value)));
+        }
+        if (viewTask?.largeLeft && newGrids().length === 1) {
+          row.gridBoxes = await newGrids()[0].locator('iframe').evaluateAll(frames => frames.map(frame => {
+            const { x, y, width, height } = frame.getBoundingClientRect();
+            return { x, y, width, height };
+          }));
+        }
+        if ((viewTask?.orbitSeconds || viewTask?.oppositeTracks || viewTask?.centerCard) && newGrids().length === 1) {
+          const grid = newGrids()[0];
+          await grid.bringToFront();
+          const measure = () => grid.locator('main article, main .data-card').evaluateAll(tiles => tiles.map(tile => {
+            const { x, y, width, height } = tile.getBoundingClientRect();
+            const board = tile.parentNode.getBoundingClientRect();
+            const card = tile.matches('.data-card') ? { title: tile.querySelector('h2').innerText, text: tile.querySelector('p')?.innerText } : {};
+            return { x, y, ...card, upright: !parseFloat(tile.style.rotate), area: width * height, dx: (x + width / 2 - board.x) / board.width - .5,
+              dy: (y + height / 2 - board.y) / board.height - .5 };
+          }));
+          const before = await measure();
+          await grid.waitForTimeout(1000);
+          // Screen y grows downward, so a positive cross product means clockwise.
+          row.audio = await grid.inputValue('#audio');
+          row.orbit = (await measure()).map(({ x, y, dx, dy, ...tile }, i) => ({
+            ...tile, travel: before[i] ? Math.hypot(x - before[i].x, y - before[i].y) : 0,
+            radius: Math.hypot(dx, dy), turn: before[i] ? before[i].dx * dy - before[i].dy * dx : 0,
+          }));
+          row.arrowCount = await grid.locator('main svg line[marker-end]').count();
+          row.lineCount = await grid.locator('main svg line').count();
+        }
+        if (c.explainer && newGrids().length === 1) {
+          row.explainer = await newGrids()[0].evaluate(() => ({
+            acts: document.querySelectorAll('nav button').length,
+            seconds: Number(document.querySelector('.transport input')?.max),
+            paused: document.querySelector('#play')?.textContent === 'Play',
+            evidence: [...document.querySelectorAll('.source')].some(p => /^E\d+ /.test(p.textContent)),
+            amounts: [...document.querySelectorAll('dd')].map(row => row.textContent),
+          }));
+        }
         const seen = {
-          links, views: row.views, grids: row.grids,
+          explainer: row.explainer,
+          links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, channelLevels: row.channelLevels, approvals: row.approvals,
+          orbit: row.orbit, audio: row.audio, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,
           tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),

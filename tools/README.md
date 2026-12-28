@@ -13,6 +13,12 @@ external service, [connect its MCP server](../docs/guide.md#connect-an-app)
 in **Tools**. One server can provide several tools. For example, Tavily
 provides `tavily_search` and `tavily_extract`.
 
+[Video Scene](video-scene/) is available only with the built-in Video Workspace skill. Its panel function receives `openGrid` so scenes share the Video Grid planner, approval and transfer code. The panel checks the skill fingerprint before dispatch. Page capabilities cannot activate this tool.
+
+[Canvas inspect](canvas-inspect/), [patch](canvas-patch/) and [undo](canvas-undo/) share the Video Workspace skill check. Their SDK exposes `canvas(action, args)` for the current chat’s grid. The patch schema reuses tracks, cards and drawings from Video Scene. The grid validates the complete proposed edit before Chat asks for approval.
+
+[Visual Explainer](visual-explainer/) follows the same per-turn skill rules. Its SDK exposes local evidence lookup, the plan compiler, approval and the one-time Video Grid transfer. Recording is a user action in the player.
+
 ## Create a built-in tool
 
 Create a folder under `tools/`. The build discovers the folder and registers
@@ -88,6 +94,8 @@ export default async function (params, { page, approve }) {
 ```
 
 `capture()` returns a PNG of what is showing in the tab. It fails when the user is looking at another tab or the page has changed.
+
+For a specific correction before schema validation, a bundled panel function can set `prepareArguments` on its default export. This synchronous check receives raw model arguments. Return them unchanged or throw a short correction. Keep the check free of side effects and validate at execution too. See [browser-layout](browser-layout/panel.js).
 
 Always ask through `approve`. `grants.js` decides whether the user sees the question: Full access answers it, and Auto answers a few named tools. Ask before anything that writes to the user's disk, sends data anywhere, or cannot be undone.
 

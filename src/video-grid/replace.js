@@ -3,7 +3,7 @@ import { videoSource } from '../../tools/browser-layout/videos.js';
 
 // One editor per grid keeps concurrent submissions from overwriting the
 // other tiles' YouTube rules. Only a submitted URL leaves the editor.
-export function replacementEditor(sources, replace) {
+export function replacementEditor(sources, replace, repeated) {
   const input = h('input', { type: 'url', required: true, autocomplete: 'off', spellcheck: 'false',
     placeholder: 'Paste video link', 'aria-label': 'New video link' });
   const submit = h('button', { type: 'submit', text: 'Replace' });
@@ -31,7 +31,7 @@ export function replacementEditor(sources, replace) {
     event.preventDefault();
     if (submit.disabled) return;
     const source = videoSource(input.value.trim());
-    if (!source || sources.some(s => s.provider === source.provider && s.id === source.id)) {
+    if (!source || sources.some(s => s.provider === source.provider && s.id === source.id && s.url !== repeated)) {
       input.setCustomValidity(source ? 'That video is already in the grid.' : 'Use a direct YouTube, TikTok or Instagram link.');
       input.reportValidity();
       return;

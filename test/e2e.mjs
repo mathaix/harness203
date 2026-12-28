@@ -35,7 +35,7 @@ function check(name, ok, detail = '') {
 const hookTools = ({ tools }) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|browser_search|__/.test(n));
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -152,7 +152,7 @@ try {
   const bundledBuilder = bundled.find((s) => s.name === 'skill-builder');
   const bundledCreators = bundled.find((s) => s.name === 'find-creators');
   const summarySkill = parseSkill(readFileSync(path.join(root, 'skills/summarize-page/SKILL.md'), 'utf8'));
-  check('the build bundles translation, page summary, security check, skill builder, video workspace and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate,video-workspace' &&
+  check('the build bundles translation, page summary, security check, skill builder, video workspace, visual explainer and creator skill with two search options', bundled.map((s) => s.name).sort().join() === 'find-creators,log-a-price,security-check,skill-builder,summarize-page,translate,video-workspace,visual-explainer' &&
     bundled.find(s => s.name === 'log-a-price')?.header?.['allowed-tools'] === 'send_data' &&
     bundled.find(s => s.name === 'translate')?.body === parseSkill(readFileSync(path.join(root, 'skills/translate/SKILL.md'), 'utf8')).body &&
     bundled.find((s) => s.name === 'summarize-page')?.body === summarySkill.body && bundledBuilder?.body === builder.body && bundledBuilder.body.includes('save_skill') && !bundledBuilder.servers.length && bundledCreators?.body === creators.body && !bundledCreators.servers.length && bundledCreators.optional.join() === 'tavily,firecrawl', bundled.map((s) => s.name).join());
@@ -2130,6 +2130,113 @@ try {
     (await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id))).join() === startingTabs.join()));
   await context.unroute(searchPattern);
 
+  // Open from a regular chat. The recording stays entirely inside the test browser.
+  {
+    const plan = { title: 'Coffee', acts: [
+      { title: 'Cost per cup', seconds: 3, narration: 'An <img> example.', figure: '$6', sources: [{ id: 'user' }] },
+      { title: 'Where the money goes', seconds: 3, narration: 'Compare the shares.', sources: [{ id: 'example' }],
+        chart: { kind: 'breakdown', unit: '$', items: [{ label: 'Café', value: 3.9 }, { label: 'Other', value: 2.1 }] } },
+    ] };
+    for (const choice of ['deny', 'allow']) {
+      await panel.click('#clear');
+      const before = context.pages().length;
+      const reply = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'visual-explainer' }], ['visual_explainer', plan]]));
+      await panel.waitForSelector('.approval .allow');
+      check('ordinary chat omits the visual explainer schema before ' + choice,
+        !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
+      await panel.click('.approval .allow');
+      await panel.waitForSelector('.approval .view-preview');
+      const preview = await panel.innerText('.view-preview');
+      check('presentation preview shows literal narration, sources and chart before ' + choice,
+        preview.includes('An <img> example.') && !await panel.locator('.view-preview img').count() &&
+        preview.includes('Illustrative example') && preview.includes('$3.90 · 65%') && context.pages().length === before);
+      const opened = choice === 'allow' && context.waitForEvent('page');
+      await panel.click('.approval .' + choice);
+      check('presentation reply completes after ' + choice, await reply);
+      if (!opened) {
+        check('declining leaves the tabs alone', context.pages().length === before);
+        continue;
+      }
+      const page = await opened;
+      await page.waitForSelector('canvas');
+      await page.bringToFront();
+      check('explainer starts paused without embeds or private text in its URL',
+        await page.innerText('#play') === 'Play' && !page.url().includes('Coffee') &&
+        !await page.locator('iframe').count() && !/undefined|false/.test(await page.innerText('aside')));
+      // A real audio-only container can load successfully in a video element.
+      const [silent, clip] = await page.evaluate(async () => {
+        const audio = new AudioContext();
+        const c = document.createElement('canvas');
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#009080';
+        ctx.fillRect(0, 0, c.width, c.height);
+        const recorders = [new MediaRecorder(audio.createMediaStreamDestination().stream, { mimeType: 'audio/webm' }),
+          new MediaRecorder(c.captureStream(10), { mimeType: 'video/webm' })];
+        const data = recorders.map(r => new Promise(resolve => { r.ondataavailable = event => resolve(event.data); }));
+        await audio.resume();
+        recorders.forEach(r => r.start());
+        ctx.fillRect(0, 0, c.width, c.height);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        recorders.forEach(r => r.stop());
+        const blobs = await Promise.all(data);
+        recorders.forEach(r => r.stream.getTracks().forEach(t => t.stop()));
+        await audio.close();
+        return Promise.all(blobs.map(async blob => [...new Uint8Array(await blob.arrayBuffer())]));
+      });
+      await page.setInputFiles('#visual-file', { name: 'silent.webm', mimeType: 'video/webm', buffer: Buffer.from(silent) });
+      await page.waitForSelector('#visual:enabled');
+      check('an audio-only WebM is rejected without taking the visual slot', silent.length > 100 &&
+        (await page.innerText('#status')).includes('with video') && await page.innerText('#visual') === 'Add image or video');
+      await page.setInputFiles('#visual-file', { name: 'clip.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) });
+      await page.waitForSelector('#visual:enabled');
+      check('the first video frame appears without pressing Play', await page.innerText('#play') === 'Play' &&
+        await until(() => page.locator('canvas').evaluate(c => {
+          const [r, g, b] = c.getContext('2d').getImageData(1145, 410, 1, 1).data;
+          return r < 10 && g > 130 && b > 115;
+        })));
+      await page.click('#visual');
+      const png = await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 2;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#16b5ad';
+        ctx.fillRect(0, 0, 2, 2);
+        return c.toDataURL().split(',')[1];
+      });
+      await page.setInputFiles('#visual-file', { name: 'tile.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+      await page.waitForSelector('#visual:enabled');
+      check('a local PNG reaches the recorded canvas pixels', await page.innerText('#visual') === 'Remove visual' &&
+        await page.locator('canvas').evaluate(c => c.getContext('2d').getImageData(1145, 410, 1, 1).data.join() === '22,181,173,255'));
+      await page.locator('nav button').last().click();
+      check('chapter buttons change the clock, chart and sources',
+        await page.inputValue('.transport input') === '3' && (await page.innerText('dl')).includes('65%') &&
+        (await page.innerText('#transcript')).includes('Illustrative example') &&
+        !/undefined|false/.test(await page.innerText('#transcript')));
+      await page.click('#play');
+      check('play advances from the selected chapter', await until(async () => Number(await page.inputValue('.transport input')) > 3.1));
+      await page.click('#play');
+      await page.click('#record');
+      await page.waitForSelector('#record.live');
+      check('record starts from the beginning and locks seeking', await page.isDisabled('.transport input') &&
+        await page.locator('nav button').first().getAttribute('aria-current') === 'true');
+      await page.waitForSelector('#save:visible', { timeout: 12000 });
+      check('recording finishes with a local WebM, ready for replay', await page.innerText('#play') === 'Replay' &&
+        await page.locator('#save').evaluate(async a => {
+          const blob = await (await fetch(a.href)).blob();
+          return blob.size > 500 && blob.type.startsWith('video/webm');
+        }));
+      await page.click('#play');
+      check('replay restarts the same presentation', await page.innerText('#play') === 'Pause' &&
+        Number(await page.inputValue('.transport input')) < 3);
+      await page.reload();
+      await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('from Chat'), null, { timeout: 15000 });
+      check('reload never replays the approved story', !await page.locator('canvas').count());
+      await page.close();
+    }
+    check('visual explainer scope ends with the request', await say('fixture calls []') &&
+      !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
+  }
+
   // Intercept every player request. No contact with a provider or actual playback.
   {
     const pattern = 'https://www.tiktok.com/**';
@@ -2229,14 +2336,22 @@ try {
       action.type === 'modifyHeaders' && action.requestHeaders.length === 1 &&
       action.requestHeaders[0].header.toLowerCase() === 'referer' && action.requestHeaders[0].value.endsWith('.' + extId + '/'));
     const frames = grid.frames().filter(f => f.url().startsWith('https://www.youtube.com/embed/'));
-    for (const frame of frames) await frame.evaluate(() => {
-      window.commands = [];
-      window.addEventListener('message', e => {
-        const { event, func, args } = JSON.parse(e.data);
-        if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
-        if (event === 'command') window.commands.push([func, ...args]);
+    async function observePlayer(frame) {
+      await frame.evaluate(() => {
+        window.commands = [];
+        window.addEventListener('message', e => {
+          const { event, func, args } = JSON.parse(e.data);
+          if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
+          if (event === 'command') window.commands.push([func, ...args]);
+          // The five frames have different navigation times. Use one monotonic timeline.
+          if (func === 'playVideo' || func === 'pauseVideo') {
+            if (func === 'playVideo') window.playedAt = performance.timeOrigin + performance.now();
+            parent.postMessage(JSON.stringify({ event: 'onStateChange', info: func === 'playVideo' ? 1 : 2 }), '*');
+          }
+        });
       });
-    });
+    }
+    await Promise.all(frames.map(observePlayer));
     await grid.waitForSelector('#play:enabled');
     await grid.fill('#volume', '35');
     await grid.click('#play');
@@ -2284,13 +2399,538 @@ try {
     await swap('https://www.tiktok.com/@test/video/1234567890123456789');
     check('a TikTok replacement loads only the requested player', await until(() =>
       loads[1] === 'https://www.tiktok.com/player/v1/1234567890123456789?autoplay=0'));
+    await grid.selectOption('#audio', '0');
+    await swap('https://www.tiktok.com/@test/video/1234567890123456788');
+    check('replacing a focused TikTok keeps the channel audible', await grid.inputValue('#audio') === '0' &&
+      await tile.locator('.listen').getAttribute('aria-pressed') === 'true');
     await swap('https://youtu.be/testVideo03');
     check('returning to YouTube keeps the adjacent frame and scopes the rule to the new pair', await until(async () =>
       embeds.length === 3 && embeds[2].includes('/embed/testVideo03?') && await neighbor.evaluate(el => el.isConnected) &&
       (await rules())[0].condition.regexFilter.includes('testVideo03|testVideo02')));
-    await context.unroute(social);
+    await grid.click('#mixer-toggle');
+    await grid.locator('#channels input').first().fill('15');
+    check('the low YouTube fader can be restored', await grid.isVisible('#restore-mix'));
+    await swap('https://www.tiktok.com/@test/video/1234567890123456789');
+    check('a TikTok replacing a reduced level stays muted and clears the old override',
+      await tile.locator('.listen').getAttribute('aria-pressed') === 'false' &&
+      await grid.locator('#restore-mix').evaluate(el => el.hidden));
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const defaults = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, playback: null, arrangement: null };
+    const defaultReply = say('fixture calls ' + JSON.stringify([['browser_layout', defaults]]));
+    await panel.waitForSelector('.approval .view-plan');
+    check('null option groups reach approval with the centered default and no model retry',
+      (await panel.innerText('.view-plan')).includes('tile 1 in the center and make it larger') &&
+      !fake.stats.lastChat.messages.some(m => m.role === 'tool'));
+    await panel.click('.approval .deny');
+    await defaultReply;
+
+    await panel.click('#clear');
+    const repeatReply = say('fixture repeated grid');
+    await panel.waitForSelector('.approval .view-plan');
+    check('copies disclose one destination, count, timing and audio before loading', embeds.length === 3 &&
+      (await panel.locator('.approval .ask').innerText()).includes('5 copies') &&
+      (await panel.locator('.view-plan bdi').count()) === 1 &&
+      (await panel.locator('.view-plan').innerText()).includes('tile 1 in the center and make it larger') &&
+      (await panel.locator('.view-plan').innerText()).includes('2 s apart. Only the first copy starts with sound.'));
+    const newGrid = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const repeated = await newGrid;
+    await repeatReply;
+    await repeated.waitForSelector('article:nth-child(5) iframe');
+    await repeated.waitForLoadState('load');
+    const copies = await Promise.all((await repeated.locator('iframe').elementHandles()).map(el => el.contentFrame()));
+    await Promise.all(copies.map(observePlayer));
+    await repeated.waitForSelector('#play:enabled');
+    check('the original is centered and one rule covers five idle copies', copies.length === 5 &&
+      copies.every(f => f.url() === copies[0].url()) && (await rules())[0].condition.regexFilter.split('testVideo01').length === 2 &&
+      await repeated.evaluate(() => {
+        const [first, side] = document.querySelectorAll('article');
+        return first.offsetWidth > side.offsetWidth && Math.abs(first.offsetLeft * 2 + first.offsetWidth - innerWidth) <= 1;
+      }) && (await Promise.all(copies.map(f => f.evaluate(() => !window.playedAt)))).every(Boolean));
+    await repeated.click('#play');
+    await until(() => copies[0].evaluate(() => !!window.playedAt));
+    await repeated.click('#pause');
+    await sleep(2150);
+    check('Pause all cancels queued starts', (await Promise.all(copies.slice(1).map(f => f.evaluate(() => !window.playedAt)))).every(Boolean));
+    await repeated.click('#play');
+    await repeated.hover('#pause');
+    await sleep(2800);
+    check('Cinema keeps controls under a resting pointer', await repeated.isVisible('#pause'));
+    await repeated.mouse.move(530, 310);
+    const finished = await copies[4].waitForFunction(() => !!window.playedAt, null, { timeout: 12000 }).catch(() => null);
+    const starts = await Promise.all(copies.map(f => f.evaluate(() => ({
+      time: window.playedAt, audio: window.commands.filter(([cmd]) => cmd === 'mute' || cmd === 'unMute').at(-1)?.[0],
+    }))));
+    check('resume staggers plays two seconds apart with only the original audible', finished && starts.every(({ time, audio }, i) =>
+      audio === (i ? 'mute' : 'unMute') && Math.abs(time - starts[0].time - i * 2000) < 900), JSON.stringify(starts));
+    const lead = repeated.locator('article').first();
+    const cinemaWidth = (await lead.boundingBox()).width;
+    check('five copies start in Cinema and idle controls leave the players clear', await repeated.isVisible('#reveal') &&
+      await repeated.getAttribute('#cinema', 'aria-pressed') === 'true' && await repeated.evaluate(() =>
+        [...document.querySelectorAll('article')].every(tile => tile.querySelector('iframe').offsetHeight === tile.offsetHeight)));
+    await repeated.locator('article').nth(1).hover();
+    const side = repeated.locator('article').nth(1);
+    check('hover reveals a single footer below the player', await side.evaluate(el =>
+      el.querySelector('footer').offsetHeight > 0 && el.querySelector('iframe').getBoundingClientRect().bottom <=
+        el.querySelector('footer').getBoundingClientRect().top) && !await lead.locator('footer').isVisible());
+    await side.locator('footer').hover();
+    await sleep(2800);
+    check('Cinema keeps the hovered footer available', await side.locator('footer').isVisible());
+    const player = await side.locator('iframe').boundingBox();
+    await repeated.mouse.move(player.x + player.width / 2, player.y + player.height / 2, { steps: 6 });
+    await side.locator('footer').waitFor({ state: 'hidden', timeout: 5000 });
+    check('the same player fills the tile again after leaving its footer', await side.evaluate(el =>
+      el.querySelector('iframe').offsetHeight === el.offsetHeight));
+    await lead.hover();
+    await side.hover();
+    await side.locator('.replace').click();
+    await repeated.mouse.move(10, 2);
+    check('the top edge brings back controls without closing the editor', await repeated.isVisible('#pause') &&
+      await side.locator('.editor').isVisible());
+    await repeated.keyboard.press('Escape');
+    await repeated.click('#cinema');
+    check('leaving Cinema restores labels and keeps the same five playing frames', (await lead.boundingBox()).width < cinemaWidth &&
+      await repeated.locator('footer:visible').count() === 5 &&
+      (await Promise.all(copies.map((frame, i) => frame.evaluate(start => window.playedAt === start &&
+        window.commands.at(-1)[0] === 'playVideo', starts[i].time)))).every(Boolean));
+    await repeated.click('#cinema');
+    await repeated.keyboard.press('Tab');
+    await repeated.mouse.move(530, 310);
+    await sleep(2800);
+    check('Cinema leaves the toolbar in place for keyboard navigation', await repeated.isVisible('#expand') &&
+      await repeated.locator('#expand').evaluate(el => el.matches(':focus-visible')));
+    // selectOption changes the value without dismissing Chrome's native
+    // picker on Linux. Keep the real pointer click and focus, but let
+    // Playwright handle the selection instead of opening a second UI.
+    await repeated.locator('#audio').evaluate(el => {
+      el.addEventListener('mousedown', event => event.preventDefault(), { once: true });
+    });
+    await repeated.click('#audio');
+    await repeated.focus('#audio');
+    await repeated.selectOption('#audio', '1');
+    await repeated.waitForSelector('#audio:focus:not(:open)');
+    await repeated.mouse.move(530, 310, { steps: 12 });
+    await repeated.waitForSelector('header:not(:hover)');
+    check('Cinema hides after a mouse selection without a click outside the audio menu',
+      await until(() => repeated.isVisible('#reveal'), 5000) && await repeated.inputValue('#audio') === '1');
+    await repeated.close();
+    check('closing a repeated grid clears its rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const arrangement = { anchor: 'left', rows: [2, 2], gap: 6, aspect_ratio: '4:3', cinema: true };
+    const args = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, playback: { delay_seconds: 2, audio: 'mute' }, arrangement };
+    const pagesBefore = context.pages().length;
+    const layoutDone = say('fixture calls ' + JSON.stringify([
+      ['browser_layout', { ...args, arrangement: { delay_seconds: 2 } }],
+      ['browser_layout', { ...args, arrangement: { anchor: 'left', rows: [5] } }],
+      ['browser_layout', args],
+    ]));
+    await panel.waitForSelector('.approval .view-plan');
+    const errors = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => JSON.stringify(m.content));
+    check('the model gets specific corrections before one approval and no new tab',
+      errors.length === 2 && errors[0].includes('playback.delay_seconds') && errors[1].includes('total 4') &&
+      context.pages().length === pagesBefore && await panel.locator('.approval').count() === 1);
+    const fields = fake.stats.lastChat.tools.find(t => t.function.name === 'browser_layout').function.parameters.properties;
+    check('ordinary chats omit the scene tool and its schema', !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene') &&
+      ['tracks', 'draw', 'cards'].every(field => !fields.arrangement.properties[field]));
+    check('the layout schema separates sound and timing from geometry',
+      !fields.audio && !fields.delay_seconds && fields.playback.additionalProperties === false &&
+      fields.playback.properties.audio.enum.includes('mute') && fields.playback.properties.delay_seconds.maximum === 60 &&
+      fields.arrangement.additionalProperties === false && !fields.arrangement.properties.delay_seconds);
+    check('approval reflects the corrected playback settings', (await panel.innerText('.view-plan')).includes('Starts are 2 s apart. All views start muted.'));
+    check('a custom layout keeps one approved destination and names the anchor and rows',
+      await panel.locator('.view-plan bdi').count() === 1 && (await panel.innerText('.view-plan')).includes('on the left and make it larger. Arrange the others in 2 rows of 2.'));
+    const layoutPage = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const adaptive = await layoutPage;
+    await layoutDone;
+    await adaptive.waitForSelector('article:nth-child(5) iframe');
+    await adaptive.waitForLoadState('load');
+    check('the grid applies the approved mute and start interval', await adaptive.locator('#mute').textContent() === 'Unmute' &&
+      (await adaptive.locator('article:last-child .listen').textContent()).includes('+8 s'));
+    const originalFrames = await adaptive.locator('iframe').elementHandles();
+    const aligned = () => adaptive.evaluate(() => {
+      const [main, a, b, c, d] = [...document.querySelectorAll('article')].map(el => el.getBoundingClientRect());
+      return main.left === 0 && main.width > a.width && a.left === main.right + 6 && a.right + 6 === b.left &&
+        a.top === b.top && c.top === d.top && c.top === a.bottom + 6;
+    });
+    check('the main video sits left of a two by two group with the requested spacing', await until(aligned));
+    await adaptive.setViewportSize({ width: 375, height: 780 });
+    check('a narrow grid wraps instead of obscuring players', await until(() => adaptive.evaluate(() => {
+      const main = document.querySelector('main');
+      return getComputedStyle(main).scrollbarGutter === 'stable' && main.scrollWidth === main.clientWidth &&
+        new Set([...main.children].map(el => el.offsetTop)).size === 5;
+    })));
+    await adaptive.setViewportSize({ width: 1280, height: 800 });
+    check('resizing restores the composition without replacing frames', await until(aligned) &&
+      (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    async function canvasTurn(name, params = {}, before, choice = 'allow') {
+      const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], [name, params]]));
+      await panel.waitForSelector('.approval .allow');
+      await panel.click('.approval .allow');
+      if (name !== 'canvas_inspect' && choice !== 'no-card') {
+        await panel.waitForSelector('.approval .view-preview');
+        await before?.();
+        await panel.click('.approval .' + choice);
+      }
+      await done;
+      return JSON.stringify(fake.stats.lastChat.messages.filter(m => m.role === 'tool').at(-1)?.content);
+    }
+    const frameDocs = adaptive.frames().filter(f => f.url().includes('/embed/'));
+    await Promise.all(frameDocs.map(observePlayer));
+    const inspection = await canvasTurn('canvas_inspect');
+    check('inspection returns geometry without URLs or player text', inspection.includes('Canvas ') &&
+      inspection.includes('5 YouTube') && !/testVideo|Offline player|https:|playing|paused|loading|ready/.test(inspection));
+    const ringEdit = { shape: 'ring', primary: 3, connectors: true, orbit_seconds: 10 };
+    await canvasTurn('canvas_patch', ringEdit, null, 'deny');
+    check('a declined canvas edit changes nothing', await aligned() && !await adaptive.locator('main > svg').count());
+    const stale = await canvasTurn('canvas_patch', ringEdit, () => adaptive.click('#cinema'));
+    check('the grid refuses a stale approval after a manual Cinema change', stale.includes('Canvas changed') &&
+      !await adaptive.locator('main > svg').count() && await adaptive.locator('main.adaptive').count() === 1);
+    await adaptive.click('#cinema');
+    await adaptive.click('#mixer-toggle');
+    await adaptive.locator('#channels input').first().fill('47');
+    await adaptive.click('#mixer-toggle');
+    const result = await canvasTurn('canvas_patch', ringEdit);
+    check('a canvas edit changes the same five players into a linked ring and preserves mute and faders',
+      result.includes('ring') && await adaptive.locator('main svg line').count() === 4 &&
+      await adaptive.locator('#channels input').first().inputValue() === '47' && await adaptive.innerText('#mute') === 'Unmute');
+    const unchanged = await canvasTurn('canvas_patch', { cinema: true }, null, 'no-card');
+    check('unchanged Cinema skips approval and leaves the ring edit on top of undo', unchanged.includes('No canvas changes requested'));
+    await canvasTurn('canvas_undo');
+    check('undo restores the geometry, removes the motion clock and never reloads a player',
+      await until(aligned) && !await adaptive.isVisible('#orbit') && !await adaptive.locator('main > svg').count() &&
+      frameDocs.length === 5 && (await Promise.all(frameDocs.map(f => f.evaluate(() => Array.isArray(window.commands))))).every(Boolean));
+    // The Arrange panel: the person's own layout changes in the grid tab, on the same players.
+    const pressed = () => adaptive.evaluate(() => [...document.querySelectorAll('#presets button[aria-pressed=true]')].map(b => b.textContent).join());
+    const preset = name => adaptive.click(`#presets button:text-is("${name}")`);
+    const rested = () => adaptive.evaluate(() => !document.querySelector('main').getAnimations({ subtree: true }).some(a => a.id === 'glide'));
+    const centers = () => adaptive.evaluate(() => {
+      const board = document.querySelector('main').getBoundingClientRect();
+      return [...document.querySelectorAll('main > article')].map(el => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.x + r.width / 2 - board.x), Math.round(r.y + r.height / 2 - board.y), Math.round(r.width)];
+      });
+    });
+    const middle = async index => {
+      const [x, y] = (await centers())[index];
+      const size = await adaptive.evaluate(() => [document.querySelector('main').clientWidth, document.querySelector('main').clientHeight]);
+      return Math.abs(x - size[0] / 2) < 3 && Math.abs(y - size[1] / 2) < 3;
+    };
+    const stars = () => adaptive.evaluate(() => [...document.querySelectorAll('.feature')].map(b => b.getAttribute('aria-pressed') === 'true' ? 1 : 0).join(''));
+    check('Arrange stays closed until asked for and takes no room from the players',
+      await adaptive.isVisible('#stage-toggle') && !await adaptive.isVisible('#stage') && await aligned());
+    await adaptive.click('#stage-toggle');
+    check('a layout written in Chat that no preset describes leaves every preset unpressed, with nothing to undo',
+      await adaptive.locator('#presets button').count() === 9 && await pressed() === '' && await adaptive.isDisabled('#undo-layout') &&
+      !await adaptive.locator('#presets button:disabled').count() && !await adaptive.isVisible('#transport'));
+    await adaptive.evaluate(() => {
+      window.glides = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (options?.id === 'glide') window.glides++;
+        return animate.call(this, frames, options);
+      };
+    });
+    await preset('Ring');
+    check('one click forms a ring from the same five players and glides each one there',
+      await until(rested) && await pressed() === 'Ring' && await adaptive.locator('main.orbit').count() === 1 && await middle(0) &&
+      await adaptive.evaluate(() => window.glides) === 5 && !await adaptive.isDisabled('#undo-layout') &&
+      (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    check('a preset keeps mute, the fader and the staggered copy names',
+      await adaptive.innerText('#mute') === 'Unmute' && await adaptive.locator('#channels input').first().inputValue() === '47' &&
+      (await adaptive.locator('article:last-child .listen').textContent()).includes('+8 s'));
+    await adaptive.locator('main > article').nth(2).hover();
+    await adaptive.locator('.feature').nth(2).click();
+    check('the star on a tile moves that video to the center, marks only it and brings the sound with it', await until(rested) && await until(() => middle(2)) &&
+      await stars() === '00100' && await pressed() === 'Ring' && await adaptive.inputValue('#audio') === '2' &&
+      await adaptive.innerText('#mute') === 'Unmute');
+    await adaptive.emulateMedia({ reducedMotion: 'reduce' });
+    const glided = await adaptive.evaluate(() => window.glides);
+    await preset('Orbit');
+    check('Orbit keeps the featured video, waits without gliding under reduced motion and shows a slider with a tick at every stop',
+      await until(async () => await pressed() === 'Orbit') && await middle(2) && await adaptive.innerText('#orbit') === 'Resume motion' &&
+      await adaptive.isVisible('#transport') && await adaptive.innerText('#clock') === '0:00 / 0:32' &&
+      await adaptive.evaluate(() => [...document.querySelectorAll('#marks option')].map(o => o.value).join()) === '0,8,16,24,32' &&
+      glided > 5 && await adaptive.evaluate(() => window.glides) === glided);
+    const scrub = async seconds => {
+      await adaptive.locator('#scrub').evaluate((el, value) => {
+        el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, seconds);
+      return centers();
+    };
+    const sent = () => Promise.all(frameDocs.map(f => f.evaluate(() => window.commands.length)));
+    const sentBefore = JSON.stringify(await sent());
+    const start = await scrub(0), stop = await scrub(8), between = await scrub(4);
+    const outer = [0, 1, 3, 4];
+    check('scrubbing moves the outer videos one stop clockwise per tick, the same way every time',
+      await adaptive.innerText('#clock') === '0:04 / 0:32' && JSON.stringify(await scrub(8)) === JSON.stringify(stop) &&
+      outer.every((tile, i) => JSON.stringify(stop[tile]) === JSON.stringify(start[outer[(i + 1) % 4]])) &&
+      JSON.stringify(between) !== JSON.stringify(start) && JSON.stringify(between) !== JSON.stringify(stop) &&
+      JSON.stringify(stop[2]) === JSON.stringify(start[2]) && await adaptive.innerText('#orbit') === 'Resume motion');
+    check('scrubbing moves the scene without sending a command to any player',
+      JSON.stringify(await sent()) === sentBefore);
+    await adaptive.emulateMedia({ reducedMotion: 'no-preference' });
+    // The media query listener resumes motion asynchronously. Clicking
+    // Resume while that change is pending can pause it again.
+    await adaptive.locator('#orbit').filter({ hasText: 'Pause motion' }).waitFor();
+    await adaptive.selectOption('#rate', '4');
+    await scrub(0);
+    const began = Date.now();
+    const fast = await until(async () => Number((await adaptive.innerText('#clock')).slice(2, 4)) >= 6, 5500);
+    await adaptive.click('#orbit');
+    check('four times speed covers six seconds of the scene in well under six seconds', fast && Date.now() - began < 5000,
+      await adaptive.innerText('#clock') + ' after ' + (Date.now() - began) + ' ms');
+    await adaptive.click('#orbit');
+    // The featured video stays in the middle, so its bar can be reached while the others move.
+    // Cinema shows a tile's bar once the pointer is on that tile.
+    await adaptive.locator('main > article').nth(2).hover();
+    await adaptive.locator('main > article:nth-child(3) footer').hover();
+    await adaptive.waitForTimeout(150);
+    const heldAt = await adaptive.innerText('#clock'), heldBox = JSON.stringify(await centers());
+    await adaptive.waitForTimeout(700);
+    const stayed = await adaptive.innerText('#clock') === heldAt && JSON.stringify(await centers()) === heldBox &&
+      await adaptive.innerText('#orbit') === 'Pause motion';
+    await adaptive.hover('#status');
+    const moved = await until(async () => await adaptive.innerText('#clock') !== heldAt, 3000);
+    await adaptive.click('#orbit');
+    check('the scene waits while the pointer is on a tile\'s bar and carries on when it leaves', stayed && moved, heldAt);
+    const measured = await canvasTurn('canvas_inspect');
+    check('Chat measures the layout the person chose by hand', measured.includes('· ring') && measured.includes('5 YouTube'));
+    const overtaken = await canvasTurn('canvas_patch', { shape: 'grid' }, () => preset('Circle'));
+    check('a hand edit while Chat waits for approval cancels that proposal and keeps the hand edit',
+      overtaken.includes('Canvas changed') && await pressed() === 'Circle' && await stars() === '00000');
+    await canvasTurn('canvas_undo');
+    check('Chat and the panel share one undo history', await until(async () => await pressed() === 'Orbit') && await stars() === '00100');
+    await preset('Left');
+    check('Left keeps the featured video as the large one', await until(rested) && await pressed() === 'Left' && await stars() === '00100' &&
+      await adaptive.evaluate(() => {
+        const rects = [...document.querySelectorAll('main > article')].map(el => el.getBoundingClientRect());
+        return rects.every((r, i) => i === 2 || (r.left >= rects[2].right && r.width < rects[2].width));
+      }) && !await adaptive.isVisible('#transport') && !await adaptive.isVisible('#orbit'));
+    let steps = 0;
+    while (!await adaptive.isDisabled('#undo-layout') && steps < 12) {
+      await adaptive.click('#undo-layout');
+      steps++;
+    }
+    await adaptive.click('#stage-toggle');
+    check('Undo walks back every hand edit to the layout Chat approved, on the players that were there all along',
+      steps === 4 && await until(aligned) && await pressed() === '' && !await adaptive.locator('main > svg').count() &&
+      !await adaptive.isVisible('#stage') && (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean), 'steps ' + steps);
+    await panel.click('#clear');
+    const forgotten = await canvasTurn('canvas_inspect');
+    check('a new chat cannot inspect the previous canvas', forgotten.includes('No Video Grid in this chat'));
+    await adaptive.close();
+    check('closing an adaptive grid clears its rule', await until(async () => !(await rules()).length));
+
+    await panel.click('#clear');
+    const reel = 'https://instagram.com/guide/reel/TestInsta02/';
+    const tiktok = 'https://www.tiktok.com/@test/video/1234567890123456788';
+    const mixed = { layout: 'video_grid', urls: [reel, tiktok, 'https://youtu.be/testVideo01'], arrangement: { anchor: 'top' } };
+    const mixedDone = say('fixture calls ' + JSON.stringify([['browser_layout', mixed]]));
+    await panel.waitForSelector('.approval .view-plan');
+    const mixedPage = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const socialGrid = await mixedPage;
+    await mixedDone;
+    await socialGrid.setViewportSize({ width: 930, height: 595 });
+    await socialGrid.waitForSelector('article:nth-child(3) iframe');
+    const compact = () => socialGrid.evaluate(() => {
+      const board = document.querySelector('main');
+      const [first, second, third] = board.children;
+      return first.offsetHeight <= board.clientHeight && second.offsetTop > first.offsetHeight &&
+        third.offsetLeft > second.offsetLeft && board.scrollWidth === board.clientWidth &&
+        board.scrollHeight - third.offsetTop - third.offsetHeight === 14;
+    });
+    check('a portrait Reel above TikTok and YouTube fits the viewport and scrolls through the bottom padding',
+      await until(compact) && await socialGrid.locator('#audio option').count() === 3 &&
+      (await socialGrid.innerText('#status')).includes('Control Instagram separately'));
+    const sibling = await socialGrid.locator('iframe').nth(1).elementHandle();
+    await socialGrid.locator('.replace').last().press('Enter');
+    const edit = socialGrid.getByRole('textbox', { name: 'New video link' });
+    await edit.fill('https://www.tiktok.com/@test/video/1234567890123456787');
+    await edit.press('Enter');
+    await edit.waitFor({ state: 'detached' });
+    check('replacing the landscape tile keeps both portrait providers and removes YouTube controls',
+      await until(compact) && await sibling.evaluate(el => el.isConnected) && await socialGrid.isHidden('#level') &&
+      await socialGrid.locator('iframe[src*="tiktok.com"]').count() === 2);
+    await socialGrid.close();
+
+    await panel.click('#clear');
+    const orbit = { layout: 'video_grid', urls: [mixed.urls[2], reel, tiktok, 'https://youtu.be/testVideo02',
+      'https://instagram.com/reel/TestInsta03/'], arrangement: { orbit_seconds: 10, connectors: true, cinema: true } };
+    const ringReply = say('fixture calls ' + JSON.stringify([['browser_layout', orbit]]));
+    await panel.waitForSelector('.approval .view-plan');
+    const description = await panel.innerText('.view-plan');
+    check('the card names the center, orbit timing and connecting lines before opening',
+      description.includes('tile 1 in the center') && description.includes('one position every 10 s') &&
+      description.includes('Connect each video') && !description.includes('Starts are'));
+    const ringOpened = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const ring = await ringOpened;
+    await ringReply;
+    await ring.waitForSelector('main.orbit article:nth-child(5) iframe');
+    const sameFrames = await ring.locator('iframe').elementHandles();
+    const orbitBoxes = () => ring.locator('article').evaluateAll(tiles => tiles.map(tile => {
+      const { x, y, width, height } = tile.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2, area: width * height };
+    }));
+    const initial = await orbitBoxes();
+    check('mixed video frames orbit the stationary larger player', await until(async () => {
+      const boxes = await orbitBoxes();
+      return boxes[1].x > initial[1].x + 5 && boxes[0].x === initial[0].x && boxes[0].y === initial[0].y &&
+        boxes.slice(1).every(b => b.area < boxes[0].area);
+    }));
+    check('frequent player status updates leave the orbit moving', await ring.evaluate(async () => {
+      const status = document.querySelector('article .state');
+      const tile = document.querySelectorAll('article')[1];
+      const start = tile.style.translate;
+      for (let i = 0; i < 10; i++) {
+        // Replace the text node as player messages do, preserving the displayed state.
+        status.textContent = status.textContent;
+        await new Promise(requestAnimationFrame);
+      }
+      return tile.style.translate !== start;
+    }));
+    await ring.click('#orbit');
+    const stopped = await orbitBoxes();
+    await sleep(250);
+    check('Pause orbit holds all four lines on their players', JSON.stringify(stopped) === JSON.stringify(await orbitBoxes()) &&
+      await ring.evaluate(() => {
+        const lines = [...document.querySelectorAll('main line')];
+        const players = [...document.querySelectorAll('article')].map(el => el.getBoundingClientRect());
+        const board = document.querySelector('main').getBoundingClientRect();
+        const aligned = (x, y, r) => Math.abs(board.x + x - r.x - r.width / 2) < 1 && Math.abs(board.y + y - r.y - r.height / 2) < 1;
+        return lines.length === 4 && lines.every((line, i) => aligned(line.x1.baseVal.value, line.y1.baseVal.value, players[0]) &&
+          aligned(line.x2.baseVal.value, line.y2.baseVal.value, players[i + 1]));
+      }));
+    await ring.click('#orbit');
+    check('resuming orbit moves the same five player frames', await until(async () => (await orbitBoxes())[1].x > stopped[1].x + 2) &&
+      (await Promise.all(sameFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    await ring.emulateMedia({ reducedMotion: 'reduce' });
+    check('reduced motion pauses the orbit', await until(async () => await ring.innerText('#orbit') === 'Resume orbit'));
+    await ring.close();
+
+    async function openScene(args) {
+      await panel.click('#clear');
+      const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], ['video_scene', args]]));
+      await panel.waitForSelector('.approval .allow');
+      check('before approving Video Workspace, scene tools are absent', !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene'));
+      await panel.click('.approval .allow');
+      await panel.waitForSelector('.approval .view-plan');
+      check('loading Video Workspace adds the scene tool for this turn', fake.stats.lastChat.tools.some(t =>
+        t.function.name === 'video_scene' && t.function.parameters.properties.arrangement.properties.tracks));
+      const description = await panel.innerText('.view-plan');
+      check('the grid preview never parses model markup', !await panel.locator('.view-preview img, .view-preview link').count());
+      const opening = context.waitForEvent('page');
+      await panel.click('.approval .allow');
+      const page = await opening;
+      await done;
+      await page.waitForSelector('main.orbit article iframe');
+      await page.waitForLoadState('load');
+      return { page, description };
+    }
+    const scene = await openScene({ ...mixed, arrangement: {
+      tracks: [{ frames: [{ at: 0 }, { at: 1, shape: 'ring', primary: 2, ease: 'smooth' }, { at: 1.5, phase: -45 }] }],
+      draw: [{ kind: 'arrow', from: 2, to: 1, label: '<link>' }, { kind: 'rectangle', from: 3 },
+        { kind: 'circle', from: 4 }, { kind: 'text', x: 50, y: 8, label: 'Samples' }],
+      cards: [{ title: 'Views', bars: [2, 4] }, { title: 'Cities', table: [['City'], ['Seoul']] },
+        { title: 'Notes', text: '<img src=x>' }],
+    } });
+    const canvas = scene.page;
+    const players = await canvas.locator('iframe').elementHandles();
+    check('scene approval names the transition, time, center and local cards',
+      scene.description.includes('grid → ring with center 2') && scene.description.includes('1.5 s') &&
+      scene.description.includes('Views') && scene.description.includes('4 annotations'));
+    check('scene approval includes the full chart, table, card and drawing labels as plain text',
+      ['2, 4', 'City', 'Seoul', '<img src=x>', '<link>', 'Samples'].every(s => scene.description.includes(s)));
+    check('scene reaches the final frame and offers replay', await until(async () => await canvas.innerText('#orbit') === 'Replay motion'));
+    check('drawings and data cards use inert text and local shapes', await canvas.evaluate(() =>
+      document.querySelector('main line').hasAttribute('marker-end') && document.querySelector('main circle') &&
+      document.querySelector('main rect') && document.querySelector('main text').textContent === '<link>' &&
+      document.querySelector('.data-card td').textContent === 'Seoul' && document.querySelectorAll('.data-card li').length === 2 &&
+      document.querySelector('.data-card p').textContent === '<img src=x>' && !document.querySelector('main img')));
+    await canvas.click('#orbit');
+    await canvas.click('#orbit');
+    await canvas.setViewportSize({ width: 420, height: 760 });
+    check('motion pauses and resizes without replacing the original player frames',
+      await canvas.innerText('#orbit') === 'Resume motion' && players.length === 3 &&
+      (await Promise.all(players.map(node => node.evaluate(el => el.isConnected)))).every(Boolean));
+    await canvas.close();
+
+    const faded = await openScene({ urls: ['https://youtu.be/testVideo01', 'https://youtu.be/testVideo02'],
+      labels: ['Dawn', 'Dusk'], playback: { audio: 'mix', volumes: [80, 20], keyframes: [{ at: 2, volumes: [0, 100] }] } });
+    const desk = faded.page;
+    const decks = desk.frames().filter(frame => frame.url().includes('/embed/'));
+    await Promise.all(decks.map(observePlayer));
+    await desk.waitForSelector('#play:enabled');
+    const gains = async () => Promise.all(decks.map(frame => frame.evaluate(() =>
+      window.commands.filter(([cmd]) => cmd === 'setVolume').at(-1)?.[1])));
+    const soundOn = async () => Promise.all(decks.map(frame => frame.evaluate(() =>
+      window.commands.filter(([cmd]) => ['unMute', 'mute'].includes(cmd)).at(-1)?.[0] === 'unMute')));
+    check('mix approval and initial channel gains match, with no fades before playback',
+      faded.description.includes('80%, 20% of master') && faded.description.includes('2 s · 0%, 100%') &&
+      await until(async () => (await gains()).join() === '56,14'));
+    await desk.click('#mixer-toggle');
+    await desk.fill('#volume', '50');
+    const fader = desk.locator('#channels input').first();
+    await fader.fill('60');
+    check('manual fader and hover slider agree at half master', await until(async () =>
+      (await gains()).join() === '30,10' && await desk.locator('.actions input').first().inputValue() === '60'));
+    await desk.getByRole('button', { name: 'Mute Dawn' }).click();
+    check('mute one channel', await until(async () => (await soundOn()).join() === 'false,true'));
+    await desk.getByRole('button', { name: 'Solo Dawn' }).click();
+    check('solo one channel', await until(async () => (await soundOn()).join() === 'true,false'));
+    await desk.getByRole('button', { name: 'Solo Dawn' }).click();
+    await desk.click('#play');
+    check('manual level survives a timed fade on its neighbor', await until(async () => {
+      const [a, b] = await gains();
+      return a === 30 && b > 10 && b < 50;
+    }));
+    await desk.click('#pause');
+    await desk.waitForFunction(() => document.querySelector('#status').textContent.includes('0 of 2'));
+    const frozen = (await gains()).join();
+    await desk.waitForTimeout(200);
+    check('Pause all holds the mix', (await gains()).join() === frozen);
+    await desk.click('#restore-mix');
+    await desk.click('#mute');
+    await desk.click('#play');
+    check('restoring fades reaches the target without overriding mute all', await until(async () =>
+      (await gains()).join() === '0,50' && (await soundOn()).join() === 'false,false', 4500));
+    await desk.click('#mute');
+    check('only the nonzero channel returns after unmuting', await until(async () => (await soundOn()).join() === 'false,true'));
+    const plays = () => Promise.all(decks.map(f => f.evaluate(() => window.commands.filter(([cmd]) => cmd === 'playVideo').length)));
+    const beforeEdit = await plays();
+    await canvasTurn('canvas_patch', { volumes: [40, 60] });
+    check('changing live volumes leaves the playing documents and playback clock alone',
+      await until(async () => (await gains()).join() === '20,30') && (await plays()).join() === beforeEdit.join());
+    await canvasTurn('canvas_undo');
+    check('undo returns channels to the current fade without replaying it', await until(async () => (await gains()).join() === '0,50'));
+    await desk.close();
+
+    const following = await openScene({ ...defaults, copies: 3, playback: { audio: 'follow' }, arrangement: {
+      tracks: [{ frames: [{ at: 0, shape: 'ring' }, { at: 1, primary: 2, ease: 'smooth' }], repeat: 'alternate' }],
+    } });
+    const show = following.page;
+    const speakers = show.frames().filter(frame => frame.url().includes('/embed/'));
+    await Promise.all(speakers.map(observePlayer));
+    await show.waitForSelector('#play:enabled');
+    const audible = index => speakers[index].evaluate(() =>
+      window.commands.filter(([cmd]) => ['unMute', 'mute'].includes(cmd)).at(-1)?.[0] === 'unMute');
+    check('only the center is audible when follow is requested', following.description.includes('Sound follows the center') &&
+      await until(async () => await audible(1) && !await audible(0)));
+    await show.selectOption('#audio', '2');
+    check('manual audio selection takes priority over the changing center', await until(async () => await audible(2)) &&
+      await until(async () => await show.locator('article').first().evaluate(el => el.style.zIndex === '2')) &&
+      await audible(2) && !await audible(0));
+    await show.close();
+    check('the next request in this same chat drops scene and closed canvas tools', await say('fixture calls []') &&
+      !fake.stats.lastChat.tools.some(t => /^(video_scene$|canvas_)/.test(t.function.name)));
+    await context.unroute(social);
 
     for (const navigate of [false, true]) {
       await panel.click('#clear');
@@ -2339,6 +2979,8 @@ try {
     await panel.click('.approval .' + choice);
     check('layout request finished after ' + choice, await reply);
     if (choice === 'deny') check('declining the layout opens nothing', !(await layoutTabs()).length);
+    else check('the model receives the window count and approved sound behavior',
+      fake.stats.lastChat.messages.findLast(m => m.role === 'tool')?.content.includes('Opened 4 windows in order (grid). Sound follows the view you select.'));
   }
   const openedViews = await until(async () => {
     const tabs = await layoutTabs();

@@ -1,0 +1,128 @@
+{
+  "title": "Choosing the opening film",
+  "kicker": "A Video Grid story in nine scenes",
+  "premise": "Noor runs the Friday short-film night at a community library. There is room for one film before the feature, the hall has small speakers, and five animated shorts are in the running. Noor has one evening to pick the film that works on both picture and sound. On the night, Noor wants something on the screen while people find their seats, and then the chosen film on its own.",
+  "person": "Noor",
+  "films": [
+    {
+      "id": "aqz-KE-bpKQ",
+      "name": "Big Buck Bunny",
+      "role": "The safe choice everyone has seen"
+    },
+    {
+      "id": "_cMxraX_5RE",
+      "name": "Sprite Fright",
+      "role": "Noor’s first favourite"
+    },
+    {
+      "id": "PVGeM40dABA",
+      "name": "Coffee Run",
+      "role": "The rival"
+    },
+    {
+      "id": "mN0zPOpADL4",
+      "name": "Agent 327",
+      "role": "On the shortlist"
+    },
+    {
+      "id": "SkVqJ1SGeL0",
+      "name": "Caminandes 3",
+      "role": "On the shortlist"
+    }
+  ],
+  "scenes": [
+    {
+      "act": "Setup",
+      "title": "Five films, one opening slot",
+      "shot": "01-five-films",
+      "alt": "The Video Grid with five short films playing in equal tiles. Big Buck Bunny has a gold outline.",
+      "wants": "To see all five candidates at the same moment instead of flipping between five tabs.",
+      "does": "Pastes the five links into Chat, asks “Show these together in one tab”, presses Allow, and then presses Play all in the grid.",
+      "changes": "One tab holds all five films, each playing in an equal tile. The sound comes from the first film only, Big Buck Bunny, and its tile has the gold outline.",
+      "leads": "Everything is on screen, but nothing stands out. Equal tiles cannot answer “which one?”."
+    },
+    {
+      "act": "Problem",
+      "title": "Five equal tiles, and only one can be heard",
+      "shot": "02-arrange-and-star",
+      "alt": "The Arrange panel is open with nine layout buttons. The pointer rests on Sprite Fright's title bar, where a star has appeared.",
+      "wants": "A proper look at Sprite Fright, the film Noor liked best on paper. It is one small tile among five, and it is silent.",
+      "does": "Opens Arrange beside the title, which shows the nine layouts and Undo, and rests the pointer on Sprite Fright’s title bar. A star appears there.",
+      "changes": "Nothing has moved yet. The layouts are one click away, and the star offers to feature this one film.",
+      "leads": "The star is the direct way to say “this one”. Noor presses it."
+    },
+    {
+      "act": "First look",
+      "title": "The first favourite gets the middle, and the sound",
+      "shot": "03-sprite-fright-featured",
+      "alt": "Sprite Fright is large in the middle with a gold outline. The other four films are small tiles on both sides. The audio menu reads Sprite Fright.",
+      "wants": "To judge Sprite Fright at a size and volume close to what the hall will get.",
+      "does": "Presses the star on Sprite Fright.",
+      "changes": "Sprite Fright glides to the middle and grows, with two films on each side. The sound moves with it: the audio menu now names Sprite Fright and the gold outline is on its tile. No film restarted. All five carried on playing.",
+      "leads": "It looks good large. But a favourite should be tested against its strongest rival, and Coffee Run keeps catching the eye from the side."
+    },
+    {
+      "act": "Second look",
+      "title": "The rival gets the same chance",
+      "shot": "04-coffee-run-featured",
+      "alt": "Coffee Run is now large in the middle with a gold outline. Sprite Fright is back among the small tiles. The audio menu reads Coffee Run.",
+      "wants": "To give Coffee Run exactly the same treatment, so the comparison is fair.",
+      "does": "Presses the star on Coffee Run’s small tile.",
+      "changes": "Coffee Run and Sprite Fright trade places. Coffee Run takes the middle and the sound, and Sprite Fright goes back to the side, still playing.",
+      "leads": "Now it is a contest between two. Swapping one at a time is slow, so Noor looks for a layout that shows all five larger at once."
+    },
+    {
+      "act": "Wrong turn",
+      "title": "A wrong turn, taken back",
+      "shot": "05-scatter",
+      "alt": "The Scatter layout. The five films overlap each other in the middle of the window and parts of some are covered.",
+      "shot2": "05-undo",
+      "alt2": "After Undo. Coffee Run is back in the middle with two films on each side, exactly as before.",
+      "caption2": "After one press of Undo",
+      "wants": "Bigger pictures for everyone, to compare the whole shortlist in one glance.",
+      "does": "Tries Scatter in the Arrange panel. The films overlap and cover one another, which is worse for judging. Presses Undo.",
+      "changes": "Scatter piles the five films on top of each other. One Undo puts Coffee Run back in the middle with two films on each side. The films kept playing through both changes.",
+      "leads": "Layout alone will not settle it. The hall’s speakers are small, so the deciding question is the sound, and only one film can be heard at a time."
+    },
+    {
+      "act": "Turning point",
+      "title": "Eyes on one film, ears on the other",
+      "shot": "06-mixer-solo",
+      "alt": "The Mixer is open with one row per film. Solo is lit on Sprite Fright. Coffee Run is still the large film in the middle, and the audio menu reads Sprite Fright.",
+      "wants": "To hear Sprite Fright again without giving up the large view of Coffee Run, and switch between the two soundtracks quickly.",
+      "does": "Opens the Mixer and presses Solo on Sprite Fright.",
+      "changes": "The Mixer lists a level, Mute and Solo for each film. With Solo on Sprite Fright, its sound is the one playing while Coffee Run stays large in the middle. The gold outline moves to Sprite Fright’s small tile to show where the sound is coming from.",
+      "leads": "Heard against Coffee Run’s picture, Sprite Fright’s soundtrack is the one that will carry in the hall. The decision is made: Sprite Fright takes the one slot. What is left is the night itself, starting with what the room sees while it fills."
+    },
+    {
+      "act": "Pre-show",
+      "title": "A holding view for the arrivals: the winner, with the shortlist around it",
+      "shot": "07-orbit",
+      "alt": "Orbit. Sprite Fright is in the middle with a gold outline and the other four films are part-way between positions around it. A time slider and a speed menu have appeared in the Arrange panel.",
+      "wants": "Something for the screen while people find their seats, before the screening starts: the chosen film in the middle, and the films it beat still in view. This is a holding view, not the screening.",
+      "does": "Closes the Mixer, presses the star on Sprite Fright, then picks Orbit in the Arrange panel.",
+      "changes": "Sprite Fright returns to the middle with the sound. The other four films circle it, moving one place every eight seconds. A slider and a speed choice appear for the motion, and Pause motion can hold the circle still without pausing any film.",
+      "leads": "It is the right picture for a room that is still filling, but the toolbar, the layout buttons and the tile borders are not something an audience should see."
+    },
+    {
+      "act": "Pre-show",
+      "title": "Doors open: the holding view, cleaned up",
+      "shot": "08-cinema",
+      "alt": "Cinema mode. The toolbar and the tile borders are gone and the background is black. Sprite Fright is in the middle with the other four films around it.",
+      "wants": "The same holding view, without the controls, for as long as people are still coming in.",
+      "does": "Closes the Arrange panel, presses Cinema and moves the pointer out of the way.",
+      "changes": "The background goes black and the tile borders go. After a few seconds without the pointer, the toolbar tucks itself away. Sprite Fright stays in the middle with its sound, and the four runners-up keep circling it. All five are still on screen.",
+      "leads": "Everyone is seated. There is one slot and it belongs to Sprite Fright, so the other four have to leave the screen. The grid has no control that removes or hides a tile. Each player has its own full-screen button."
+    },
+    {
+      "act": "Resolution",
+      "title": "Lights down: Sprite Fright, alone",
+      "shot": "09-sprite-fright-alone",
+      "alt": "Sprite Fright fills the whole screen at the start of the film. No other film, tile or toolbar is visible.",
+      "wants": "The chosen film, alone on the screen, from its first frame.",
+      "does": "Moves the pointer onto Sprite Fright, where the player’s own controls appear, and presses the player’s full-screen button. Then clicks the start of the player’s progress bar to take the film back to the beginning.",
+      "changes": "Sprite Fright fills the screen and plays from the start with its sound. Nothing else is visible. The other four films are not closed: they carry on playing, silent and out of sight, in the grid underneath. Pressing the player’s full-screen button again brings the holding view back.",
+      "leads": "One slot, one film. The evening opens with Sprite Fright, chosen by looking and listening to all five side by side."
+    }
+  ]
+}

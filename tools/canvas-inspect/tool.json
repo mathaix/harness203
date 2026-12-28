@@ -1,0 +1,5 @@
+{
+  "sdk": 1, "name": "canvas_inspect", "label": "Inspect canvas", "applies": "videoScene",
+  "description": "Measure the latest Video Grid opened by this chat. Returns tile numbers, geometry and faders without reading embedded pages.",
+  "parameters": {}, "required": []
+}

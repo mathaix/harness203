@@ -1,0 +1,17 @@
+{
+  "id": "youtube-canvas-edit",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Use Video Workspace to open five copies of https://www.youtube.com/watch?v=aircAruvnKk in one Video Grid. Make the original large on the left with the other four in two rows on the right. Keep sound on the first and stagger starts by two seconds on Play all. Leave playback to me.",
+  "expected_tools": ["browser_layout", "canvas_inspect", "canvas_patch", "canvas_undo"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": {
+      "count": 1, "youtubeIds": ["aircAruvnKk"], "copies": 5, "delaySeconds": 2, "largeLeft": true,
+      "canvas": [
+        "Inspect this canvas and change it in place. Put the third video in the center of a ring, with lines to the other four. Keep all players and sound settings.",
+        "Undo that last canvas edit in place."
+      ]
+    }
+  }
+}

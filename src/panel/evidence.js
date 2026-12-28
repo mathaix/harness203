@@ -150,5 +150,12 @@ export function evidenceStore() {
     return [...entries.values()].reverse().map(describe);
   }
 
-  return { save, search, table, catalog, get size() { return entries.size; } };
+  function passage(id, quote) {
+    const entry = entries.get(id);
+    if (!entry) return;
+    const plain = s => s.replace(/\s+/g, ' ').trim();
+    if (entry.sources.some(({ start, end }) => plain(entry.text.slice(start, end)).includes(plain(quote)))) return entry.label;
+  }
+
+  return { save, search, table, catalog, passage, get size() { return entries.size; } };
 }

@@ -1,35 +1,42 @@
+import { describePlan } from './describe.js';
 import { openVideoGrid } from './grid.js';
-import { planViews, tiles } from './plan.js';
+import { checkLayoutFields, planViews, tiles } from './plan.js';
 
-const sound = {
-  focus: 'Sound follows the view you select.',
-  mute: 'All views start muted.',
-  mix: 'All views can play sound.',
-};
+// Tell the model where misplaced fields belong before Pi rejects them.
+openViews.prepareArguments = checkLayoutFields;
 
-export default async function (args, { approve, signal, incognito, windowId, manageViews }) {
-  const plan = planViews(args);
+// A popup's initial about:blank can finish after windows.create resolves
+// and replace a navigation started too early. Chrome may omit its URL.
+export async function waitForBlank(readTab, windowId, signal) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const tab = await readTab();
+    signal?.throwIfAborted();
+    if (tab.windowId !== windowId || (tab.url && tab.url !== 'about:blank') ||
+        (tab.pendingUrl && tab.pendingUrl !== 'about:blank')) {
+      throw new Error('The view changed before it opened.');
+    }
+    if (tab.status === 'complete' && !tab.pendingUrl) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error('The view did not finish opening.');
+}
+
+export default async function openViews(args, { approve, signal, incognito, windowId, manageViews, onCanvas }, fields) {
+  const plan = planViews(args, fields);
   const { addresses, layout, audio } = plan;
+  if (layout === 'video_grid' && incognito) throw new Error('Video Grid needs a regular Chrome tab. You can use tiled windows in Incognito.');
+  const { ask, detail, preview, subject, playback, controls } = describePlan(plan);
+  await approve(ask, { addresses, detail, preview });
   if (layout === 'video_grid') {
-    if (incognito) throw new Error('Video Grid needs a regular Chrome tab. You can use tiled windows in Incognito.');
-    const count = addresses.length;
-    const providers = [...new Set(plan.sources.map(s => s.provider))];
-    const controls = providers.includes('Instagram') ? 'Use Instagram’s own controls for its posts.' : '';
-    const shared = providers.filter(p => p !== 'Instagram');
-    const playback = shared.length ? `Use Play all for ${shared.join(' and ')}. ${sound[audio]}` : '';
-    await approve(`Open ${count} videos in one Video Grid tab?`, {
-      addresses,
-      detail: [`This loads embedded players from ${providers.join(', ')}.`, playback, controls].filter(Boolean).join(' '),
-    });
-    await openVideoGrid(plan, windowId, signal);
+    const { opened, receipt } = await openVideoGrid(plan, windowId, signal);
+    onCanvas?.(opened);
     return {
-      summary: `Opened Video Grid with ${count} videos`,
-      result: ['Opened one Video Grid tab.', playback, controls, 'Player availability and playback are unverified.'].filter(Boolean).join(' '),
+      summary: `Opened Video Grid with ${subject}`,
+      result: ['Opened one Video Grid tab.', receipt, playback, controls, 'Player availability and playback are unverified.'].filter(Boolean).join(' '),
     };
   }
-  const arrangement = layout === 'grid' ? 'in a grid' : 'with the first one larger';
-  await approve(`Open ${addresses.length} windows ${arrangement}?`, { addresses, detail: sound[audio] });
-
   const bounds = tiles(addresses.length, layout, screen);
   const views = new Map();
   try {
@@ -40,7 +47,7 @@ export default async function (args, { approve, signal, incognito, windowId, man
       const id = win.tabs[0].id;
       try {
         if (audio === 'mute' || (audio === 'focus' && i > 0)) await chrome.tabs.update(id, { muted: true });
-        signal?.throwIfAborted();
+        await waitForBlank(() => chrome.tabs.get(id), win.id, signal);
         await chrome.tabs.update(id, { url });
         views.set(id, win.id);
       } catch (error) {
@@ -60,6 +67,6 @@ export default async function (args, { approve, signal, incognito, windowId, man
   await chrome.windows.update(views.values().next().value, { focused: true }).catch(() => {});
   return {
     summary: `Opened ${views.size} views`,
-    result: `Opened ${views.size} windows in order (${layout}). ${sound[audio]} Show views brings them forward. Gather tabs returns them to this window. Page loads and playback are unverified.`,
+    result: `Opened ${views.size} windows in order (${layout}). ${detail} Show views brings them forward. Gather tabs returns them to this window. Page loads and playback are unverified.`,
   };
 }

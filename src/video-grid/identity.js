@@ -2,7 +2,7 @@
 // to YouTube only for the approved embed navigations in this grid.
 let activeTab;
 export async function identifyGrid(sources) {
-  const ids = sources.filter(s => s.provider === 'YouTube').map(s => s.id);
+  const ids = [...new Set(sources.filter(s => s.provider === 'YouTube').map(s => s.id))];
   if (!ids.length) {
     if (activeTab) await forgetGrid(activeTab);
     return;

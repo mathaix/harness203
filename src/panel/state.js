@@ -32,6 +32,7 @@ export const state = /* @__PURE__ */ (() => ({
   securityReview: false, // read-only until this turn ends
   loadedSkills: new Map(), // skills the user allowed and the model loaded in this turn
   pickedSkills: new Map(), // skills the user picked: name -> what was picked. Allowed once, for this turn
+  canvas: null, // private channel to the last grid opened in this chat
   evidence: evidenceStore(),
   tables: new Map(), // tables extracted in this chat: id -> { table, redraw, close }
   tableSeq: 0,

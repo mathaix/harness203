@@ -1,5 +1,5 @@
 // harness203 side panel: the conversation. Starts everything else.
-import { ensureAgent, getConn, refreshAgent } from './agent.js';
+import { ensureAgent, getConn, prepareVideoScene, refreshAgent, workspaceTools } from './agent.js';
 import { compactChat, needsRoom } from './compact.js';
 import { loadBuiltinSkills, pickOf, renderAgentSkills, serverFor, skillsOn, wireAgentSkills } from './agentskills-ui.js';
 import { promptChat } from './engine.js';
@@ -198,6 +198,11 @@ export async function submit(text, selections = state.selections, routine = null
       context += '\n[End of selection]';
     }
 
+    // The grid outlives the turn. Its tools require a fresh skill check.
+    if (state.canvas && !routine && !state.agentSkillsOff.includes('video-workspace')) {
+      context += '\n[Video Grid] This chat opened a canvas. For any follow-up on it call use_skill with name video-workspace again this turn. This makes canvas_inspect, canvas_patch and canvas_undo available. Never open a replacement for an edit.';
+    }
+
     // Something done without the model since its last turn, so it knows where things stand.
     if (state.carry && !routine) {
       context += `\n${state.carry}`;
@@ -248,7 +253,11 @@ export async function submit(text, selections = state.selections, routine = null
         if (ran.done) told += ` Steps 1 to ${ran.done} are already done.`;
       }
     }
-    if (pick) state.pickedSkills.set(picked, await pick);
+    if (pick) {
+      state.pickedSkills.set(picked, await pick);
+      // An explicit pick can offer the scene schema before signed reasoning begins.
+      if (workspaceTools.has(picked)) refreshAgent(true);
+    }
     if (ask && !signal.aborted) {
       state.memoryOrigin = memoryOrigin;
       const memory = state.settings.memory ? memoryBlock(await loadMemory(), memoryOrigin) : '';
@@ -259,6 +268,7 @@ export async function submit(text, selections = state.selections, routine = null
         if (made) addNote('Shortened the earlier chat to make room.');
         tracePhase(trace, { kind: 'model', label: 'Model is thinking' });
       }
+      if (!routine && !picked && !signal.aborted) prepareVideoScene(text);
       if (!signal.aborted) await promptChat(agent, context, told, memory);
     }
   } catch (e) {
@@ -599,6 +609,8 @@ function newChat() {
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
+  state.canvas?.close();
+  state.canvas = null;
   for (const entry of state.tables.values()) entry.close?.();
   state.tables = new Map();
   state.tableSeq = 0;

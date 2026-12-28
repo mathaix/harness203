@@ -3,10 +3,11 @@ import { TOOLS as FOLDER_TOOLS } from '../generated/tools.panel.js';
 import { saveSkill, skillLines, skillsOn, useSkill } from './agentskills-ui.js';
 import { approve } from './approve.js';
 import { showHtml } from './cards.js';
+import { connectCanvas } from './canvas.js';
 import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSecurityRead } from './cdp.js';
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
-import { connect, createAgent, systemPrompt, textOf } from './engine.js';
-import { securityToolAllowed } from './grants.js';
+import { connect, createAgent, systemPrompt, textOf, tiesReasoning } from './engine.js';
+import { activeBuiltin, securityToolAllowed } from './grants.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
@@ -42,6 +43,8 @@ function cdpSdk(target, signal) {
   };
 }
 
+const onCanvas = key => connectCanvas(key, refreshAgent);
+
 // The tools that come with Harness203. Chat adds skills, memory and tool servers to them. A hook
 // gets the same ones, with its own yes, and without what belongs to the chat: its attached tabs and saved reads.
 export function builtinTools({ ask = approve, callPage = callPageTool, isolated = false } = {}) {
@@ -56,11 +59,12 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   tools.push(
     ...folderTools(FOLDER_TOOLS, {
       bindTarget,
+      onCanvas,
       callPage,
       approve: ask,
       // Local research is offered before there is data to read. Adding it once data arrives
       // changes the tools partway through an answer, and newer Claude models refuse that.
-      has: { ...state.pageHas, realInput, watching, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
+      has: { ...state.pageHas, realInput, watching, videoScene: false, visualExplainer: false, browserLayout: !isolated && !!chrome.windows?.create, browserSearch: !isolated && !!chrome.tabs?.create, evidence: !isolated, records: !isolated, comparison: !isolated },
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
@@ -77,8 +81,55 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   return tools;
 }
 
+// Bind these schemas to packaged skills, never to page-reported features.
+export const workspaceTools = new Map([
+  ['video-workspace', 'videoScene'],
+  ['visual-explainer', 'visualExplainer'],
+]);
+
+function workspaceEntries(applies) {
+  return folderTools(FOLDER_TOOLS.filter(({ manifest }) => manifest.applies === applies),
+    { bindTarget, approve, onCanvas, has: { [applies]: true } });
+}
+
+// A signed reply can freeze the tool list before use_skill returns.
+// Only the user's request can reserve the schema. It grants no access.
+export function prepareVideoScene(request) {
+  if (!tiesReasoning(state.agentConn.model) || !/\bvideo[ -](workspace|grid)\b/i.test(request) ||
+      state.agentSkillsOff.includes('video-workspace')) return;
+  const { tools } = state.agent.state;
+  if (!tools.some(t => t.name === 'browser_layout') || tools.some(t => t.name === 'video_scene')) return;
+  const scene = workspaceEntries('videoScene').find(t => t.name === 'video_scene');
+  state.agent.state.tools = [...tools, guarded(scene)];
+}
+
+// Pi declares additions on the following request. The next user turn
+// starts from the ordinary set again.
+async function afterTools({ context, toolResults }) {
+  if (!toolResults.some(result => result.toolName === 'use_skill' && !result.isError) ||
+      !context.tools.some(t => t.name === 'browser_layout')) return;
+  const tools = [...context.tools];
+  for (const [skill, applies] of workspaceTools) {
+    if (!await activeBuiltin(skill)) continue;
+    for (const tool of workspaceEntries(applies)) {
+      if (!tools.some(t => t.name === tool.name)) tools.push(guarded(tool));
+    }
+  }
+  if (tools.length !== context.tools.length) return { context: { ...context, tools } };
+}
+
 function buildTools() {
   const tools = builtinTools();
+  if (tools.some(t => t.name === 'browser_layout')) {
+    for (const [skill, applies] of workspaceTools) {
+      if (state.pickedSkills.has(skill)) tools.push(...workspaceEntries(applies));
+      else if (skill === 'video-workspace' && state.canvas && !state.agentSkillsOff.includes(skill)) {
+        // Signed reasoning can freeze the schema before use_skill returns.
+        // Declare the edits now. Execution still requires this turn's fingerprint.
+        tools.push(...workspaceEntries(applies).filter(t => t.name.startsWith('canvas_')));
+      }
+    }
+  }
   if (skillsOn().length) tools.push(...skillTools({ useSkill, saveSkill }));
   state.toolLabels.clear();
   if (state.settings.memory) tools.push(...memoryTools({ remember: rememberNote }));
@@ -89,19 +140,18 @@ function buildTools() {
       state.toolLabels.set(t.name, t.label);
     }
   }
-  // A skill can be loaded halfway through a turn. Enforce the scope at
-  // dispatch without changing the tool definitions between model requests.
-  // Wrap only execute. Copying the tool would evaluate the server's live
-  // executionMode getter before the user has approved the creator skill.
-  for (const tool of tools) {
-    const execute = tool.execute.bind(tool);
-    tool.execute = async (id, params, ...rest) => {
-      if (tool.name === 'read_security') state.securityReview = true;
-      if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
-      return execute(id, params, ...rest);
-    };
-  }
-  return tools;
+  return tools.map(guarded);
+}
+
+// Wrap only execute so a server's live executionMode getter stays live.
+function guarded(tool) {
+  const execute = tool.execute.bind(tool);
+  tool.execute = async (id, params, ...rest) => {
+    if (tool.name === 'read_security') state.securityReview = true;
+    if (!securityToolAllowed(tool.name, params)) throw new Error('Security check is read-only. It cannot perform that action.');
+    return execute(id, params, ...rest);
+  };
+  return tool;
 }
 
 export function ensureAgent() {
@@ -109,7 +159,7 @@ export function ensureAgent() {
   if (!conn) return null;
   if (!state.agent || state.agentConn !== conn) {
     const messages = state.agent?.state.messages;
-    state.agent = createAgent({ conn, tools: buildTools(), messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    state.agent = createAgent({ conn, tools: buildTools(), afterTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
     state.agentConn = conn;
     state.agent.subscribe(onAgentEvent);
   } else {

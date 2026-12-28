@@ -141,3 +141,34 @@ body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
 #cloud-start:not(:has(.account-options)) .cloud-brand { margin-bottom: 12px; }
 #cloud-start:has(.account-options) .cloud-brand { font-size: 29px; line-height: 1.12; margin-bottom: 14px; }
 #cloud-start:has(.account-options) .cloud-brand .icon { width: 22px; height: 22px; }
+
+/* The signed-in menu: who, whether sync is working, three things to do, and signing out kept apart. */
+#account-menu .account-identity { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+#account-menu .account-identity > div { min-width: 0; flex: 1; }
+#account-menu .account-identity h2 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+#account-menu .account-avatar {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font: 700 15px var(--display);
+}
+#account-menu .account-sync { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+#account-menu .account-sync p { margin: 0; font-size: 12px; color: var(--muted); }
+#account-menu .account-sync p:empty { display: none; }
+#account-menu .account-sync p::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--good);
+}
+#account-menu .account-sync:has(.link:not([hidden])) p::before { background: var(--bad); }
+#account-menu .account-rows { display: grid; gap: 2px; margin: 12px -6px 0; }
+#account-menu .account-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 6px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit;
+}
+#account-menu .account-row:hover { background: var(--raised); }
+#account-menu .account-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#account-menu .account-row > .icon:first-child { color: var(--accent); }
+#account-menu .account-row > .icon:last-child { color: var(--muted); }
+#account-menu .account-row span { display: grid; gap: 1px; flex: 1; min-width: 0; }
+#account-menu .account-row strong { font-size: 13px; font-weight: 650; }
+#account-menu .account-row small { font-size: 12px; color: var(--muted); }
+#account-menu .account-leave { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#account-menu .account-leave p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+#account-menu .account-leave button { padding-left: 0; }

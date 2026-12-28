@@ -25,7 +25,7 @@ import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
-import { historyMutation, traceMutation } from '../src/panel/cloud/activity.js';
+import { historyMutation, localActivityMutations, traceMutation } from '../src/panel/cloud/activity.js';
 import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
 import { capAmount } from '../src/panel/cloud/usage.js';
 
@@ -4800,4 +4800,72 @@ test('a tool server from the account always asks here, and a changed one loses t
   assert.deepEqual(applyServers([same], mine), mine);
   assert.deepEqual(applyServers([{ ...same, url: 'https://other.example/mcp' }], mine), [{ ...same, url: 'https://other.example/mcp', ask: true }]);
   assert.deepEqual(applyServers([{ id: 'new', url: 'https://new.example/mcp' }], mine), [{ id: 'new', url: 'https://new.example/mcp', ask: true }]);
+});
+
+test('runs upload only for the account and sign-in that agreed, from the moment it agreed', async () => {
+  const since = Date.parse('2026-02-01T00:00:00.000Z'), iso = offset => new Date(since + offset).toISOString();
+  const stamp = { accountId: 'a', device: 'sign-in-1', detail: true };
+  const run = (id, offset, cloud) => ({ id, startedAt: iso(offset), ms: 50, outcome: 'ok', prompt: 'Prompt with token=private-value', ...(cloud && { cloud }),
+    page: { title: id, url: 'https://shop.example/item' },
+    steps: [{ at: 1, tool: 'read', ms: 5, ok: true, summary: 'Read it', args: '{"link":"https://shop.example/a?session=abc"}', output: 'Page words private-value' },
+      { at: 9, approval: 'Allow a click?', allowed: true }, { at: 20, say: 'Model words' }] });
+  const entry = (id, offset, cloud) => ({ id, at: iso(offset), url: 'https://shop.example/item', title: id, asked: id, result: 'finished', ...(cloud && { cloud }) });
+  const cases = [['older, never stamped', 10], ['another account', 10, { ...stamp, accountId: 'b' }], ['an earlier sign-in', 10, { ...stamp, device: 'sign-in-0' }],
+    ['before agreeing', -10, stamp], ['agreed', 10, stamp], ['agreed, basic only', 20, { ...stamp, detail: false }], ['before full details', 3, stamp]];
+  const saved = [cases.map(([id, offset, cloud]) => entry(id, offset, cloud)), cases.map(([id, offset, cloud]) => run(id, offset, cloud))];
+  const scope = { accountId: 'a', device: 'sign-in-1', consent: { activity: true, activitySince: since, detail: true, detailSince: since + 5 } };
+  const bodies = await localActivityMutations(['private-value'], scope, saved);
+  const kept = ['agreed', 'agreed, basic only', 'before full details'];
+  assert.deepEqual(bodies.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), kept);
+  const traces = bodies.filter(body => body.kind === 'trace.create');
+  assert.deepEqual(traces.map(body => body.title).sort(), kept);
+  // Full details go only with a run stamped for them, started after they were agreed.
+  assert.deepEqual(traces.filter(body => body.detail).map(body => body.title), ['agreed']);
+  const { detail } = traces.find(body => body.detail);
+  assert.deepEqual(detail.events.map(event => Object.keys(event).filter(key => !['at', 'step'].includes(key)).sort().join()), ['args,output', 'allowed,approval', 'say']);
+  assert(!JSON.stringify(bodies).includes('private-value') && !JSON.stringify(bodies).includes('session=abc'), 'saved secrets and link queries are removed');
+  // With basic agreement only, nothing carries full details; with none, the caller never asks (scope is required to upload).
+  const basic = await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: since, detail: false, detailSince: null } }, saved);
+  assert.equal(basic.filter(body => body.detail).length, 0);
+  assert.deepEqual(await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: null, detail: false } }, saved), []);  // A burst of runs between two syncs all upload; only the local test account is capped at its newest ten.
+  const burst = Array.from({ length: 25 }, (_, i) => 'burst ' + String(i).padStart(2, '0'));
+  const many = [burst.map((id, i) => entry(id, 100 + i, stamp)), burst.map((id, i) => run(id, 100 + i, stamp))];
+  const all = await localActivityMutations([], scope, many);
+  assert.deepEqual(all.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst);
+  assert.deepEqual(all.filter(body => body.kind === 'trace.create').map(body => body.title).sort(), burst);
+  assert.equal(new Set(all.map(body => body.id)).size, 50, 'each has its own id, so the queue can skip what it already holds');
+  const capped = await localActivityMutations([], undefined, many);
+  assert.deepEqual(capped.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst.slice(-10));
+});
+
+test('a queued run is dropped, not sent, once the agreement or the sign-in it was queued under has changed', async () => {
+  const grant = { device: 'sign-in-1', version: 7, detail: true };
+  const basic = { id: 'h', kind: 'history.create' }, full = { id: 't', kind: 'trace.create', detail: { events: [] } };
+  const attempt = async (now, mutate) => {
+    const cache = emptyCache();
+    const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+    cache.cursor = 'current';
+    await queueLocalCreates(store, [basic, full], 'a', grant);
+    const sent = [];
+    await syncCloud({ changes: async () => ({ changes: [] }), mutate: mutate ?? (async op => sent.push(op.body.id)) }, store, 'a', now);
+    return { sent, left: cache.pending.length };
+  };
+  assert.deepEqual(await attempt(grant), { sent: ['h', 't'], left: 0 });
+  // Withdrawn, withdrawn and agreed again, signed in again, or full details withdrawn.
+  assert.deepEqual(await attempt(null), { sent: [], left: 0 });
+  assert.deepEqual(await attempt(undefined), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, version: 8 }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, device: 'sign-in-2' }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, detail: false }), { sent: ['h'], left: 0 });
+  // The service has the last word: a refusal there drops the upload and it is not retried.
+  for (const code of ['activity_consent_required', 'trace_detail_off']) {
+    assert.equal((await attempt(grant, async () => { throw Object.assign(new Error(code), { code, status: 409 }); })).left, 0, code);
+  }
+  // A run queued by another account is never sent under this one, agreement or not.
+  const cache = emptyCache(), store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  await queueLocalCreates(store, [basic], 'b', grant);
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body.id) }, store, 'a', grant);
+  assert.deepEqual(sent, []);
 });

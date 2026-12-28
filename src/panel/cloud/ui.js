@@ -14,6 +14,7 @@ import { usageDialog } from './usage.js';
 import { accountActions } from './account.js';
 import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { accountMenu, manage } from './menu.js';
+import { openAccount } from './account-tab.js';
 import { cloudStore } from './store.js';
 import { portableTable, tableLibrary } from './library.js';
 import { documents, portableDocument } from './documents.js';
@@ -31,6 +32,10 @@ export function wireCloud({ clear, running }) {
     if (!session?.base || (fromChat && !prior && (keptLocal || startedFor !== session.accountId))) return;
     return session.accountId;
   };
+  // For a run that is starting: the Google account that has agreed to save its runs, if any. The answer is
+  // stamped on the run then, so an upload never has to guess later whose it was.
+  state.cloudActivityOwner = () => (session?.base && session.consent ? { accountId: session.accountId,
+    device: session.device, detail: session.consent.detail === true } : undefined);
   let retryTimer, failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
   chrome.storage.onChanged.addListener(changes => { if ((changes.providers || changes.servers) && session?.base) sync(); });
@@ -392,15 +397,26 @@ export function wireCloud({ clear, running }) {
   async function syncLocal(current) {
     const sensitive = secrets();
     const owner = current.base ? current.accountId : undefined;
+    // What this Google account has agreed to upload from runs, asked again on every round. Anything but a
+    // clear yes from the service is a no: an error, an older service, or uploads switched off there.
+    const answer = owner ? await current.client.activityConsent().catch(error => {
+      if (endsSession(error)) throw error;
+      return null;
+    }) : null;
+    if (current !== session) return;
+    current.consent = answer?.available === true && answer.activity === true && typeof current.device === 'string' ? answer : null;
+    const grant = current.consent && { device: current.device, version: current.consent.changedAt, detail: current.consent.detail === true };
     const [activity, notes] = await Promise.all([
-      owner ? [] : localActivityMutations(sensitive), localMemoryMutations(sensitive, owner),
+      !owner ? localActivityMutations(sensitive) : current.consent ?
+        localActivityMutations(sensitive, { accountId: owner, device: current.device, consent: current.consent }) : [],
+      localMemoryMutations(sensitive, owner),
     ]);
     if (current !== session) return;
     await current.store.protect('shared', () => {
-      if (current === session) return queueLocalCreates(current.store, [...activity, ...notes], owner);
+      if (current === session) return queueLocalCreates(current.store, [...activity, ...notes], owner, grant);
     });
     if (current !== session) return;
-    const result = await syncCloud(current.client, current.store, owner);
+    const result = await syncCloud(current.client, current.store, owner, grant);
     if (current.base && result) result.pending = (await current.store.read()).pending.length;
     // Model keys sync for Google accounts. A failure here must not hold up saved work; only a lost session matters.
     if (current.base && current === session) {
@@ -739,7 +755,7 @@ export function wireCloud({ clear, running }) {
     if (current !== session) return;
     if (errorText && !exported) throw new Error('Export or retry your unsaved work before signing out.');
     const fields = [h('p', { text: 'Synced chats stay in your account and are removed from this browser.' })];
-    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections stay on this browser and keep working for anyone who uses it.' }));
+    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections stay in your account. They also stay on this browser and keep working for anyone who uses it.' }));
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
       const activityById = new Map(pending.filter(op => isActivityMutation(op.body.kind)).map(op => [op.chatId, op.body]));
@@ -848,7 +864,7 @@ export function wireCloud({ clear, running }) {
         // Before anything is fetched: connections held for a different account leave this browser.
         if (base) await claimConnections(me.accountId);
         store = await cloudStore(me.accountId);
-        const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base };
+        const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base, device: me.deviceId };
         // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
         if (base && (saved?.accountId !== me.accountId || saved.email !== me.email)) await saveSession(held.token, me.expiresAt, me.accountId, me.email);
         if (derived) {
@@ -864,6 +880,9 @@ export function wireCloud({ clear, running }) {
         shared.hidden = false;
         if (base) menu.signedIn(me.email);
         else $('nav-account').hidden = true;
+        // Someone who has just signed in sees their Cloud account next: what is saved and where to set things up.
+        // A panel picking its session back up does not. The page has the way back.
+        if (base && mode === 'google') openAccount(true).catch(() => {});
         state.saveTable = (table, id) => attempt(() => library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
         if (base) keepSignedIn(current, me.expiresAt, saved?.renewedAt);

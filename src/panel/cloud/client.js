@@ -85,6 +85,7 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
   return {
     close: () => controller.abort(),
     me: () => read('/me'),
+    activityConsent: () => read('/activity-consent'),
     usage: () => read('/usage'),
     changeCap: (cap, capVersion) => read('/usage/cap', { method: 'PUT', body: { cap, capVersion } }),
     simulate: (key, body) => read('/usage/simulate', { key, body }),

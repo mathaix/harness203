@@ -4351,9 +4351,9 @@ test('the privacy policy says the same in the extension and in the repository', 
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
   const manifest = JSON.parse(file('extension/manifest.json'));
-  const permissions = file('PRIVACY.md').split('## 4. Chrome Permissions')[1].split('## 5.')[0];
+  const permissions = file('PRIVACY.md').split(/^## \d+\. Chrome Permissions$/m)[1].split(/^## /m)[0];
   for (const name of [...manifest.permissions, ...(manifest.optional_permissions ?? []), ...manifest.host_permissions]) {
-    assert.ok(permissions.includes('`' + name + '`'), 'Missing Chrome permission in Section 4: ' + name);
+    assert.ok(permissions.includes('`' + name + '`'), 'Missing in the Chrome Permissions section: ' + name);
   }
 });
 
@@ -4432,6 +4432,13 @@ test('a shortened chat keeps the user’s words and the last exchange, and marks
   assert.equal(await compactChat(agent, conn('More notes')), true);
   assert.match(sent.messages[0].content, /Notes on the chat before this:\nPrice is \$42/);
   assert.match(agent.state.messages[1].content[0].text, /> 1\. Find the price\n> 2\. And shipping\?\n/);
+
+  // A saved chat reopened from the account rides in the page context, which shortening drops. It is described first.
+  agent.state.messages = [system, user('[Page] Shop\n[Page brief] secret brief\n[Saved discussion] For reference\n> user: Which hotel?\n> assistant: The Arno\n[End of saved discussion]\n\nGo on', 'Go on'),
+    reply(say('Sure.')), user('Next', 'Next')];
+  assert.equal(await compactChat(agent, conn('Notes')), true);
+  assert.match(sent.messages[0].content, /Which hotel\?[\s\S]*The Arno/);
+  assert.doesNotMatch(sent.messages[0].content, /secret brief/);
 
   assert.equal(windowOf('https://api.anthropic.com', 'claude-opus-5-5'), 1000000);
   assert.equal(windowOf('https://api.openai.com/v1', 'gpt-4o'), 128000);
@@ -5060,6 +5067,12 @@ test('an upload is one line of details and then the file, and the switch says wh
   assert.equal(body.slice(body.indexOf('\n') + 1), 'bytes');
   assert.deepEqual(JSON.parse(body.split('\n')[0]), { kind: 'snap', name: 'A\nB', type: 'image/jpeg', url: null, title: null, takenAt: 5, historyId: null, conversationId: null });
   assert.deepEqual([choice.method, choice.body], ['PUT', '{"files":true,"seen":3}']);
+});
+
+test('the Cloud session token is encrypted at rest like every other credential', async () => {
+  const { plainItems } = await import('../src/panel/seal.js');
+  assert.deepEqual(await plainItems({ cloudSession: { token: 'hc1_x', accountId: 'a' } }), ['cloudSession']);
+  assert.deepEqual(await plainItems({ cloudSession: { token: 'enc1:x', accountId: 'a' } }), []);
 });
 
 test('a paused browser sends nothing more, mid-round included, and only the person\'s own sign-out lifts the pause', async () => {

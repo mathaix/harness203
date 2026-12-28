@@ -25,6 +25,9 @@ function transcript(messages) {
       const text = textOf(m);
       const request = asked.get(m) ?? text;
       requests.push(clip(request, 4000));
+      // A saved chat the person reopened travels once, beside the first question after it, and is nowhere else.
+      const reopened = text.match(/\[Saved discussion\][\s\S]*?\[End of saved discussion\]/);
+      if (reopened) lines.push('Saved chat the person reopened:\n' + reopened[0]);
       lines.push('Person' + (text.startsWith('[Page]') ? ' (on ' + clip(text.split('\n')[0].slice(7), 300) + ')' : '') + ': ' + request);
     } else if (m.role === 'assistant') {
       if (textOf(m).trim()) lines.push('Assistant: ' + textOf(m));

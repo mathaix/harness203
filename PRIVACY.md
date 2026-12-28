@@ -93,6 +93,7 @@ Each browser also has a “Pause sync on this browser” switch in its account m
 Before sending, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.
 
 Claramap uses this data only to provide the account features above. It is stored with Cloudflare, which processes it for Claramap. Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, skills, routines, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.
+
 ## 5. Chrome Permissions
 
 Harness203 uses these browser permissions:

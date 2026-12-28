@@ -20,10 +20,13 @@ export function wireAuth(cloud) {
   // Signed in once, signed in everywhere: another panel signing in or renewing reaches this one through storage.
   let resume = () => {}, resumeTried = false, reconnect = false, resumeTimer, resumeFailures = 0;
   chrome.storage.onChanged.addListener(changes => {
-    const next = changes.cloudSession?.newValue;
-    if (!next) return;
-    if (!cloud.session) resume();
-    else if (cloud.session.base && next.token !== cloud.session.held.token) takeSaved(cloud.session, next);
+    if (!changes.cloudSession?.newValue) return;
+    const current = cloud.session;
+    if (!current) return void resume();
+    // The change holds the bearer encrypted (seal.js), so it is read back through the store.
+    if (current.base) savedSession().then(next => {
+      if (next && cloud.session === current && next.token !== current.held.token) takeSaved(current, next);
+    }).catch(() => {});
   });
 
   // A newer saved bearer is taken only if it is for this panel's account. If another account signed in from

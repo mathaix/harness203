@@ -2052,7 +2052,8 @@ async function chatChecks() {
   check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === unsafeTracePrompt)));
   await panel.getByRole('button', { name: /^Failed \d+$/ }).click();
   const failedRows = panel.locator('#traces-list .row.trace');
-  check('the Failed filter shows only failed runs', (await failedRows.count()) > 0 && (await panel.locator('#traces-list .row.trace:not(.bad)').count()) === 0);
+  // Pressing a filter reads the saved runs before the list is drawn again.
+  check('the Failed filter shows only failed runs', !!(await until(async () => (await failedRows.count()) > 0 && (await panel.locator('#traces-list .row.trace:not(.bad)').count()) === 0)));
   const failedRow = failedRows.first();
   await failedRow.locator(':scope > summary').click();
   const failedLabel = (await failedRow.locator('.trace-step.failed .step-label').first().innerText()).replace(/^Failed: /, '').split('\n')[0].trim();
@@ -2063,7 +2064,7 @@ async function chatChecks() {
   const allLabel = await panel.getByRole('button', { name: /^All \d+$/ }).innerText();
   const allCount = Number(allLabel.replace('All ', ''));
   await panel.getByRole('button', { name: /^Show all \d+$/ }).click();
-  check('Show all reveals every match', allCount > 5 && (await panel.locator('#traces-list .row.trace').count()) === allCount, `${allLabel} vs ${await panel.locator('#traces-list .row.trace').count()}`);
+  check('Show all reveals every match', allCount > 5 && !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === allCount)), `${allLabel} vs ${await panel.locator('#traces-list .row.trace').count()}`);
   const newestTrace = panel.locator('#traces-list .row.trace').first();
   await newestTrace.locator(':scope > summary').click();
   await until(async () => (await newestTrace.locator('.trace-step').count()) > 0); // the body is built when the row opens
@@ -3136,6 +3137,8 @@ async function mediaChecks() {
   for (const clip of clips) await addPlayer(clip);
   const playersPaused = async paused => (await Promise.all(clips.map(p => p.evaluate(() => document.querySelector('video').paused)))).every(x => x === paused);
   const mediaClick = (where, name) => where.getByRole('button', { name, exact: true }).click();
+  // These buttons close the window they are in, sometimes before Playwright has finished the click.
+  const closingClick = (where, name) => mediaClick(where, name).catch((e) => { if (!where.isClosed()) throw e; });
   await mediaClick(panel, 'Play all');
   check('Play all starts both live players', await until(() => playersPaused(false)));
   const detachController = async () => {
@@ -3154,7 +3157,7 @@ async function mediaChecks() {
     const tabs = await clipTabs();
     return tabs.length === 2 && tabs.every(t => t.mutedInfo.muted);
   }));
-  await mediaClick(remote, 'Dock');
+  await closingClick(remote, 'Dock');
   check('docking retains the selected audio and closes the controller', await until(() => remote.isClosed()) &&
     await panel.locator('.view-controls select').inputValue() === 'mute');
   await mediaClick(panel, 'Unmute');
@@ -3192,7 +3195,7 @@ async function mediaChecks() {
   check('a player on a different site in a reused view is left alone', await until(async () =>
     (await finalRemote.locator('[role=status]').innerText()).startsWith('Playing 1 of 2.')) &&
     await clips[1].evaluate(() => document.querySelector('video').paused));
-  await mediaClick(finalRemote, 'Gather tabs');
+  await closingClick(finalRemote, 'Gather tabs');
   check('gather from the controller returns the tabs and removes both controls without a model call', await until(async () => {
     const tabs = await clipTabs();
     return finalRemote.isClosed() && tabs.length === 2 && tabs.every(t => t.windowId === owner) && !(await panel.locator('.view-controls').count());

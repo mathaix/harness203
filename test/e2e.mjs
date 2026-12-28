@@ -1,5 +1,7 @@
 // End-to-end check: loads the built extension into Chromium and drives it
 // against a scripted fake model. Run with: npm test
+// The checks are in four groups that share nothing: each has its own process, browser profile and
+// fake server. With no --group they all run at once. One group alone: node test/e2e.mjs --group media
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer as createNetServer } from 'node:net';
@@ -11,10 +13,45 @@ import * as esbuild from 'esbuild';
 import { parseSkill } from '../src/panel/skill-file.js';
 import { stylePrint } from '../src/panel/grants.js';
 import { startFakeServer } from './fake-server.mjs';
+import { runAll } from './parallel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ext = path.join(root, 'extension');
 const headed = process.argv.includes('--headed');
+
+// Each group runs its parts in this order. CI runs one job per group: .github/workflows/ci.yml lists the same names.
+const groups = {
+  chat: [chatChecks], // chat, approvals, skills, settings, memory, history
+  media: [mediaChecks], // search, the visual explainer, Video Grid, Canvas, live views
+  actions: [actionChecks, hookChecks], // side panels, frames, real input, attached tabs, hooks, tool servers
+  pages: [pageChecks], // realistic, hostile and strict pages
+};
+const groupAt = process.argv.indexOf('--group');
+if (groupAt < 0) process.exit(await runGroups());
+const group = process.argv[groupAt + 1];
+if (!Object.hasOwn(groups, group)) {
+  console.error(`Unknown group. Choose one of: ${Object.keys(groups).join(', ')}`);
+  process.exit(1);
+}
+
+// Runs every group at once and prints one summary. A group that dies before giving its count is a failure.
+async function runGroups() {
+  // A browser you watch runs alone.
+  const done = await runAll(Object.keys(groups).map((name) => ({ name, args: [fileURLToPath(import.meta.url), '--group', name, ...process.argv.slice(2)] })), headed ? 1 : undefined);
+  let [passed, total, ok] = [0, 0, true];
+  console.log();
+  for (const { name, lines, ...job } of done) {
+    const count = lines.map((line) => line.match(/^(\d+) of (\d+) checks passed\.$/)).findLast(Boolean);
+    const good = job.ok && !!count;
+    ok &&= good;
+    passed += Number(count?.[1] ?? 0);
+    total += Number(count?.[2] ?? 0);
+    console.log(`${name}: ${count ? `${count[1]} of ${count[2]}` : 'stopped early'}${good ? '' : ', FAILED'}`);
+    for (const line of lines) if (line.startsWith('FAIL  ')) console.log(`  ${line}`);
+  }
+  console.log(`\n${passed} of ${total} checks passed.`);
+  return ok ? 0 : 1;
+}
 
 function findChrome() {
   if (process.env.HARNESS203_CHROME) return process.env.HARNESS203_CHROME;
@@ -135,14 +172,58 @@ const ours = (page) => {
   return o;
 };
 
-try {
-  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
-  const extId = new URL(sw.url()).host;
-
-  const site = await context.newPage();
+// What every group starts from: the extension's worker and a page open beside it.
+let sw, extId, site, tabId;
+let panel; // opened by the groups that chat from the first tab
+async function start() {
+  sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+  extId = new URL(sw.url()).host;
+  site = await context.newPage();
   watch(site, 'page');
   await site.goto(`${fake.origin}/fixture.html`);
-  const tabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${fake.origin}/*`);
+  tabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${fake.origin}/*`);
+}
+
+const openPanel = async () => {
+  const p = await context.newPage();
+  watch(p, 'panel');
+  await p.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
+  await p.waitForSelector('#input');
+  return p;
+};
+
+// Every page address a question was sent from, so History's page count is worked out, not written down.
+const askedOn = new Set();
+const say = async (text, done = 'Done') => {
+  askedOn.add(site.url());
+  const before = await panel.locator('.msg.assistant').count();
+  await panel.fill('#input', text);
+  await panel.press('#input', 'Enter');
+  return until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes(done) && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+};
+const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
+
+// The groups after chat start with what someone who has used the extension has saved, as the chat checks leave it.
+// The hook checks need it: that a hook is offered no server, note or send tool proves nothing unless they are there.
+const savedSettings = (more) => sw.evaluate((settings) => chrome.storage.local.set({ settings }),
+  { autoApprove: false, dev: false, memory: true, traces: true, history: false, trusted: [], termsAccepted: '2026-01-01', ...more });
+async function startUsed() {
+  await savedSettings({ memory: false, adapt: false, look: true, realInputSites: [] });
+  const model = { api: 'openai-completions', baseUrl: `${fake.origin}/v1` };
+  await sw.evaluate((items) => chrome.storage.local.set(items), {
+    providers: [{ ...model, id: 'fake', name: 'Fake', apiKey: 'test-key', models: ['fake-model'] },
+      { ...model, id: 'second', name: 'Second', apiKey: '', models: ['other-model', 'third-model'], sees: ['third-model'] }],
+    activeModel: { providerId: 'second', modelId: 'third-model' },
+    servers: [{ id: 'mock', name: 'Mock', url: `${fake.origin}/mcp`, token: 'tok', ask: true }],
+    destinations: [{ id: 'd3', name: 'Broken', url: `${fake.origin}/hook/broken`, headers: '', format: 'batch' }],
+    memory: { everywhere: [{ id: 'm1', at: Date.now(), text: 'Use short paragraphs.' }],
+      sites: { [fake.origin]: [{ id: 'm2', at: Date.now(), text: 'The guest table needs scrolling to load everyone.' }] } },
+    agentSkills: [{ id: 'far', name: 'far-away', description: 'Needs a server that is not here.', servers: ['Nowhere'], optional: [], body: 'FAR-AWAY-BODY', version: 1, history: [], addedAt: Date.now() }],
+    agentSkillsOff: ['far-away'],
+  });
+}
+
+async function chatChecks() {
   check('extension loaded and found the test tab', Number.isInteger(tabId));
 
   // ── built-in agent skills are bundled by the build ──
@@ -203,24 +284,8 @@ try {
     { id: 'fake', name: 'Fake', api: 'openai-completions', baseUrl: `${fake.origin}/v1`, apiKey: 'test-key', modelId: 'fake-model' },
   );
 
-  const openPanel = async () => {
-    const p = await context.newPage();
-    watch(p, 'panel');
-    await p.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
-    await p.waitForSelector('#input');
-    return p;
-  };
-  let panel = await openPanel();
+  panel = await openPanel();
 
-  // Every page address a question was sent from, so History's page count is worked out, not written down.
-  const askedOn = new Set();
-  const say = async (text, done = 'Done') => {
-    askedOn.add(site.url());
-    const before = await panel.locator('.msg.assistant').count();
-    await panel.fill('#input', text);
-    await panel.press('#input', 'Enter');
-    return until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes(done) && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
-  };
   const css = (sel, prop) => site.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [sel, prop]);
   const text = (sel) => site.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
 
@@ -291,7 +356,6 @@ try {
   check('a trace never holds the key', !JSON.stringify(traced).includes('test-key'));
 
   // ── history ──
-  const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
   await until(async () => (await history()).length === 1);
   const first = (await history())[0];
   check('each question is kept with its page, trace and what was reported', first?.asked === 'restyle please' && first.id === run.id && first.url === `${fake.origin}/fixture.html` && first.title === 'harness203 test page' && first.reported.includes('Done: I restyled the page') && first.did.join('|') === 'Restyled the page|Changed the text of the heading “Original heading”' && first.result === 'finished', JSON.stringify(first));
@@ -544,8 +608,7 @@ try {
   await card.locator('.send').click();
   check('Send without a destination explains what to do', (await card.locator('.datastatus').innerText()).includes('No destination yet'));
   await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd1', name: 'Hook', url, headers: 'X-Secret: s3cret', format: 'batch' }] }), `${fake.origin}/hook`);
-  await until(async () => (await panel.evaluate(() => chrome.storage.local.get('destinations'))).destinations?.length === 1);
-  await sleep(200);
+  await until(async () => (await panel.locator('#destinations-list').textContent()).includes('Hook'));
   await card.locator('.send').click();
   check('Send posts the table to the one destination', !!(await until(() => fake.stats.hooks.length === 1)) && (await until(async () => (await card.locator('.datastatus').innerText()) === 'Sent 300 rows to Hook.')), await card.locator('.datastatus').innerText());
   const hook = fake.stats.hooks[0] ?? { headers: {}, body: {} };
@@ -576,7 +639,7 @@ try {
     await combined.locator('.datastatus').innerText() === 'Sent 52 rows to Hook.')) &&
     fake.stats.hooks[2]?.body.count === 52 && fake.stats.hooks[2].body.rows[51].text === '=1+2');
   await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd3', name: 'Broken', url, headers: '', format: 'batch' }] }), `${fake.origin}/hook/broken`);
-  await sleep(300);
+  await until(async () => (await panel.locator('#destinations-list').textContent()).includes('Broken'));
   await card.locator('.send').click();
   check('a destination that fails shows its answer', !!(await until(async () => (await card.locator('.datastatus').innerText()).includes('Broken answered 500: the database said no'))), await card.locator('.datastatus').innerText());
   check('the model has no tool that sends data', !(fake.stats.lastChat.tools ?? []).some((t) => /send|destination|post/i.test(t.function?.name ?? '')));
@@ -778,7 +841,7 @@ try {
     await panel.click('#nav-settings');
     await panel.setChecked('#ask', on);
     await panel.click('#nav-settings');
-    await sleep(250);
+    await until(async () => (await panel.inputValue('#mode')) === (on ? 'ask' : 'auto'));
   };
   await askFirst(false);
   await say('fill the search box');
@@ -1068,6 +1131,7 @@ try {
   check('the marks around the area clear when the reply finishes', await until(async () => (await ours(site).count('.mark')) === 0));
 
   // ── skills and tools have views of their own, apart from Settings ──
+  await panel.bringToFront(); // Chrome draws a tab left behind once a second, and each click there waits two frames.
   await panel.click('#nav-skills');
   check('Skills at the top shows the skills, and nothing else', (await panel.locator('#skills-view #agentskills-list').isVisible()) && !(await panel.locator('#settings-view').isVisible()) && (await panel.locator('#settings-view #agentskills-list, #settings-view #servers-list').count()) === 0);
   await panel.click('#nav-tools');
@@ -1745,6 +1809,7 @@ try {
   check('/look in the question box sends a picture of the selected part alone, with the question', lookStep === 'Looked at the selection' && Math.abs(partSeen.w - 300) <= 2 && Math.abs(partSeen.h - 100) <= 2 && Math.abs(partSeen.colour[1] - 200) < 12 &&
     JSON.stringify(fake.stats.lastChat.messages).includes('which colour is this?'), JSON.stringify({ lookStep, partSeen }));
   await site.evaluate(() => document.querySelector('#look-part').remove());
+  await panel.bringToFront();
   await panel.click('#model');
   await panel.click('#model-menu button[data-model="other-model"]');
   await until(async () => (await panel.locator('#model-name').innerText()) === 'other-model');
@@ -2002,7 +2067,8 @@ try {
   check('recent runs are listed', !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === 5 && (await panel.locator('#traces-list .row.trace .title').first().innerText()) === unsafeTracePrompt)));
   await panel.getByRole('button', { name: /^Failed \d+$/ }).click();
   const failedRows = panel.locator('#traces-list .row.trace');
-  check('the Failed filter shows only failed runs', (await failedRows.count()) > 0 && (await panel.locator('#traces-list .row.trace:not(.bad)').count()) === 0);
+  // Pressing a filter reads the saved runs before the list is drawn again.
+  check('the Failed filter shows only failed runs', !!(await until(async () => (await failedRows.count()) > 0 && (await panel.locator('#traces-list .row.trace:not(.bad)').count()) === 0)));
   const failedRow = failedRows.first();
   await failedRow.locator(':scope > summary').click();
   const failedLabel = (await failedRow.locator('.trace-step.failed .step-label').first().innerText()).replace(/^Failed: /, '').split('\n')[0].trim();
@@ -2013,7 +2079,7 @@ try {
   const allLabel = await panel.getByRole('button', { name: /^All \d+$/ }).innerText();
   const allCount = Number(allLabel.replace('All ', ''));
   await panel.getByRole('button', { name: /^Show all \d+$/ }).click();
-  check('Show all reveals every match', allCount > 5 && (await panel.locator('#traces-list .row.trace').count()) === allCount, `${allLabel} vs ${await panel.locator('#traces-list .row.trace').count()}`);
+  check('Show all reveals every match', allCount > 5 && !!(await until(async () => (await panel.locator('#traces-list .row.trace').count()) === allCount)), `${allLabel} vs ${await panel.locator('#traces-list .row.trace').count()}`);
   const newestTrace = panel.locator('#traces-list .row.trace').first();
   await newestTrace.locator(':scope > summary').click();
   await until(async () => (await newestTrace.locator('.trace-step').count()) > 0); // the body is built when the row opens
@@ -2100,6 +2166,11 @@ try {
     check(prompt + ' allows another reply', await say('hello again', 'Hello from the fake model.') && fake.stats.lastChat.max_tokens === 8192);
   }
 
+}
+
+async function mediaChecks() {
+  await startUsed();
+  panel = await openPanel();
   await panel.click('#clear');
   await say('fixture local analysis', 'Done checking local data.');
   const localData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
@@ -2582,15 +2653,17 @@ try {
     await adaptive.setViewportSize({ width: 1280, height: 800 });
     check('resizing restores the composition without replacing frames', await until(aligned) &&
       (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
-    async function canvasTurn(name, params = {}, before, choice = 'allow') {
+    async function canvasTurn(name, params = {}, before, choice = 'allow', grid = adaptive) {
       const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], [name, params]]));
       await panel.waitForSelector('.approval .allow');
+      await panel.bringToFront();
       await panel.click('.approval .allow');
       if (name !== 'canvas_inspect' && choice !== 'no-card') {
         await panel.waitForSelector('.approval .view-preview');
         await before?.();
         await panel.click('.approval .' + choice);
       }
+      await grid.bringToFront();
       await done;
       return JSON.stringify(fake.stats.lastChat.messages.filter(m => m.role === 'tool').at(-1)?.content);
     }
@@ -2920,10 +2993,10 @@ try {
     check('only the nonzero channel returns after unmuting', await until(async () => (await soundOn()).join() === 'false,true'));
     const plays = () => Promise.all(decks.map(f => f.evaluate(() => window.commands.filter(([cmd]) => cmd === 'playVideo').length)));
     const beforeEdit = await plays();
-    await canvasTurn('canvas_patch', { volumes: [40, 60] });
+    await canvasTurn('canvas_patch', { volumes: [40, 60] }, null, 'allow', desk);
     check('changing live volumes leaves the playing documents and playback clock alone',
       await until(async () => (await gains()).join() === '20,30') && (await plays()).join() === beforeEdit.join());
-    await canvasTurn('canvas_undo');
+    await canvasTurn('canvas_undo', {}, null, 'allow', desk);
     check('undo returns channels to the current fade without replaying it', await until(async () => (await gains()).join() === '0,50'));
     await desk.close();
 
@@ -3079,6 +3152,8 @@ try {
   for (const clip of clips) await addPlayer(clip);
   const playersPaused = async paused => (await Promise.all(clips.map(p => p.evaluate(() => document.querySelector('video').paused)))).every(x => x === paused);
   const mediaClick = (where, name) => where.getByRole('button', { name, exact: true }).click();
+  // These buttons close the window they are in, sometimes before Playwright has finished the click.
+  const closingClick = (where, name) => mediaClick(where, name).catch((e) => { if (!where.isClosed()) throw e; });
   await mediaClick(panel, 'Play all');
   check('Play all starts both live players', await until(() => playersPaused(false)));
   const detachController = async () => {
@@ -3097,7 +3172,7 @@ try {
     const tabs = await clipTabs();
     return tabs.length === 2 && tabs.every(t => t.mutedInfo.muted);
   }));
-  await mediaClick(remote, 'Dock');
+  await closingClick(remote, 'Dock');
   check('docking retains the selected audio and closes the controller', await until(() => remote.isClosed()) &&
     await panel.locator('.view-controls select').inputValue() === 'mute');
   await mediaClick(panel, 'Unmute');
@@ -3135,16 +3210,18 @@ try {
   check('a player on a different site in a reused view is left alone', await until(async () =>
     (await finalRemote.locator('[role=status]').innerText()).startsWith('Playing 1 of 2.')) &&
     await clips[1].evaluate(() => document.querySelector('video').paused));
-  await mediaClick(finalRemote, 'Gather tabs');
+  await closingClick(finalRemote, 'Gather tabs');
   check('gather from the controller returns the tabs and removes both controls without a model call', await until(async () => {
     const tabs = await clipTabs();
     return finalRemote.isClosed() && tabs.length === 2 && tabs.every(t => t.windowId === owner) && !(await panel.locator('.view-controls').count());
   }) && requests === fake.stats.chat);
   await sw.evaluate(ids => chrome.tabs.remove(ids), (await clipTabs()).map(t => t.id));
 
-  // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
-  await panel.close();
-  await site.reload();
+}
+
+async function actionChecks() {
+  await startUsed();
+  // ── real side panels, one per tab (the other groups drive the panel opened as a tab) ──
   const site2 = await context.newPage();
   await site2.goto(`${fake.origin}/fixture.html?second`);
   const tabId2 = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/fixture.html?second`);
@@ -3770,7 +3847,7 @@ try {
   const beforeShop = adv.url();
   await adv.goto(`${fake.origin}/busy-shop`);
   await until(async () => (await adv.title()) === 'Busy shop loaded', 15000);
-  await until(async () => (await advPanel.locator('#tabinfo').innerText()).includes('Busy shop'), 8000);
+  await until(async () => (await advPanel.getAttribute('#tabinfo', 'title')).startsWith(`${fake.origin}/busy-shop`), 8000);
   await advPanel.fill('#input', 'cdp-read-security');
   await advPanel.press('#input', 'Enter');
   const securityAsk = advPanel.locator('.approval:not(.allowed):not(.denied)');
@@ -4180,6 +4257,11 @@ try {
   await mtB.close();
   await mtA.close();
 
+}
+
+async function pageChecks() {
+  await startUsed();
+  await savedSettings({ trusted: [fake.origin] });
   // A non-trustworthy HTTP origin must load the content script and mint approval bindings.
   const insecureOrigin = `http://insecure.test:${new URL(fake.origin).port}`;
   const insecureSite = await context.newPage();
@@ -4236,14 +4318,17 @@ try {
       const before = await pane.locator('.msg.assistant').count();
       await pane.fill('#input', prompt);
       await pane.press('#input', 'Enter');
-      const asked = !!(await until(async () => (await pane.locator(`${card} .allow`).count()) > 0, 5000));
+      const finished = async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy')));
+      // A reply that has finished without a card will not raise one, so do not sit out the five seconds.
+      await until(async () => (await pane.locator(`${card} .allow`).count()) > 0 || finished(), 5000);
+      const asked = (await pane.locator(`${card} .allow`).count()) > 0;
       // What the card said when it appeared, before any hold in which the page may change.
       const cardText = asked ? (await pane.locator(card).last().innerText()).replace(/\s+/g, ' ').trim() : '';
       if (asked) {
         await sleep(hold);
         await pane.click(`${card} .allow`);
       }
-      await until(async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy'))), 15000);
+      await until(finished, 15000);
       const failed = (await pane.locator('.tool.failed').count()) > failedBefore ? await pane.locator('.tool.failed').last().innerText() : '';
       const reply = await pane.locator('.msg.assistant').last().innerText();
       return { asked, cardText, reply, failed: failed.replace(/\s+/g, ' ').trim() };
@@ -4259,6 +4344,7 @@ try {
   check('on a plain http site the page can still be read', /\[e\d+\] button "Save draft"/.test(await rz.act('read_page')));
   check('on a plain http site find still finds a button by its words', /\[e\d+\].*Save draft/.test(await rz.act('find', { text: 'Save draft', kind: 'button' })));
   for (const [target, label, key] of [['#nested span', 'Buy', 'nested'], ['#piclink img', 'Company logo', 'piclink']]) {
+    await rz.pane.bringToFront();
     await rz.pane.click('#areaSelect');
     await ours(rz.page).wait('.veil');
     await rz.page.bringToFront();
@@ -4286,6 +4372,7 @@ try {
       document.body.append(at);
     });
     const pickOn = async (from, to = from) => {
+      await rz.pane.bringToFront();
       await rz.pane.click('#areaSelect');
       await ours(rz.page).wait('.veil');
       await rz.page.bringToFront();
@@ -5229,6 +5316,10 @@ try {
   await strict.pane.close();
   await strict.page.close();
 
+}
+
+async function hookChecks() {
+  await savedSettings({ realInputSites: [fake.origin] });
   // The worker and top document must handle the whole visit without a panel.
   {
     const hook = { id: 'fixture', name: 'Read clearly', type: 'style', version: 1, events: ['page:load', 'page:navigate'],
@@ -5904,6 +5995,11 @@ try {
     await sw.evaluate((list) => chrome.storage.local.set({ servers: list }), keep);
     await srv.close();
   }
+}
+
+try {
+  await start();
+  for (const part of groups[group]) await part();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

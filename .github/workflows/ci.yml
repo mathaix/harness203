@@ -15,7 +15,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  # The browser checks in their four groups, and the short scripts together, each on a machine of its own.
+  checks:
+    strategy:
+      fail-fast: false # one failing group must not hide what the others found
+      matrix:
+        # The groups are those in test/e2e.mjs. test/unit.mjs fails if one is missing here.
+        group: [chat, media, actions, pages, offline]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -29,22 +35,36 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - name: Find the Playwright version, which decides the browser
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      # Only an exact match is used, so a new Playwright downloads its own browser.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # Installs the system libraries, and the browser when the cache had none. The checks use
+      # full Chromium, so its separate headless build is left out.
+      - run: npx playwright install --with-deps --no-shell chromium
       # The extension needs a display, so the browser checks run under a virtual one.
-      - run: xvfb-run -a npm test
-      - name: Check first setup and local model discovery offline
-        run: node test/onboarding.mjs
-      - name: Check approval modes and long chats offline
-        run: node test/modes.mjs
-      - name: Check ChatGPT loopback callback offline
-        run: node test/chatgpt-callback.mjs
-      - name: Check OpenRouter sign-in and model discovery offline
-        run: node test/openrouter.mjs
-      - name: Check that Claude requests keep their tools and history
-        run: node test/anthropic-prefix.mjs
-      - name: Check Gemini discovery, screenshots and tool calls offline
-        run: node test/gemini.mjs
-      - name: Check integration setup and OAuth offline
-        run: node test/integrations.mjs
-      - name: Check creator research, export and reuse offline
-        run: node test/creator-demo.mjs
+      - if: matrix.group != 'offline'
+        run: xvfb-run -a node test/e2e.mjs --group ${{ matrix.group }}
+      - if: matrix.group == 'offline'
+        run: npm run test:unit
+      - if: matrix.group == 'offline'
+        run: npm run test:offline
+
+  # The one check that protects main. It must keep this name, and it runs even when a group fails or is
+  # cancelled: a skipped job would count as a pass.
+  test:
+    needs: checks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every group passed
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "Groups: $RESULT"
+          test "$RESULT" = success

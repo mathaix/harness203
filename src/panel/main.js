@@ -918,8 +918,8 @@ function wire() {
   chrome.tabs.onUpdated.addListener((id, info) => (!fixedTab || id === fixedTab) && (info.status === 'complete' || info.url) && refreshTab());
 }
 
-function startView() {
-  if (current() || import.meta.cloudStaging) showView('chat');
+function startView(keepMenus = false) {
+  if (current() || import.meta.cloudStaging) showView('chat', false, keepMenus);
   else openSettings(true);
 }
 
@@ -955,7 +955,7 @@ async function start() {
   if (!state.settings.termsAccepted) showView('terms');
   // The buttons work before this point, so leave a view the user has already opened.
   else if (inView('chat')) {
-    startView();
+    startView(true);
     // Changed since: it was sent already, or is still being written.
     if (current() && early.trim() && early === $('input').value && !state.busy) $('send').click();
   }

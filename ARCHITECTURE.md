@@ -16,6 +16,8 @@ Harness203 runs [Pi Agent Core](src/panel/engine.js) in Chrome’s side panel. T
 - **[Page script](src/content/)** reads and edits the DOM in Chrome’s isolated world. It keeps element references and the undo journal. It cannot read extension storage.
 - **[Background worker](static/background.js)** opens a panel for each tab and limits storage access to trusted extension contexts. It also delivers [saved styles](#saved-styles) while the panel is closed.
 
+Chrome can open the Model, Routines and Tabs menus before the panel finishes loading saved settings. When [the panel](src/panel/views.js) connects each menu, it fills any open menu and updates its button’s expanded state.
+
 <a id="what-appears-in-chat"></a>
 ## A chat turn
 

@@ -165,6 +165,7 @@ try {
     await route.fulfill({ status: 200, json: { jsonrpc: '2.0', id, result } });
   });
   await panel.goto('chrome-extension://' + new URL(sw.url()).host + '/panel.html?tab=' + id);
+  await panel.waitForSelector('#empty'); // drawn once the buttons work
   await panel.click('#nav-skills');
   await panel.getByText(/Connected to Tavily \(Web Search\)/).first().waitFor({ timeout: 5000 });
   const enabled = panel.getByRole('checkbox', { name: 'Enable Find creators' });
@@ -478,6 +479,7 @@ try {
     if (both) tools.push({ id: 'search', name: 'Web Search', url: 'https://mcp.tavily.com/mcp', ask: true });
     await sw.evaluate(servers => chrome.storage.local.set({ servers }), tools);
     await panel.reload();
+    await panel.waitForSelector('#empty'); // drawn once the buttons work
     await panel.click('#nav-skills');
     const recipients = (both ? 'Tavily (Web Search) and ' : '') + 'Firecrawl (Research)';
     await panel.getByText('Connected to ' + recipients).first().waitFor({ timeout: 5000 });

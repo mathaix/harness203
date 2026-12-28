@@ -5105,3 +5105,12 @@ test('a paused browser sends nothing more, mid-round included, and only the pers
     assert.deepEqual(data, {});
   });
 });
+
+test('CI runs every group of browser checks, and the job that protects main waits for them', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const groups = [...read('./e2e.mjs').match(/^const groups = \{\n([\s\S]*?)^\};/m)[1].matchAll(/^  (\w+): \[/gm)].map((m) => m[1]);
+  const ci = read('../.github/workflows/ci.yml');
+  assert.ok(groups.length > 1);
+  assert.deepEqual(ci.match(/^        group: \[(.*)\]$/m)[1].split(', '), [...groups, 'offline']);
+  assert.match(ci, /^  test:\n    needs: checks\n    if: always\(\)\n/m);
+});

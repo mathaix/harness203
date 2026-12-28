@@ -83,6 +83,7 @@ const cases = {
     ui = await panel(id);
     await ui.click('#nav-hooks');
     await ui.locator('.hook-open').click();
+    await ui.locator('#hook-runs li').first().waitFor(); // drawn all at once, after a storage read
     assert.equal(await ui.locator('#hook-runs li').count(), 3);
     await ui.click('#hook-delete');
     await ui.getByText('Nothing set up here yet.').waitFor();
@@ -106,6 +107,7 @@ const cases = {
     assert.doesNotMatch(JSON.stringify(kept[0]), new RegExp(url + '|fixture|heading', 'i'));
     await ui.click('#nav-hooks');
     await ui.locator('.hook-open').click();
+    await ui.locator('#hook-runs li').first().waitFor(); // drawn all at once, after a storage read
     assert.equal(await ui.locator('#hook-runs li').count(), 10);
   },
 

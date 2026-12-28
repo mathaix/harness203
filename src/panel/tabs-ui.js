@@ -3,6 +3,7 @@ import { $, clip, h, icon, plural } from './dom.js';
 import { state } from './state.js';
 import { attachTab, detachTab, listAttachableTabs, MAX_ATTACHED_TABS, onAttachedTabsChange } from './tab.js';
 import { hostOf } from './urls.js';
+import { wireMenu } from './views.js';
 
 function activeHost() {
   const url = state.tab?.url || '';
@@ -142,18 +143,8 @@ export function openTabsMenu() {
 
 export function wireTabs({ onChange, onDetachNote }) {
   const menu = $('tabs-menu');
-  const trigger = $('tabinfo');
   if (menu) {
-    menu.addEventListener('beforetoggle', (e) => {
-      if (e.newState !== 'open') return;
-      $('slash-menu').hidden = true;
-      $('slash-btn')?.setAttribute('aria-expanded', 'false');
-      renderTabsMenu(onChange);
-    });
-    menu.addEventListener('toggle', (e) => {
-      const open = e.newState === 'open';
-      trigger?.setAttribute('aria-expanded', String(open));
-    });
+    wireMenu('tabinfo', () => renderTabsMenu(onChange));
     menu.addEventListener('keydown', (e) => {
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
       const items = [...menu.querySelectorAll('button.tab-opt:not(:disabled)')];

@@ -5,7 +5,17 @@ const draftsFor = (cache, id) => cache.definitions?.[id] ? cache.definitions :
   cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
   cache.tables?.[id] ? cache.tables : cache.chats;
 
+// The same run asks for its id on every round, so answers are kept for the life of the panel.
+const recordIds = new Map();
 export async function localRecordId(kind, localId, at) {
+  const key = JSON.stringify([kind, localId, at]);
+  if (!recordIds.has(key)) {
+    if (recordIds.size > 5000) recordIds.clear();
+    recordIds.set(key, await hashedId(kind, localId, at));
+  }
+  return recordIds.get(key);
+}
+async function hashedId(kind, localId, at) {
   const data = new TextEncoder().encode(JSON.stringify(['harness203-activity', kind, localId, at]));
   const hash = await crypto.subtle.digest('SHA-256', data);
   const hex = Array.from(new Uint8Array(hash, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -13,9 +23,12 @@ export async function localRecordId(kind, localId, at) {
 }
 
 // `grant` records what a Google account had agreed to when a run was queued: the sign-in and the agreement's version.
+// A record this browser's cache already accounts for: saved, deleted, set aside or waiting to be sent.
+export const knownCreate = (cache, id) => !!(cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
+  cache.pending.some(op => op.chatId === id));
+
 export async function queueLocalCreates(store, bodies, owner, grant) {
-  const known = (cache, id) => cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
-    cache.pending.some(op => op.chatId === id);
+  const known = knownCreate;
   const snapshot = await store.read();
   if (!bodies.some(body => !known(snapshot, body.id))) return;
   await store.update(cache => {

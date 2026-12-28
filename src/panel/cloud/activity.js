@@ -111,7 +111,10 @@ export async function traceMutation(trace, secrets = [], full = false) {
     steps.push(safe);
     if (steps.length === 200) { cut = position < all.length - 1; break; }
   }
+  // A run's question is saved separately under an id made the same way, so the trace can name it. That is
+  // the only thing that ties the two together in the account.
   return { kind: 'trace.create', id: await localRecordId('trace', trace.id, startedAt),
+    historyId: await localRecordId('history', trace.id, startedAt),
     title: clean(trace.page?.title, secrets, 300) || 'Run trace', model: clean(trace.model?.model, secrets, 300),
     status: trace.outcome, startedAt, finishedAt: startedAt + trace.ms, steps,
     ...(full && { detail: { events, ...(clean(trace.prompt, secrets, 4000) && { prompt: clean(trace.prompt, secrets, 4000) }), ...(cut && { cut: true }) } }) };
@@ -123,7 +126,9 @@ export const isActivityMutation = kind => /^(history|trace)\.(create|delete)$/.t
 // only if it was recorded for that account, in this sign-in, after the agreement began. Nothing older is
 // ever picked up, and the owner is the one stamped when the run was recorded, never inferred here.
 // `saved` stands in for what this browser holds, so the rule can be checked without a browser.
-export async function localActivityMutations(sensitive, scope, saved) {
+// `known` says which records the cache already accounts for. Those are skipped before any of their text is
+// read or cleaned, so a round with nothing new costs a lookup for each kept run and no more.
+export async function localActivityMutations(sensitive, scope, saved, known) {
   const [history, traces] = saved ?? await Promise.all([loadHistory(), loadTraces()]);
   const mine = (entry, when, since) => !scope || (entry?.cloud?.accountId === scope.accountId &&
     entry.cloud.device === scope.device && nonnegative(since) && timestamp(when) >= since);
@@ -132,14 +137,14 @@ export async function localActivityMutations(sensitive, scope, saved) {
   // An account that agreed gets every run it agreed to, however many finished between two syncs or while
   // offline; the queue skips what it already knows. The local test account keeps its cap, which bounds what
   // it uploads at sign-in.
-  // ponytail: every round re-reads and redacts all kept runs (at most 500 entries and 50 traces) to find the
-  // new ones. Keep a "sent up to here" mark per sign-in if that shows up as panel lag.
   const recent = list => scope ? list : list.slice(-recentCount);
+  const fresh = async (kind, id, when, build) => known && nonnegative(timestamp(when)) && typeof id === 'string' &&
+    known(await localRecordId(kind, id, timestamp(when))) ? null : build();
   return (await Promise.all([
     ...recent(history.filter(entry => mine(entry, entry.at, scope?.consent.activitySince))).reverse()
-      .map(entry => historyMutation(entry, sensitive)),
+      .map(entry => fresh('history', entry?.id, entry?.at, () => historyMutation(entry, sensitive))),
     ...recent(traces.filter(entry => mine(entry, entry.startedAt, scope?.consent.activitySince))).reverse()
-      .map(entry => traceMutation(entry, sensitive, full(entry))),
+      .map(entry => fresh('trace', entry?.id, entry?.startedAt, () => traceMutation(entry, sensitive, full(entry)))),
   ])).filter(Boolean);
 }
 

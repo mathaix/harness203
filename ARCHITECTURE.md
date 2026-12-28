@@ -396,7 +396,7 @@ The live conversation, attached tabs and tables stay in panel memory. Page edits
 
 ## History
 
-[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches.
+[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches. New chat shows up to three local answers from the current site while history is on. Expanding one only reads the saved text. Adjacent completed tool steps share a disclosure in chat. Running steps, attached-tab steps, failures and approvals remain separate.
 
 ## Traces
 

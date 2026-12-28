@@ -535,8 +535,7 @@ try {
   await card.locator('.send').click();
   check('Send without a destination explains what to do', (await card.locator('.datastatus').innerText()).includes('No destination yet'));
   await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd1', name: 'Hook', url, headers: 'X-Secret: s3cret', format: 'batch' }] }), `${fake.origin}/hook`);
-  await until(async () => (await panel.evaluate(() => chrome.storage.local.get('destinations'))).destinations?.length === 1);
-  await sleep(200);
+  await until(async () => (await panel.locator('#destinations-list').textContent()).includes('Hook'));
   await card.locator('.send').click();
   check('Send posts the table to the one destination', !!(await until(() => fake.stats.hooks.length === 1)) && (await until(async () => (await card.locator('.datastatus').innerText()) === 'Sent 300 rows to Hook.')), await card.locator('.datastatus').innerText());
   const hook = fake.stats.hooks[0] ?? { headers: {}, body: {} };
@@ -567,7 +566,7 @@ try {
     await combined.locator('.datastatus').innerText() === 'Sent 52 rows to Hook.')) &&
     fake.stats.hooks[2]?.body.count === 52 && fake.stats.hooks[2].body.rows[51].text === '=1+2');
   await sw.evaluate((url) => chrome.storage.local.set({ destinations: [{ id: 'd3', name: 'Broken', url, headers: '', format: 'batch' }] }), `${fake.origin}/hook/broken`);
-  await sleep(300);
+  await until(async () => (await panel.locator('#destinations-list').textContent()).includes('Broken'));
   await card.locator('.send').click();
   check('a destination that fails shows its answer', !!(await until(async () => (await card.locator('.datastatus').innerText()).includes('Broken answered 500: the database said no'))), await card.locator('.datastatus').innerText());
   check('the model has no tool that sends data', !(fake.stats.lastChat.tools ?? []).some((t) => /send|destination|post/i.test(t.function?.name ?? '')));
@@ -769,7 +768,7 @@ try {
     await panel.click('#nav-settings');
     await panel.setChecked('#ask', on);
     await panel.click('#nav-settings');
-    await sleep(250);
+    await until(async () => (await panel.inputValue('#mode')) === (on ? 'ask' : 'auto'));
   };
   await askFirst(false);
   await say('fill the search box');
@@ -1056,6 +1055,7 @@ try {
   check('the marks around the area clear when the reply finishes', await until(async () => (await ours(site).count('.mark')) === 0));
 
   // ── skills and tools have views of their own, apart from Settings ──
+  await panel.bringToFront(); // Chrome draws a tab left behind once a second, and each click there waits two frames.
   await panel.click('#nav-skills');
   check('Skills at the top shows the skills, and nothing else', (await panel.locator('#skills-view #agentskills-list').isVisible()) && !(await panel.locator('#settings-view').isVisible()) && (await panel.locator('#settings-view #agentskills-list, #settings-view #servers-list').count()) === 0);
   await panel.click('#nav-tools');
@@ -1730,6 +1730,7 @@ try {
   check('/look in the question box sends a picture of the selected part alone, with the question', lookStep === 'Looked at the selection' && Math.abs(partSeen.w - 300) <= 2 && Math.abs(partSeen.h - 100) <= 2 && Math.abs(partSeen.colour[1] - 200) < 12 &&
     JSON.stringify(fake.stats.lastChat.messages).includes('which colour is this?'), JSON.stringify({ lookStep, partSeen }));
   await site.evaluate(() => document.querySelector('#look-part').remove());
+  await panel.bringToFront();
   await panel.click('#model');
   await panel.click('#model-menu button[data-model="other-model"]');
   await until(async () => (await panel.locator('#model-name').innerText()) === 'other-model');
@@ -2567,15 +2568,17 @@ try {
     await adaptive.setViewportSize({ width: 1280, height: 800 });
     check('resizing restores the composition without replacing frames', await until(aligned) &&
       (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
-    async function canvasTurn(name, params = {}, before, choice = 'allow') {
+    async function canvasTurn(name, params = {}, before, choice = 'allow', grid = adaptive) {
       const done = say('fixture calls ' + JSON.stringify([['use_skill', { name: 'video-workspace' }], [name, params]]));
       await panel.waitForSelector('.approval .allow');
+      await panel.bringToFront();
       await panel.click('.approval .allow');
       if (name !== 'canvas_inspect' && choice !== 'no-card') {
         await panel.waitForSelector('.approval .view-preview');
         await before?.();
         await panel.click('.approval .' + choice);
       }
+      await grid.bringToFront();
       await done;
       return JSON.stringify(fake.stats.lastChat.messages.filter(m => m.role === 'tool').at(-1)?.content);
     }
@@ -2905,10 +2908,10 @@ try {
     check('only the nonzero channel returns after unmuting', await until(async () => (await soundOn()).join() === 'false,true'));
     const plays = () => Promise.all(decks.map(f => f.evaluate(() => window.commands.filter(([cmd]) => cmd === 'playVideo').length)));
     const beforeEdit = await plays();
-    await canvasTurn('canvas_patch', { volumes: [40, 60] });
+    await canvasTurn('canvas_patch', { volumes: [40, 60] }, null, 'allow', desk);
     check('changing live volumes leaves the playing documents and playback clock alone',
       await until(async () => (await gains()).join() === '20,30') && (await plays()).join() === beforeEdit.join());
-    await canvasTurn('canvas_undo');
+    await canvasTurn('canvas_undo', {}, null, 'allow', desk);
     check('undo returns channels to the current fade without replaying it', await until(async () => (await gains()).join() === '0,50'));
     await desk.close();
 
@@ -3755,7 +3758,7 @@ try {
   const beforeShop = adv.url();
   await adv.goto(`${fake.origin}/busy-shop`);
   await until(async () => (await adv.title()) === 'Busy shop loaded', 15000);
-  await until(async () => (await advPanel.locator('#tabinfo').innerText()).includes('Busy shop'), 8000);
+  await until(async () => (await advPanel.getAttribute('#tabinfo', 'title')).startsWith(`${fake.origin}/busy-shop`), 8000);
   await advPanel.fill('#input', 'cdp-read-security');
   await advPanel.press('#input', 'Enter');
   const securityAsk = advPanel.locator('.approval:not(.allowed):not(.denied)');
@@ -4221,14 +4224,17 @@ try {
       const before = await pane.locator('.msg.assistant').count();
       await pane.fill('#input', prompt);
       await pane.press('#input', 'Enter');
-      const asked = !!(await until(async () => (await pane.locator(`${card} .allow`).count()) > 0, 5000));
+      const finished = async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy')));
+      // A reply that has finished without a card will not raise one, so do not sit out the five seconds.
+      await until(async () => (await pane.locator(`${card} .allow`).count()) > 0 || finished(), 5000);
+      const asked = (await pane.locator(`${card} .allow`).count()) > 0;
       // What the card said when it appeared, before any hold in which the page may change.
       const cardText = asked ? (await pane.locator(card).last().innerText()).replace(/\s+/g, ' ').trim() : '';
       if (asked) {
         await sleep(hold);
         await pane.click(`${card} .allow`);
       }
-      await until(async () => (await pane.locator('.msg.assistant').count()) > before && !(await pane.evaluate(() => document.body.classList.contains('busy'))), 15000);
+      await until(finished, 15000);
       const failed = (await pane.locator('.tool.failed').count()) > failedBefore ? await pane.locator('.tool.failed').last().innerText() : '';
       const reply = await pane.locator('.msg.assistant').last().innerText();
       return { asked, cardText, reply, failed: failed.replace(/\s+/g, ' ').trim() };
@@ -4244,6 +4250,7 @@ try {
   check('on a plain http site the page can still be read', /\[e\d+\] button "Save draft"/.test(await rz.act('read_page')));
   check('on a plain http site find still finds a button by its words', /\[e\d+\].*Save draft/.test(await rz.act('find', { text: 'Save draft', kind: 'button' })));
   for (const [target, label, key] of [['#nested span', 'Buy', 'nested'], ['#piclink img', 'Company logo', 'piclink']]) {
+    await rz.pane.bringToFront();
     await rz.pane.click('#areaSelect');
     await ours(rz.page).wait('.veil');
     await rz.page.bringToFront();
@@ -4271,6 +4278,7 @@ try {
       document.body.append(at);
     });
     const pickOn = async (from, to = from) => {
+      await rz.pane.bringToFront();
       await rz.pane.click('#areaSelect');
       await ours(rz.page).wait('.veil');
       await rz.page.bringToFront();

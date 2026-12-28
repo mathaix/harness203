@@ -5,10 +5,11 @@ import test from 'node:test';
 import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
 import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
 import { emptyCache } from '../src/panel/cloud/store.js';
-import { cloudClient } from '../src/panel/cloud/client.js';
+import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
-import { historyMutation, traceMutation } from '../src/panel/cloud/activity.js';
+import { cloudText } from '../src/panel/cloud/conversations.js';
+import { historyMutation, localActivityMutations, traceMutation } from '../src/panel/cloud/activity.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
 import { capAmount } from '../src/panel/cloud/usage.js';
@@ -69,7 +70,9 @@ test('one account login unlocks connections without making the login value a dec
   await assert.rejects(accountVault(account, saved.snapshot, await other.forAccount(account)));
   await assert.rejects(accountVault('login-bob', blank, wrapper));
   await assert.rejects(accountLogin('alice@example.test', 'short'));
-  await assert.rejects(accountLogin('alice@example.com', password));
+  // Any email address may be used (owner decision, 2026-12-26). Something that is not an address is still refused.
+  assert.equal((await accountLogin('Alice@Example.com', password)).email, 'alice@example.com');
+  await assert.rejects(accountLogin('not an address', password));
   const rotated = await accountVault(account, saved.snapshot, wrapper, true);
   assert(rotated.snapshot.generation === 2 && rotated.snapshot.wrapped !== saved.snapshot.wrapped);
   assert(rotated.items[0].secret === saved.items[0].secret);
@@ -289,8 +292,10 @@ test('trace activity keeps bounded diagnostics only and excludes step payloads a
     ] };
   const trace = await traceMutation(run, ['private-value']);
   const startedAt = Date.parse(run.startedAt);
-  assert.notEqual(trace.id, (await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' })).id);
-  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, title: 'Page [redacted]', model: 'test', status: 'error',
+  const question = await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' });
+  assert.notEqual(trace.id, question.id);
+  // The trace names its question by that question's own id: the one tie between the two in the account.
+  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, historyId: question.id, title: 'Page [redacted]', model: 'test', status: 'error',
     startedAt, finishedAt: startedAt + 12, steps: [
       { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read [redacted]' }, { at: 10, stop: 'error' },
     ] });
@@ -325,6 +330,25 @@ test('queued activity skips pending, saved and deleted records and acknowledges 
   assert.deepEqual(cache.pending, []);
   assert.equal(cache.deleted.trace, 'trace');
   assert.deepEqual(cache.records.history, { id: 'history', kind: 'history', revision: 1 });
+});
+
+test('Google sync only uploads new notes for this account and retires old automatic activity retries', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  const note = { id: 'before', text: 'Local note', at: 1 };
+  const memory = { everywhere: [note, { ...note, id: 'mine', text: 'My note', accountId: 'a' },
+    { ...note, id: 'other', accountId: 'b' }, { ...note, id: 'private', accountId: 'a', localOnly: true }], sites: {} };
+  const bodies = await memoryMutations(memory, [], 'a');
+  assert.deepEqual(bodies.map(item => item.value), ['My note']);
+  await queueLocalCreates(store, [{ id: 'h', kind: 'history.create' }, { id: 't', kind: 'trace.create' },
+    { id: 'before', kind: 'memory.create' }]);
+  await queueLocalCreates(store, bodies, 'a');
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body) }, store, 'a');
+  assert.deepEqual(sent, bodies);
+  assert.deepEqual(cache.pending, []);
+  assert.deepEqual(cache.memories, {});
 });
 
 test('local memory makes stable redacted note creates without copying local imports or settings', async () => {
@@ -2809,4 +2833,302 @@ test('MCP summary and structured data stay searchable without replaying the serv
   } finally {
     state.evidence = previous;
   }
+});
+
+test('Google sign-in sends a fresh challenge, trusts only its own return, and trades the code once', async () => {
+  const redirect = 'https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/';
+  const sha = async text => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('base64url');
+  let started, sent;
+  const run = (answer, reply = { ok: true, json: async () => ({ token: 'hc1_' + 'a'.repeat(40), expiresAt: 1 }) }) => hostedSignIn({
+    redirect,
+    launch: async url => { started = new URL(url); return answer(started.searchParams); },
+    fetcher: async (url, options) => { sent = { url, ...options, body: JSON.parse(options.body) }; return reply; },
+  });
+  const back = extra => query => redirect + '?' + new URLSearchParams({ state: query.get('state'), ...extra });
+
+  assert.equal(await run(back({ code: 'one-time' })), 'hc1_' + 'a'.repeat(40));
+  assert.equal(started.origin + started.pathname, hosted + '/v1/hosted/start');
+  assert.equal(started.searchParams.get('redirect_uri'), redirect);
+  assert.equal(started.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(started.searchParams.get('state'), /^[A-Za-z0-9_-]{16,256}$/);
+  assert.equal(sent.url, hosted + '/v1/hosted/token');
+  assert.deepEqual(Object.keys(sent.body).sort(), ['code', 'redirect', 'verifier']);
+  assert.match(sent.body.verifier, /^[A-Za-z0-9_-]{43,128}$/);
+  assert.equal(await sha(sent.body.verifier), started.searchParams.get('code_challenge'));
+  assert.equal(sent.credentials, 'omit');
+  const first = started.searchParams.get('state');
+  await run(back({ code: 'again' }));
+  assert.notEqual(started.searchParams.get('state'), first);
+
+  sent = null;
+  await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /didn’t finish/);
+  await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /didn’t finish/);
+  await assert.rejects(run(back({})), /didn’t finish/);
+  await assert.rejects(run(back({ error: 'not_invited' })), error =>
+    error.code === 'not_invited' && /doesn’t have access yet/.test(error.message));
+  await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
+  await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), error =>
+    error.code === 'access_denied' && /didn’t finish/.test(error.message));
+  assert.equal(sent, null);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Too many attempts/);
+});
+
+test('a feature switched off for Google accounts is refused without ending the session', async () => {
+  for (const code of ['export_unavailable', 'deletion_unavailable', 'vault_unavailable']) assert.equal(endsSession({ status: 403, code }), false);
+  for (const error of [{ status: 401, code: 'invalid_session' }, { status: 401 }, { status: 403, code: 'device_revoked' }, { status: 403 }]) {
+    assert.equal(endsSession(error), true);
+  }
+  assert.equal(endsSession({ status: 500 }), false);
+  const client = cloudClient('hc1_' + 'a'.repeat(40), async () => ({ ok: false, status: 403, json: async () => ({ error: { code: 'export_unavailable' } }) }), hosted);
+  await assert.rejects(client.exportPage({}), error => !endsSession(error) && /not available for Google accounts/.test(error.message));
+});
+
+test('connections merge one at a time: an edit or a removal on either side stands, and neither undoes the other', async () => {
+  const { mergeItems, print } = await import('../src/panel/cloud/connections.js');
+  const p = (id, apiKey = 'k-' + id) => ({ id, apiKey });
+  const base = { x: print(p('x')), y: print(p('y')) };
+  // This browser removed X. Another browser edited Y and synced first. X must not come back.
+  assert.deepEqual(mergeItems([p('y')], [p('x'), p('y', 'edited')], base), [p('y', 'edited')]);
+  // The account removed X; this browser edited Y and added Z.
+  assert.deepEqual(mergeItems([p('x'), p('y', 'mine'), p('z')], [p('y')], base), [p('y', 'mine'), p('z')]);
+  // Both changed the same one: the account's copy wins. A new one from the account arrives.
+  assert.deepEqual(mergeItems([p('y', 'mine')], [p('y', 'theirs'), p('new')], base), [p('y', 'theirs'), p('new')]);
+  // Removed here but changed in the account since: the change is kept.
+  assert.deepEqual(mergeItems([], [p('x', 'changed')], base), [p('x', 'changed')]);
+  // Sent, reply lost, never recorded as agreed: still one copy.
+  assert.deepEqual(mergeItems([p('sent')], [p('sent')], {}), [p('sent')]);
+});
+
+test('a connection belongs to the account it was synced with, including one whose upload reply was lost', async () => {
+  const { withoutOwned } = await import('../src/panel/cloud/connections.js');
+  const items = [{ id: 'agreed' }, { id: 'sent-reply-lost' }, { id: 'old-format' }, { id: 'typed-here' }];
+  assert.deepEqual(withoutOwned(items, { account: 'a', items: { agreed: '1' }, pending: ['sent-reply-lost'], ids: ['old-format'] }), [{ id: 'typed-here' }]);
+  assert.deepEqual(withoutOwned(items, undefined), items);
+});
+
+test('a tool server from the account always asks here, and a changed one loses this browser\'s saved answer', async () => {
+  const { applyServers } = await import('../src/panel/cloud/connections.js');
+  const mine = [{ id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't', ask: false, toolsPrint: 'abc' }];
+  const same = { id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't' };
+  assert.deepEqual(applyServers([same], mine), mine);
+  assert.deepEqual(applyServers([{ ...same, url: 'https://other.example/mcp' }], mine), [{ ...same, url: 'https://other.example/mcp', ask: true }]);
+  assert.deepEqual(applyServers([{ id: 'new', url: 'https://new.example/mcp' }], mine), [{ id: 'new', url: 'https://new.example/mcp', ask: true }]);
+});
+
+test('runs upload only for the account and sign-in that agreed, from the moment it agreed', async () => {
+  const since = Date.parse('2026-02-01T00:00:00.000Z'), iso = offset => new Date(since + offset).toISOString();
+  const stamp = { accountId: 'a', device: 'sign-in-1', detail: true };
+  const run = (id, offset, cloud) => ({ id, startedAt: iso(offset), ms: 50, outcome: 'ok', prompt: 'Prompt with token=private-value', ...(cloud && { cloud }),
+    page: { title: id, url: 'https://shop.example/item' },
+    steps: [{ at: 1, tool: 'read', ms: 5, ok: true, summary: 'Read it', args: '{"link":"https://shop.example/a?session=abc"}', output: 'Page words private-value' },
+      { at: 9, approval: 'Allow a click?', allowed: true }, { at: 20, say: 'Model words' }] });
+  const entry = (id, offset, cloud) => ({ id, at: iso(offset), url: 'https://shop.example/item', title: id, asked: id, result: 'finished', ...(cloud && { cloud }) });
+  const cases = [['older, never stamped', 10], ['another account', 10, { ...stamp, accountId: 'b' }], ['an earlier sign-in', 10, { ...stamp, device: 'sign-in-0' }],
+    ['before agreeing', -10, stamp], ['agreed', 10, stamp], ['agreed, basic only', 20, { ...stamp, detail: false }], ['before full details', 3, stamp]];
+  const saved = [cases.map(([id, offset, cloud]) => entry(id, offset, cloud)), cases.map(([id, offset, cloud]) => run(id, offset, cloud))];
+  const scope = { accountId: 'a', device: 'sign-in-1', consent: { activity: true, activitySince: since, detail: true, detailSince: since + 5 } };
+  const bodies = await localActivityMutations(['private-value'], scope, saved);
+  const kept = ['agreed', 'agreed, basic only', 'before full details'];
+  assert.deepEqual(bodies.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), kept);
+  const traces = bodies.filter(body => body.kind === 'trace.create');
+  assert.deepEqual(traces.map(body => body.title).sort(), kept);
+  // Full details go only with a run stamped for them, started after they were agreed.
+  assert.deepEqual(traces.filter(body => body.detail).map(body => body.title), ['agreed']);
+  const { detail } = traces.find(body => body.detail);
+  assert.deepEqual(detail.events.map(event => Object.keys(event).filter(key => !['at', 'step'].includes(key)).sort().join()), ['args,output', 'allowed,approval', 'say']);
+  assert(!JSON.stringify(bodies).includes('private-value') && !JSON.stringify(bodies).includes('session=abc'), 'saved secrets and link queries are removed');
+  // With basic agreement only, nothing carries full details; with none, the caller never asks (scope is required to upload).
+  const basic = await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: since, detail: false, detailSince: null } }, saved);
+  assert.equal(basic.filter(body => body.detail).length, 0);
+  assert.deepEqual(await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: null, detail: false } }, saved), []);  // Tool input is JSON, sometimes inside a string, and recorded text can stop partway through a saved secret.
+  const tricky = run('tricky', 50, stamp);
+  tricky.steps = [{ at: 1, tool: 'fill', ms: 5, ok: true, summary: 'Filled it',
+    args: '{"password":"hunter2-long","client_secret":"abcdef123456","body":"{\\"refresh_token\\":\\"zzzzzz999999\\"}","note":"kept words"}',
+    output: 'The key is private-val… (40 more characters)' }];
+  const [sentTricky] = (await localActivityMutations(['private-value'], scope, [[], [tricky]])).map(body => JSON.stringify(body));
+  for (const leaked of ['hunter2-long', 'abcdef123456', 'zzzzzz999999', 'private-val']) assert(!sentTricky.includes(leaked), leaked);
+  assert(sentTricky.includes('kept words') && sentTricky.includes('more characters'));
+  // Runs the cache already accounts for are skipped before their text is read at all.
+  const sentIds = new Set(bodies.map(body => body.id));
+  const touched = [];
+  const watched = saved.map(list => list.map(item => new Proxy(item, { get: (target, key) => { if (['asked', 'steps', 'prompt'].includes(key)) touched.push(key); return target[key]; } })));
+  assert.deepEqual(await localActivityMutations(['private-value'], scope, watched, id => sentIds.has(id)), []);
+  assert.deepEqual(touched, []);
+  assert.equal((await localActivityMutations(['private-value'], scope, watched, () => false)).length, bodies.length);
+  // Each trace names its own question, and no other.
+  const questions = new Map(bodies.filter(body => body.kind === 'history.create').map(body => [body.id, body.asked]));
+  assert.deepEqual(traces.map(body => [body.title, questions.get(body.historyId)]), traces.map(body => [body.title, body.title]));
+  // Secret names in every usual spelling, as name=value and as JSON; ordinary words are left alone.
+  for (const name of ['password', 'access_token', 'accessToken', 'accesstoken', 'refreshToken', 'clientSecret', 'client-secret', 'apiKey', 'X-Api-Key', 'Authorization', 'idToken']) {
+    for (const text of [`${name}=value-123456`, `${name}: value-123456`, `{"${name}":"value-123456"}`, `{\\"${name}\\":\\"value-123456\\"}`]) {
+      assert(!cloudText(text).includes('value-123456'), text);
+    }
+  }
+  for (const plain of ['max_tokens: 4096000', 'the secret garden is nice', 'token count = 12', 'tokens: 1234567', 'a cookie recipe: flour, sugar']) assert.equal(cloudText(plain), plain);
+  // A run too long to save whole says so, whichever limit stopped it; one that fits does not.
+  const long = count => ({ ...run('long', 60, stamp), steps: Array.from({ length: count }, () => ({ at: 1, tool: 'read', ok: true, summary: 'Read it', output: 'words' })) });
+  const detailOf = async trace => (await localActivityMutations([], scope, [[], [trace]]))[0].detail;
+  assert.equal((await detailOf(long(200))).cut, undefined);
+  assert.equal((await detailOf(long(201))).cut, true, 'more steps than are kept');
+  const chatty = { ...run('chatty', 60, stamp), steps: Array.from({ length: 401 }, () => ({ at: 1, say: 'Model words' })) };
+  assert.deepEqual([(await detailOf(chatty)).events.length, (await detailOf(chatty)).cut], [400, true], 'more entries than are kept');
+  assert.equal((await detailOf({ ...run('wide', 60, stamp), steps: Array.from({ length: 199 }, () => ({ at: 1, tool: 'read', ok: true, summary: '茶'.repeat(400) })) })).cut, true, 'more bytes than are kept');
+  // A burst of runs between two syncs all upload; only the local test account is capped at its newest ten.
+  const burst = Array.from({ length: 25 }, (_, i) => 'burst ' + String(i).padStart(2, '0'));
+  const many = [burst.map((id, i) => entry(id, 100 + i, stamp)), burst.map((id, i) => run(id, 100 + i, stamp))];
+  const all = await localActivityMutations([], scope, many);
+  assert.deepEqual(all.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst);
+  assert.deepEqual(all.filter(body => body.kind === 'trace.create').map(body => body.title).sort(), burst);
+  assert.equal(new Set(all.map(body => body.id)).size, 50, 'each has its own id, so the queue can skip what it already holds');
+  const capped = await localActivityMutations([], undefined, many);
+  assert.deepEqual(capped.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst.slice(-10));
+});
+
+test('a queued run is dropped, not sent, once the agreement or the sign-in it was queued under has changed', async () => {
+  const grant = { device: 'sign-in-1', version: 7, detail: true };
+  const basic = { id: 'h', kind: 'history.create' }, full = { id: 't', kind: 'trace.create', detail: { events: [] } };
+  const attempt = async (now, mutate) => {
+    const cache = emptyCache();
+    const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+    cache.cursor = 'current';
+    await queueLocalCreates(store, [basic, full], 'a', grant);
+    const sent = [];
+    await syncCloud({ changes: async () => ({ changes: [] }), mutate: mutate ?? (async op => sent.push(op.body.id)) }, store, 'a', now);
+    return { sent, left: cache.pending.length };
+  };
+  assert.deepEqual(await attempt(grant), { sent: ['h', 't'], left: 0 });
+  // Withdrawn, withdrawn and agreed again, signed in again, or full details withdrawn.
+  assert.deepEqual(await attempt(null), { sent: [], left: 0 });
+  assert.deepEqual(await attempt(undefined), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, version: 8 }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, device: 'sign-in-2' }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, detail: false }), { sent: ['h'], left: 0 });
+  // The service has the last word: a refusal there drops the upload and it is not retried.
+  for (const code of ['activity_consent_required', 'trace_detail_off']) {
+    assert.equal((await attempt(grant, async () => { throw Object.assign(new Error(code), { code, status: 409 }); })).left, 0, code);
+  }
+  // A run queued by another account is never sent under this one, agreement or not.
+  const cache = emptyCache(), store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  await queueLocalCreates(store, [basic], 'b', grant);
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body.id) }, store, 'a', grant);
+  assert.deepEqual(sent, []);
+});
+
+test('one panel leads the sync for an account; the others ask it, hear the outcome, and take over when it closes', async () => {
+  const { syncCoordinator } = await import('../src/panel/cloud/coordinator.js');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+  const ran = { a: 0, b: 0, other: 0 }, heard = [];
+  const a = syncCoordinator('account-1', { run: () => ran.a++, heard: outcome => heard.push(['a', outcome]) });
+  await settle();
+  const b = syncCoordinator('account-1', { run: () => ran.b++, heard: outcome => heard.push(['b', outcome]) });
+  const other = syncCoordinator('account-2', { run: () => ran.other++, heard: () => {} });
+  await settle();
+  try {
+    // The first panel leads and synced once on taking the lead. Another account has its own leader.
+    assert.deepEqual([a.leads(), b.leads(), other.leads(), ran], [true, false, true, { a: 1, b: 0, other: 1 }]);
+    // A panel that does not lead asks; the leader runs; nobody else does.
+    b.request();
+    await settle();
+    assert.deepEqual(ran, { a: 2, b: 0, other: 1 });
+    // The leader says what happened, and only the other panel of the same account hears it.
+    a.tell({ ok: true, result: { pending: 0 }, consent: null });
+    b.tell({ ok: false });
+    await settle();
+    assert.deepEqual(heard, [['b', { type: 'done', ok: true, result: { pending: 0 }, consent: null }]]);
+    // When the leading panel closes, the next takes over and catches up at once.
+    a.close();
+    await settle();
+    assert.deepEqual([b.leads(), ran], [true, { a: 2, b: 1, other: 1 }]);
+    b.request();
+    assert.equal(ran.b, 2);
+  } finally { a.close(); b.close(); other.close(); }
+});
+
+test('a scheme word before a secret, and a quoted secret with spaces, are both removed', async () => {
+  const { cloudText } = await import('../src/panel/cloud/conversations.js');
+  for (const [text, secret] of [
+    ['Authorization: Token abcd1234efgh5678', 'abcd1234efgh5678'], ['authorization=ApiKey abcd1234efgh5678', 'abcd1234efgh5678'],
+    ['{"password": "my secret phrase"}', 'secret phrase'], ['{\\"clientSecret\\": \\"two words here\\"}', 'words here'],
+    ["token = 'a b c d e f'", 'b c d'],
+    ['{"Authorization": "Token abcd1234efgh5678"}', 'abcd1234efgh5678'], ['{\\"authorization\\": \\"ApiKey abcd1234efgh5678\\"}', 'abcd1234efgh5678'],
+  ]) assert(!cloudText(text).includes(secret), text + ' -> ' + cloudText(text));
+  // Ordinary writing that only mentions the words is left alone.
+  for (const text of ['The token is not shown here.', 'Authorization failed for this page', 'She said "password" twice.'])
+    assert.equal(cloudText(text), text);
+});
+
+// A stand-in for the extension's storage, for the cloud files that save through store.js.
+async function withStorage(data, run) {
+  const old = globalThis.chrome;
+  globalThis.chrome = { storage: { local: {
+    get: async keys => structuredClone(Object.fromEntries([keys].flat().filter(key => key in data).map(key => [key, data[key]]))),
+    set: async patch => { Object.assign(data, structuredClone(patch)); },
+    remove: async keys => { for (const key of [keys].flat()) delete data[key]; },
+  } } };
+  try { return await run(); } finally { globalThis.chrome = old; }
+}
+
+test('model keys sync only on a clear yes, or on a service from before the choice existed', async () => {
+  const { connectionsAllowed } = await import('../src/panel/cloud/connections.js');
+  const { cloudClient } = await import('../src/panel/cloud/client.js');
+  const asked = [];
+  const ask = (status, body) => connectionsAllowed(cloudClient('a'.repeat(40), async url => {
+    asked.push(new URL(url).pathname);
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  }));
+  assert.equal(await ask(200, { connections: true, changedAt: 1 }), true);
+  assert.deepEqual(asked, ['/v1/sync-settings']);
+  for (const body of [{ connections: false, changedAt: 0 }, {}, null, { connections: 'true' }, { connections: 1 }]) assert.equal(await ask(200, body), false, JSON.stringify(body));
+  assert.equal(await ask(404, { error: { code: 'not_found' } }), true, 'an older service');
+  for (const [status, code] of [[500, 'internal'], [429, 'slow_down'], [409, 'connections_sync_off'], [403, 'sync_settings_unavailable']]) assert.equal(await ask(status, { error: { code } }), null, code + ': not known, so the caller reports a failure and retries');
+  assert.equal(await ask(200, '<html>'), null);
+  assert.equal(await connectionsAllowed({ syncSettings: async () => { throw new TypeError('Failed to fetch'); } }), null);
+  await assert.rejects(ask(401, { error: { code: 'unauthorized' } }), { status: 401 });
+});
+
+test('a refusal because key sync is off leaves this browser\'s keys, and whose they are, as they were', async () => {
+  const { syncConnections } = await import('../src/panel/cloud/connections.js');
+  const key = { id: 'mine', name: 'Mine', api: 'openai-completions', baseUrl: 'https://example.test/v1', apiKey: 'made-up', models: ['m'] };
+  for (const refuse of ['connections', 'saveConnections']) {
+    const data = { providers: [key], servers: [], cloudConnections: { account: 'a', revision: 3, items: {}, pending: [] } };
+    const before = structuredClone(data);
+    const off = async () => { throw Object.assign(new Error('off'), { status: 409, code: 'connections_sync_off' }); };
+    const client = { connections: async () => ({ revision: 3, providers: [], servers: [] }), saveConnections: off, [refuse]: off };
+    await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'connections_sync_off' }));
+    assert.deepEqual(data, before, refuse);
+  }
+});
+
+test('a paused browser sends nothing more, mid-round included, and only the person\'s own sign-out lifts the pause', async () => {
+  const { pausable, savedPause, savePause } = await import('../src/panel/cloud/pause.js');
+  const { syncCloud } = await import('../src/panel/cloud/sync.js');
+  const { clearSession } = await import('../src/panel/cloud/hosted-session.js');
+  // Paused while the first of two saves is on its way: the second is never sent and both stay in the queue.
+  let paused = false;
+  const sent = [], cache = { records: {}, deleted: {}, chats: {}, cursor: 'c', pending: ['one', 'two'].map(id => ({ key: id, chatId: id, body: { kind: 'conversation.create', id } })) };
+  const client = pausable({ changes: async () => ({ changes: [] }), mutate: async op => { sent.push(op.key); paused = true; } }, () => paused);
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  await assert.rejects(syncCloud(client, store, 'a', null), { code: 'sync_paused' });
+  assert.deepEqual([sent, cache.pending.map(op => op.key)], [['one'], ['one', 'two']]);
+
+  const session = { token: 't', accountId: 'a', expiresAt: Date.now() + 60000 }, data = { cloudSession: session };
+  await withStorage(data, async () => {
+    assert.equal(await savedPause(), false);
+    await savePause(true);
+    assert.equal(await savedPause(), true);
+    // A session that ended, and a sign-out meant for an account that is no longer the one signed in.
+    assert.equal(await clearSession({ accountId: 'b', signingOut: true }), null);
+    assert.deepEqual([data.cloudSession, await savedPause()], [session, true]);
+    assert.equal(await clearSession({ accountId: 'a' }), 't');
+    assert.equal(await savedPause(), true);
+    // Another panel removed the session first. The sign-out still lifts the pause.
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), null);
+    assert.equal(await savedPause(), false);
+    Object.assign(data, { cloudSession: session, cloudPaused: true });
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), 't');
+    assert.deepEqual(data, {});
+  });
 });

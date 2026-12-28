@@ -202,15 +202,16 @@ async function openPage({ url, tab: tabRef }, signal) {
 // only affect later chats on that same site. A note for every site crosses from
 // one site to all the others, so the user is asked first.
 async function rememberNote({ note, scope }) {
+  const accountId = import.meta.cloudLocal && state.cloudMemoryOwner?.(true);
   const text = String(note ?? '').replace(/\s+/g, ' ').trim();
   if (!text) throw new Error('The note is empty.');
   if (scope === 'everywhere') {
     await approve({ kind: 'note', note: clip(text, 300) });
-    const saved = await saveNote({ text, origin: null });
+    const saved = await saveNote({ text, accountId, origin: null });
     return `Remembered everywhere: “${saved.text}”`;
   }
   const origin = siteOf(state.tab?.url);
   if (!origin) throw new Error('This page is not a website, so there is nothing to attach the note to.');
-  const saved = await saveNote({ text, origin });
+  const saved = await saveNote({ text, accountId, origin });
   return `Remembered for ${hostOf(origin)}: “${saved.text}”`;
 }

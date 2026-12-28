@@ -36,14 +36,66 @@ export async function historyMutation(entry, secrets = []) {
     actions, result: entry.result, model: clean(entry.model, secrets, 300), createdAt };
 }
 
-export async function traceMutation(trace, secrets = []) {
+const DETAIL_BYTES = 200 * 1024;
+const USAGE = ['input', 'output', 'cacheRead', 'cacheWrite', 'totalTokens'];
+const DETAIL_TEXT = [['args', 2000], ['output', 4000], ['error', 2000], ['say', 4000], ['approval', 400]];
+const declined = step => step.ok === false && /declined this action/i.test(String(step.output ?? ''));
+
+// The fuller record of one step, for an account that agreed to save it: what a tool was given and returned,
+// what the model said, a question that was asked. Every word passes the same redaction as the rest.
+// Trace text is shortened when it is recorded, so it can end partway through a saved secret, which the
+// whole-secret filter cannot see. The unfinished end is removed.
+const SHORTENED = /… \(\d+ more characters\)$/;
+function cutSecret(value, secrets) {
+  const mark = typeof value === 'string' ? SHORTENED.exec(value) : null;
+  if (!mark) return value;
+  const head = value.slice(0, mark.index);
+  for (const secret of secrets) {
+    if (typeof secret !== 'string') continue;
+    for (let n = Math.min(secret.length - 1, head.length); n >= 3; n--) {
+      if (head.endsWith(secret.slice(0, n))) return head.slice(0, -n) + '[redacted]' + mark[0];
+    }
+  }
+  return value;
+}
+
+function detailEvent(step, index, secrets) {
+  const event = { at: step.at, ...(index !== undefined && { step: index }) };
+  for (const [key, limit] of DETAIL_TEXT) {
+    const value = clean(cutSecret(step[key], secrets), secrets, limit);
+    if (value) event[key] = value;
+  }
+  if (declined(step)) event.declined = true;
+  if (Object.hasOwn(step, 'approval')) {
+    event.allowed = step.allowed === true;
+    if (nonnegative(step.asked) && step.asked <= step.at) event.asked = step.asked;
+  }
+  const usage = Object.fromEntries(USAGE.filter(key => nonnegative(step.usage?.[key])).map(key => [key, step.usage[key]]));
+  if (Object.keys(usage).length) event.usage = usage;
+  return Object.keys(event).length > (index === undefined ? 1 : 2) ? event : null;
+}
+
+// `full` is true only for a run recorded while this account had agreed to save full details.
+export async function traceMutation(trace, secrets = [], full = false) {
   const startedAt = timestamp(trace?.startedAt);
   if (!nonnegative(startedAt) || typeof trace?.id !== 'string' || !trace.id || !nonnegative(trace.ms) ||
       !nonnegative(startedAt + trace.ms) || !['ok', 'error', 'stopped'].includes(trace.outcome)) return null;
   const steps = [];
-  let bytes = 2;
-  for (const step of Array.isArray(trace.steps) ? trace.steps : []) {
-    if (!nonnegative(step?.at) || step.at > trace.ms || Object.hasOwn(step, 'approval')) continue;
+  let bytes = 2, detailBytes = 0, cut = false;
+  const events = [];
+  // Whatever limit stops the record, the rest is left out and the record says so.
+  const note = (step, index) => {
+    const event = full && detailEvent(step, index, secrets);
+    if (!event) return;
+    if (cut || events.length === 400) { cut = true; return; }
+    detailBytes += encoder.encode(JSON.stringify(event)).length + 1;
+    if (detailBytes > DETAIL_BYTES) cut = true;
+    else events.push(event);
+  };
+  const all = Array.isArray(trace.steps) ? trace.steps : [];
+  for (const [position, step] of all.entries()) {
+    if (!nonnegative(step?.at) || step.at > trace.ms) continue;
+    if (Object.hasOwn(step, 'approval')) { note(step); continue; }
     const safe = { at: step.at };
     const tool = clean(step.tool, secrets, 128);
     if (/^[\w.-]+$/.test(tool)) safe.tool = tool;
@@ -52,24 +104,47 @@ export async function traceMutation(trace, secrets = []) {
     const summary = clean(step.summary, secrets, 400);
     if (summary) safe.summary = summary;
     if (stops.has(step.stop)) safe.stop = step.stop;
-    if (Object.keys(safe).length === 1) continue;
+    if (Object.keys(safe).length === 1) { note(step); continue; }
     bytes += encoder.encode(JSON.stringify(safe)).length + (steps.length ? 1 : 0);
-    if (bytes > 64 * 1024) break;
+    if (bytes > 64 * 1024) { cut = true; break; }
+    note(step, steps.length);
     steps.push(safe);
-    if (steps.length === 200) break;
+    if (steps.length === 200) { cut = position < all.length - 1; break; }
   }
+  // A run's question is saved separately under an id made the same way, so the trace can name it. That is
+  // the only thing that ties the two together in the account.
   return { kind: 'trace.create', id: await localRecordId('trace', trace.id, startedAt),
+    historyId: await localRecordId('history', trace.id, startedAt),
     title: clean(trace.page?.title, secrets, 300) || 'Run trace', model: clean(trace.model?.model, secrets, 300),
-    status: trace.outcome, startedAt, finishedAt: startedAt + trace.ms, steps };
+    status: trace.outcome, startedAt, finishedAt: startedAt + trace.ms, steps,
+    ...(full && { detail: { events, ...(clean(trace.prompt, secrets, 4000) && { prompt: clean(trace.prompt, secrets, 4000) }), ...(cut && { cut: true }) } }) };
 }
 
 export const isActivity = kind => kind === 'history' || kind === 'trace';
 export const isActivityMutation = kind => /^(history|trace)\.(create|delete)$/.test(kind);
-export async function localActivityMutations(sensitive) {
-  const [history, traces] = await Promise.all([loadHistory(), loadTraces()]);
+// For a Google account, `scope` names the account, this sign-in and what the account agreed to. A run goes up
+// only if it was recorded for that account, in this sign-in, after the agreement began. Nothing older is
+// ever picked up, and the owner is the one stamped when the run was recorded, never inferred here.
+// `saved` stands in for what this browser holds, so the rule can be checked without a browser.
+// `known` says which records the cache already accounts for. Those are skipped before any of their text is
+// read or cleaned, so a round with nothing new costs a lookup for each kept run and no more.
+export async function localActivityMutations(sensitive, scope, saved, known) {
+  const [history, traces] = saved ?? await Promise.all([loadHistory(), loadTraces()]);
+  const mine = (entry, when, since) => !scope || (entry?.cloud?.accountId === scope.accountId &&
+    entry.cloud.device === scope.device && nonnegative(since) && timestamp(when) >= since);
+  const full = trace => !!scope && scope.consent.detail === true && trace.cloud?.detail === true &&
+    mine(trace, trace.startedAt, scope.consent.detailSince);
+  // An account that agreed gets every run it agreed to, however many finished between two syncs or while
+  // offline; the queue skips what it already knows. The local test account keeps its cap, which bounds what
+  // it uploads at sign-in.
+  const recent = list => scope ? list : list.slice(-recentCount);
+  const fresh = async (kind, id, when, build) => known && nonnegative(timestamp(when)) && typeof id === 'string' &&
+    known(await localRecordId(kind, id, timestamp(when))) ? null : build();
   return (await Promise.all([
-    ...history.slice(-recentCount).reverse().map(entry => historyMutation(entry, sensitive)),
-    ...traces.slice(-recentCount).reverse().map(entry => traceMutation(entry, sensitive)),
+    ...recent(history.filter(entry => mine(entry, entry.at, scope?.consent.activitySince))).reverse()
+      .map(entry => fresh('history', entry?.id, entry?.at, () => historyMutation(entry, sensitive))),
+    ...recent(traces.filter(entry => mine(entry, entry.startedAt, scope?.consent.activitySince))).reverse()
+      .map(entry => fresh('trace', entry?.id, entry?.startedAt, () => traceMutation(entry, sensitive, full(entry)))),
   ])).filter(Boolean);
 }
 

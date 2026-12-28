@@ -5,23 +5,38 @@ const draftsFor = (cache, id) => cache.definitions?.[id] ? cache.definitions :
   cache.memories?.[id] ? cache.memories : cache.documents?.[id] ? cache.documents :
   cache.tables?.[id] ? cache.tables : cache.chats;
 
+// The same run asks for its id on every round, so answers are kept for the life of the panel.
+const recordIds = new Map();
 export async function localRecordId(kind, localId, at) {
+  const key = JSON.stringify([kind, localId, at]);
+  if (!recordIds.has(key)) {
+    if (recordIds.size > 5000) recordIds.clear();
+    recordIds.set(key, await hashedId(kind, localId, at));
+  }
+  return recordIds.get(key);
+}
+async function hashedId(kind, localId, at) {
   const data = new TextEncoder().encode(JSON.stringify(['harness203-activity', kind, localId, at]));
   const hash = await crypto.subtle.digest('SHA-256', data);
   const hex = Array.from(new Uint8Array(hash, 0, 16), byte => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
 }
 
-export async function queueLocalCreates(store, bodies) {
-  const known = (cache, id) => cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
-    cache.pending.some(op => op.chatId === id);
+// `grant` records what a Google account had agreed to when a run was queued: the sign-in and the agreement's version.
+// A record this browser's cache already accounts for: saved, deleted, set aside or waiting to be sent.
+export const knownCreate = (cache, id) => !!(cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
+  cache.pending.some(op => op.chatId === id));
+
+export async function queueLocalCreates(store, bodies, owner, grant) {
+  const known = knownCreate;
   const snapshot = await store.read();
   if (!bodies.some(body => !known(snapshot, body.id))) return;
   await store.update(cache => {
     for (const body of bodies) {
       const { id } = body;
       if (known(cache, id)) continue;
-      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true });
+      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true, ...(owner && { owner }),
+        ...(owner && grant && /^(history|trace)\.create$/.test(body.kind) && { grant: { device: grant.device, version: grant.version } }) });
       if (body.kind === 'memory.create') (cache.memories ??= {})[id] = { ...body, kind: 'memory' };
     }
   });
@@ -204,13 +219,22 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
   }));
 }
 
-export function syncCloud(client, store) {
+// A queued run from a Google account is sent only while the agreement it was queued under still stands:
+// the same sign-in, the same version of the agreement, and full details only while those are still agreed.
+// Anything else is dropped before it is sent. The original stays in this browser.
+const agreed = (op, grant) => !!grant && /^(history|trace)\.create$/.test(op.body.kind) && op.grant?.device === grant.device &&
+  op.grant.version === grant.version && (op.body.detail === undefined || grant.detail === true);
+
+export function syncCloud(client, store, owner, grant) {
   return store.lock(async () => {
     await pull(client, store);
     let expired = false;
     for (;;) {
       const { pending, records, deleted } = await store.read();
-      const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId]));
+      // Older builds queued unowned notes, history and traces. Retire those
+      // uploads before replay. The originals remain in local profile storage.
+      const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId] ||
+        op.owner !== owner || (owner && op.body.kind !== 'memory.create' && !agreed(op, grant))));
       if (settled.length) {
         await store.update(cache => {
           for (const op of settled) acknowledge(cache, op);
@@ -227,6 +251,11 @@ export function syncCloud(client, store) {
       catch (error) {
         if (error.code === 'subscription_ended' && !op.body.kind.endsWith('.delete')) {
           expired = true;
+          continue;
+        }
+        // The account withdrew its agreement between queueing and sending. Drop the upload; nothing else changes.
+        if (['activity_consent_required', 'trace_detail_off'].includes(error.code)) {
+          await store.update(cache => { const item = cache.pending.find(item => item.key === op.key); if (item) acknowledge(cache, item); });
           continue;
         }
         if (retryable(error) || error.status === 401 || error.status === 403) throw error;

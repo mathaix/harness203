@@ -11,22 +11,72 @@ export async function signIn(email, login, create, fetcher = globalThis.fetch) {
   return (await response.json()).token;
 }
 
-export function cloudClient(token, fetcher = globalThis.fetch) {
-  if (!/^[A-Za-z0-9_-]{22,128}$/.test(token ?? '')) throw new Error('Enter a local test token.');
+// The hosted pilot. Only the staging host; production has no account service.
+export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
+const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const refusals = { access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
+  not_invited: 'This Google account doesn’t have access yet.' };
+
+// Google sign-in for the extension: Chrome opens the service's start page in its own window and hands back the
+// address it returned to. The one-time code in it is worth nothing without the verifier kept here.
+// `launch` opens the window (chrome.identity.launchWebAuthFlow) and `redirect` is this extension's return address.
+export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetch }) {
+  const verifier = random(48), state = random(24);
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))))
+    .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  let back;
+  try {
+    back = new URL(await launch(hosted + '/v1/hosted/start?' + new URLSearchParams({
+      redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
+  } catch (error) {
+    const cancelled = /user (did not approve|cancelled|canceled|closed)/i.test(error?.message);
+    throw Object.assign(new Error('Sign-in didn’t finish.'), { code: cancelled ? 'access_denied' : undefined });
+  }
+  // Check the return is ours before reading anything else from it.
+  if (back.origin + back.pathname !== redirect || back.searchParams.get('state') !== state) {
+    throw new Error('Sign-in didn’t finish.');
+  }
+  const refused = back.searchParams.get('error'), code = back.searchParams.get('code');
+  if (refused || !code) {
+    throw Object.assign(new Error(refusals[refused] ?? 'Sign-in didn’t finish.'), { code: refused });
+  }
+  const response = await fetcher(hosted + '/v1/hosted/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, verifier, redirect }), credentials: 'omit', redirect: 'error',
+    cache: 'no-store', signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(response.status === 429 ? 'Too many attempts. Try again in a minute.' :
+    response.status === 503 ? 'Google sign-in is switched off.' : 'Sign-in didn’t finish.');
+  return (await response.json()).token;
+}
+
+// The service switches some features off for Google accounts. Such a refusal says nothing about the session.
+const unavailable = code => /_unavailable$/.test(code ?? '');
+// Only these replies mean the session is over and the panel should sign out.
+export const endsSession = error => (error.status === 401 || error.status === 403) && !unavailable(error.code);
+
+// `token` may be a function, for a session whose bearer is renewed while the client is in use.
+export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
+  const bearer = typeof token === 'function' ? token : () => token;
+  if (!/^[A-Za-z0-9_-]{22,128}$/.test(bearer() ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
   const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
-    const headers = { Authorization: 'Bearer ' + token };
+    const headers = { Authorization: 'Bearer ' + bearer() };
     if (key) headers['Idempotency-Key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const response = await fetcher(origin + '/v1' + path, {
+    const response = await fetcher(base + '/v1' + path, {
       method, headers, body: JSON.stringify(body),
       credentials: 'omit', redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
     });
     const data = await response.json();
-    const message = data?.error?.code === 'fresh_session_required' ? 'Reconnect with a fresh local test token first.' :
-      data?.error?.code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
-      'The local test service refused the request.';
+    const code = data?.error?.code, local = base === origin;
+    const message = code === 'fresh_session_required' ? (local ? 'Reconnect with a fresh local test token first.' : 'Sign in again first.') :
+      code === 'account_changed' ? 'Saved work changed. Refresh and review it before trying again.' :
+      unavailable(code) ? 'This is not available for Google accounts yet.' :
+      local ? 'The local test service refused the request.' : 'Harness203 Cloud refused the request.';
     if (!response.ok) throw Object.assign(new Error(message), {
       status: response.status, code: data?.error?.code,
     });
@@ -35,11 +85,15 @@ export function cloudClient(token, fetcher = globalThis.fetch) {
   return {
     close: () => controller.abort(),
     me: () => read('/me'),
+    activityConsent: () => read('/activity-consent'),
+    syncSettings: () => read('/sync-settings'),
     usage: () => read('/usage'),
     changeCap: (cap, capVersion) => read('/usage/cap', { method: 'PUT', body: { cap, capVersion } }),
     simulate: (key, body) => read('/usage/simulate', { key, body }),
     vault: () => read('/vault'),
     writeVault: body => read('/vault', { method: 'POST', body }),
+    connections: () => read('/connections'),
+    saveConnections: body => read('/connections', { method: 'PUT', body }),
     devices: () => read('/devices'),
     revoke: id => read('/devices/' + encodeURIComponent(id), { method: 'DELETE' }),
     logout: () => read('/logout', { method: 'POST' }),

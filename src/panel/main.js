@@ -10,7 +10,7 @@ import { routineSites } from './grants.js';
 import { quoted } from '../lib.js';
 import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, observeVisibleReplies, showThinking } from './chat.js';
 import { $, h, icon, plural } from './dom.js';
-import { historyEntry, renderHistory, wireHistory } from './history-ui.js';
+import { historyEntry, recentWork, renderHistory, wireHistory } from './history-ui.js';
 import { addEntry } from './history.js';
 import { loadMemory, memoryBlock } from './memory.js';
 import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
@@ -200,7 +200,9 @@ export async function submit(text, selections = state.selections, routine = null
       context += `\n${state.carry}`;
       state.carry = '';
     }
-    trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
+    // The account that agreed to save its runs, if any, is fixed on the run as it starts.
+    const savedFor = import.meta.cloudLocal && state.cloudActivityOwner?.();
+    trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(savedFor && { cloud: savedFor }), ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
     if (signal.aborted) {
@@ -262,7 +264,7 @@ export async function submit(text, selections = state.selections, routine = null
     if (trace) {
       if (signal.aborted && !trace.steps.some((s) => s.stop === 'aborted')) traceStep(trace, { stop: 'aborted' });
       const saved = endTrace(trace, crash, !!state.settings.traces);
-      if (state.settings.history) addEntry(historyEntry(trace, crash));
+      if (state.settings.history) addEntry({ ...historyEntry(trace, crash), ...(trace.cloud && { cloud: trace.cloud }) });
       state.lastTrace = trace.id;
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }
@@ -479,24 +481,23 @@ function renderEmpty(about) {
     about?.has?.video ? ['play', 'What are the parts of this video, and when does each start?'] : ['wand', 'Make this page calmer and easier to read'],
     rows >= 3 ? ['table', `Extract these ${rows} ${noun} into a table`] : ['read', 'Explain the key terms on this page'],
   ];
+  const choices = h('div', { class: 'ideas' }, ideas.map(([glyph, t]) =>
+    h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow'))));
+  // The page summary may arrive after someone has opened a recent answer.
+  const existing = $('empty')?.querySelector('.welcome');
+  if (about && existing && existing.dataset.site === siteOf(url)) {
+    $('empty').querySelector('.ideas').replaceWith(choices);
+    return;
+  }
+  const welcome = h('div', { class: 'welcome', 'data-site': siteOf(url) });
+  messages().replaceChildren(h('div', { id: 'empty', class: 'branded' }, welcome, choices));
+  recentWork(welcome, firstTime);
   if (!about) {
     const mine = ++emptyTurn;
-    (async () => {
-      try {
-        const p = await page({ type: 'ping', brief: true });
-        if (mine === emptyTurn && $('empty') && current()) renderEmpty(p);
-      } catch {}
-    })();
+    page({ type: 'ping', brief: true }).then(p => {
+      if (p && mine === emptyTurn && welcome.isConnected && current()) renderEmpty(p);
+    }).catch(() => {});
   }
-  messages().replaceChildren(
-    h(
-      'div',
-      { id: 'empty', class: 'branded' },
-      h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }),
-      h('div', { class: 'ideas' }, ideas.map(([glyph, t]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(t) }, icon(glyph), h('span', { text: t }), icon('out', 'small arrow')))),
-      firstTime(),
-    ),
-  );
 }
 
 function newChat() {
@@ -551,6 +552,7 @@ async function onStored(changes, area) {
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
+    if (import.meta.cloudStaging && current()) cloud?.connected();
     if ($('empty')) renderEmpty();
     renderProviders();
   }
@@ -559,14 +561,17 @@ async function onStored(changes, area) {
   if (changes.settings) {
     applySettings();
     if (inView('terms') && state.settings.termsAccepted) {
-      if (current()) showView('chat');
-      else openSettings(true);
+      startView();
     }
   }
   if (changes.memory && settings) renderMemory();
   if (changes.traces && settings) renderTraces();
   if (changes.history && inView('history')) renderHistory();
-  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged();
+  if (changes.history || changes.settings && changes.settings.oldValue?.history !== changes.settings.newValue?.history) {
+    const welcome = $('empty')?.querySelector('.welcome');
+    if (welcome) recentWork(welcome, firstTime);
+  }
+  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
 }
 
 function wire() {
@@ -700,8 +705,7 @@ function wire() {
   $('terms-accept').addEventListener('click', async () => {
     state.settings.termsAccepted = new Date().toISOString().slice(0, 10);
     await saveSettings({ termsAccepted: state.settings.termsAccepted });
-    if (current()) showView('chat');
-    else openSettings(true);
+    startView();
   });
 
   wireNavigation();
@@ -742,6 +746,11 @@ function wire() {
   chrome.tabs.onUpdated.addListener((id, info) => (!fixedTab || id === fixedTab) && (info.status === 'complete' || info.url) && refreshTab());
 }
 
+function startView() {
+  if (current() || import.meta.cloudStaging) showView('chat');
+  else openSettings(true);
+}
+
 async function start() {
   await loadStore();
   await loadBuiltinSkills();
@@ -762,8 +771,7 @@ async function start() {
   await refreshTab();
   connectServers();
   if (!state.settings.termsAccepted) showView('terms');
-  else if (current()) showView('chat');
-  else openSettings(true);
+  else startView();
 }
 
 start();

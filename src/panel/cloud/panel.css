@@ -96,3 +96,83 @@ body:has(.cloud-bar) .data table, body:has(.cloud-bar) .saved-text { font-size: 
   .cloud-chat.entry { padding: 6px; }
   .cloud-heading button.ghost, .cloud-heading time { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* The header account control shows its words at every width: it is the way in to sync. */
+.nav-util .cloud-account { padding: 5px 10px; margin-right: 2px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.nav-util .cloud-account span { display: inline; }
+.nav-util .cloud-account:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.nav-util .cloud-account.signed-in { background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.nav-util .cloud-account.signed-in:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+
+#account-menu {
+  position: fixed; inset: 44px 8px auto auto; margin: 0;
+  width: min(22rem, calc(100vw - 16px)); max-height: calc(100dvh - 54px);
+  padding: 18px; border: 1px solid var(--line-strong); border-radius: 14px;
+  background: var(--panel); color: var(--text); box-shadow: var(--shadow-md);
+}
+#account-menu:popover-open, .account-options { display: grid; gap: 10px; }
+#account-menu, #cloud-start { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.account-heading, .account-heading strong, .cloud-brand { display: flex; align-items: center; gap: 6px; }
+.account-heading { justify-content: space-between; }
+.account-heading strong, .cloud-brand { font: 700 18px var(--display); }
+.account-heading .icon, .cloud-brand .icon { color: var(--accent); }
+#account-menu h2 { font-size: 18px; line-height: 1.25; margin: 0; }
+:is(#account-menu, #cloud-start) p { margin: 0; }
+.account-disclosure, .account-options details, :is(#account-menu, #cloud-start) [role=status] {
+  color: var(--muted); font-size: 13px;
+}
+.account-options summary { cursor: pointer; color: var(--accent); }
+.account-options details[open] summary { margin-bottom: 8px; }
+:is(#account-menu, #cloud-start) [role=status]:empty { display: none; }
+#account-menu > :is(button, a) { justify-self: start; text-align: left; padding: 6px 0; }
+.account-options button { font-size: 14px; padding: 10px; border-radius: 8px; }
+.account-primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; margin-top: 6px; }
+.account-primary:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); filter: brightness(1.06); }
+.nav-util .cloud-account.signed-in { font-weight: 700; border-radius: 20px; min-width: 30px; }
+.nav-util .cloud-account.attention { box-shadow: inset 0 0 0 2px var(--accent); }
+body[data-view=chat]:has(#cloud-start) #nav-account, #cloud-start ~ :is(#messages, #composer) { display: none; }
+#cloud-start { margin: auto; width: min(100%, 26rem); overflow: auto; padding: 24px clamp(16px, 6vw, 30px); }
+#cloud-start .cloud-brand { margin-bottom: 24px; }
+#cloud-start .account-options { gap: 14px; }
+#cloud-start h2 { font: 700 29px/1.12 var(--display); margin: 0; }
+#cloud-start .account-disclosure { border-top: 1px solid var(--line); padding-top: 16px; }
+body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
+#cloud-start:not(:has(.account-options)) { display: grid; gap: 12px; }
+#cloud-start:not(:has(.account-options)) .cloud-brand { margin-bottom: 12px; }
+#cloud-start:has(.account-options) .cloud-brand { font-size: 29px; line-height: 1.12; margin-bottom: 14px; }
+#cloud-start:has(.account-options) .cloud-brand .icon { width: 22px; height: 22px; }
+
+/* The signed-in menu: who, whether sync is working, three things to do, and signing out kept apart. */
+#account-menu .account-identity { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+#account-menu .account-identity > div { min-width: 0; flex: 1; }
+#account-menu .account-identity h2 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+#account-menu .account-avatar {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font: 700 15px var(--display);
+}
+#account-menu .account-sync { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+#account-menu .account-sync p { margin: 0; font-size: 12px; color: var(--muted); }
+#account-menu .account-sync p:empty { display: none; }
+#account-menu .account-sync p::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--good);
+}
+#account-menu .account-sync:has(.link:not([hidden])) p::before { background: var(--bad); }
+/* Paused is neither in sync nor a problem. */
+#account-menu:has(.account-pause :checked) .account-sync p::before { background: var(--muted); }
+#account-menu .account-rows { display: grid; gap: 2px; margin: 12px -6px 0; }
+#account-menu .account-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 6px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit;
+}
+#account-menu .account-row:hover { background: var(--raised); }
+#account-menu .account-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#account-menu .account-row > .icon:first-child { color: var(--accent); }
+#account-menu .account-row > .icon:last-child { color: var(--muted); }
+#account-menu .account-row span { display: grid; gap: 1px; flex: 1; min-width: 0; }
+#account-menu .account-row strong { font-size: 13px; font-weight: 650; }
+#account-menu .account-row small { font-size: 12px; color: var(--muted); }
+#account-menu .account-keys { font-size: 12px; color: var(--muted); }
+#account-menu .account-pause { margin: 0; }
+#account-menu .account-leave { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#account-menu .account-leave p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+#account-menu .account-leave button { padding-left: 0; }

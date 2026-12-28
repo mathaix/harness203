@@ -9,7 +9,8 @@ import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
 const storeBuild = process.argv.includes('--store');
-const cloudLocal = !storeBuild && process.argv.includes('--cloud-local');
+const staging = !storeBuild && process.argv.includes('--cloud-staging');
+const cloudLocal = staging || (!storeBuild && process.argv.includes('--cloud-local'));
 const chatGPT = storeBuild || process.argv.includes('--chatgpt');
 const watch = process.argv.includes('--watch');
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
@@ -20,7 +21,7 @@ const builds = [
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
-    define: { 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
+    define: { 'import.meta.cloudStaging': JSON.stringify(staging), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
     entryPoints: { panel: 'src/panel/main.js' },
     outdir: 'extension',
     format: 'esm',
@@ -83,6 +84,9 @@ const copyStatic = () => {
     }
     manifest.oauth2 = { client_id: google, scopes: [] };
   }
+  // A public key fixes this development build's ID (kjjfokpplagbnmopbgldninbodnhcodi) wherever it is loaded from, so the account
+  // service can register its sign-in return address. It is not a secret. The Store build never carries it.
+  if (cloudLocal) manifest.key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+guXxDn6USzBuyA9ElMZIoz2scIeHVlWQ/SrPyMMjUvAdXXmsa3HZlG9YGxNAb29XIYz8Ku+wxFrTZGCjgjQQgDe+vgwZYLqQeVErC8QH9lmjWJuQpbj8HDxOQRtFXAeVGglXc1orwCifpkdYdtR5S/2pxml76uSnPiYFeo3U4KzQRjMpWHWyJMiCkRCzW4n3eenV7MhKKyvOf1E2p1RJs5syOp7nG2FNposlVBWIz18Yijpm70u4rgsU+bCfwZuwdFnbIIfYPfClyFbyVclAr10lBmio+lnb2k493Y5rnxCQIzuxUJbCV5ZZHqIxlIg2f39E6978MvfRDSujIjPswIDAQAB';
   if (storeBuild) manifest.optional_permissions = ['nativeMessaging'];
   else if (chatGPT) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];

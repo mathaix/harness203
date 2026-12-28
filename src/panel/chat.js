@@ -142,13 +142,29 @@ export function addToolCard(ev) {
   const out = h('pre', { class: 'out', text: 'running…' });
   const card = h(
     'details',
-    { class: 'tool running', 'data-tool': ev.toolName },
+    { class: 'tool running', 'data-tool': ev.toolName, 'data-attached': !!attached },
     h('summary', { tabindex: state.settings.dev ? null : '-1' }, icon(glyph, 'small'), what, status),
     h('pre', { class: 'in', text: JSON.stringify(ev.args ?? {}, null, 2) }),
     out,
   );
   state.cards.set(ev.toolCallId, { card, what, status, out });
   append(card);
+}
+
+// Fold adjacent successes only. A reply, approval, failure or result card breaks the group.
+function groupSteps(card) {
+  // Keep the destination visible when the assistant reads or acts on another tab.
+  if (card.hasAttribute('data-attached') || card.open) return;
+  const before = card.previousElementSibling;
+  let group = before;
+  if (before?.matches('.tool.done:not([data-attached], [open])')) {
+    group = h('details', { class: 'completed-steps' }, h('summary'));
+    before.before(group);
+    group.append(before);
+  }
+  if (!group?.matches('.completed-steps')) return;
+  group.append(card);
+  group.firstElementChild.textContent = (group.childElementCount - 1) + ' steps completed';
 }
 
 export function finishToolCard(ev) {
@@ -163,6 +179,7 @@ export function finishToolCard(ev) {
   if (ev.isError) c.what.textContent = failed + (/declined/i.test(output) ? ', because you declined' : output.includes(OFF_LIMITS) ? `. ${OFF_LIMITS}` : '');
   else c.what.textContent = ev.result?.details?.summary || done;
   c.out.textContent = clip(output, 6000);
+  if (!ev.isError) groupSteps(c.card);
   const { table, tableId, creatorCards } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;

@@ -86,6 +86,62 @@ Each tab has its own chat, even if two tabs show the same site.
 | Visit another site in the same tab | The conversation continues. Permissions granted for that chat expire. |
 | Choose **New chat** or close the panel | The conversation ends and attachments clear. |
 
+### Optional HarnessCloud sign-in
+
+The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
+`node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
+exercise the developer fixtures in History. The default and Store builds exclude both.
+The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
+
+What syncs has four parts, and no other switches (owner decision, 2026-12-27):
+
+| Part | When it syncs |
+|---|---|
+| Workspace: chats with their tables and sources, saved documents, memory notes, skills and routines | As one unit, while signed in. **Stop syncing** keeps one chat on this device. |
+| Model keys and tool servers | Only if the account turned it on, on its Cloud account page. Off by default, because the service holds the keys needed to decrypt them. |
+| Runs (history and traces) | Only if the account agreed to it, described below. |
+| This browser | **Pause sync on this browser**, in the account menu, stops all of the above here. |
+
+Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
+counts. Otherwise [`connections.js`](src/panel/cloud/connections.js) does not run its exchange at all, because
+it would read a partial answer as "removed in the account" and delete working keys here. Turning it off
+removes nothing on either side. A 404 means a service from before the choice existed; it still syncs keys. If
+the choice changes after the question, the service refuses with `connections_sync_off`, which is treated as
+off, not as an error. ChatGPT credentials, OAuth tool connections and grants always stay local.
+
+The pause ([`pause.js`](src/panel/cloud/pause.js)) is saved in extension storage beside the session, for the
+whole browser profile, and every open panel follows that value as it changes. Every round starts in `syncNow` in
+`ui-sync.js`, which does nothing while paused, whether the leading panel, another panel's request or the
+five-second fallback called it. A round already under way stops before its next request. Work waits in the
+queue and goes up when the pause ends. A run started while paused is not stamped, so it is never uploaded.
+Signing in and out, session renewal and the device list still work. Signing out lifts the pause; a session
+that merely ends does not. A paused browser learns that its access was revoked only when a panel opens or
+the session is renewed (daily), not at the next sync.
+
+The panel binds new chats and notes to their original
+account and excludes raw history and traces from Google sync, including older queued uploads.
+The one exception is an account that has agreed, on its Cloud account page, to save its runs. The panel
+asks the service for that agreement on every sync and treats anything but a clear yes as a no. A run is
+stamped with the account and sign-in when it starts, and is uploaded only if it was stamped for this account
+in this sign-in after the agreement began; nothing older is picked up. A queued upload is dropped before
+sending if the sign-in or the agreement has changed since. Full run details (tool input and output, model
+words, questions asked) need a second agreement and pass the same redaction. The service refuses both
+without the agreement. Uploads are also off for the whole service unless it sets `ACTIVITY_UPLOAD`.
+Each uploaded trace names the history entry of the same run, so the account never has to guess which
+question a trace belongs to.
+
+One panel syncs for each account in a browser profile. The panels share one saved queue, so the panel
+holding a Web Lock ([`coordinator.js`](src/panel/cloud/coordinator.js)) leads: it alone runs the
+30-second timer and talks to the service. The others ask it to sync and are told the outcome, and when it
+closes the next panel takes over. A panel that hears nothing from the leader for five seconds syncs once
+by itself. A round skips runs the cache already accounts for before reading or cleaning their text.
+The cache is still one stored value for each account, read whole.
+
+The panel's Cloud code is joined in [`cloud/ui.js`](src/panel/cloud/ui.js) from one file per job:
+`ui-auth.js` (signing in and staying signed in), `ui-account.js` (signing out, devices), `ui-sync.js`
+(when to sync and what is said about it), `ui-chat.js` (saving the open chat) and `ui-saved.js` (the Saved
+work section, its dialogs and messages).
+
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 
 ### Attached tabs
@@ -365,7 +421,7 @@ The live conversation, attached tabs and tables stay in panel memory. Page edits
 
 ## History
 
-[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches.
+[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches. New chat shows up to three local answers from the current site while history is on. Expanding one only reads the saved text. Adjacent completed tool steps share a disclosure in chat. Running steps, attached-tab steps, failures and approvals remain separate.
 
 ## Traces
 

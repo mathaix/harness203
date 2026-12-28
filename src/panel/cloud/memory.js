@@ -31,12 +31,14 @@ export function memoryPlan(item, previous, secrets) {
 const name = item => item.category === 'note' ? item.origin ?? 'Every site' : 'Match the page';
 const describe = item => item.category === 'note' ? item.value : item.value ? 'On' : 'Off';
 
-export async function memoryMutations(local, secrets) {
+export async function memoryMutations(local, secrets, accountId) {
   const operations = [];
   for (const [origin, notes] of [[null, local.everywhere], ...Object.entries(local.sites)]) {
     if (origin !== null && (origin.length > 2048 || siteOf(origin) !== origin || origin.includes('*') ||
         secrets.some(secret => typeof secret === 'string' && secret.trim() && origin.includes(secret)))) continue;
     for (const note of notes) {
+      // Never infer an owner at upload time, even for a note from before account sync.
+      if (note.accountId !== accountId) continue;
       if (note.localOnly || typeof note.id !== 'string' || !note.id) continue;
       const value = tameTabText(cloudText(note.text, secrets)).replace(/[\x00-\x1f\s]+/g, ' ').trim().slice(0, 300);
       if (!value) continue;
@@ -47,8 +49,8 @@ export async function memoryMutations(local, secrets) {
   return operations;
 }
 
-export async function localMemoryMutations(secrets) {
-  return memoryMutations(await loadMemory(), secrets);
+export async function localMemoryMutations(secrets, accountId) {
+  return memoryMutations(await loadMemory(), secrets, accountId);
 }
 
 export function sharedMemory({ button, label, confirm, secrets, queue, active, refresh, sync }) {

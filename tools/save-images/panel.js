@@ -34,7 +34,7 @@ async function remade(blob, format, maxWidth) {
   return canvas.convertToBlob({ type: TYPES[format] ?? 'image/jpeg', quality: 0.9 });
 }
 
-export default async function ({ selector, folder, format, max_width } = {}, { page, approve }) {
+export default async function ({ selector, folder, format, max_width } = {}, { page, approve, saved: keep }) {
   if (format && !TYPES[format]) throw new Error(`format must be one of: ${Object.keys(TYPES).join(', ')}.`);
   const found = await page({ selector });
   const urls = found.urls ?? [];
@@ -48,20 +48,24 @@ export default async function ({ selector, folder, format, max_width } = {}, { p
   for (const [i, url] of urls.entries()) {
     try {
       const blob = await fetched(url);
-      const from = URL.createObjectURL(change ? await remade(blob, format, Number(max_width)) : blob);
+      const picture = change ? await remade(blob, format, Number(max_width)) : blob;
+      const from = URL.createObjectURL(picture), name = fileName(url, i, change ? format || 'jpeg' : '');
       try {
-        const downloadId = await chrome.downloads.download({ url: from, filename: `${dir}/${fileName(url, i, change ? format || 'jpeg' : '')}`, conflictAction: 'uniquify', saveAs: false });
+        const downloadId = await chrome.downloads.download({ url: from, filename: `${dir}/${name}`, conflictAction: 'uniquify', saveAs: false });
         // Release the blob URL once Chrome finishes the download (or after a fallback delay).
         let done = false;
-        const release = () => {
+        const release = (complete) => {
           if (done) return;
           done = true;
           chrome.downloads.onChanged.removeListener(onChanged);
           URL.revokeObjectURL(from);
+          if (complete) keep({ name, blob: picture });
         };
-        const onChanged = (delta) => delta.id === downloadId && ['complete', 'interrupted'].includes(delta.state?.current) && release();
+        const onChanged = (delta) => delta.id === downloadId && ['complete', 'interrupted'].includes(delta.state?.current) && release(delta.state.current === 'complete');
         chrome.downloads.onChanged.addListener(onChanged);
-        setTimeout(release, 60_000);
+        setTimeout(() => release(false), 60_000);
+        // A small picture can be on the disk before the listener is.
+        chrome.downloads.search({ id: downloadId }).then(([item]) => { if (item?.state === 'complete') release(true); }, () => {});
       } catch (err) {
         URL.revokeObjectURL(from);
         throw err;

@@ -7,7 +7,8 @@ import { creatorSearch } from './creator-search.js';
 import { allowSkillServers, bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
-import { $, clip, download, h, icon, uid } from './dom.js';
+import { $, clip, h, icon, uid } from './dom.js';
+import { downloadKept } from './saved-file.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { onView } from './views.js';
@@ -401,7 +402,7 @@ export function renderAgentSkills() {
           h('button', { type: 'button', class: 'ghost update', text: 'Update', title: 'Edit this skill or load a newer SKILL.md file', onclick: () => openSkillEditor(s) }),
           h('button', { type: 'button', class: 'ghost export-skill', text: 'Download SKILL.md', onclick: async () => {
             const { skillMarkdown } = await import('./skill-file.js');
-            download('SKILL.md', skillMarkdown(s), 'text/markdown');
+            downloadKept('SKILL.md', skillMarkdown(s), 'text/markdown', { apart: true });
           } }),
           history.length
             ? h(

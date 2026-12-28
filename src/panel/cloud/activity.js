@@ -11,7 +11,7 @@ const timestamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const nonnegative = n => Number.isSafeInteger(n) && n >= 0;
 const clean = (value, secrets, limit) => cloudText(value, secrets).trim().slice(0, limit);
 
-function activityUrl(value, secrets) {
+export function activityUrl(value, secrets) {
   const url = citationUrl(value);
   if (!url || url.length > 2048 ||
       secrets.some(secret => typeof secret === 'string' && secret.trim() && value === secret)) return null;

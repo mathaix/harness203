@@ -24,12 +24,13 @@ The account page signs in on its own, so Google's account chooser appears a seco
 
 ## What syncs
 
-Four parts, and no other switches (owner decision, 2026-12-27):
+Five parts, and no other switches (owner decisions, 2026-12-27 and 2026-12-28):
 
 1. **Workspace.** Chats with their tables and sources, saved documents, memory notes, skills and routines sync as one unit while signed in. **Stop syncing** keeps a single chat on this device.
 2. **Model keys and tool servers.** Off until the person turns them on under **Sync & privacy** on the account page, because the service can decrypt them. While off, the account menu says **Model keys and tool servers are not synced.** with a link there. Keys already in this browser or the account stay where they are.
 3. **Activity runs.** Off until the person agrees on the account page.
-4. **Pause sync on this browser.** One switch in the account menu, for every panel of this browser profile. Nothing is sent or fetched; new work waits here and goes up when the switch is turned off. Runs started while paused stay on this device for good. The pause survives a restart and is lifted by signing out.
+4. **Snaps and files harness203 saves.** Off until the person turns on **Also save snaps and files harness203 saves** in the account menu or agrees on the account page. One choice for the account. It says that a snap can show anything on the screen.
+5. **Pause sync on this browser.** One switch in the account menu, for every panel of this browser profile. Nothing is sent or fetched; new work waits here and goes up when the switch is turned off. Runs started while paused stay on this device for good. The pause survives a restart and is lifted by signing out.
 
 The account menu link opens `/account/?section=sync`.
 

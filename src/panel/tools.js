@@ -328,7 +328,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, 
     .filter(({ manifest: m }) => hooks(m) ? !!own[m.applies] : !Object.keys(own).length && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
-        const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
+        const { cdp = null, site = '', topOrigin = '', capture, saved = () => {} } = live(target, signal);
         return {
         ...(['browserLayout', 'videoScene'].includes(m.applies) ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
           onCanvas,
@@ -360,6 +360,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, 
         capture,
         site,
         topOrigin,
+        // Told of a file once it is on the user's disk: saved({ name, blob }). It returns nothing and never throws.
+        saved,
         };
       };
       const parameters = m.name === 'canvas_patch' ? patchFields : m.parameters ?? {};

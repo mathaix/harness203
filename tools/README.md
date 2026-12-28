@@ -93,6 +93,8 @@ export default async function (params, { page, approve }) {
 }
 ```
 
+`panel.js` is also given `saved`. Call `saved({ name, blob })` once a file is on the user's disk. If the user chose to keep such files in Harness203 Cloud, a copy goes there; otherwise nothing happens. It returns nothing and never throws.
+
 `capture()` returns a PNG of what is showing in the tab. It fails when the user is looking at another tab or the page has changed.
 
 For a specific correction before schema validation, a bundled panel function can set `prepareArguments` on its default export. This synchronous check receives raw model arguments. Return them unchanged or throw a short correction. Keep the check free of side effects and validate at execution too. See [browser-layout](browser-layout/panel.js).

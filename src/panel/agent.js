@@ -8,6 +8,7 @@ import { isSiteRealInputEnabled, isWatchingTab, readConsole, readNetwork, bindSe
 import { addNote, addToolCard, finishToolCard, renderAssistant, stepFor } from './chat.js';
 import { connect, createAgent, systemPrompt, textOf, tiesReasoning } from './engine.js';
 import { activeBuiltin, securityToolAllowed } from './grants.js';
+import { fileKeeper } from './saved-file.js';
 import { replyError } from './model-stream.js';
 import { hasSiteNote, noteText, saveNote } from './memory.js';
 import { current, explain, state } from './state.js';
@@ -53,7 +54,7 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
   // A picture of the page is offered only while the user has looking switched on. A model that
   // cannot read pictures is told so when it asks for one (tab.js).
   const canLook = state.settings.look !== false;
-  tools.push(...browserTools({ openPage: (args, signal) => openPage(args, signal, ask), goBack, look: lookAtPage, multiTab }).filter((t) => t.name !== 'look' || canLook));
+  tools.push(...browserTools({ openPage: (args, signal) => openPage(args, signal, ask), goBack, look: () => lookAtPage(isolated ? undefined : fileKeeper()), multiTab }).filter((t) => t.name !== 'look' || canLook));
   const realInput = isSiteRealInputEnabled(state.tab?.url);
   const watching = isWatchingTab(state.tab?.id);
   tools.push(
@@ -68,7 +69,10 @@ export function builtinTools({ ask = approve, callPage = callPageTool, isolated 
       live: (target, signal) => {
         const url = target.tab.url;
         const on = isSiteRealInputEnabled(url) || isWatchingTab(target.tab.id);
-        return { cdp: on ? cdpSdk(target, signal) : null, site: hostOf(url), topOrigin: siteOf(url), capture: () => captureTarget(target, signal) };
+        // A hook's files stay in this browser, as its runs do: no account agreed to them, and they are not the open chat's.
+        const keep = isolated ? () => {} : fileKeeper();
+        const saved = ({ name, blob }) => keep({ kind: 'download', name, blob, url, title: target.tab.title });
+        return { cdp: on ? cdpSdk(target, signal) : null, site: hostOf(url), topOrigin: siteOf(url), capture: () => captureTarget(target, signal), saved };
       },
     }),
   );

@@ -2,11 +2,13 @@
 //   ui-sync.js     when to sync, and what the panel says about it
 //   ui-saved.js    the Saved work section, its dialogs and messages
 //   ui-chat.js     saving the open chat
+//   ui-files.js    snaps and saved files
 //   ui-account.js  signing out, devices
 //   ui-auth.js     signing in and staying signed in
 import { wireAccount } from './ui-account.js';
 import { wireAuth } from './ui-auth.js';
 import { wireChat } from './ui-chat.js';
+import { wireFiles } from './ui-files.js';
 import { wireSaved } from './ui-saved.js';
 import { wireSync } from './ui-sync.js';
 
@@ -18,6 +20,7 @@ export function wireCloud({ clear, running }) {
   wireSync(cloud);
   wireSaved(cloud);
   const chat = wireChat(cloud);
+  wireFiles(cloud);
   wireAccount(cloud);
   wireAuth(cloud);
   cloud.connectForm();
@@ -31,5 +34,8 @@ export function wireCloud({ clear, running }) {
       cloud.syncShared();
     },
     ...chat,
+    finish: async interrupted => {
+      try { await chat.finish(interrupted); } finally { cloud.filesSettled(); }
+    },
   };
 }

@@ -28,6 +28,7 @@ import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
 import { applyTheme } from './theme.js';
 import { GLOW_CSS, glow } from '../glow.js';
 import { hostOf, originOf, siteOf } from './urls.js';
+import { fileKeeper } from './saved-file.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
 import { runScheduled, scheduledId } from './scheduled-run.js';
@@ -340,11 +341,13 @@ async function startAreaSelect() {
 
 // Saves what is selected on the page, or all that is showing when nothing is.
 async function snap() {
+  const keep = fileKeeper();
   try {
     const tab = await currentTab();
     // A page our script cannot run in, such as a PDF, has nothing selected and can still be photographed.
     const { place } = await page({ type: 'areaSelect:place' }).catch(() => ({}));
-    const { summary } = await saveScreenshot(() => captureTab(tab, place), hostOf(tab.url));
+    const { summary } = await saveScreenshot(() => captureTab(tab, place), hostOf(tab.url),
+      ({ name, blob }) => keep({ kind: 'download', name, blob, url: tab.url, title: tab.title }));
     addNote(`${summary} in Downloads/harness203/screenshots.${place?.cut ? ' Only the part that was on the screen is in it.' : ''}`);
   } catch (e) {
     addNote(String(e?.message || e), 'error');

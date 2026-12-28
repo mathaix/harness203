@@ -2,12 +2,13 @@
 import { sheetExport, sheetLabel, sheetsConnections } from './sheets.js';
 import { sendTable } from './destinations.js';
 import { $, clip, h, plural } from './dom.js';
+import { downloadKept, fileKeeper } from './saved-file.js';
 import { state } from './state.js';
 import { tameTabText } from './tame.js';
 import { quoted } from '../lib.js';
 import { shortAddress } from './urls.js';
 import { showView } from './views.js';
-import { delimited, downloadTable } from './table-export.js';
+import { delimited, tableFile } from './table-export.js';
 import { previewColumns } from './table-view.js';
 import { tableWindow } from './table-window.js';
 
@@ -171,6 +172,8 @@ export function tableCard(table, id, preview, { most = 4, source = { url: state.
       return 'page';
     }
   })();
+  // A table with no name here is a hook's, so its file does not go with the open chat.
+  const from = { url: source.url, title: source.title, apart: !id };
   const flash = (btn, text) => {
     const was = btn.dataset.label || (btn.dataset.label = btn.textContent);
     btn.textContent = text;
@@ -196,7 +199,8 @@ export function tableCard(table, id, preview, { most = 4, source = { url: state.
     text: 'CSV',
     title: 'Download as a CSV file',
     onclick: () => {
-      downloadTable(host, table);
+      const { name, text, type } = tableFile(host, table);
+      downloadKept(name, text, type, from);
       flash(csv, 'Saved');
     },
   });
@@ -274,6 +278,8 @@ export function tableCard(table, id, preview, { most = 4, source = { url: state.
       pins = names.filter(name => table.columns.includes(name)).slice(0, 3);
       drawPreview();
     },
+    // The window saved these rows itself. It has no account, so the file is offered from here.
+    ({ name, text, type }) => fileKeeper(from.apart)({ kind: 'download', name, url: from.url, title: from.title, blob: new Blob([text], { type }) }),
   );
   function drawPreview() {
     const total = plural(table.rows.length, 'row');

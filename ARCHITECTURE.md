@@ -191,13 +191,14 @@ The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cl
 exercise the developer fixtures in History. The default and Store builds exclude both.
 The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
 
-What syncs has four parts, and no other switches (owner decision, 2026-12-27):
+What syncs has five parts (four by owner decision, 2026-12-27; snaps and files added with the owner's approval on 2026-12-28), and no other switches:
 
 | Part | When it syncs |
 |---|---|
 | Workspace: chats with their tables and sources, saved documents, memory notes, skills and routines | As one unit, while signed in. **Stop syncing** keeps one chat on this device. |
 | Model keys and tool servers | Only if the account turned it on, on its Cloud account page. Off by default, because the service holds the keys needed to decrypt them. |
 | Runs (history and traces) | Only if the account agreed to it, described below. |
+| Snaps and files harness203 saves | Only if the account turned it on, in the account menu or on its Cloud account page. Off by default, described below. |
 | This browser | **Pause sync on this browser**, in the account menu, stops all of the above here. |
 
 Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
@@ -228,6 +229,18 @@ without the agreement. Uploads are also off for the whole service unless it sets
 Each uploaded trace names the history entry of the same run, so the account never has to guess which
 question a trace belongs to.
 
+Snaps and files: a snap is a picture `look` took; a file is one the extension put in Downloads (`save_images`,
+`save_screenshot` and `/snap`, a table's CSV from the card or its window, a SKILL.md, a routine). Whatever makes one hands it to
+[`saved-file.js`](src/panel/saved-file.js) after it succeeded, which returns at once and never throws, so the
+person's action neither waits nor fails. Tools get this as `saved` in the sdk. `ui-files.js` keeps it only if
+the account's last answer to `GET /v1/file-consent` was a clear yes, the browser is not paused, and the chat
+is one that syncs; anything else is never picked up later. It waits in an IndexedDB queue of its own
+([`file-queue.js`](src/panel/cloud/file-queue.js), at most 100 files or 64 MB), until the run ends so the
+account can tell which chat it belongs to, and is sent beside the sync round, never inside it. Failed sends
+back off from 30 seconds to an hour and stop after three days. Page addresses lose their query and text files
+pass the same redaction as chats, so a saved CSV can differ from the one in Downloads. Pictures are sent as
+they are. Exports of history and traces, and downloads of what the account already holds, are not sent.
+
 One panel syncs for each account in a browser profile. The panels share one saved queue, so the panel
 holding a Web Lock ([`coordinator.js`](src/panel/cloud/coordinator.js)) leads: it alone runs the
 30-second timer and talks to the service. The others ask it to sync and are told the outcome, and when it
@@ -237,7 +250,7 @@ The cache is still one stored value for each account, read whole.
 
 The panel's Cloud code is joined in [`cloud/ui.js`](src/panel/cloud/ui.js) from one file per job:
 `ui-auth.js` (signing in and staying signed in), `ui-account.js` (signing out, devices), `ui-sync.js`
-(when to sync and what is said about it), `ui-chat.js` (saving the open chat) and `ui-saved.js` (the Saved
+(when to sync and what is said about it), `ui-chat.js` (saving the open chat), `ui-files.js` (snaps and files) and `ui-saved.js` (the Saved
 work section, its dialogs and messages).
 
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).

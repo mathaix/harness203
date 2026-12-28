@@ -3,7 +3,8 @@ import { getConn, onAgentEvent } from './agent.js';
 import { executeAction } from './executor.js';
 import { approve, DeclinedError } from './approve.js';
 import { addNote, append, scrollDown } from './chat.js';
-import { $, clip, download, h, icon, plural, uid } from './dom.js';
+import { $, clip, h, icon, plural, uid } from './dom.js';
+import { downloadKept } from './saved-file.js';
 import { draftRoutine } from './engine.js';
 import { exportRoutine, importRoutine, parseDraft, parseStep, removeRoutine, saveRoutine, sentences } from './routines.js';
 import { state } from './state.js';
@@ -217,7 +218,7 @@ export function renderRoutines() {
           el.replaceWith(ed.form);
         },
       }),
-      h('button', { type: 'button', class: 'ghost share', text: 'Share', 'aria-label': `Share ${s.name}`, title: 'Save this routine as a file you can give to someone else', onclick: () => download(`${s.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'routine'}.harness203-routine.json`, exportRoutine(s), 'application/json') }),
+      h('button', { type: 'button', class: 'ghost share', text: 'Share', 'aria-label': `Share ${s.name}`, title: 'Save this routine as a file you can give to someone else', onclick: () => downloadKept(`${s.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'routine'}.harness203-routine.json`, exportRoutine(s), 'application/json', { apart: true }) }),
       h('button', { type: 'button', class: 'ghost danger', text: 'Remove', 'aria-label': `Remove ${s.name}`, onclick: () => removeRoutine(s.id) }),
     );
     return el;

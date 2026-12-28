@@ -4991,6 +4991,77 @@ test('a refusal because key sync is off leaves this browser\'s keys, and whose t
   }
 });
 
+test('snaps and saved files go up only under the agreement they were made under, retry when the service is down, and never carry a query', async () => {
+  const { FILE_BYTES, filesOn, fileToSend, roomFor, sendFiles } = await import('../src/panel/cloud/files.js');
+  const { localRecordId } = await import('../src/panel/cloud/sync.js');
+  for (const answer of [null, undefined, { files: true }, { available: true, files: 'true' }, { available: false, files: true }]) assert.equal(filesOn(answer), false);
+  const answer = { available: true, files: true, since: 1, changedAt: 7 }, session = { accountId: 'a', device: 'd' };
+  const run = { id: 'run', startedAt: '2026-12-28T00:00:00.000Z' }, at = Date.now();
+  const make = (more = {}, version = 7) => fileToSend({ kind: 'snap', name: 'Shop.jpg', url: 'https://me:pw@shop.example/a?token=abcdefgh#x', title: 'Shop token=abcdefgh123',
+    blob: new Blob(['picture'], { type: 'image/jpeg' }), ...more }, { ...session, version, run }, ['made-up-key'], at);
+  const snap = await make();
+  assert.equal(snap.url, 'https://shop.example/a');
+  assert(!snap.title.includes('abcdefgh'));
+  assert.equal(snap.historyId, await localRecordId('history', 'run', Date.parse(run.startedAt)), 'the same id its run is saved under');
+  assert.equal((await make({ url: 'chrome://settings' })).url, null);
+  assert.equal(await (await make({ blob: new Blob(['\ufeffname,link\nmade-up-key,https://a.example/?s=1'], { type: 'text/csv' }) })).blob.text(), 'name,link\n[redacted],https://a.example/');
+  assert.equal(await make({ blob: new Blob([new Uint8Array(FILE_BYTES + 1)]) }), null);
+  assert.equal(roomFor(Array(100).fill(snap), snap), false);
+
+  const rows = new Map(), queue = { list: async () => [...rows.values()], remove: async id => rows.delete(id), clear: async () => rows.clear(),
+    change: async (id, patch) => { if (rows.has(id)) rows.set(id, { ...rows.get(id), ...patch }); } };
+  const waiting = (...files) => { rows.clear(); for (const file of files) rows.set(file.id, file); };
+  const sent = [];
+  let reply = () => {};
+  const client = { uploadFile: async file => { sent.push(file.id); reply(file); } };
+  const send = (consent = answer, live = () => true, now = at) => sendFiles(queue, client, session, consent, live, () => now);
+  const refuse = (status, code) => () => { throw Object.assign(new Error('no'), { status, code }); };
+
+  const older = await make({}, 6), held = { ...await make(), after: at + 1000 };
+  waiting(snap, older, held);
+  await send(null);
+  assert.deepEqual([sent, rows.size], [[], 3], 'no answer: nothing is sent and nothing lost');
+  await send();
+  assert.deepEqual([sent, [...rows.keys()]], [[snap.id], [held.id]], 'one from an earlier agreement is dropped, one made in a run under way waits');
+  await send({ ...answer, files: false });
+  assert.equal(rows.size, 0, 'turned off: what was waiting goes');
+
+  const second = await make();
+  for (const failure of [() => { throw new TypeError('offline'); }, refuse(503), refuse(429)]) {
+    waiting(snap, second);
+    sent.length = 0;
+    reply = failure;
+    await send();
+    assert.deepEqual([sent.length, rows.size, rows.get(sent[0]).tries, rows.get(sent[0]).after > at], [1, 2, 1, true], 'kept for later, and the rest are not tried in vain');
+  }
+  await send(answer, undefined, at + 4 * 24 * 3_600_000);
+  assert.equal(rows.size, 0, 'given up after three days');
+  for (const [status, code] of [[409, 'file_consent_required'], [410, 'id_deleted'], [413, 'file_storage_full'], [415, 'file_type_not_allowed'], [400, 'invalid_fields']]) {
+    waiting(snap);
+    reply = refuse(status, code);
+    assert.deepEqual([(await send()).full, rows.size], [code === 'file_storage_full', 0], code);
+  }
+  waiting(snap);
+  reply = refuse(401);
+  await assert.rejects(send(), { status: 401 });
+  sent.length = 0;
+  await send(answer, () => false);
+  assert.deepEqual([sent, rows.size], [[], 1], 'a session that ended sends nothing');
+});
+
+test('an upload is one line of details and then the file, and the switch says which choice it saw', async () => {
+  const seen = [], client = cloudClient('hc1_' + 'a'.repeat(40), async (url, options) => { seen.push([new URL(url).pathname, options]); return new Response('{}'); }, hosted);
+  const file = { id: crypto.randomUUID(), blob: new Blob(['bytes']), kind: 'snap', name: 'A\nB', type: 'image/jpeg', url: null, title: null, takenAt: 5,
+    historyId: null, conversationId: null, accountId: 'private', device: 'private', tries: 1 };
+  await client.uploadFile(file);
+  await client.setFileConsent({ files: true, seen: 3 });
+  const [[path, upload], [, choice]] = seen, body = await upload.body.text();
+  assert.deepEqual([path, upload.method], ['/api/harnesscloud/v1/files/' + file.id, 'PUT']);
+  assert.equal(body.slice(body.indexOf('\n') + 1), 'bytes');
+  assert.deepEqual(JSON.parse(body.split('\n')[0]), { kind: 'snap', name: 'A\nB', type: 'image/jpeg', url: null, title: null, takenAt: 5, historyId: null, conversationId: null });
+  assert.deepEqual([choice.method, choice.body], ['PUT', '{"files":true,"seen":3}']);
+});
+
 test('a paused browser sends nothing more, mid-round included, and only the person\'s own sign-out lifts the pause', async () => {
   const { pausable, savedPause, savePause } = await import('../src/panel/cloud/pause.js');
   const { syncCloud } = await import('../src/panel/cloud/sync.js');

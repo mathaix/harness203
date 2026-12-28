@@ -955,8 +955,10 @@ export async function captureTarget(target, signal) {
 // A picture of the part of the page that is showing, for models that can read pictures.
 // It is made small before it is sent, and never altered afterwards.
 const PICTURE_WIDTH = 1280;
+const snapName = (url) => `${hostOf(url) || 'page'} ${new Date().toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '.')}.jpg`;
 
-export async function lookAtPage() {
+// `keep` is offered the picture once it is taken (saved-file.js).
+export async function lookAtPage(keep = () => {}) {
   const model = current();
   if (!model?.pictures)
     return { result: 'The model in use cannot read pictures, so no picture was taken. Tell the user so, and that they can choose a model that reads pictures from the menu under the message box. Use read_page or find for the words on the page instead.', summary: 'This model cannot read pictures' };
@@ -979,6 +981,7 @@ export async function lookAtPage() {
     img.close();
   }
   const small = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+  keep({ kind: 'snap', name: snapName(tab.url), url: tab.url, title: tab.title, blob: small });
   const bytes = new Uint8Array(await small.arrayBuffer());
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

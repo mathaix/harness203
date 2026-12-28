@@ -12,7 +12,7 @@ const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', c
 // The name is in the heading above. What leaves this browser is one click away.
 const benefit = 'Sync your chats and saved work across browsers. Free for 14 days.';
 const synced = 'New chats with their tables and sources, documents, notes, skills and routines you share go to staging.harness203.dev. Harness203 Cloud can read them.';
-const chosen = 'Model keys, including one made by signing in to OpenRouter, and tool server tokens sync only if you turn that on in your Cloud account. Harness203 Cloud can then read them too.';
+const chosen = 'Model keys, including one made by signing in to OpenRouter, and tool server tokens sync only if you turn that on in your Cloud account. Harness203 Cloud can then read them too. Pictures harness203 takes of pages, and files it saves, stay here unless you turn that on.';
 const kept = 'Earlier chats and notes, local history, diagnostics, your ChatGPT subscription sign-in, and tool servers you signed in to stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
 
 // The same disclosure and action are available from a blank profile and over an existing chat.
@@ -26,7 +26,7 @@ function choices(login, local, first) {
   return { content, google, status, title, why, more };
 }
 
-export function accountMenu({ signOut, devices, retry, pause }) {
+export function accountMenu({ signOut, devices, retry, pause, files }) {
   const label = h('span');
   const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account',
     popovertarget: 'account-menu', 'aria-haspopup': 'dialog' }, label);
@@ -74,8 +74,25 @@ export function accountMenu({ signOut, devices, retry, pause }) {
   const pauseBox = h('input', { type: 'checkbox', onchange: () => pause(pauseBox.checked) });
   const pauseRow = h('label', { class: 'switch account-pause' }, pauseBox, h('span', {}, h('b', { text: 'Pause sync on this browser' }),
     h('small', { text: 'Nothing is sent or fetched until you turn this off. New work waits here.' })));
+  const filesBox = h('input', { type: 'checkbox', 'aria-describedby': 'account-files-about', onchange: () => {
+    filesBox.disabled = true;
+    files(filesBox.checked);
+  } });
+  const filesNote = h('p', { class: 'account-keys', role: 'status' });
+  const filesRow = h('div', { class: 'account-files', hidden: true }, h('label', { class: 'switch' }, filesBox, h('span', {},
+    h('b', { text: 'Also save snaps and files harness203 saves' }),
+    h('small', { id: 'account-files-about', text: 'A snap is a picture harness203 takes of the page. It can show anything on the screen, such as names, messages or balances, and nothing is blotted out. ' +
+      'Harness203 Cloud can read what is saved. This is for every browser signed in to this account, from now on. Turning it off deletes nothing.' }))),
+    filesNote, button('See saved files', () => { close(); openAccount(false, 'storage'); }, 'link'));
+  // The account's choice as the service last gave it. Not offered where the service does not have it.
+  function showFiles(answer) {
+    filesRow.hidden = !answer?.available;
+    filesBox.checked = answer?.files === true;
+    filesBox.disabled = pauseBox.checked;
+  }
+  const showFilesNote = text => { filesNote.textContent = text; };
   function showPaused(on) {
-    pauseBox.checked = on;
+    pauseBox.checked = filesBox.disabled = on;
     if (!on) return;
     // Nothing is on its way, so nobody is kept waiting for it.
     connected();
@@ -155,6 +172,8 @@ export function accountMenu({ signOut, devices, retry, pause }) {
   function signedIn(email) {
     close();
     showKeys();
+    showFiles(null);
+    showFilesNote('');
     showPaused(false);
     forms = [];
     initial(email, 'Account');
@@ -167,9 +186,9 @@ export function accountMenu({ signOut, devices, retry, pause }) {
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),
         actionRow('clock', 'Saved work', 'Chats, tables and notes this browser has synced.', () => showView('history')),
         actionRow('shield', 'Devices', 'The browsers signed in to your account.', devices)),
-      keysOff, pauseRow,
+      keysOff, filesRow, pauseRow,
       h('div', { class: 'account-leave' }, action('Sign out', signOut),
         h('p', { text: 'Signs out this browser only. Synced chats stay in your account and leave this browser. Model keys and tool connections on this browser stay here and keep working.' })));
   }
-  return { signedIn, signedOut, showStatus, showKeys, showPaused, open, progress, connected, away };
+  return { signedIn, signedOut, showStatus, showKeys, showFiles, showFilesNote, showPaused, open, progress, connected, away };
 }

@@ -107,7 +107,7 @@ export function wireSync(cloud) {
       current.syncing = false;
       if (cloud.session === current) {
         // The agreement travels with the outcome, so a run started in another panel is stamped the same way.
-        if (outcome) current.coordinator.tell({ ...outcome, consent: current.consent ?? null });
+        if (outcome) current.coordinator.tell({ ...outcome, consent: current.consent ?? null, files: current.fileConsent ?? null });
         cloud.attempt(cloud.refresh);
         if (current.queued) { current.queued = false; sync(); }
       }
@@ -115,9 +115,10 @@ export function wireSync(cloud) {
   }
 
   // In a panel that does not lead: what the leading panel's round did.
-  function heardSync(current, { ok, result, consent }) {
+  function heardSync(current, { ok, result, consent, files }) {
     if (cloud.session !== current) return;
     current.consent = consent ?? null;
+    cloud.heardFiles(current, files);
     // The same count the leader keeps, so this panel words pending work the same way.
     cloud.failures = ok ? 0 : cloud.failures + 1;
     if (!ok) showOffline(current);
@@ -145,12 +146,18 @@ export function wireSync(cloud) {
     const owner = current.base ? current.accountId : undefined;
     // What this Google account has agreed to upload from runs, asked again on every round. Anything but a
     // clear yes from the service is a no: an error, an older service, or uploads switched off there.
-    // Asked beside it: whether the account syncs model keys and tool servers (the rule is in connections.js).
-    const [answer, keys] = owner ? await Promise.all([client.activityConsent().catch(error => {
+    // Asked beside it: whether the account syncs model keys and tool servers (the rule is in connections.js), and
+    // whether it keeps snaps and files (ui-files.js).
+    const [answer, keys, files] = owner ? await Promise.all([client.activityConsent().catch(error => {
       if (endsSession(error) || error.code === 'sync_paused') throw error;
       return null;
-    }), connectionsAllowed(client)]) : [null, false];
+    }), connectionsAllowed(client), client.fileConsent().catch(error => {
+      if (endsSession(error) || error.code === 'sync_paused') throw error;
+      // A service from before there were files does not have the choice.
+      return error.status === 404 ? { available: false } : null;
+    })]) : [null, false, null];
     if (current !== cloud.session) return;
+    cloud.heardFiles(current, files);
     current.consent = answer?.available === true && answer.activity === true && typeof current.device === 'string' ? answer : null;
     const grant = current.consent && { device: current.device, version: current.consent.changedAt, detail: current.consent.detail === true };
     // One read of the cache says which runs are already accounted for, so they are not prepared again.
@@ -167,6 +174,7 @@ export function wireSync(cloud) {
     });
     if (current !== cloud.session) return;
     const result = await syncCloud(client, current.store, owner, grant);
+    if (owner && current === cloud.session) cloud.sendWaiting(current, client);
     if (current.base && result) result.pending = (await current.store.read()).pending.length;
     // Model keys sync for Google accounts. A failure here must not hold up saved work; only a lost session matters.
     if (current.base && current === cloud.session) {

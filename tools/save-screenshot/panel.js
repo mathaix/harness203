@@ -1,12 +1,13 @@
 // Saves what is showing in the tab as a PNG in Downloads. The picture is not sent to the model.
-export default async function (_args, { approve, capture, site }) {
+export default async function (_args, { approve, capture, site, saved }) {
   await approve(`Save a picture of what is showing on ${site || 'this page'} to your Downloads folder?`);
-  return save(capture, site);
+  return save(capture, site, saved);
 }
 
 // `/snap` comes straight here: the user typed it, so there is no model call and nothing to ask.
-export async function save(capture, site) {
-  const url = URL.createObjectURL(await capture());
+export async function save(capture, site, saved = () => {}) {
+  const blob = await capture();
+  const url = URL.createObjectURL(blob);
   shutter();
   try {
     // Swedish dates are written 2026-12-22 17:45:03, so files sort by time.
@@ -16,6 +17,7 @@ export async function save(capture, site) {
     const file = await finished(id);
     // Only the file's own name goes to the model: the full path holds the user's account name.
     const name = file.filename.split(/[\\/]/).pop();
+    saved({ name, blob });
     return { result: `Saved the screenshot as ${name} in the Downloads folder, in harness203/screenshots.`, summary: `Saved a screenshot as ${name}` };
   } finally {
     URL.revokeObjectURL(url);

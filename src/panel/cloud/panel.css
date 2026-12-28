@@ -173,6 +173,10 @@ body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
 #account-menu .account-row small { font-size: 12px; color: var(--muted); }
 #account-menu .account-keys { font-size: 12px; color: var(--muted); }
 #account-menu .account-pause { margin: 0; }
+#account-menu .account-files { margin: 0 0 10px; }
+#account-menu .account-files .switch { margin: 0; }
+#account-menu .account-files p { margin: 4px 0 0; }
+#account-menu .account-files p:empty { display: none; }
 #account-menu .account-leave { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 #account-menu .account-leave p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 #account-menu .account-leave button { padding-left: 0; }

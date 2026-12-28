@@ -62,14 +62,14 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
   const bearer = typeof token === 'function' ? token : () => token;
   if (!/^[A-Za-z0-9_-]{22,128}$/.test(bearer() ?? '')) throw new Error('Enter a local test token.');
   const controller = new AbortController();
-  const read = async (path, { key, body, method = key ? 'POST' : 'GET' } = {}) => {
+  const read = async (path, { key, body, file, method = key ? 'POST' : 'GET' } = {}) => {
     const headers = { Authorization: 'Bearer ' + bearer() };
     if (key) headers['Idempotency-Key'] = key;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetcher(base + '/v1' + path, {
-      method, headers, body: JSON.stringify(body),
+      method, headers, body: file ?? JSON.stringify(body),
       credentials: 'omit', redirect: 'error', cache: 'no-store',
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(file ? 120_000 : 8000)]),
     });
     const data = await response.json();
     const code = data?.error?.code, local = base === origin;
@@ -86,6 +86,11 @@ export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
     close: () => controller.abort(),
     me: () => read('/me'),
     activityConsent: () => read('/activity-consent'),
+    fileConsent: () => read('/file-consent'),
+    setFileConsent: body => read('/file-consent', { method: 'PUT', body }),
+    // One line of JSON saying what the file is, then the file itself. The same id sent again is the same file.
+    uploadFile: ({ id, blob, kind, name, type, url, title, takenAt, historyId, conversationId }) => read('/files/' + encodeURIComponent(id), {
+      method: 'PUT', file: new Blob([JSON.stringify({ kind, name, type, url, title, takenAt, historyId, conversationId }) + '\n', blob]) }),
     syncSettings: () => read('/sync-settings'),
     usage: () => read('/usage'),
     changeCap: (cap, capVersion) => read('/usage/cap', { method: 'PUT', body: { cap, capVersion } }),

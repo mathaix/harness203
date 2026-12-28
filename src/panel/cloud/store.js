@@ -1,3 +1,5 @@
+import { fileQueue } from './file-queue.js';
+
 export const emptyCache = () => ({ records: {}, pending: [], deleted: {}, cursor: null, chats: {} });
 
 export async function cloudStore(accountId) {
@@ -56,7 +58,12 @@ export async function cloudStore(accountId) {
     }),
     read: () => transaction(),
     update: edit => transaction(edit),
-    clear: check => transaction(check, true),
+    // Leaving the account takes its waiting files too.
+    clear: async check => {
+      const cache = await transaction(check, true);
+      await fileQueue.clear(accountId);
+      return cache;
+    },
     lock: run => navigator.locks.request('harness203-cloud:' + accountId, run),
     // A purge must not race a new offline draft between checking the queue and clearing it.
     protect: (mode, run) => navigator.locks.request('harness203-purge:' + accountId, { mode }, run),

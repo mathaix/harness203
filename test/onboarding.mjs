@@ -169,7 +169,7 @@ try {
   await panel.waitForSelector('#clear:enabled');
   assert.match(JSON.stringify(fake.stats.lastChat.messages), /harness203 test page/);
   await panel.reload();
-  await panel.waitForSelector('#chat-view');
+  await panel.waitForSelector('#empty'); // drawn with the model's name, once the buttons work
   assert.equal(await panel.innerText('#model-name'), 'studio-test');
   // The message box shows before saved settings have loaded. Hold them back and send at once.
   const slow = await ctx.newPage();
@@ -259,7 +259,7 @@ try {
   assert.doesNotMatch(await raw(), /plain-|offline-local/);
   const reopened = await ctx.newPage();
   await reopened.goto(panel.url());
-  await reopened.waitForSelector('#nav-settings');
+  await reopened.waitForSelector('#empty'); // drawn once the buttons work
   await reopened.click('#nav-settings');
   await reopened.getByText('hooks.example').first().waitFor({ state: 'attached' });
   await reopened.click('[aria-label="Edit ' + await panel.evaluate(async (id) => (await chrome.storage.local.get('providers')).providers.find((p) => p.id === id).name, providerId) + '"]');

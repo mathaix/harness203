@@ -171,7 +171,7 @@ await runCases({
     await t.save({ servers: [{ id: 'mock', name: 'Mock', url: t.fake.origin + '/mcp', token: 'tok', ask: true }] });
     await t.site.evaluate((url) => document.body.insertAdjacentHTML('beforeend', `<a id="off" href="${url}">Continue</a>`), other);
     await ui.reload();
-    await ui.waitForSelector('#chat-view');
+    await ui.waitForSelector('#empty'); // drawn once the controls work
     await ui.selectOption('#mode', 'full');
     assert.match(await run(t, ui, [['click', { target: '#off' }]]), /Allow a click on the link “Continue”\? It leads to localhost/);
     await shot(ui, 'link-card');

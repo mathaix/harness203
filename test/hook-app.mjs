@@ -27,7 +27,8 @@ export async function start(dir) {
     const ui = await ctx.newPage();
     ui.setDefaultTimeout(8000);
     await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/panel.html?tab=' + tabId);
-    await ui.waitForSelector('#chat-view');
+    // The welcome is drawn once the panel can act on a press. The terms may hide it.
+    await ui.waitForSelector('#empty', { state: 'attached' });
     return ui;
   };
   const say = async (ui, text) => { await ui.fill('#input', text); await ui.press('#input', 'Enter'); };

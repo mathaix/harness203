@@ -888,7 +888,7 @@ async function start() {
   // The buttons work before this point, so leave a view the user has already opened.
   else if (inView('chat')) {
     if (current()) {
-      showView('chat');
+      showView('chat', false, true);
       // Changed since: it was sent already, or is still being written.
       if (early.trim() && early === $('input').value && !state.busy) $('send').click();
     } else openSettings(true);

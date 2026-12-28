@@ -4129,3 +4129,12 @@ test('Arrange presets are ordinary canvas patches that name themselves, keep the
   assert.deepEqual(motionSpan([{ repeat: 'alternate', frames: [{ at: 0 }, { at: 5 }, { at: 15 }] }, { tiles: [1], frames: [{ at: 0 }, { at: 12 }] }], 4),
     { cycle: 30, marks: [0, 5, 12, 15, 25, 30] });
 });
+
+test('CI runs every group of browser checks, and the job that protects main waits for them', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const groups = [...read('./e2e.mjs').match(/^const groups = \{\n([\s\S]*?)^\};/m)[1].matchAll(/^  (\w+): \[/gm)].map((m) => m[1]);
+  const ci = read('../.github/workflows/ci.yml');
+  assert.ok(groups.length > 1);
+  assert.deepEqual(ci.match(/^        group: \[(.*)\]$/m)[1].split(', '), [...groups, 'offline']);
+  assert.match(ci, /^  test:\n    needs: checks\n    if: always\(\)\n/m);
+});

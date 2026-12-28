@@ -9,7 +9,7 @@ import { SEARCH_FROM, labelFor, matchingModels, modelPicker, publisherFilter } f
 import { explain, state } from './state.js';
 import { store } from './store.js';
 import { hostOf } from './urls.js';
-import { closeMenus, inView, onView, showView } from './views.js';
+import { closeMenus, inView, onView, showView, wireMenu } from './views.js';
 
 // A saved name is editable. Only show a brand for its own endpoint.
 const presetFor = (provider) => PROVIDER_PRESETS.find((p) => p.baseUrl && p.baseUrl === provider.baseUrl && p.api === provider.api);
@@ -505,22 +505,17 @@ export function wireProviders() {
     if (pf().closest('.first-connect')) closeProviderForm();
   });
   let modelSearch = null;
-  $('model-menu').addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return;
-    $('slash-menu').hidden = true;
-    $('slash-btn')?.setAttribute('aria-expanded', 'false');
+  wireMenu('model', (e) => {
     if (!state.providers.length) {
-      e.preventDefault();
-      openSettings(true);
+      // During startup the panel still has to choose between Terms and Settings.
+      if (e) {
+        e.preventDefault();
+        openSettings(true);
+      }
       return;
     }
     modelSearch = populateModelMenu();
-  });
-  $('model-menu').addEventListener('toggle', (e) => {
-    const open = e.newState === 'open';
-    $('model').setAttribute('aria-expanded', String(open));
-    if (open) (modelSearch ?? $('model-menu').querySelector('button.current, button'))?.focus();
-  });
+  }, menu => (modelSearch ?? menu.querySelector('button.current, button'))?.focus());
   $('key-toggle')?.addEventListener('click', () => {
     const input = pfield('apiKey');
     const showing = input.type === 'text';

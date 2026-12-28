@@ -195,12 +195,26 @@ try {
     assert.equal(fake.stats.chat - before, sends, how + after);
     assert.equal(await slow.inputValue('#input'), sends ? '' : 'Just say hello' + after);
   }
-  // A menu opened while the panel is still starting stays open and gets its list.
-  await slow.goto(panel.url());
-  await slow.click('#tabinfo');
-  await slow.evaluate(() => window.ready());
-  await slow.waitForSelector('#empty');
-  await slow.waitForSelector('#tabs-menu:popover-open .tabs-head');
+  // Let the native toggle finish before the panel can install its listeners.
+  for (const [trigger, item] of [
+    ['model', '[data-model="studio-test"]'],
+    ['routines', 'button.record'],
+    ['tabinfo', '.tabs-head'],
+  ]) {
+    await slow.goto(panel.url());
+    const button = slow.locator('#' + trigger);
+    const menu = await button.getAttribute('popovertarget');
+    await button.evaluate(el => {
+      el.popoverTargetElement.addEventListener('toggle', () => window.ready(), { once: true });
+    });
+    await button.click();
+    await slow.waitForSelector('#empty');
+    await slow.waitForSelector('#' + menu + ':popover-open ' + item);
+    assert.equal(await button.getAttribute('aria-expanded'), 'true', trigger);
+    await slow.keyboard.press('Escape');
+    await slow.waitForSelector('#' + trigger + '[aria-expanded="false"]');
+    assert.equal(await slow.locator('#' + menu + ':popover-open').count(), 0, trigger);
+  }
   await slow.close();
   // The local adapter must use the same Pi approval flow as a hosted model.
   for (const action of ['.deny', '#send', '.allow']) {

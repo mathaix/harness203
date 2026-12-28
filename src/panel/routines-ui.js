@@ -9,7 +9,7 @@ import { exportRoutine, importRoutine, parseDraft, parseStep, removeRoutine, sav
 import { state } from './state.js';
 import { bindTarget, currentTab, landed, page, StaleTargetError } from './tab.js';
 import { hostOf, siteOf } from './urls.js';
-import { closeMenus, onView, showView } from './views.js';
+import { closeMenus, onView, showView, wireMenu } from './views.js';
 
 export function renderRecBar() {
   $('recbar').hidden = !state.rec;
@@ -255,17 +255,7 @@ async function importRoutineFile(file) {
 }
 
 export function wireRoutines(onRun) {
-  $('routines-menu').addEventListener('beforetoggle', (e) => {
-    if (e.newState !== 'open') return;
-    $('slash-menu').hidden = true;
-    $('slash-btn')?.setAttribute('aria-expanded', 'false');
-    populateRoutinesMenu(onRun);
-  });
-  $('routines-menu').addEventListener('toggle', (e) => {
-    const open = e.newState === 'open';
-    $('routines').setAttribute('aria-expanded', String(open));
-    if (open) $('routines-menu').querySelector('button')?.focus();
-  });
+  wireMenu('routines', () => populateRoutinesMenu(onRun), menu => menu.querySelector('button')?.focus());
   $('routines-menu').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const btns = [...$('routines-menu').querySelectorAll('button')];

@@ -129,6 +129,31 @@ export function openDocs(sectionId) {
 
 const MENUS = ['model-menu', 'routines-menu', 'tabs-menu'];
 
+export function wireMenu(triggerId, populate, focus) {
+  const trigger = $(triggerId);
+  const menu = trigger.popoverTargetElement;
+  function prepare(event) {
+    $('slash-menu').hidden = true;
+    $('slash-btn')?.setAttribute('aria-expanded', 'false');
+    populate(event);
+  }
+  function sync() {
+    const open = menu.matches(':popover-open');
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) focus?.(menu);
+  }
+  menu.addEventListener('beforetoggle', event => {
+    if (event.newState === 'open') prepare(event);
+  });
+  menu.addEventListener('toggle', sync);
+  // Chrome can open the popover while the panel is still reading saved settings.
+  // Both events may have already fired by the time we get here.
+  if (menu.matches(':popover-open')) {
+    prepare();
+    sync();
+  }
+}
+
 export function closeMenus() {
   for (const id of MENUS) {
     const el = $(id);

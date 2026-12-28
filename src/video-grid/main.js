@@ -1,12 +1,13 @@
 import { liveCanvas } from './canvas.js';
 import { gridAudio } from './audio.js';
-import { $, h } from '../panel/dom.js';
+import { $, h, icon } from '../panel/dom.js';
 import scene from '../../tools/video-scene/tool.json' with { type: 'json' };
 import { planViews } from '../../tools/browser-layout/plan.js';
 import { identifyGrid } from './identity.js';
 import { replacementEditor } from './replace.js';
 import { stagger } from './stagger.js';
 import { cinemaMode } from './cinema.js';
+import { arrangePanel } from './stage.js';
 import { positionPlayers } from './layout.js';
 import { player } from './players.js';
 
@@ -46,6 +47,7 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     sequence.cancel(tiles[index]);
     sources[index] = source;
     renderTile(source, index);
+    stage.refresh();
     sound.configure(index);
     report();
     resize();
@@ -89,14 +91,16 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     const link = h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer',
       'aria-label': 'Open ' + name + ' on ' + source.provider, text: source.provider + ' ↗' });
     const footer = h('footer', { tabindex: -1 }, listen, status);
-    footer.append(h('div', { class: 'actions' }, link, replaceButton(footer, index, name)));
+    const feature = h('button', { class: 'feature', title: 'Feature this video', 'aria-label': 'Feature ' + name,
+      'aria-pressed': 'false', onclick: () => { if (stage.feature(index)) sound.spotlight(index); } }, icon('feature'));
+    footer.append(h('div', { class: 'actions' }, link, feature, replaceButton(footer, index, name)));
     const article = h('article', {}, frame, footer);
     const previous = tiles[index];
     if (previous) {
       previous.player.dispose();
       previous.article.replaceWith(article);
     } else board.append(article);
-    const tile = { state: manual ? 'manual' : 'loading', article, listen };
+    const tile = { state: manual ? 'manual' : 'loading', article, listen, feature };
     tiles[index] = tile;
     tile.player = player(frame, source, state => {
       if (state === tile.state) return;
@@ -135,7 +139,9 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     board.style.setProperty('--columns', Math.ceil(count / rows));
   }
   let controller, resize;
-  function arrange(hints) {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  function arrange(hints, glide) {
+    const from = glide && !still.matches && tiles.map(tile => tile.article.getBoundingClientRect());
     controller?.abort();
     controller = new AbortController();
     board.classList.remove('adaptive', 'centered', 'orbit');
@@ -145,6 +151,18 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     resize = hints ? positionPlayers(board, sources, hints, sound.followCenter, controller.signal) : basicGrid;
     if (!hints) window.addEventListener('resize', resize, { signal: controller.signal });
     resize();
+    // Carry each player from where it was to its new place. The frame
+    // stays mounted. Undo the tile's own scale and turn to aim the move.
+    if (from) tiles.forEach(({ article }, i) => {
+      const to = article.getBoundingClientRect(), was = from[i];
+      if (!to.width || !to.height || !was.width) return;
+      const dx = was.x + was.width / 2 - to.x - to.width / 2, dy = was.y + was.height / 2 - to.y - to.height / 2;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(was.width - to.width) + Math.abs(was.height - to.height) < 1) return;
+      const size = parseFloat(article.style.scale) || 1, turn = -(parseFloat(article.style.rotate) || 0) * Math.PI / 180;
+      const x = (dx * Math.cos(turn) - dy * Math.sin(turn)) / size, y = (dx * Math.sin(turn) + dy * Math.cos(turn)) / size;
+      article.animate([{ transform: `translate(${x}px, ${y}px) scale(${was.width / to.width}, ${was.height / to.height})` },
+        { transform: 'none' }], { id: 'glide', duration: 320, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    });
   }
   window.addEventListener('pagehide', () => controller.abort(), { once: true });
   const reportPlayback = cinemaMode(arrangement?.cinema ?? (copies === 5), () => resize());
@@ -152,7 +170,8 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
   arrange(arrangement);
   sound.configure();
   report();
-  const canvas = liveCanvas({ board, sources, sound, arrangement, arrange });
+  const canvas = liveCanvas({ board, sources, sound, arrangement, arrange, onChange: () => stage.refresh() });
+  const stage = arrangePanel(canvas, tiles);
   return { opened: canvas.opened, receipt: canvas.receipt };
 }
 

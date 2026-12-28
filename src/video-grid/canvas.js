@@ -21,7 +21,7 @@ export function measure(board, sources, sound, layout) {
 
 // Proposals stay in this document. Only the most recent ticket can commit,
 // once, while the controls and the set of videos still match the preview.
-export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
+export function liveCanvas({ board, sources, sound, arrangement, arrange, onChange }) {
   if (arrangement) {
     arrangement = { ...arrangement };
     delete arrangement.cinema;
@@ -29,7 +29,11 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
   const opened = crypto.randomUUID();
   const channel = new BroadcastChannel('canvas-' + opened);
   const history = [];
-  const receipt = () => measure(board, sources, sound, arrangement);
+  // Measure where the tiles come to rest, not a moment of the glide between layouts.
+  const receipt = () => {
+    for (const glide of board.getAnimations({ subtree: true })) if (glide.id === 'glide') glide.finish();
+    return measure(board, sources, sound, arrangement);
+  };
   const cinema = () => document.body.classList.contains('cinema');
   const controls = () => JSON.stringify([cinema(), sound.overrides()]);
   let pending;
@@ -61,12 +65,15 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
     if (!proposal || proposal.ticket !== ticket || proposal.before !== controls() || board.querySelector('.editor')) {
       throw new Error('Canvas changed. Inspect it again before editing.');
     }
-    const { next, undo } = proposal;
+    apply(proposal.next, proposal.undo);
+    return { receipt: receipt() };
+  }
+  function apply(next, undo, glide) {
     const previous = { layout: arrangement, cinema: next.cinema === undefined ? undefined : cinema(),
       volumes: next.volumes && sound.overrides() };
     if (next.cinema !== undefined && next.cinema !== cinema()) document.getElementById('cinema').click();
     if (next.layout !== arrangement) {
-      arrange(next.layout);
+      arrange(next.layout, glide);
       arrangement = next.layout;
     }
     if (next.volumes) sound.overrides(next.volumes);
@@ -75,7 +82,26 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
       history.push(previous);
       if (history.length > 20) history.shift();
     }
-    return { receipt: receipt() };
+    onChange?.();
+  }
+  // The Arrange panel is the person's own hand in this tab, so it needs no
+  // ticket. It shares the checks and the undo history with edits from Chat,
+  // and cancels a proposal that described the layout as it was.
+  const refuses = changes => {
+    try {
+      patchLayout(arrangement, changes, sources.length, !!sound.followCenter);
+      return '';
+    } catch (error) {
+      return error.message;
+    }
+  };
+  function edit(changes) {
+    pending = null;
+    apply({ layout: patchLayout(arrangement, changes, sources.length, !!sound.followCenter) }, false, true);
+  }
+  function undoLast() {
+    pending = null;
+    if (history.length) apply(history.at(-1), true, true);
   }
   channel.onmessage = ({ data: { action, id, args, ticket } }) => {
     try {
@@ -90,5 +116,6 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange }) {
     channel.postMessage('closed');
     channel.close();
   }, { once: true });
-  return { opened, receipt: receipt(), replaced() { pending = null; history.length = 0; } };
+  return { opened, receipt: receipt(), edit, refuses, undo: undoLast, layout: () => arrangement, undoable: () => history.length > 0,
+    replaced() { pending = null; history.length = 0; onChange?.(); } };
 }

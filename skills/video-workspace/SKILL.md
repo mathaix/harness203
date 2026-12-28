@@ -17,7 +17,7 @@ Compose freely across four axes. Start simple, inspect the receipt and iterate l
 Prefer supplied links. For discovery use browser_search with engine youtube and choose distinct matching watch links. Skip channel pages and report shortages.
 
 - For 2–6 separate windows use browser_layout with layout grid or spotlight (main URL first). Omit copies and arrangement. Mention Play all and Detach above Chat when available.
-- For one tab use browser_layout with layout video_grid and 2–12 direct videos in urls. For explicit repeats use one URL and copies equal to the total. Give at most one label per URL. Set playback.delay_seconds only to stagger YouTube or TikTok copies on Play all.
+- For one tab use browser_layout with layout video_grid and 2–12 direct videos in urls. For explicit repeats use one URL and copies equal to the total. Give at most one label per URL. Set playback.delay_seconds to start YouTube or TikTok videos or copies that many seconds apart, in order, on Play all.
 - For tracks, drawings, cards, follow or fades use video_scene with the same urls convention. If unavailable, ask the user to select Video Workspace explicitly.
 
 Keep playback separate from arrangement. Let portrait and landscape clips fit individually unless aspect_ratio applies to every tile. Use gap for spacing and cinema for minimal controls.

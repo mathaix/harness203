@@ -371,6 +371,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, 
         const target = await bindTarget(m.name, args, signal);
         if (m.applies === 'visualExplainer') {
           if (!await activeBuiltin('visual-explainer')) throw new Error('Load the built-in visual-explainer skill first.');
+          // The player is an extension page, which Chrome opens outside Incognito. Refuse before asking.
+          if (target.tab.incognito) throw new Error('Visual Explainer needs a regular Chrome tab.');
           return run(args, {
             timeline, describeAct, approve: sdk(target, signal).approve,
             sources: { passage: state.evidence.passage, table: id => state.tables.get(id)?.table },

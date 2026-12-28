@@ -14,15 +14,22 @@ export function shapeLayout(width, height, ratios, shape, lead, spacing, overlap
   }
 
   if (shape === 'grid') {
+    // Compare every column count by the picture it leaves, so six portrait
+    // clips share one row instead of leaving one alone on a second row.
     const target = ratios.reduce((sum, r) => sum + r, 0) / count;
-    const columns = Math.min(count, Math.max(1, Math.round(Math.sqrt(width * count / (height * target)))));
+    let columns = 1, most = 0;
+    for (let n = 1; n <= count; n++) {
+      const side = Math.min(width / n, height / Math.ceil(count / n) * target);
+      if (side > most + 1e-9) { most = side; columns = n; }
+    }
     const rows = Math.ceil(count / columns);
     const w = width / columns, h = height / rows;
     return i => {
       const row = Math.floor(i / columns);
       const length = Math.min(columns, count - row * columns);
+      // Follow each picture's shape, with the same slack as the paths below.
       return { x: width / 2 + (i % columns - (length - 1) / 2) * w, y: (row + .5) * h,
-        width: w - gap, height: h - gap };
+        width: Math.min(w - gap, (h - gap) * ratios[i] * 1.3), height: Math.min(h - gap, (w - gap) / ratios[i] * 1.3) };
     };
   }
 

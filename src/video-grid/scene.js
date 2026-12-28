@@ -1,3 +1,5 @@
+import { motionSpan } from '../layout/presets.js';
+import { pictureRatios } from '../layout/ratios.js';
 import { timeline, sceneTracks } from '../layout/timeline.js';
 import { motionClock } from './motion.js';
 import { dataCard } from './card.js';
@@ -31,13 +33,11 @@ export function scenePlayers(board, sources, hints, onCenter, signal) {
     draw(tiles);
     if (onCenter) onCenter(tiles.findIndex(tile => tile.primary));
   }
-  const elapsed = motionClock(board, duration, hints.tracks ? 'motion' : 'orbit', paint, signal);
-  const [w, h] = hints.aspect_ratio?.split(':').map(Number) ?? [];
+  const elapsed = motionClock(board, duration, hints.tracks ? 'motion' : 'orbit', paint, signal, motionSpan(tracks, sources.length + cards.length));
   function resize() {
     const { clientWidth: width, clientHeight: height } = board;
     if (!width || !height) return;
-    const ratios = sources.map(source => w ? w / h : source.provider === 'YouTube' ? 16 / 9 : 9 / 16);
-    sample = timeline(width, height, ratios.concat(cards.map(() => 4 / 3)), composition);
+    sample = timeline(width, height, pictureRatios(sources, hints).concat(cards.map(() => 4 / 3)), composition);
     paint(elapsed());
   }
   const observer = new ResizeObserver(resize);

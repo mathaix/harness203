@@ -668,8 +668,15 @@ test('only explicit Video Grid copies can repeat one approved source', () => {
   for (const urls of [[url, url], [url, 'https://youtu.be/testVideo02'], ['https://example.org/']]) {
     assert.throws(() => planViews({ ...args, urls }));
   }
-  assert.throws(() => planViews({ layout: args.layout, urls: [url, 'https://youtu.be/testVideo02'], delay_seconds: 2 }));
+  // Distinct videos can start in turn too, so each clip of a timed scene begins with its beat.
+  const pair = [url, 'https://youtu.be/testVideo02'];
+  const turns = planViews({ layout: args.layout, urls: pair, delay_seconds: 2 });
+  assert.equal(turns.delay_seconds, 2);
+  assert.equal(turns.copies, undefined);
+  assert.match(describePlan(turns).detail, /Starts are 2 s apart\./);
+  assert.throws(() => planViews({ layout: 'grid', urls: pair.map(u => u.replace('youtu.be', 'example.org')), delay_seconds: 2 }), /video_grid/);
   const reel = ['https://www.instagram.com/reel/TestInsta01/'];
+  assert.throws(() => planViews({ layout: args.layout, urls: [url, reel[0]], delay_seconds: 2 }), /Instagram/);
   assert.throws(() => planViews({ ...args, urls: reel }));
   assert.equal(planViews({ ...args, urls: reel, delay_seconds: 0 }).copies, 5);
   assert.equal(planViews({ ...args, urls: ['https://www.tiktok.com/@name/video/1234567890123456789'], copies: 12 }).copies, 12);
@@ -3961,4 +3968,143 @@ test('visual explainer resolves exact saved passages and table rows before appro
   assert.match(preview, /example.org · “Report Three products”/);
   assert.match(preview, /t1 row 1 · Sales = 3/);
   assert.ok(plan.notes[0].every(s => preview.includes(s)));
+});
+
+test('a centered lead on a tall window sits between two rows instead of a narrow full-height strip', () => {
+  const ratios = Array(5).fill(16 / 9);
+  const shown = (tile, bar) => Math.min(tile.width, (tile.height - bar) * 16 / 9);
+  for (const [width, height, room] of [[820, 900, { minWidth: 202, minHeight: 240, gap: 2, bar: 0 }],
+    [792, 872, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 }], [972, 972, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 }]]) {
+    const [lead, ...others] = fitLayout(width, height, ratios, { anchor: 'center' }, room);
+    assert.equal(lead.width, width, 'the lead uses the full width');
+    // No more than a sliver of the lead's box is empty, and it is the largest picture.
+    assert.ok(shown(lead, room.bar) > .6 * lead.width && others.every(tile => shown(tile, room.bar) < shown(lead, room.bar)));
+    assert.ok(others.filter(tile => tile.y + tile.height <= lead.y).length === 2 && others.filter(tile => tile.y >= lead.y + lead.height).length === 2);
+    assert.ok(Math.max(...others.map(tile => tile.y + tile.height)) <= height, 'nothing scrolls');
+  }
+  // A wide window keeps the companions on both sides, and a phone still scrolls with the lead first.
+  const [lead, ...sides] = fitLayout(1252, 612, ratios, { anchor: 'center' }, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 });
+  assert.ok(lead.height === 612 && sides.filter(tile => tile.x + tile.width <= lead.x).length === 2 && sides.filter(tile => tile.x >= lead.x + lead.width).length === 2);
+  const phone = fitLayout(362, 672, ratios, { anchor: 'center' }, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 });
+  assert.ok(phone[0].y === 0 && phone.slice(1).every((tile, i) => tile.y > phone[i].y));
+  // A portrait lead is better served by columns even on a tall window.
+  const portrait = fitLayout(792, 872, Array(5).fill(9 / 16), { anchor: 'center' }, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 });
+  assert.equal(portrait[0].height, 872);
+});
+
+test('videos beside a centered lead are no taller than their pictures need, with or without a title bar', () => {
+  const ratios = Array(5).fill(16 / 9);
+  for (const [width, height, room] of [[1412, 752, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 }],
+    [2532, 1250, { minWidth: 202, minHeight: 248, gap: 12, bar: 48 }], [1438, 780, { minWidth: 202, minHeight: 240, gap: 2, bar: 0 }]]) {
+    const [lead, ...sides] = fitLayout(width, height, ratios, { anchor: 'center' }, room);
+    assert.equal(lead.height, height);
+    for (const tile of sides) {
+      assert.equal(tile.height, Math.max(room.minHeight, Math.ceil(tile.width * 9 / 16) + room.bar), 'no black band beyond the minimum player');
+    }
+    // Each pair stays together, centered beside the lead.
+    for (const pair of [sides.filter(tile => tile.x < lead.x), sides.filter(tile => tile.x > lead.x)]) {
+      const [upper, lower] = pair.sort((a, b) => a.y - b.y);
+      assert.equal(pair.length, 2);
+      assert.equal(lower.y, upper.y + upper.height + room.gap);
+      assert.ok(Math.abs(upper.y - (height - lower.y - lower.height)) <= 1);
+    }
+  }
+});
+
+test('the grid shape picks columns by picture size and follows each picture shape', async () => {
+  const { shapeLayout } = await import('../src/layout/shapes.js');
+  const rows = (ratios, width = 1280, height = 640) => {
+    const at = shapeLayout(width, height, ratios, 'grid', 0, undefined, 0);
+    const tiles = ratios.map((_, i) => at(i, 0));
+    const lines = [...new Set(tiles.map(tile => tile.y))].map(y => tiles.filter(tile => tile.y === y));
+    return { tiles, counts: lines.map(line => line.length) };
+  };
+  const portrait = rows(Array(6).fill(9 / 16));
+  assert.deepEqual(portrait.counts, [6], 'six portrait clips share one row, not five and one');
+  for (const tile of portrait.tiles) assert.ok(tile.height > tile.width && tile.width <= tile.height * 9 / 16 * 1.3 + 1e-9);
+  assert.deepEqual(rows(Array(6).fill(16 / 9)).counts, [3, 3]);
+  assert.deepEqual(rows(Array(5).fill(16 / 9)).counts, [3, 2]);
+  assert.deepEqual(rows(Array(4).fill(16 / 9)).counts, [2, 2]);
+  assert.deepEqual(rows(Array(3).fill(16 / 9), 600, 900).counts, [1, 1, 1]);
+  const mixed = rows([16 / 9, 16 / 9, 16 / 9, 9 / 16, 9 / 16, 9 / 16, 9 / 16]);
+  assert.ok(mixed.tiles[0].width > mixed.tiles[0].height && mixed.tiles[3].height > mixed.tiles[3].width, 'each tile keeps its own shape');
+  // Tiles stay inside their cells, so neighbours never overlap.
+  for (const { tiles, counts } of [portrait, mixed]) {
+    const cell = { w: 1280 / Math.max(...counts), h: 640 / counts.length };
+    assert.ok(tiles.every(tile => tile.width <= cell.w && tile.height <= cell.h && tile.width > 0 && tile.height > 0));
+  }
+});
+
+test('Visual Explainer refuses an Incognito tab before asking or opening anything', async () => {
+  const skill = { name: 'visual-explainer', body: 'Example', builtin: true };
+  const { builtinSkills, loadedSkills, agentSkillsOff } = state;
+  const asked = [], ran = [];
+  const tab = { incognito: true, windowId: 1, url: 'https://example.org/' };
+  const [explainer] = folderTools([{ manifest: { name: 'visual_explainer', label: 'Explain', description: 'Explain.', applies: 'visualExplainer' },
+    run: async (_args, sdk) => { ran.push(1); await sdk.approve('Open?', { preview: [] }); return { result: 'opened', summary: 'opened' }; } }],
+    { bindTarget: async () => ({ tab }), approve: async request => { asked.push(request); }, has: { visualExplainer: true } });
+  const call = () => explainer.execute('id', {}).then(result => JSON.stringify(result), error => error.message);
+  try {
+    state.builtinSkills = [skill];
+    state.agentSkillsOff = [];
+    state.loadedSkills = new Map([[skill.name, await skillPrint(skill)]]);
+    assert.match(await call(), /Visual Explainer needs a regular Chrome tab/);
+    assert.deepEqual([asked.length, ran.length], [0, 0]);
+    tab.incognito = false;
+    assert.match(await call(), /opened/);
+    assert.deepEqual([asked.length, ran.length], [1, 1]);
+    // The skill check still comes first.
+    state.loadedSkills = new Map();
+    assert.match(await call(), /Load the built-in visual-explainer skill first/);
+  } finally {
+    Object.assign(state, { builtinSkills, loadedSkills, agentSkillsOff });
+  }
+});
+
+test('Arrange presets are ordinary canvas patches that name themselves, keep the featured video and respect the same refusals', async () => {
+  const { presets, patchFor, presetOf, leadOf, featureChanges, motionSpan } = await import('../src/layout/presets.js');
+  assert.deepEqual(presets.map(preset => preset.name), ['Grid', 'Left', 'Center', 'Ring', 'Orbit', 'Circle', 'Arc', 'Spiral', 'Scatter']);
+  assert.equal(presetOf(undefined), 'Grid');
+  for (const featured of [1, 3]) {
+    let layout = { anchor: 'right', gap: 6 };
+    for (const preset of presets) {
+      layout = patchLayout(layout, patchFor(preset, featured), 5, false);
+      assert.equal(presetOf(layout), preset.name);
+      assert.equal(leadOf(layout), preset.lead ? featured : 0, preset.name);
+      assert.equal(layout.gap, 6, 'a preset keeps spacing chosen earlier');
+    }
+  }
+  // Two videos cannot form a ring or flank a center. Follow sound needs a ring. Cards rule out a side lead.
+  const refused = (layout, preset, count, follow) => {
+    try { patchLayout(layout, patchFor(presets.find(p => p.name === preset), 1), count, follow); return false; } catch { return true; }
+  };
+  assert.deepEqual(presets.filter(p => refused(undefined, p.name, 2, false)).map(p => p.name), ['Center', 'Ring', 'Orbit']);
+  const ring = patchLayout(undefined, { shape: 'ring' }, 3, true);
+  // With Follow sound a centered video is a ring, so Center is allowed and lands on Ring.
+  assert.deepEqual(presets.filter(p => !refused(ring, p.name, 3, true)).map(p => p.name), ['Center', 'Ring', 'Orbit']);
+  assert.equal(presetOf(patchLayout(ring, { shape: 'center' }, 3, true)), 'Ring');
+  const cards = patchLayout(undefined, { shape: 'grid', cards: [{ title: 'Score', text: '1–0' }] }, 3, false);
+  assert.ok(refused(cards, 'Left', 3, false) && !refused(cards, 'Ring', 3, false));
+  // Layouts written by Chat that no preset describes leave every button unpressed.
+  for (const custom of [{ anchor: 'left', rows: [2, 2] }, { anchor: 'top' }, { anchor: 'center', overlap: 20 }, { weights: [1, 2] },
+    { tracks: [{ frames: [{ at: 0, shape: 'circle' }, { at: 4, phase: 90 }] }] }, { tracks: [{ frames: [{ at: 0, shape: 'arc', y: 60 }] }] },
+    { tracks: [{ tiles: [1, 2], frames: [{ at: 0 }] }, { tiles: [3], frames: [{ at: 0 }] }] }]) assert.equal(presetOf(custom), '');
+  assert.equal(presetOf({ anchor: 'center', orbit_seconds: 10 }), 'Orbit');
+  assert.equal(leadOf({ anchor: 'center', primary: 4, orbit_seconds: 10 }), 4);
+  // Featuring a video keeps the layout when it has a lead, and otherwise picks the nearest one that does.
+  const first = (layout, tile, count) => featureChanges(layout, tile).find(change => {
+    try { patchLayout(layout, change, count, false); return true; } catch { return false; }
+  });
+  assert.deepEqual(first({ anchor: 'left' }, 2, 5), { primary: 2 });
+  assert.equal(patchLayout({ anchor: 'left', gap: 4 }, { primary: 2 }, 5, false).anchor, 'left');
+  assert.equal(patchLayout(undefined, first(undefined, 2, 5), 5, false).anchor, 'center');
+  assert.deepEqual(first(undefined, 2, 2), { shape: 'left', primary: 2 });
+  assert.deepEqual(first(patchLayout(undefined, { shape: 'spiral' }, 5, false), 4, 5), { shape: 'ring', primary: 4 });
+  const orbit = patchLayout(undefined, { shape: 'ring', orbit_seconds: 8 }, 5, false);
+  assert.equal(leadOf(patchLayout(orbit, first(orbit, 5, 5), 5, false)), 5);
+  assert.equal(presetOf(patchLayout(orbit, { primary: 5 }, 5, false)), 'Orbit', 'a new center keeps the orbit turning');
+  // The slider covers one pass and marks every stop of an orbit and both directions of a retraced path.
+  assert.deepEqual(motionSpan(orbit.tracks, 5), { cycle: 32, marks: [0, 8, 16, 24, 32] });
+  assert.deepEqual(motionSpan([{ repeat: 'alternate', frames: [{ at: 0 }, { at: 5 }, { at: 15 }] }, { tiles: [1], frames: [{ at: 0 }, { at: 12 }] }], 4),
+    { cycle: 30, marks: [0, 5, 12, 15, 25, 30] });
 });

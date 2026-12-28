@@ -1,0 +1,144 @@
+{
+  "01-five-films": {
+    "layout": "Grid",
+    "featured": "",
+    "sound": "Big Buck Bunny",
+    "status": "5 of 5 playing",
+    "arrange": false,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Big Buck Bunny"
+    ],
+    "seconds": 9
+  },
+  "02-arrange-and-star": {
+    "layout": "Grid",
+    "featured": "",
+    "sound": "Big Buck Bunny",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Big Buck Bunny"
+    ],
+    "seconds": 10
+  },
+  "03-sprite-fright-featured": {
+    "layout": "Center",
+    "featured": "Sprite Fright",
+    "sound": "Sprite Fright",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Sprite Fright"
+    ],
+    "seconds": 14
+  },
+  "04-coffee-run-featured": {
+    "layout": "Center",
+    "featured": "Coffee Run",
+    "sound": "Coffee Run",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Coffee Run"
+    ],
+    "seconds": 18
+  },
+  "05-scatter": {
+    "layout": "Scatter",
+    "featured": "",
+    "sound": "Coffee Run",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Coffee Run"
+    ],
+    "seconds": 22
+  },
+  "05-undo": {
+    "layout": "Center",
+    "featured": "Coffee Run",
+    "sound": "Coffee Run",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Coffee Run"
+    ],
+    "seconds": 24
+  },
+  "06-mixer-solo": {
+    "layout": "Center",
+    "featured": "Coffee Run",
+    "sound": "Sprite Fright",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": true,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Sprite Fright"
+    ],
+    "seconds": 11
+  },
+  "07-orbit": {
+    "layout": "Orbit",
+    "featured": "Sprite Fright",
+    "sound": "Sprite Fright",
+    "status": "5 of 5 playing",
+    "arrange": true,
+    "mixer": false,
+    "cinema": false,
+    "toolbar": true,
+    "heard": [
+      "Sprite Fright"
+    ],
+    "seconds": 16
+  },
+  "08-cinema": {
+    "layout": "Orbit",
+    "featured": "Sprite Fright",
+    "sound": "Sprite Fright",
+    "status": "5 of 5 playing",
+    "arrange": false,
+    "mixer": false,
+    "cinema": true,
+    "toolbar": false,
+    "heard": [
+      "Sprite Fright"
+    ],
+    "seconds": 20
+  },
+  "09-sprite-fright-alone": {
+    "layout": "Orbit",
+    "featured": "Sprite Fright",
+    "sound": "Sprite Fright",
+    "status": "5 of 5 playing",
+    "arrange": false,
+    "mixer": false,
+    "cinema": true,
+    "toolbar": false,
+    "alone": "Sprite Fright",
+    "heard": [
+      "Sprite Fright"
+    ],
+    "at": 9,
+    "seconds": 18
+  }
+}

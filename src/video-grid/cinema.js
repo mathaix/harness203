@@ -23,7 +23,7 @@ export function cinemaMode(initial, resize) {
       // mouse-selected option even after its native menu has closed.
       const hovering = pointerType !== 'touch' && header.matches(':hover');
       const keyboard = !pointerType && header.matches(':has(:focus-visible)');
-      if (hovering || keyboard || !$('mixer').hidden || header.matches(':has(:active, select:is(:open))')) {
+      if (hovering || keyboard || !$('mixer').hidden || !$('stage').hidden || header.matches(':has(:active, select:is(:open))')) {
         timer = setTimeout(hide, idle);
         return;
       }

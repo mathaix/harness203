@@ -107,6 +107,13 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
     muted = false;
     audioChanged(true);
   }
+  // Featuring a video brings the sound with it while one video is the
+  // source. Mix, Follow center and Mute all stay as the person set them.
+  function spotlight(index) {
+    if (!/^\d+$/.test(mix.value) || !tiles[index].player.send) return;
+    mix.value = String(index);
+    audioChanged(true);
+  }
   mute.onclick = () => { muted = !muted; audioChanged(true); };
   mix.onchange = () => {
     muted = false;
@@ -124,5 +131,5 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
     audioChanged();
   }
   const faders = () => sources.map((s, i) => s.provider === 'YouTube' ? manual.get(i) ?? levels[i] : null);
-  return { configure, applyAudio, listen, overrides, faders, fades, refresh: () => audioChanged(true), followCenter: audio === 'follow' ? followCenter : null };
+  return { configure, applyAudio, listen, spotlight, overrides, faders, fades, refresh: () => audioChanged(true), followCenter: audio === 'follow' ? followCenter : null };
 }

@@ -2598,6 +2598,121 @@ try {
     check('undo restores the geometry, removes the motion clock and never reloads a player',
       await until(aligned) && !await adaptive.isVisible('#orbit') && !await adaptive.locator('main > svg').count() &&
       frameDocs.length === 5 && (await Promise.all(frameDocs.map(f => f.evaluate(() => Array.isArray(window.commands))))).every(Boolean));
+    // The Arrange panel: the person's own layout changes in the grid tab, on the same players.
+    const pressed = () => adaptive.evaluate(() => [...document.querySelectorAll('#presets button[aria-pressed=true]')].map(b => b.textContent).join());
+    const preset = name => adaptive.click(`#presets button:text-is("${name}")`);
+    const rested = () => adaptive.evaluate(() => !document.querySelector('main').getAnimations({ subtree: true }).some(a => a.id === 'glide'));
+    const centers = () => adaptive.evaluate(() => {
+      const board = document.querySelector('main').getBoundingClientRect();
+      return [...document.querySelectorAll('main > article')].map(el => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.x + r.width / 2 - board.x), Math.round(r.y + r.height / 2 - board.y), Math.round(r.width)];
+      });
+    });
+    const middle = async index => {
+      const [x, y] = (await centers())[index];
+      const size = await adaptive.evaluate(() => [document.querySelector('main').clientWidth, document.querySelector('main').clientHeight]);
+      return Math.abs(x - size[0] / 2) < 3 && Math.abs(y - size[1] / 2) < 3;
+    };
+    const stars = () => adaptive.evaluate(() => [...document.querySelectorAll('.feature')].map(b => b.getAttribute('aria-pressed') === 'true' ? 1 : 0).join(''));
+    check('Arrange stays closed until asked for and takes no room from the players',
+      await adaptive.isVisible('#stage-toggle') && !await adaptive.isVisible('#stage') && await aligned());
+    await adaptive.click('#stage-toggle');
+    check('a layout written in Chat that no preset describes leaves every preset unpressed, with nothing to undo',
+      await adaptive.locator('#presets button').count() === 9 && await pressed() === '' && await adaptive.isDisabled('#undo-layout') &&
+      !await adaptive.locator('#presets button:disabled').count() && !await adaptive.isVisible('#transport'));
+    await adaptive.evaluate(() => {
+      window.glides = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (frames, options) {
+        if (options?.id === 'glide') window.glides++;
+        return animate.call(this, frames, options);
+      };
+    });
+    await preset('Ring');
+    check('one click forms a ring from the same five players and glides each one there',
+      await until(rested) && await pressed() === 'Ring' && await adaptive.locator('main.orbit').count() === 1 && await middle(0) &&
+      await adaptive.evaluate(() => window.glides) === 5 && !await adaptive.isDisabled('#undo-layout') &&
+      (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean));
+    check('a preset keeps mute, the fader and the staggered copy names',
+      await adaptive.innerText('#mute') === 'Unmute' && await adaptive.locator('#channels input').first().inputValue() === '47' &&
+      (await adaptive.locator('article:last-child .listen').textContent()).includes('+8 s'));
+    await adaptive.locator('main > article').nth(2).hover();
+    await adaptive.locator('.feature').nth(2).click();
+    check('the star on a tile moves that video to the center, marks only it and brings the sound with it', await until(rested) && await until(() => middle(2)) &&
+      await stars() === '00100' && await pressed() === 'Ring' && await adaptive.inputValue('#audio') === '2' &&
+      await adaptive.innerText('#mute') === 'Unmute');
+    await adaptive.emulateMedia({ reducedMotion: 'reduce' });
+    const glided = await adaptive.evaluate(() => window.glides);
+    await preset('Orbit');
+    check('Orbit keeps the featured video, waits without gliding under reduced motion and shows a slider with a tick at every stop',
+      await until(async () => await pressed() === 'Orbit') && await middle(2) && await adaptive.innerText('#orbit') === 'Resume motion' &&
+      await adaptive.isVisible('#transport') && await adaptive.innerText('#clock') === '0:00 / 0:32' &&
+      await adaptive.evaluate(() => [...document.querySelectorAll('#marks option')].map(o => o.value).join()) === '0,8,16,24,32' &&
+      glided > 5 && await adaptive.evaluate(() => window.glides) === glided);
+    const scrub = async seconds => {
+      await adaptive.locator('#scrub').evaluate((el, value) => {
+        el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, seconds);
+      return centers();
+    };
+    const sent = () => Promise.all(frameDocs.map(f => f.evaluate(() => window.commands.length)));
+    const sentBefore = JSON.stringify(await sent());
+    const start = await scrub(0), stop = await scrub(8), between = await scrub(4);
+    const outer = [0, 1, 3, 4];
+    check('scrubbing moves the outer videos one stop clockwise per tick, the same way every time',
+      await adaptive.innerText('#clock') === '0:04 / 0:32' && JSON.stringify(await scrub(8)) === JSON.stringify(stop) &&
+      outer.every((tile, i) => JSON.stringify(stop[tile]) === JSON.stringify(start[outer[(i + 1) % 4]])) &&
+      JSON.stringify(between) !== JSON.stringify(start) && JSON.stringify(between) !== JSON.stringify(stop) &&
+      JSON.stringify(stop[2]) === JSON.stringify(start[2]) && await adaptive.innerText('#orbit') === 'Resume motion');
+    check('scrubbing moves the scene without sending a command to any player',
+      JSON.stringify(await sent()) === sentBefore);
+    await adaptive.emulateMedia({ reducedMotion: 'no-preference' });
+    await adaptive.selectOption('#rate', '4');
+    await scrub(0);
+    if (await adaptive.innerText('#orbit') !== 'Pause motion') await adaptive.click('#orbit');
+    const began = Date.now();
+    const fast = await until(async () => Number((await adaptive.innerText('#clock')).slice(2, 4)) >= 6, 5500);
+    await adaptive.click('#orbit');
+    check('four times speed covers six seconds of the scene in well under six seconds', fast && Date.now() - began < 5000,
+      await adaptive.innerText('#clock') + ' after ' + (Date.now() - began) + ' ms');
+    await adaptive.click('#orbit');
+    // The featured video stays in the middle, so its bar can be reached while the others move.
+    // Cinema shows a tile's bar once the pointer is on that tile.
+    await adaptive.locator('main > article').nth(2).hover();
+    await adaptive.locator('main > article:nth-child(3) footer').hover();
+    await adaptive.waitForTimeout(150);
+    const heldAt = await adaptive.innerText('#clock'), heldBox = JSON.stringify(await centers());
+    await adaptive.waitForTimeout(700);
+    const stayed = await adaptive.innerText('#clock') === heldAt && JSON.stringify(await centers()) === heldBox &&
+      await adaptive.innerText('#orbit') === 'Pause motion';
+    await adaptive.hover('#status');
+    const moved = await until(async () => await adaptive.innerText('#clock') !== heldAt, 3000);
+    await adaptive.click('#orbit');
+    check('the scene waits while the pointer is on a tile\'s bar and carries on when it leaves', stayed && moved, heldAt);
+    const measured = await canvasTurn('canvas_inspect');
+    check('Chat measures the layout the person chose by hand', measured.includes('· ring') && measured.includes('5 YouTube'));
+    const overtaken = await canvasTurn('canvas_patch', { shape: 'grid' }, () => preset('Circle'));
+    check('a hand edit while Chat waits for approval cancels that proposal and keeps the hand edit',
+      overtaken.includes('Canvas changed') && await pressed() === 'Circle' && await stars() === '00000');
+    await canvasTurn('canvas_undo');
+    check('Chat and the panel share one undo history', await until(async () => await pressed() === 'Orbit') && await stars() === '00100');
+    await preset('Left');
+    check('Left keeps the featured video as the large one', await until(rested) && await pressed() === 'Left' && await stars() === '00100' &&
+      await adaptive.evaluate(() => {
+        const rects = [...document.querySelectorAll('main > article')].map(el => el.getBoundingClientRect());
+        return rects.every((r, i) => i === 2 || (r.left >= rects[2].right && r.width < rects[2].width));
+      }) && !await adaptive.isVisible('#transport') && !await adaptive.isVisible('#orbit'));
+    let steps = 0;
+    while (!await adaptive.isDisabled('#undo-layout') && steps < 12) {
+      await adaptive.click('#undo-layout');
+      steps++;
+    }
+    await adaptive.click('#stage-toggle');
+    check('Undo walks back every hand edit to the layout Chat approved, on the players that were there all along',
+      steps === 4 && await until(aligned) && await pressed() === '' && !await adaptive.locator('main > svg').count() &&
+      !await adaptive.isVisible('#stage') && (await Promise.all(originalFrames.map(el => el.evaluate(node => node.isConnected)))).every(Boolean), 'steps ' + steps);
     await panel.click('#clear');
     const forgotten = await canvasTurn('canvas_inspect');
     check('a new chat cannot inspect the previous canvas', forgotten.includes('No Video Grid in this chat'));

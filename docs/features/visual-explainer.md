@@ -70,4 +70,5 @@ See the [user guide](../guide.md#turn-research-into-a-visual-explainer) for play
 
 - The coffee example runs for 60 seconds without stitching. Its example split totals $6.00, and the player calculates the $3.90 share as 65%. An evidence-backed act can be checked against its source in the same tab.
 - Reject unknown evidence, mismatched quotes, invalid timing and unusable chart values. Model text stays literal. Declining opens nothing.
+- Refuse in an Incognito window before asking. The player is an extension page and needs a regular Chrome tab, as Video Grid does.
 - Test the approval and transfer from Chat, chapter boundaries, chart and source changes, play, seek, replay, recording, audio, reload and skill scope. Check small and large windows. A fake-model run tests the software only. A separate opt-in live benchmark measures story creation from a real page.

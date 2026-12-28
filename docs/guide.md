@@ -156,6 +156,10 @@ For moving videos, paste five links and ask “Keep the first video large in the
 
 You can also request a layered ring. For example, “Overlap the outer videos by 30% and keep the center video in front.” Overlap can hide part of another player. Tile order for playback and sound stays the same.
 
+To rearrange the videos yourself, choose **Arrange** beside the grid’s title. Pick **Grid**, **Left**, **Center**, **Ring**, **Orbit**, **Circle**, **Arc**, **Spiral** or **Scatter**. The videos keep playing and glide to their new places. Hover over a video and choose the star to feature it: it becomes the large or central one and stays featured as you switch layouts. The sound moves to it too, unless you chose **Mix audio** or **Mute all**. A moving scene waits while the pointer is on a video’s title bar, so its buttons hold still. **Undo** steps back through your changes and through edits made from Chat. A layout that cannot work, such as a ring of two videos, is greyed out and says why when you point at it.
+
+When a layout moves, the panel shows a time slider and **Speed**. Drag the slider to place the scene at any moment, with a tick at each stop. Speed runs the motion from a quarter to four times as fast. Neither one seeks, pauses or speeds up the videos. Nothing in the panel asks for approval or is sent to your model, because it only moves tiles in this tab.
+
 The grid adjusts locally as you resize the window. On narrow screens the main video can move above the others and the grid may scroll. To change the layout in place, return to the chat that opened it.
 
 To change one video, hover over it, use Tab to focus its controls, or tap the strip beneath it. Choose the two arrows, paste a new link and press **Replace**. Press Escape or choose **×** to cancel. The other videos keep playing. Replacing a YouTube channel with a TikTok during a fade or at a reduced channel level starts the TikTok muted. Select its title to listen. The provider link marked ↗ opens a separate tab.

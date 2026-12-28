@@ -80,8 +80,8 @@ export function planViews(args, fields = manifest.parameters) {
   } else if (videos && Array.isArray(urls) && urls.length === 1) {
     throw new Error('For an explicit repeat, set copies to the requested total. Otherwise supply 2 to 12 distinct video links.');
   } else if (!Array.isArray(urls) || urls.length < 2 || urls.length > max) throw new Error('Choose 2 to ' + max + ' links.');
-  if (!Number.isInteger(delay_seconds) || delay_seconds < 0 || delay_seconds > 60 || (delay_seconds && !copies)) {
-    throw new Error('Use playback.delay_seconds only for copies, from 0 to 60 whole seconds.');
+  if (!Number.isInteger(delay_seconds) || delay_seconds < 0 || delay_seconds > 60 || (delay_seconds && !videos)) {
+    throw new Error('Use playback.delay_seconds only in a video_grid, from 0 to 60 whole seconds.');
   }
   if (!fields.layout.enum.includes(layout)) throw new Error('Choose grid, spotlight or video_grid for layout.');
   if (!fields.playback.properties.audio.enum.includes(audio) || (!videos && audio === 'follow')) throw new Error('Choose focus, mute or mix for playback.audio.');
@@ -97,7 +97,7 @@ export function planViews(args, fields = manifest.parameters) {
   if (videos) {
     const sources = videoPlan(addresses, labels);
     const mix = mixFor(sound, sources, copies ?? sources.length, fields.playback);
-    if (delay_seconds && sources[0].provider === 'Instagram') throw new Error('Instagram starts each video manually.');
+    if (delay_seconds && sources.some(s => s.provider === 'Instagram')) throw new Error('Instagram starts each video manually.');
     // Resolve the default before approval. Even an empty arrangement asks
     // for peers, and five distinct links never imply a featured player.
     const hints = arrangement ?? (mix?.keyframes ? { tracks: [{ frames: [{ at: 0, shape: 'grid' }] }] }

@@ -1,21 +1,16 @@
 import { fitLayout } from '../layout/fit.js';
+import { needsScene, pictureRatios } from '../layout/ratios.js';
 import { scenePlayers } from './scene.js';
 
-// Third-party frames don't expose their picture dimensions. Use the
-// requested aspect ratio or a provider hint, without inspecting the embed.
 export function positionPlayers(board, sources, hints, onCenter, signal) {
-  if (hints.tracks || hints.orbit_seconds || hints.connectors || hints.overlap !== undefined || hints.layers) {
-    return scenePlayers(board, sources, hints, onCenter, signal);
-  }
-  const [w, h] = hints.aspect_ratio?.split(':').map(Number) ?? [];
+  if (needsScene(hints)) return scenePlayers(board, sources, hints, onCenter, signal);
   board.classList.add('adaptive');
   board.classList.toggle('centered', hints.anchor === 'center');
   function resize() {
     const cinema = document.body.classList.contains('cinema');
     const style = getComputedStyle(board);
     const inset = parseFloat(style.paddingLeft);
-    const ratios = sources.map(s => w ? w / h : s.provider === 'YouTube' ? 16 / 9 : 9 / 16);
-    const layout = fitLayout(board.clientWidth - 2 * inset, board.clientHeight - 2 * inset, ratios, hints, {
+    const layout = fitLayout(board.clientWidth - 2 * inset, board.clientHeight - 2 * inset, pictureRatios(sources, hints), hints, {
       minWidth: 202, minHeight: cinema ? 240 : 248, gap: hints.gap ?? parseFloat(style.gap),
       bar: cinema ? (matchMedia('(hover: hover) and (pointer: fine)').matches ? 0 : 40) : 48,
     });

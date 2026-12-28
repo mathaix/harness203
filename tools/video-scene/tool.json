@@ -30,7 +30,7 @@
             }
           }
         },
-        "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 60, "description": "Between starts of YouTube or TikTok copies on Play all."}
+        "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 60, "description": "Between starts of YouTube or TikTok videos, in order, on Play all."}
       }
     },
     "arrangement": {

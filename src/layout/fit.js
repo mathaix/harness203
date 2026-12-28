@@ -114,9 +114,7 @@ export function fitLayout(width, height, ratios, hints, { minWidth, minHeight, g
     return best && { tiles: best, score };
   }
 
-  function arrange(box) {
-    if (!anchor) return group(box, ids)?.tiles;
-    const horizontal = anchor !== 'top' && anchor !== 'bottom';
+  function anchored(box, horizontal) {
     const center = anchor === 'center';
     const reverse = anchor === 'right' || anchor === 'bottom';
     const sides = center ? [others.filter((_, i) => !(i % 2)), others.filter((_, i) => i % 2)] : [others];
@@ -171,12 +169,12 @@ export function fitLayout(width, height, ratios, hints, { minWidth, minHeight, g
     }
     // Keep the side stacks together around the center player. Extra
     // height beyond the picture only separates landscape videos.
-    if (best && center && !bar) {
+    if (best && center && horizontal) {
       for (const side of sides) {
         const stack = best.filter(tile => side.includes(tile.index));
         if (stack.some(tile => tile.x !== stack[0].x)) continue;
         for (const tile of stack) {
-          tile.height = Math.min(tile.height, Math.max(minHeight, Math.ceil(tile.width / ratios[tile.index])));
+          tile.height = Math.min(tile.height, Math.max(minHeight, Math.ceil(tile.width / ratios[tile.index]) + bar));
         }
         let y = Math.floor((box.height - sum(stack.map(tile => tile.height)) - gap * (stack.length - 1)) / 2);
         for (const tile of stack) {
@@ -185,7 +183,16 @@ export function fitLayout(width, height, ratios, hints, { minWidth, minHeight, g
         }
       }
     }
-    return best;
+    return best && { tiles: best, score };
+  }
+
+  function arrange(box) {
+    if (!anchor) return group(box, ids)?.tiles;
+    if (anchor !== 'center') return anchored(box, anchor === 'left' || anchor === 'right')?.tiles;
+    // Between two columns a tall window squeezes the lead into a narrow,
+    // full-height strip. Compare it with companions above and below.
+    const beside = anchored(box, true), stacked = anchored(box, false);
+    return (stacked && !(beside?.score >= stacked.score) ? stacked : beside)?.tiles;
   }
 
   width = Math.max(minWidth, width);

@@ -134,9 +134,10 @@ export function wireAuth(cloud) {
         const me = await client.me();
         // Before anything is fetched: connections held for a different account leave this browser.
         if (base) await claimConnections(me.accountId);
+        // Known before the first round can start.
+        await cloud.pauseKnown;
         store = await cloudStore(me.accountId);
         const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base, device: me.deviceId };
-        current.coordinator = syncCoordinator(me.accountId, { run: () => cloud.syncNow(current), heard: outcome => cloud.heardSync(current, outcome) });
         // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
         if (base && (saved?.accountId !== me.accountId || saved.email !== me.email)) await saveSession(held.token, me.expiresAt, me.accountId, me.email);
         if (derived) {
@@ -147,6 +148,10 @@ export function wireAuth(cloud) {
           await store.read();
           watchLogin(current);
         }
+        // Made in the same breath as the session, with nothing that can fail in between: whatever goes wrong
+        // from here on ends in disconnect, which lets go of the lock. Made earlier, a failed sign-in would
+        // hold the lock for as long as the panel lived and no panel could lead.
+        current.coordinator = syncCoordinator(me.accountId, { run: () => cloud.syncNow(current), heard: outcome => cloud.heardSync(current, outcome) });
         cloud.session = current;
         resumeFailures = 0;
         cloud.shared.hidden = false;
@@ -166,6 +171,7 @@ export function wireAuth(cloud) {
           else cloud.attempt(cloud.refresh);
         });
         cloud.notice.textContent = cloud.destination();
+        if (cloud.syncPaused()) cloud.showPaused();
         cloud.actions.replaceChildren(button('New document', () => cloud.notes.editor(current)),
           ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...cloud.controls, handleAccessError }))]),
           // Simulated usage belongs to the local test service.
@@ -174,7 +180,8 @@ export function wireAuth(cloud) {
           button('Refresh saved work', cloud.sync),
           ...(base ? [] : [button('Devices', () => cloud.attempt(cloud.devices)), button('Sign out', () => cloud.attempt(cloud.signOut))]));
         await cloud.refresh();
-        cloud.sync();
+        // A panel that took the lead has already started its first sync. Any other asks the leader for one.
+        if (!current.coordinator.leads() && !cloud.syncPaused()) current.coordinator.request();
       } catch (error) {
         // A saved session that the network could not reach is kept for next time. One the service refused is dropped.
         if (client && cloud.session?.client === client) cloud.disconnect(undefined, base && !endsSession(error));
@@ -202,7 +209,7 @@ export function wireAuth(cloud) {
             const token = saved.token;
             cloud.menu.away(saved.email, 'Offline. Your work is saved here and syncs when you’re back.', {
               retry: () => resume(),
-              leave: () => cloud.attempt(async () => { clearTimeout(resumeTimer); reconnect = false; await clearSession({ token }); connectForm(); }),
+              leave: () => cloud.attempt(async () => { clearTimeout(resumeTimer); reconnect = false; await clearSession({ token, signingOut: true }); connectForm(); }),
             });
             resumeTimer = setTimeout(() => { if (reconnect && !cloud.session) resume(); }, Math.min(60000, 5000 * 2 ** resumeFailures++));
           } else {

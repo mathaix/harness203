@@ -53,7 +53,7 @@ export function wireAccount(cloud) {
     if (current !== cloud.session) return;
     if (cloud.errorText && !cloud.exported) throw new Error('Export or retry your unsaved work before signing out.');
     const fields = [h('p', { text: 'Synced chats stay in your account and are removed from this browser.' })];
-    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections stay in your account. They also stay on this browser and keep working for anyone who uses it.' }));
+    if (current.base) fields.push(h('p', { text: 'Model keys and tool connections on this browser stay here and keep working for anyone who uses it. Any that synced also stay in your account.' }));
     const ids = [...new Set(pending.map(op => op.chatId))];
     if (ids.length) {
       const activityById = new Map(pending.filter(op => isActivityMutation(op.body.kind)).map(op => [op.chatId, op.body]));
@@ -72,7 +72,7 @@ export function wireAccount(cloud) {
       });
       if (cloud.session !== current) return;
       // Another panel may have renewed a moment ago: end the newest bearer, not this panel's older copy.
-      const newest = current.base ? await clearSession({ accountId: current.accountId }).catch(() => null) : null;
+      const newest = current.base ? await clearSession({ accountId: current.accountId, signingOut: true }).catch(() => null) : null;
       const logoutClient = cloudClient(newest ?? current.token, undefined, current.base);
       disconnect();
       cloud.notice.textContent = 'Signed out of this profile.';

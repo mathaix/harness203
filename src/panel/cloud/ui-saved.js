@@ -7,6 +7,7 @@ import { documents } from './documents.js';
 import { sharedMemory } from './memory.js';
 import { sharedDefinitions } from './definitions.js';
 import { sharedActivity } from './activity.js';
+import { savePause } from './pause.js';
 import { cloudStatus, retryCapacity } from './sync.js';
 
 // The Saved work section of History: its list, search, dialogs and messages, and the helpers the other
@@ -32,7 +33,9 @@ export function wireSaved(cloud) {
   const definitions = sharedDefinitions({ ...controls, attempt });
   const activity = sharedActivity({ ...controls, attempt });
   document.body.append(dialog);
-  const menu = accountMenu({ signOut: () => attempt(cloud.signOut), devices: () => attempt(cloud.devices), retry: cloud.sync });
+  const menu = accountMenu({ signOut: () => attempt(cloud.signOut), devices: () => attempt(cloud.devices), retry: cloud.sync,
+    // The switch shows what was saved, so it goes back if saving failed.
+    pause: on => attempt(() => savePause(on).catch(error => { menu.showPaused(cloud.syncPaused()); throw error; })) });
   const search = $('history-search');
   search.placeholder = 'Search saved work and history';
   search.addEventListener('input', () => attempt(refresh));
@@ -101,7 +104,7 @@ export function wireSaved(cloud) {
         h('div', { class: 'cloud-summary', text: summary }),
         h('div', { class: 'hint', text: deleted ? 'This chat was deleted on another device' :
           conflict?.problem === 'capacity' ? status : conflict ? 'Two versions of ' + title : deleting ? 'Deleting · Sync pending' :
-          cloud.failures && pending.length ? 'Saved on this device. Waiting to sync.' : status }),
+          (cloud.failures || cloud.syncPaused()) && pending.length ? 'Saved on this device. Waiting to sync.' : status }),
         conflict && conflict.problem !== 'capacity' && button(deleted ? 'Save as copy' : 'Review changes', () => cloud.review(current, chat, remote, pending, conflict)),
         h('details', { open: expanded.has(id) }, h('summary', { text: 'More', 'aria-label': 'More actions for ' + title }),
           status === 'Saved' && button('Rename', () => cloud.edit(current, remote, false, chat)),

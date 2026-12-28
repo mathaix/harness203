@@ -9,9 +9,10 @@ export const manage = () => h('a', {
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
-// The name is in the heading above. What leaves this browser, API keys included, is one click away.
-const benefit = 'Sync your chats and models across browsers. Free for 14 days.';
-const synced = 'New chats, tables, sources, documents and notes go to staging.harness203.dev. So do your API keys, including one made by signing in to OpenRouter, and your tool server tokens. Harness203 Cloud can read them.';
+// The name is in the heading above. What leaves this browser is one click away.
+const benefit = 'Sync your chats and saved work across browsers. Free for 14 days.';
+const synced = 'New chats with their tables and sources, documents, notes, skills and routines you share go to staging.harness203.dev. Harness203 Cloud can read them.';
+const chosen = 'Model keys, including one made by signing in to OpenRouter, and tool server tokens sync only if you turn that on in your Cloud account. Harness203 Cloud can then read them too.';
 const kept = 'Earlier chats and notes, local history, diagnostics, your ChatGPT subscription sign-in, and tool servers you signed in to stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
 
 // The same disclosure and action are available from a blank profile and over an existing chat.
@@ -19,13 +20,13 @@ function choices(login, local, first) {
   const google = button('Continue with Google', login, 'account-primary');
   const status = h('p', { role: 'status' });
   const title = h('h2', { hidden: true }), why = h('p', { text: benefit });
-  const more = h('details', {}, h('summary', { text: 'What’s synced?' }), h('p', { text: synced }), h('p', { text: kept }));
+  const more = h('details', {}, h('summary', { text: 'What’s synced?' }), h('p', { text: synced }), h('p', { text: chosen }), h('p', { text: kept }));
   const content = h('div', { class: 'account-options' },
     title, why, more, status, google, button(first ? 'Use without an account' : 'Not now', local));
   return { content, google, status, title, why, more };
 }
 
-export function accountMenu({ signOut, devices, retry }) {
+export function accountMenu({ signOut, devices, retry, pause }) {
   const label = h('span');
   const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account',
     popovertarget: 'account-menu', 'aria-haspopup': 'dialog' }, label);
@@ -56,13 +57,31 @@ export function accountMenu({ signOut, devices, retry }) {
   if (first) $('chat-view').prepend(first);
   const brand = () => h('strong', { class: 'cloud-brand' }, icon('logo'), 'Harness203 Cloud');
   let forms = [], signedInAs = '';
-  // Settings says keys are saved in Chrome. Signed in, that is half of it: they are in the account as well.
+  // Settings says keys are saved in Chrome. For an account that syncs keys that is half of it: they are in the
+  // account as well.
   const also = [$('router-info'), document.querySelector('#settings-view .fineprint'), document.querySelector('.doc-safety span')].filter(Boolean).map(place => {
-    const note = h('span', { hidden: true, text: ' While you are signed in to Harness203 Cloud, model keys (an OpenRouter sign-in included) and tool server tokens are also saved to your account, which can read them, and sent to your other signed-in browsers.' });
+    const note = h('span', { hidden: true, text: ' Your Harness203 Cloud account syncs keys: model keys (an OpenRouter sign-in included) and tool server tokens are also saved to your account, which can read them, and sent to your other signed-in browsers.' });
     place.append(note);
     return note;
   });
-  const keysAlsoSync = on => { for (const note of also) note.hidden = !on; };
+  const keysOff = h('p', { class: 'account-keys', hidden: true }, 'Model keys and tool servers are not synced. ',
+    button('Change this in your account', () => { close(); openAccount(false, 'sync'); }, 'link'));
+  // true or false as the last round found it. Nothing is claimed either way until one has.
+  function showKeys(on) {
+    for (const note of also) note.hidden = on !== true;
+    keysOff.hidden = on !== false;
+  }
+  const pauseBox = h('input', { type: 'checkbox', onchange: () => pause(pauseBox.checked) });
+  const pauseRow = h('label', { class: 'switch account-pause' }, pauseBox, h('span', {}, h('b', { text: 'Pause sync on this browser' }),
+    h('small', { text: 'Nothing is sent or fetched until you turn this off. New work waits here.' })));
+  function showPaused(on) {
+    pauseBox.checked = on;
+    if (!on) return;
+    // Nothing is on its way, so nobody is kept waiting for it.
+    connected();
+    showKeys();
+    showStatus('Sync is paused on this browser.');
+  }
   function connected() {
     if (!first?.isConnected) return;
     first.remove();
@@ -79,7 +98,7 @@ export function accountMenu({ signOut, devices, retry }) {
     if (first?.isConnected && account.classList.contains('signed-in')) {
       // The wait between Google and the first chat: say who signed in and what is arriving.
       first.replaceChildren(brand(), h('h2', { text: signedInAs ? 'Signed in as ' + signedInAs : 'You’re signed in' }),
-        h('p', { role: 'status', text: problem ? text : 'Getting your models…' }));
+        h('p', { role: 'status', text: problem ? text : 'Getting your saved work…' }));
       if (problem) first.append(button('Retry sync', retry), button('Connect a model', setup));
     }
   }
@@ -90,7 +109,7 @@ export function accountMenu({ signOut, devices, retry }) {
     account.setAttribute('aria-label', account.title);
   }
   function signedOut(login) {
-    keysAlsoSync(false);
+    showKeys();
     account.classList.remove('signed-in');
     account.removeAttribute('aria-label');
     label.textContent = 'Sign in';
@@ -135,7 +154,8 @@ export function accountMenu({ signOut, devices, retry }) {
   }
   function signedIn(email) {
     close();
-    keysAlsoSync(true);
+    showKeys();
+    showPaused(false);
     forms = [];
     initial(email, 'Account');
     signedInAs = email;
@@ -147,8 +167,9 @@ export function accountMenu({ signOut, devices, retry }) {
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),
         actionRow('clock', 'Saved work', 'Chats, tables and notes this browser has synced.', () => showView('history')),
         actionRow('shield', 'Devices', 'The browsers signed in to your account.', devices)),
+      keysOff, pauseRow,
       h('div', { class: 'account-leave' }, action('Sign out', signOut),
-        h('p', { text: 'Signs out this browser only. Synced chats stay in your account and leave this browser. Model keys and tool connections stay in your account, and also on this browser, where they keep working.' })));
+        h('p', { text: 'Signs out this browser only. Synced chats stay in your account and leave this browser. Model keys and tool connections on this browser stay here and keep working.' })));
   }
-  return { signedIn, signedOut, showStatus, open, progress, connected, away };
+  return { signedIn, signedOut, showStatus, showKeys, showPaused, open, progress, connected, away };
 }

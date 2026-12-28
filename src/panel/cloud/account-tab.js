@@ -6,9 +6,10 @@ import { currentTab } from '../tab.js';
 
 export const accountUrl = 'https://staging.harness203.dev/account/';
 
-export async function openAccount(afterSignIn = false) {
+// `section` names the part of the page to open on, such as 'sync' for "Sync & privacy".
+export async function openAccount(afterSignIn = false, section) {
   const from = afterSignIn ? await currentTab().catch(() => null) : null;
-  const tab = await chrome.tabs.create({ url: accountUrl + (afterSignIn ? '?signin&from=extension' : ''),
+  const tab = await chrome.tabs.create({ url: accountUrl + (afterSignIn ? '?signin&from=extension' : section ? '?section=' + section : ''),
     ...(from?.id && { openerTabId: from.id, index: from.index + 1 }) });
   if (!from?.id) return;
   const back = (id, change) => {

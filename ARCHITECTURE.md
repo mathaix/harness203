@@ -206,8 +206,8 @@ What syncs has five parts (four by owner decision, 2026-12-27; snaps and files a
 Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
 counts. Otherwise [`connections.js`](src/panel/cloud/connections.js) does not run its exchange at all, because
 it would read a partial answer as "removed in the account" and delete working keys here. Turning it off
-removes nothing on either side. A 404 means a service from before the choice existed; it still syncs keys. If
-the choice changes after the question, the service refuses with `connections_sync_off`, which is treated as
+removes nothing on either side. A request that fails, a 404 included, is not an answer: keys are
+not synced in that round and it is tried again. If the choice changes after the question, the service refuses with `connections_sync_off`, which is treated as
 off, not as an error. ChatGPT credentials, OAuth tool connections and grants always stay local.
 
 The pause ([`pause.js`](src/panel/cloud/pause.js)) is saved in extension storage beside the session, for the

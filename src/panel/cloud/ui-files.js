@@ -25,7 +25,7 @@ export function wireFiles(cloud) {
   };
 
   async function keep(file, current, answer, run, mine, chat) {
-    const made = await fileToSend(file, { accountId: current.accountId, device: current.device, version: answer.changedAt,
+    const made = await fileToSend(file, { accountId: current.accountId, device: current.device, version: answer.changedAt, since: answer.since,
       run: run?.cloud ? run : null }, cloud.secrets());
     if (cloud.session !== current) return;
     if (!made) return cloud.menu.showFilesNote('The last file was too large to save to your account.');
@@ -65,7 +65,8 @@ export function wireFiles(cloud) {
     const live = () => cloud.session === current;
     navigator.locks.request('harness203-cloud-files:' + current.accountId, { ifAvailable: true }, async lock => {
       if (!lock) return;
-      const { full } = await sendFiles(fileQueue, client, current, current.fileConsent, live);
+      const { full, dropped } = await sendFiles(fileQueue, client, current, current.fileConsent, live);
+      if (dropped && live()) cloud.menu.showFilesNote(dropped === 1 ? 'One file could not be saved to your account.' : dropped + ' files could not be saved to your account.');
       if (full && live()) cloud.menu.showFilesNote('Your account’s file storage is full. Delete some files there to save more.');
     }).catch(error => { if (live()) cloud.handleAccessError(current, error); });
   }

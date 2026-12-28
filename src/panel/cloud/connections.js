@@ -99,13 +99,11 @@ export const applyServers = (next, existing) => applyLocal(next, existing, clean
 
 // Whether the account has chosen to sync model keys and tool servers, asked again on every round. The service
 // can decrypt them, so only a clear yes counts: "no", an error or an odd answer means not in this round.
-// One exception: a service from before this choice existed has no such address and answers 404. It always
-// synced keys, so there they still do. Otherwise an extension released first would silently stop them.
-// A request that failed some other way says nothing about the choice. That is null: keys are not synced in
+// A request that failed says nothing about the choice. That is null: keys are not synced in
 // this round, and the caller says so as a failure and tries again, instead of reporting it as the account's choice.
 export const connectionsAllowed = client => client.syncSettings().then(answer => answer?.connections === true, error => {
   if (endsSession(error) || error.code === 'sync_paused') throw error;
-  return error.status === 404 ? true : null;
+  return null;
 });
 
 // Refused before anything was stored: the account does not sync connections, or sync was paused here.

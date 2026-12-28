@@ -14,7 +14,10 @@ const KEEP_TRYING = 3 * 24 * 3_600_000;
 export const filesOn = answer => answer?.available === true && answer.files === true;
 
 // `run` is the run the file was made in, when there is one the account will also have.
-export async function fileToSend({ kind, name, url, title, blob }, { accountId, device, version, run }, secrets, now = Date.now()) {
+// `since` is when the agreement began, by the service's clock. This file is being made under it, so a clock here
+// that runs behind must not date it earlier: the service would refuse it as made before the agreement.
+export async function fileToSend({ kind, name, url, title, blob }, { accountId, device, version, since, run }, secrets, now = Date.now()) {
+  now = Math.max(now, since ?? 0);
   if (!blob?.size || blob.size > FILE_BYTES) return null;
   // A picture goes as it is. Text loses keys and the query part of links, as saved chats and tables do. The
   // copy in Downloads is not touched.
@@ -33,34 +36,39 @@ export const roomFor = (waiting, file) => waiting.length < WAITING_FILES &&
   waiting.reduce((sum, item) => sum + item.blob.size, file.blob.size) <= WAITING_BYTES;
 
 // Sends what is due, oldest first, one at a time. `answer` is the account's agreement as last heard and `live`
-// says whether this session still holds. Returns whether the account turned out to be full.
+// says whether this session still holds. Returns whether the account turned out to be full, and how many files
+// were given up on for any other reason.
 export async function sendFiles(queue, client, { accountId, device }, answer, live, now = Date.now) {
-  let full = false;
-  if (!answer) return { full };
+  let full = false, dropped = 0;
+  if (!answer) return { full, dropped };
   if (!filesOn(answer)) {
     await queue.clear(accountId);
-    return { full };
+    return { full, dropped };
   }
   const waiting = (await queue.list(accountId)).sort((a, b) => a.takenAt - b.takenAt);
   for (const file of waiting) {
     // Queued under another sign-in, or before the agreement last changed: it is dropped, as a run is.
     if (file.device !== device || file.version !== answer.changedAt) { await queue.remove(file.id); continue; }
     if (file.after > now()) continue;
-    if (!live()) return { full };
+    if (!live()) return { full, dropped };
     try {
       await client.uploadFile(file);
       await queue.remove(file.id);
     } catch (error) {
-      if (error.code === 'sync_paused' || !live()) return { full };
+      if (error.code === 'sync_paused' || !live()) return { full, dropped };
       if (endsSession(error)) throw error;
       const later = !error.status || error.status >= 500 || error.status === 429;
       if (error.code === 'file_storage_full') full = true;
       // Anything else the service says will be the same next time.
-      if (!later || now() - file.takenAt > KEEP_TRYING) { await queue.remove(file.id); continue; }
+      if (!later || now() - file.takenAt > KEEP_TRYING) {
+        await queue.remove(file.id);
+        if (error.code !== 'file_storage_full') dropped++;
+        continue;
+      }
       await queue.change(file.id, { tries: file.tries + 1, after: now() + Math.min(3_600_000, 30_000 * 2 ** file.tries) });
       // The service or the network is down, so the rest would fail too.
-      return { full };
+      return { full, dropped };
     }
   }
-  return { full };
+  return { full, dropped };
 }

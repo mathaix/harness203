@@ -5,7 +5,7 @@ import { keepTable, tableCard } from '../tables.js';
 import { showView } from '../views.js';
 import { quoted } from '../../lib.js';
 import { tameTabText } from '../tame.js';
-import { clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
+import { chatOwned, clearResumeState, cloudText, confirmedChat, copyChat, planSave, snapshotTable, visibleTurn } from './conversations.js';
 import { cloudStatus, resolveCloud } from './sync.js';
 import { button, label } from './ui-saved.js';
 
@@ -16,7 +16,7 @@ export function wireChat(cloud) {
 
   let question, replies, resumeExcerpt, keptLocal, started, turns = [];
   state.cloudMemoryOwner = fromChat => {
-    if (!cloud.session?.base || (fromChat && !cloud.prior && (keptLocal || cloud.startedFor !== cloud.session.accountId))) return;
+    if (!cloud.session?.base || (fromChat && !chatOwned({ prior: cloud.prior, keptLocal, started, startedFor: cloud.startedFor }, cloud.session.accountId))) return;
     return cloud.session.accountId;
   };
   // For a run that is starting: the Google account that has agreed to save its runs, if any. The answer is

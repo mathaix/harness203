@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 24, 2026
+**Last Updated:** December 27, 2026
 
 This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
 
@@ -8,7 +8,7 @@ This policy covers the Harness203 Chrome extension from [Claramap LLC](https://c
 
 Harness203 is an open-source AI browser assistant that runs in Chrome. You choose your model provider, the tools you connect and the pages you share.
 
-In the current version, model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. The extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Claramap. We receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device.
+Model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. Unless you sign in to Harness203 Cloud, the extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Claramap. We then receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device. Signing in is optional and changes this: section 4 says what Claramap then receives and stores.
 
 Vision is on by default. A supported model can request a screenshot of the visible tab, including private information on screen. You can turn off vision, history, memory and traces in Settings. Connected tools, websites and image previews can still use the network when you run a local model.
 
@@ -72,7 +72,25 @@ Skills give your model instructions for a task. You can approve a skill for one 
 
 Your use of any third-party provider, tool server, or destination is governed by that service's own privacy policy and terms of service.
 
-## 4. Chrome Permissions
+## 4. Harness203 Cloud (optional sign-in)
+
+Harness203 Cloud is an optional account service run by Claramap. It exists only in builds that include sign-in, at present an invited pilot at staging.harness203.dev. The Chrome Web Store edition does not include it. If you do not sign in, nothing in this section applies to you.
+
+When you sign in with Google, Google tells Claramap your name, your email address and whether that address is verified. Claramap does not receive your Google password.
+
+While you are signed in, the extension sends the following to Claramap, which stores it so your other signed-in browsers and your account page can use it:
+
+- **Chats.** Chats begun while signed in are saved by themselves after the first reply: your questions, the assistant’s replies, tables it built and the addresses and titles of pages it cited. Replies can contain text from pages you visited. “Stop syncing” keeps later turns of a chat on the device.
+- **Saved work.** Documents, tables, memory notes, skills and routines you save.
+- **Model providers and tool servers.** Their addresses and model lists, and the API keys, headers and tokens you entered for them. Claramap encrypts these in storage but holds the key, so the service can read them, and it sends them to your other signed-in browsers. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.
+- **Devices and sessions.** A record of each browser signed in to the account, with sign-in times, and how much storage the account uses.
+- **Runs, only if you turn this on.** History and traces are not uploaded unless you turn on “Saving runs” on your account page. With it on, each new run uploads what you asked, the page’s address and title, the reply, the actions taken, and each step’s tool name, timing, result and summary. A second, separate choice also uploads the prompt as sent to the model, what each tool was given and returned (which includes text from pages), error text, what the model said, token counts and the questions you were asked. Runs from before you turned a choice on are not uploaded. Turning it off stops new uploads and deletes nothing.
+- **Agent keys, only if you create one.** A key you create on your account page lets whoever holds it read your saved runs, and, if you allow it, send notes into your account, read full run details, or search your saved chats, documents, tables, memory notes and skills. Claramap stores the notes an agent sends and a list of when each key was used.
+
+Before sending, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read.
+
+Claramap uses this data only to provide the account features above. It is stored with Cloudflare, which processes it for Claramap. Signing out stops further uploads from that browser and leaves what is stored in place. You can delete saved items, export your data, or delete the whole account from your account page.
+## 5. Chrome Permissions
 
 Harness203 uses these browser permissions:
 
@@ -86,9 +104,9 @@ Harness203 uses these browser permissions:
 - `declarativeNetRequestWithHostAccess` lets Video Grid identify Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer header to the app name and extension ID only for the YouTube videos you select in that grid tab. The rule is removed when you leave the grid or remove its last YouTube video.
 - `downloads` saves pictures from a page, or a screenshot of its visible part, after you approve each save or choose not to be asked. A hook you created saves them without asking again. Typing `/snap` or pressing Snap in Select area saves a screenshot without a further question. The panel requests a page’s pictures from their hosts without sending cookies or referrers. A saved screenshot stays on your computer and is not sent to your model.
 
-## 5. Your Controls and Data Deletion
+## 6. Your Controls and Data Deletion
 
-You can manage local data:
+You can manage local data. Section 4 covers data held by Harness203 Cloud if you signed in.
 
 - Switch off **History**, **Memory**, **Traces**, or **Seeing the page (`/look`)** at any time in **Settings**.
 - Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.
@@ -97,9 +115,9 @@ You can manage local data:
 
 Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.
 
-## 6. Changes and Contact
+## 7. Changes and Contact
 
-We may introduce optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.
+We may introduce further optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.
 
 We publish updates in the project repository. Contact us via [GitHub Issues](https://github.com/mathaix/harness203/issues) or by email at [mmathew@claramap.com](mailto:mmathew@claramap.com).
 

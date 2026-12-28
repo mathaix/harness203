@@ -200,6 +200,20 @@ in this sign-in after the agreement began; nothing older is picked up. A queued 
 sending if the sign-in or the agreement has changed since. Full run details (tool input and output, model
 words, questions asked) need a second agreement and pass the same redaction. The service refuses both
 without the agreement. Uploads are also off for the whole service unless it sets `ACTIVITY_UPLOAD`.
+Each uploaded trace names the history entry of the same run, so the account never has to guess which
+question a trace belongs to.
+
+One panel syncs for each account in a browser profile. The panels share one saved queue, so the panel
+holding a Web Lock ([`coordinator.js`](src/panel/cloud/coordinator.js)) leads: it alone runs the
+30-second timer and talks to the service. The others ask it to sync and are told the outcome, and when it
+closes the next panel takes over. A panel that hears nothing from the leader for five seconds syncs once
+by itself. A round skips runs the cache already accounts for before reading or cleaning their text.
+The cache is still one stored value for each account, read whole.
+
+The panel's Cloud code is joined in [`cloud/ui.js`](src/panel/cloud/ui.js) from one file per job:
+`ui-auth.js` (signing in and staying signed in), `ui-account.js` (signing out, devices), `ui-sync.js`
+(when to sync and what is said about it), `ui-chat.js` (saving the open chat) and `ui-saved.js` (the Saved
+work section, its dialogs and messages).
 
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 

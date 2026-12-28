@@ -308,8 +308,10 @@ test('trace activity keeps bounded diagnostics only and excludes step payloads a
     ] };
   const trace = await traceMutation(run, ['private-value']);
   const startedAt = Date.parse(run.startedAt);
-  assert.notEqual(trace.id, (await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' })).id);
-  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, title: 'Page [redacted]', model: 'test', status: 'error',
+  const question = await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' });
+  assert.notEqual(trace.id, question.id);
+  // The trace names its question by that question's own id: the one tie between the two in the account.
+  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, historyId: question.id, title: 'Page [redacted]', model: 'test', status: 'error',
     startedAt, finishedAt: startedAt + 12, steps: [
       { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read [redacted]' }, { at: 10, stop: 'error' },
     ] });
@@ -4836,6 +4838,16 @@ test('runs upload only for the account and sign-in that agreed, from the moment 
   const [sentTricky] = (await localActivityMutations(['private-value'], scope, [[], [tricky]])).map(body => JSON.stringify(body));
   for (const leaked of ['hunter2-long', 'abcdef123456', 'zzzzzz999999', 'private-val']) assert(!sentTricky.includes(leaked), leaked);
   assert(sentTricky.includes('kept words') && sentTricky.includes('more characters'));
+  // Runs the cache already accounts for are skipped before their text is read at all.
+  const sentIds = new Set(bodies.map(body => body.id));
+  const touched = [];
+  const watched = saved.map(list => list.map(item => new Proxy(item, { get: (target, key) => { if (['asked', 'steps', 'prompt'].includes(key)) touched.push(key); return target[key]; } })));
+  assert.deepEqual(await localActivityMutations(['private-value'], scope, watched, id => sentIds.has(id)), []);
+  assert.deepEqual(touched, []);
+  assert.equal((await localActivityMutations(['private-value'], scope, watched, () => false)).length, bodies.length);
+  // Each trace names its own question, and no other.
+  const questions = new Map(bodies.filter(body => body.kind === 'history.create').map(body => [body.id, body.asked]));
+  assert.deepEqual(traces.map(body => [body.title, questions.get(body.historyId)]), traces.map(body => [body.title, body.title]));
   // Secret names in every usual spelling, as name=value and as JSON; ordinary words are left alone.
   for (const name of ['password', 'access_token', 'accessToken', 'accesstoken', 'refreshToken', 'clientSecret', 'client-secret', 'apiKey', 'X-Api-Key', 'Authorization', 'idToken']) {
     for (const text of [`${name}=value-123456`, `${name}: value-123456`, `{"${name}":"value-123456"}`, `{\\"${name}\\":\\"value-123456\\"}`]) {
@@ -4892,4 +4904,34 @@ test('a queued run is dropped, not sent, once the agreement or the sign-in it wa
   const sent = [];
   await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body.id) }, store, 'a', grant);
   assert.deepEqual(sent, []);
+});
+
+test('one panel leads the sync for an account; the others ask it, hear the outcome, and take over when it closes', async () => {
+  const { syncCoordinator } = await import('../src/panel/cloud/coordinator.js');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+  const ran = { a: 0, b: 0, other: 0 }, heard = [];
+  const a = syncCoordinator('account-1', { run: () => ran.a++, heard: outcome => heard.push(['a', outcome]) });
+  await settle();
+  const b = syncCoordinator('account-1', { run: () => ran.b++, heard: outcome => heard.push(['b', outcome]) });
+  const other = syncCoordinator('account-2', { run: () => ran.other++, heard: () => {} });
+  await settle();
+  try {
+    // The first panel leads and synced once on taking the lead. Another account has its own leader.
+    assert.deepEqual([a.leads(), b.leads(), other.leads(), ran], [true, false, true, { a: 1, b: 0, other: 1 }]);
+    // A panel that does not lead asks; the leader runs; nobody else does.
+    b.request();
+    await settle();
+    assert.deepEqual(ran, { a: 2, b: 0, other: 1 });
+    // The leader says what happened, and only the other panel of the same account hears it.
+    a.tell({ ok: true, result: { pending: 0 }, consent: null });
+    b.tell({ ok: false });
+    await settle();
+    assert.deepEqual(heard, [['b', { type: 'done', ok: true, result: { pending: 0 }, consent: null }]]);
+    // When the leading panel closes, the next takes over and catches up at once.
+    a.close();
+    await settle();
+    assert.deepEqual([b.leads(), ran], [true, { a: 2, b: 1, other: 1 }]);
+    b.request();
+    assert.equal(ran.b, 2);
+  } finally { a.close(); b.close(); other.close(); }
 });

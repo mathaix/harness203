@@ -15,6 +15,8 @@ export async function openAccount(afterSignIn = false) {
     // Whatever else the address carries, only our own account page ending in #back counts.
     if (id !== tab.id || !change.url?.endsWith('#back') || change.url.split(/[?#]/)[0] !== accountUrl) return;
     chrome.tabs.update(from.id, { active: true }).catch(() => {});
+    // The account tab may have been dragged to another window; bring the page's own window forward too.
+    chrome.windows.update(from.windowId, { focused: true }).catch(() => {});
   };
   const closed = id => {
     if (id !== tab.id && id !== from.id) return;

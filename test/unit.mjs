@@ -27,7 +27,7 @@ import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
 import { cloudText } from '../src/panel/cloud/conversations.js';
 import { historyMutation, localActivityMutations, traceMutation } from '../src/panel/cloud/activity.js';
-import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
+import { definition, definitionPlan, hookSource } from '../src/panel/cloud/definitions.js';
 import { capAmount } from '../src/panel/cloud/usage.js';
 
 test('test usage converts dollar caps to integer microdollars without rounding input', () => {
@@ -1525,6 +1525,16 @@ test('a step in the user’s own words is left for the model', () => {
 
 test('blanks are found once each', () => {
   assert.deepEqual(blanksOf({ steps: ['Type <search term> into the field “Search”.', 'Type <search term> into the field “Again”.', 'Choose <size> in the menu “Size”.'] }), ['search term', 'size']);
+});
+
+test('a shared hook says what it does and leaves its send address, script and grant behind', () => {
+  const rule = { id: 'h1', version: 2, origin: 'https://example.com', path: '/', event: 'both', source: '', action: 'run', skills: [],
+    name: 'Price watch', instructions: 'List the prices.', destination: 'd1', sha256: 'abc', enabled: true };
+  const plan = definitionPlan(definition('hook', hookSource(rule)));
+  assert.deepEqual(plan.draft.content, { description: 'example.com · When a page opens · Uses your model', instructions: 'List the prices.' });
+  assert.equal(plan.draft.name, 'Price watch');
+  assert(!JSON.stringify(plan).includes('d1') && !JSON.stringify(plan).includes('abc'));
+  assert.throws(() => definition('hook', { ...hookSource(rule), instructions: 'Use private here' }, ['private']));
 });
 
 test('a shared routine leaves private values behind and comes back cut to size', () => {

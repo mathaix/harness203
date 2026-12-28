@@ -1,6 +1,7 @@
 import { buildSkill } from '../agentskills.js';
 import { h } from '../dom.js';
 import { skillPrint } from '../grants.js';
+import { describeRule } from '../hook-plan.js';
 import { importRoutine } from '../routines.js';
 import { state } from '../state.js';
 import { store } from '../store.js';
@@ -26,6 +27,11 @@ export function definition(category, source, secrets = []) {
     if (local.description !== description || local.body !== content.body || local.servers.length + local.optional.length !== aliases.length) invalid();
     return { category, name, content };
   }
+  // A hook is shared as what it does, in words. Its address to send to, its styles, script and grants stay here.
+  if (category === 'hook') {
+    return { category, name: text(name, 60), content: { description: text(description, 300),
+      instructions: source.instructions ? text(source.instructions, 4000, true) : '' } };
+  }
   if (category !== 'routine' || !Array.isArray(source.steps) || !source.steps.length || source.steps.length > 60) invalid();
   const steps = source.steps.map(step => {
     if (/^(type|choose)\s+(?!<)/i.test(text(step, 400))) throw new Error('Replace recorded values with <blanks> before sharing.');
@@ -36,7 +42,7 @@ export function definition(category, source, secrets = []) {
 
 function validated({ category, name, content }, secrets) {
   const skill = category === 'skill';
-  const fields = skill ? ['description', 'body', 'aliases'] : ['description', 'steps'];
+  const fields = skill ? ['description', 'body', 'aliases'] : category === 'hook' ? ['description', 'instructions'] : ['description', 'steps'];
   if (!content || Object.keys(content).length !== fields.length || fields.some(field => !Object.hasOwn(content, field))) invalid();
   const { aliases = [] } = content;
   if (!Array.isArray(aliases) || aliases.some(alias => typeof alias !== 'string')) invalid();
@@ -56,18 +62,25 @@ export function definitionPlan(item, previous, secrets) {
 
 const describe = ({ category, name, content }) => [
   `${category} · ${name}`, content.description,
-  category === 'skill' ? `Tool servers: ${content.aliases.join(', ') || 'none'}` : 'Browser steps · manual run only',
-  content.body ?? content.steps.join('\n'),
+  category === 'skill' ? `Tool servers: ${content.aliases.join(', ') || 'none'}` : category === 'hook' ? 'Hook · runs in the browser it was made in' : 'Browser steps · manual run only',
+  content.body ?? content.steps?.join('\n') ?? content.instructions,
 ].filter(Boolean).join('\n');
 const note = text => h('p', { text });
-const localItems = () => [...state.agentSkills.map(source => ({ category: 'skill', source })),
-  ...state.routines.map(source => ({ category: 'routine', source }))];
+// What a hook is called and does, as its row in Hooks says it.
+export function hookSource(rule) {
+  const { title, detail } = describeRule(rule);
+  return { name: title.slice(0, 60).trim(), description: (new URL(rule.origin).host + ' · ' + detail).slice(0, 300), instructions: (rule.instructions ?? '').trim() };
+}
+const localItems = async () => [...state.agentSkills.map(source => ({ category: 'skill', source })),
+  ...state.routines.map(source => ({ category: 'routine', source })),
+  ...((await store.get(['skillHooks'])).skillHooks ?? []).filter(rule => rule.version !== 1 && rule.action !== 'style')
+    .map(rule => ({ category: 'hook', source: hookSource(rule) }))];
 
 export function sharedDefinitions({ button, label, confirm, secrets, queue, active, refresh, sync, attempt }) {
-  function choose(current, previous) {
-    const options = localItems().filter(({ category, source }) => !previous ||
+  async function choose(current, previous) {
+    const options = (await localItems()).filter(({ category, source }) => !previous ||
       (category === previous.category && source.name === previous.name));
-    if (!options.length) throw new Error(previous ? 'Edit a local definition with the same name first.' : 'Create a local skill or routine first.');
+    if (!options.length) throw new Error(previous ? 'Edit a local definition with the same name first.' : 'Create a local skill, routine or hook first.');
     const select = h('select', {}, h('option', { value: '', text: 'Choose one' }),
       options.map(({ category, source }, i) => h('option', { value: String(i), text: `${category} · ${source.name}` })));
     const preview = note('');
@@ -82,7 +95,7 @@ export function sharedDefinitions({ button, label, confirm, secrets, queue, acti
         preview.textContent = describe(selection);
       } catch (error) { preview.textContent = error.message; }
     };
-    confirm('Share skill or routine', [note('Review the full text. No files, grants, schedules or saved inputs transfer. The test service can read this copy.'),
+    confirm('Share skill, routine or hook', [note('Review the full text. No files, grants, schedules, send addresses or saved inputs transfer. The test service can read this copy.'),
       ...(previous ? [note(`Saved revision ${previous.revision}\n${describe(previous)}`)] : []), label('Definition', select), preview],
     previous ? 'Publish update' : 'Share selected definition', async () => {
       if (!selection) throw new Error('Select a valid definition.');
@@ -93,6 +106,9 @@ export function sharedDefinitions({ button, label, confirm, secrets, queue, acti
 
   async function review(current, item) {
     const { category, name, content } = validated(item, secrets());
+    // A hook carries no site grant, so it is read here and made again by hand in Hooks.
+    if (category === 'hook') return confirm('Shared hook', [note(`Shared revision ${item.revision}\n${describe(item)}`),
+      note('To use it in this browser, make it again in Hooks.')], 'Close', () => {});
     const skill = category === 'skill';
     const originals = skill ? [...state.builtinSkills, ...state.agentSkills] : state.routines;
     const existing = originals.find(s => s.name === name);
@@ -165,7 +181,7 @@ export function sharedDefinitions({ button, label, confirm, secrets, queue, acti
           button('Review', () => attempt(() => review(current, item))), button('Update from local', () => attempt(() => choose(current, item))),
           button('Stop sharing', remove))));
     }
-    return rows.length ? [h('h3', { class: 'library-heading', text: 'Shared skills and routines' }), ...rows] : [];
+    return rows.length ? [h('h3', { class: 'library-heading', text: 'Shared skills, routines and hooks' }), ...rows] : [];
   }
   return { choose, entries };
 }

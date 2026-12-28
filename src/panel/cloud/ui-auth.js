@@ -184,7 +184,7 @@ export function wireAuth(cloud) {
           ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...cloud.controls, handleAccessError }))]),
           // Simulated usage belongs to the local test service.
           ...(base ? [] : [button('Test usage', () => cloud.attempt(() => usageDialog(current, { ...cloud.controls, handleAccessError })))]),
-          button('Share skill or routine', () => cloud.attempt(() => cloud.definitions.choose(current))),
+          button('Share skill, routine or hook', () => cloud.attempt(() => cloud.definitions.choose(current))),
           button('Refresh saved work', cloud.sync),
           ...(base ? [] : [button('Devices', () => cloud.attempt(cloud.devices)), button('Sign out', () => cloud.attempt(cloud.signOut))]));
         if (cloud.trialEnded()) cloud.endTrial(current);

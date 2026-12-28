@@ -10,6 +10,7 @@ import { fadeClock } from '../src/video-grid/fades.js';
 import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
+import { waitForBlank } from '../tools/browser-layout/panel.js';
 import { fitLayout } from '../src/layout/fit.js';
 import layoutManifest from '../tools/browser-layout/tool.json' with { type: 'json' };
 import sceneManifest from '../tools/video-scene/tool.json' with { type: 'json' };
@@ -820,6 +821,26 @@ test('live views pin distinct web addresses and give equal billing by default', 
   const companions = tiles(5, 'spotlight', { availWidth: 1440, availHeight: 900 }).slice(1);
   assert.ok(companions.every(b => b.width === 360 && b.height === 450));
   assert.deepEqual(tiles(4, 'grid', { availWidth: 1440, availHeight: 900 })[3], { left: 720, top: 450, width: 720, height: 450 });
+});
+
+test('a tiled window waits for its blank page and stops if the tab moves or navigates', async () => {
+  // Chrome can omit the URL of about:blank even after it finishes loading.
+  const ready = { windowId: 7, status: 'complete' };
+  const states = [
+    { ...ready, status: 'loading' },
+    { ...ready, pendingUrl: 'about:blank' },
+    ready,
+  ];
+  await waitForBlank(() => states.shift(), 7);
+  assert.equal(states.length, 0);
+  for (const change of [{ windowId: 8 }, { url: 'https://example.org/' }, { pendingUrl: 'https://example.org/' }]) {
+    await assert.rejects(waitForBlank(() => ({ ...ready, ...change }), 7), /changed/);
+  }
+  const controller = new AbortController();
+  await assert.rejects(waitForBlank(() => {
+    controller.abort();
+    return ready;
+  }, 7, controller.signal), { name: 'AbortError' });
 });
 
 test('every layout fills an offset display without overlapping, in portrait and landscape', () => {

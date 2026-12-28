@@ -5,6 +5,24 @@ import { checkLayoutFields, planViews, tiles } from './plan.js';
 // Tell the model where misplaced fields belong before Pi rejects them.
 openViews.prepareArguments = checkLayoutFields;
 
+// A popup's initial about:blank can finish after windows.create resolves
+// and replace a navigation started too early. Chrome may omit its URL.
+export async function waitForBlank(readTab, windowId, signal) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const tab = await readTab();
+    signal?.throwIfAborted();
+    if (tab.windowId !== windowId || (tab.url && tab.url !== 'about:blank') ||
+        (tab.pendingUrl && tab.pendingUrl !== 'about:blank')) {
+      throw new Error('The view changed before it opened.');
+    }
+    if (tab.status === 'complete' && !tab.pendingUrl) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error('The view did not finish opening.');
+}
+
 export default async function openViews(args, { approve, signal, incognito, windowId, manageViews, onCanvas }, fields) {
   const plan = planViews(args, fields);
   const { addresses, layout, audio } = plan;
@@ -29,7 +47,7 @@ export default async function openViews(args, { approve, signal, incognito, wind
       const id = win.tabs[0].id;
       try {
         if (audio === 'mute' || (audio === 'focus' && i > 0)) await chrome.tabs.update(id, { muted: true });
-        signal?.throwIfAborted();
+        await waitForBlank(() => chrome.tabs.get(id), win.id, signal);
         await chrome.tabs.update(id, { url });
         views.set(id, win.id);
       } catch (error) {

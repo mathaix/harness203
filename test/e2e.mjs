@@ -2502,10 +2502,16 @@ try {
     await sleep(2800);
     check('Cinema leaves the toolbar in place for keyboard navigation', await repeated.isVisible('#expand') &&
       await repeated.locator('#expand').evaluate(el => el.matches(':focus-visible')));
+    // selectOption changes the value without dismissing Chrome's native
+    // picker on Linux. Keep the real pointer click and focus, but let
+    // Playwright handle the selection instead of opening a second UI.
+    await repeated.locator('#audio').evaluate(el => {
+      el.addEventListener('mousedown', event => event.preventDefault(), { once: true });
+    });
     await repeated.click('#audio');
+    await repeated.focus('#audio');
     await repeated.selectOption('#audio', '1');
-    // Chromium can consume the first move while closing the native
-    // picker. Move across the header and into the player.
+    await repeated.waitForSelector('#audio:focus:not(:open)');
     await repeated.mouse.move(530, 310, { steps: 12 });
     await repeated.waitForSelector('header:not(:hover)');
     check('Cinema hides after a mouse selection without a click outside the audio menu',
@@ -2669,9 +2675,11 @@ try {
     check('scrubbing moves the scene without sending a command to any player',
       JSON.stringify(await sent()) === sentBefore);
     await adaptive.emulateMedia({ reducedMotion: 'no-preference' });
+    // The media query listener resumes motion asynchronously. Clicking
+    // Resume while that change is pending can pause it again.
+    await adaptive.locator('#orbit').filter({ hasText: 'Pause motion' }).waitFor();
     await adaptive.selectOption('#rate', '4');
     await scrub(0);
-    if (await adaptive.innerText('#orbit') !== 'Pause motion') await adaptive.click('#orbit');
     const began = Date.now();
     const fast = await until(async () => Number((await adaptive.innerText('#clock')).slice(2, 4)) >= 6, 5500);
     await adaptive.click('#orbit');

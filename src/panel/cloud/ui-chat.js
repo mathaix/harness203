@@ -23,7 +23,8 @@ export function wireChat(cloud) {
   // stamped on the run then, so an upload never has to guess later whose it was.
   // A chat the person kept on this device, or began signed out or under another account, is not theirs to
   // upload from: the same rule as for its notes.
-  state.cloudActivityOwner = () => (cloud.session?.consent && state.cloudMemoryOwner(true) ? { accountId: cloud.session.accountId,
+  // While sync is paused on this browser a run is not stamped, so it stays here even after sync resumes.
+  state.cloudActivityOwner = () => (cloud.session?.consent && !cloud.syncPaused() && state.cloudMemoryOwner(true) ? { accountId: cloud.session.accountId,
     device: cloud.session.device, detail: cloud.session.consent.detail === true } : undefined);
   cloud.errorText = '';
   cloud.exported = false;
@@ -123,7 +124,7 @@ export function wireChat(cloud) {
   function refreshActive(cache) {
     if (!cloud.prior || cloud.saving || cloud.errorText) return;
     const status = cloudStatus(cache, cloud.prior.id);
-    const offline = status === 'Sync pending' && cloud.failures;
+    const offline = status === 'Sync pending' && (cloud.failures || cloud.syncPaused());
     const text = offline ? 'Saved on this device. Waiting to sync.' :
       status === 'Deleted elsewhere' ? 'This chat was deleted on another device' : status;
     if (chatStatus.textContent !== text) chatStatus.textContent = text;

@@ -91,9 +91,34 @@ Each tab has its own chat, even if two tabs show the same site.
 The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
 `node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
 exercise the developer fixtures in History. The default and Store builds exclude both.
-The staging panel sends eligible work and connections to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
-The service holds the keys needed to decrypt connections. ChatGPT credentials, OAuth tool
-connections and grants stay local. The panel binds new chats and notes to their original
+The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
+
+What syncs has four parts, and no other switches (owner decision, 2026-12-27):
+
+| Part | When it syncs |
+|---|---|
+| Workspace: chats with their tables and sources, saved documents, memory notes, skills and routines | As one unit, while signed in. **Stop syncing** keeps one chat on this device. |
+| Model keys and tool servers | Only if the account turned it on, on its Cloud account page. Off by default, because the service holds the keys needed to decrypt them. |
+| Runs (history and traces) | Only if the account agreed to it, described below. |
+| This browser | **Pause sync on this browser**, in the account menu, stops all of the above here. |
+
+Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
+counts. Otherwise [`connections.js`](src/panel/cloud/connections.js) does not run its exchange at all, because
+it would read a partial answer as "removed in the account" and delete working keys here. Turning it off
+removes nothing on either side. A 404 means a service from before the choice existed; it still syncs keys. If
+the choice changes after the question, the service refuses with `connections_sync_off`, which is treated as
+off, not as an error. ChatGPT credentials, OAuth tool connections and grants always stay local.
+
+The pause ([`pause.js`](src/panel/cloud/pause.js)) is saved in extension storage beside the session, for the
+whole browser profile, and every open panel follows that value as it changes. Every round starts in `syncNow` in
+`ui-sync.js`, which does nothing while paused, whether the leading panel, another panel's request or the
+five-second fallback called it. A round already under way stops before its next request. Work waits in the
+queue and goes up when the pause ends. A run started while paused is not stamped, so it is never uploaded.
+Signing in and out, session renewal and the device list still work. Signing out lifts the pause; a session
+that merely ends does not. A paused browser learns that its access was revoked only when a panel opens or
+the session is renewed (daily), not at the next sync.
+
+The panel binds new chats and notes to their original
 account and excludes raw history and traces from Google sync, including older queued uploads.
 The one exception is an account that has agreed, on its Cloud account page, to save its runs. The panel
 asks the service for that agreement on every sync and treats anything but a clear yes as a no. A run is

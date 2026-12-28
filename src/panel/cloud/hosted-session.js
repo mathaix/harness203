@@ -19,11 +19,16 @@ export const saveSession = (token, expiresAt, accountId, email) =>
 // Removes the saved session only if it is still the one meant: this account's, or exactly this bearer. A
 // panel letting go of an old session must not remove a newer one. Returns the bearer removed, so signing
 // out ends the newest one at the service too.
-export const clearSession = ({ accountId, token } = {}) => locked(async () => {
+// `signingOut` is for the person's own sign-out, which also lifts a pause on this browser. Another panel may
+// already have removed the session by then, so the pause goes even if there is no session left. A session that
+// merely ended leaves the pause in place: signing in again must not start sending what was held back.
+export const clearSession = ({ accountId, token, signingOut } = {}) => locked(async () => {
   const { cloudSession: saved } = await store.get('cloudSession');
-  if (!saved || (accountId && saved.accountId !== accountId) || (token && saved.token !== token)) return null;
-  await store.remove('cloudSession');
-  return saved.token;
+  const another = saved && ((accountId && saved.accountId !== accountId) || (token && saved.token !== token));
+  if (another || (!saved && !signingOut)) return null;
+  // In one change, so no panel sees sync resume while the session is still there.
+  await store.remove(signingOut ? ['cloudSession', 'cloudPaused'] : 'cloudSession');
+  return saved?.token ?? null;
 });
 
 // A renewal makes the old bearer worthless, so only one panel may do it. A panel that finds another has

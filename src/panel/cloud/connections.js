@@ -4,6 +4,7 @@
 // Never sent: a ChatGPT subscription (its credentials belong to chatgpt-auth.js) and tool servers signed in
 // through OAuth (their tokens belong to mcp-auth.js). Those stay on this device.
 import { store } from '../store.js';
+import { endsSession } from './client.js';
 
 const text = value => typeof value === 'string' && value.length <= 4000;
 // The account's copy is checked field by field before any of it is used here.
@@ -96,7 +97,23 @@ export function applyLocal(next, existing, clean, fresh = item => item) {
 }
 export const applyServers = (next, existing) => applyLocal(next, existing, cleanServer, server => ({ ...server, ask: true }));
 
+// Whether the account has chosen to sync model keys and tool servers, asked again on every round. The service
+// can decrypt them, so only a clear yes counts: "no", an error or an odd answer means not in this round.
+// One exception: a service from before this choice existed has no such address and answers 404. It always
+// synced keys, so there they still do. Otherwise an extension released first would silently stop them.
+// A request that failed some other way says nothing about the choice. That is null: keys are not synced in
+// this round, and the caller says so as a failure and tries again, instead of reporting it as the account's choice.
+export const connectionsAllowed = client => client.syncSettings().then(answer => answer?.connections === true, error => {
+  if (endsSession(error) || error.code === 'sync_paused') throw error;
+  return error.status === 404 ? true : null;
+});
+
+// Refused before anything was stored: the account does not sync connections, or sync was paused here.
+const notSent = error => error.code === 'connections_sync_off' || error.code === 'sync_paused';
+
 // Returns false when this browser's connections belong to another account signed in from another panel.
+// Run only after connectionsAllowed says yes: a partial answer from the service would read as "removed there"
+// and take working keys off this browser.
 export const syncConnections = (client, account) => locked(async () => {
   const saved = await read(), marker = saved.cloudConnections;
   if (marker?.account !== account) return false;
@@ -112,7 +129,12 @@ export const syncConnections = (client, account) => locked(async () => {
   if (differs(providers, theirP) || differs(servers, theirS)) {
     // Ownership is recorded before the upload. If the reply is lost, these still count as this account's.
     await store.set({ cloudConnections: { ...marker, pending: all.map(item => item.id) } });
-    ({ revision } = await client.saveConnections({ revision: revision + 1, providers, servers }));
+    try { ({ revision } = await client.saveConnections({ revision: revision + 1, providers, servers })); }
+    catch (error) {
+      // Nothing reached the account, so it does not own what was only ever entered here.
+      if (notSent(error)) await store.set({ cloudConnections: marker });
+      throw error;
+    }
   }
   const patch = { cloudConnections: { account, revision, items: Object.fromEntries(all.map(item => [item.id, print(item)])), pending: [] } };
   // Settings may have changed while the network was busy. Then leave the lists alone; the next sync merges again.

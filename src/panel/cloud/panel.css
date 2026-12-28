@@ -157,6 +157,8 @@ body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
   content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--good);
 }
 #account-menu .account-sync:has(.link:not([hidden])) p::before { background: var(--bad); }
+/* Paused is neither in sync nor a problem. */
+#account-menu:has(.account-pause :checked) .account-sync p::before { background: var(--muted); }
 #account-menu .account-rows { display: grid; gap: 2px; margin: 12px -6px 0; }
 #account-menu .account-row {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 6px;
@@ -169,6 +171,8 @@ body:has(.cloud-history) .terms-card { max-width: 36rem; margin-inline: auto; }
 #account-menu .account-row span { display: grid; gap: 1px; flex: 1; min-width: 0; }
 #account-menu .account-row strong { font-size: 13px; font-weight: 650; }
 #account-menu .account-row small { font-size: 12px; color: var(--muted); }
+#account-menu .account-keys { font-size: 12px; color: var(--muted); }
+#account-menu .account-pause { margin: 0; }
 #account-menu .account-leave { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 #account-menu .account-leave p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 #account-menu .account-leave button { padding-left: 0; }

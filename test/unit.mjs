@@ -3046,3 +3046,89 @@ test('one panel leads the sync for an account; the others ask it, hear the outco
     assert.equal(ran.b, 2);
   } finally { a.close(); b.close(); other.close(); }
 });
+
+test('a scheme word before a secret, and a quoted secret with spaces, are both removed', async () => {
+  const { cloudText } = await import('../src/panel/cloud/conversations.js');
+  for (const [text, secret] of [
+    ['Authorization: Token abcd1234efgh5678', 'abcd1234efgh5678'], ['authorization=ApiKey abcd1234efgh5678', 'abcd1234efgh5678'],
+    ['{"password": "my secret phrase"}', 'secret phrase'], ['{\\"clientSecret\\": \\"two words here\\"}', 'words here'],
+    ["token = 'a b c d e f'", 'b c d'],
+    ['{"Authorization": "Token abcd1234efgh5678"}', 'abcd1234efgh5678'], ['{\\"authorization\\": \\"ApiKey abcd1234efgh5678\\"}', 'abcd1234efgh5678'],
+  ]) assert(!cloudText(text).includes(secret), text + ' -> ' + cloudText(text));
+  // Ordinary writing that only mentions the words is left alone.
+  for (const text of ['The token is not shown here.', 'Authorization failed for this page', 'She said "password" twice.'])
+    assert.equal(cloudText(text), text);
+});
+
+// A stand-in for the extension's storage, for the cloud files that save through store.js.
+async function withStorage(data, run) {
+  const old = globalThis.chrome;
+  globalThis.chrome = { storage: { local: {
+    get: async keys => structuredClone(Object.fromEntries([keys].flat().filter(key => key in data).map(key => [key, data[key]]))),
+    set: async patch => { Object.assign(data, structuredClone(patch)); },
+    remove: async keys => { for (const key of [keys].flat()) delete data[key]; },
+  } } };
+  try { return await run(); } finally { globalThis.chrome = old; }
+}
+
+test('model keys sync only on a clear yes, or on a service from before the choice existed', async () => {
+  const { connectionsAllowed } = await import('../src/panel/cloud/connections.js');
+  const { cloudClient } = await import('../src/panel/cloud/client.js');
+  const asked = [];
+  const ask = (status, body) => connectionsAllowed(cloudClient('a'.repeat(40), async url => {
+    asked.push(new URL(url).pathname);
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  }));
+  assert.equal(await ask(200, { connections: true, changedAt: 1 }), true);
+  assert.deepEqual(asked, ['/v1/sync-settings']);
+  for (const body of [{ connections: false, changedAt: 0 }, {}, null, { connections: 'true' }, { connections: 1 }]) assert.equal(await ask(200, body), false, JSON.stringify(body));
+  assert.equal(await ask(404, { error: { code: 'not_found' } }), true, 'an older service');
+  for (const [status, code] of [[500, 'internal'], [429, 'slow_down'], [409, 'connections_sync_off'], [403, 'sync_settings_unavailable']]) assert.equal(await ask(status, { error: { code } }), null, code + ': not known, so the caller reports a failure and retries');
+  assert.equal(await ask(200, '<html>'), null);
+  assert.equal(await connectionsAllowed({ syncSettings: async () => { throw new TypeError('Failed to fetch'); } }), null);
+  await assert.rejects(ask(401, { error: { code: 'unauthorized' } }), { status: 401 });
+});
+
+test('a refusal because key sync is off leaves this browser\'s keys, and whose they are, as they were', async () => {
+  const { syncConnections } = await import('../src/panel/cloud/connections.js');
+  const key = { id: 'mine', name: 'Mine', api: 'openai-completions', baseUrl: 'https://example.test/v1', apiKey: 'made-up', models: ['m'] };
+  for (const refuse of ['connections', 'saveConnections']) {
+    const data = { providers: [key], servers: [], cloudConnections: { account: 'a', revision: 3, items: {}, pending: [] } };
+    const before = structuredClone(data);
+    const off = async () => { throw Object.assign(new Error('off'), { status: 409, code: 'connections_sync_off' }); };
+    const client = { connections: async () => ({ revision: 3, providers: [], servers: [] }), saveConnections: off, [refuse]: off };
+    await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'connections_sync_off' }));
+    assert.deepEqual(data, before, refuse);
+  }
+});
+
+test('a paused browser sends nothing more, mid-round included, and only the person\'s own sign-out lifts the pause', async () => {
+  const { pausable, savedPause, savePause } = await import('../src/panel/cloud/pause.js');
+  const { syncCloud } = await import('../src/panel/cloud/sync.js');
+  const { clearSession } = await import('../src/panel/cloud/hosted-session.js');
+  // Paused while the first of two saves is on its way: the second is never sent and both stay in the queue.
+  let paused = false;
+  const sent = [], cache = { records: {}, deleted: {}, chats: {}, cursor: 'c', pending: ['one', 'two'].map(id => ({ key: id, chatId: id, body: { kind: 'conversation.create', id } })) };
+  const client = pausable({ changes: async () => ({ changes: [] }), mutate: async op => { sent.push(op.key); paused = true; } }, () => paused);
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  await assert.rejects(syncCloud(client, store, 'a', null), { code: 'sync_paused' });
+  assert.deepEqual([sent, cache.pending.map(op => op.key)], [['one'], ['one', 'two']]);
+
+  const session = { token: 't', accountId: 'a', expiresAt: Date.now() + 60000 }, data = { cloudSession: session };
+  await withStorage(data, async () => {
+    assert.equal(await savedPause(), false);
+    await savePause(true);
+    assert.equal(await savedPause(), true);
+    // A session that ended, and a sign-out meant for an account that is no longer the one signed in.
+    assert.equal(await clearSession({ accountId: 'b', signingOut: true }), null);
+    assert.deepEqual([data.cloudSession, await savedPause()], [session, true]);
+    assert.equal(await clearSession({ accountId: 'a' }), 't');
+    assert.equal(await savedPause(), true);
+    // Another panel removed the session first. The sign-out still lifts the pause.
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), null);
+    assert.equal(await savedPause(), false);
+    Object.assign(data, { cloudSession: session, cloudPaused: true });
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), 't');
+    assert.deepEqual(data, {});
+  });
+});

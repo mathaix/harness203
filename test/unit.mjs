@@ -8,6 +8,7 @@ import { emptyCache } from '../src/panel/cloud/store.js';
 import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
+import { cloudText } from '../src/panel/cloud/conversations.js';
 import { historyMutation, localActivityMutations, traceMutation } from '../src/panel/cloud/activity.js';
 import { memoryBlock } from '../src/panel/memory.js';
 import { definition, definitionPlan } from '../src/panel/cloud/definitions.js';
@@ -2946,6 +2947,13 @@ test('runs upload only for the account and sign-in that agreed, from the moment 
   const [sentTricky] = (await localActivityMutations(['private-value'], scope, [[], [tricky]])).map(body => JSON.stringify(body));
   for (const leaked of ['hunter2-long', 'abcdef123456', 'zzzzzz999999', 'private-val']) assert(!sentTricky.includes(leaked), leaked);
   assert(sentTricky.includes('kept words') && sentTricky.includes('more characters'));
+  // Secret names in every usual spelling, as name=value and as JSON; ordinary words are left alone.
+  for (const name of ['password', 'access_token', 'accessToken', 'accesstoken', 'refreshToken', 'clientSecret', 'client-secret', 'apiKey', 'X-Api-Key', 'Authorization', 'idToken']) {
+    for (const text of [`${name}=value-123456`, `${name}: value-123456`, `{"${name}":"value-123456"}`, `{\\"${name}\\":\\"value-123456\\"}`]) {
+      assert(!cloudText(text).includes('value-123456'), text);
+    }
+  }
+  for (const plain of ['max_tokens: 4096000', 'the secret garden is nice', 'token count = 12', 'tokens: 1234567', 'a cookie recipe: flour, sugar']) assert.equal(cloudText(plain), plain);
   // A run too long to save whole says so, whichever limit stopped it; one that fits does not.
   const long = count => ({ ...run('long', 60, stamp), steps: Array.from({ length: count }, () => ({ at: 1, tool: 'read', ok: true, summary: 'Read it', output: 'words' })) });
   const detailOf = async trace => (await localActivityMutations([], scope, [[], [trace]]))[0].detail;

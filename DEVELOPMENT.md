@@ -125,6 +125,10 @@ click there takes two seconds.
 `npm run test:offline` runs the scripts that have a browser of their own
 (providers, sign-in, integrations, creator research), also side by side.
 
+Run `npm run test:cloud` to rebuild with `--cloud-staging` and check the account
+menu, offline chat and sign-out in a temporary Chromium profile. The test
+intercepts Cloud requests locally. Run `npm run build` to return to the default build.
+
 Run `node test/style-prerender.mjs` separately after building. It launches Chromium
 with a temporary profile and no attached DevTools session, since DevTools can
 disable prerendering. The test checks that Chrome activated the preloaded

@@ -53,6 +53,9 @@ jobs:
         run: npm run test:unit
       - if: matrix.group == 'offline'
         run: npm run test:offline
+      # Last because this rebuilds the extension with Cloud enabled.
+      - if: matrix.group == 'offline'
+        run: npm run test:cloud
 
   # The one check that protects main. It must keep this name, and it runs even when a group fails or is
   # cancelled: a skipped job would count as a pass.

@@ -1,5 +1,6 @@
 // What a snap or a saved file looks like when it goes to the account, and how waiting ones are sent. When that
 // happens, and whether it may, is in ui-files.js; the service checks the agreement again for itself.
+import { delimited } from '../table-export.js';
 import { activityUrl } from './activity.js';
 import { endsSession } from './client.js';
 import { cloudText } from './conversations.js';
@@ -13,6 +14,15 @@ const KEEP_TRYING = 3 * 24 * 3_600_000;
 // Only a clear yes counts. Null when the service did not answer the question.
 export const filesOn = answer => answer?.available === true && answer.files === true;
 
+// Clean one field at a time. In a serialized row a link can otherwise swallow the columns after it.
+// CSV from tableFile doubles embedded quotes and quotes cells containing commas or line breaks.
+function cloudCsv(text, secrets) {
+  return text.replace(/"(?:[^"]|"")*"|[^",\r\n]+/g, field => {
+    const value = field.startsWith('"') ? field.slice(1, -1).replaceAll('""', '"') : field;
+    return delimited({ columns: [cloudText(value, secrets)], rows: [] }, ',');
+  });
+}
+
 // `run` is the run the file was made in, when there is one the account will also have.
 // `since` is when the agreement began, by the service's clock. This file is being made under it, so a clock here
 // that runs behind must not date it earlier: the service would refuse it as made before the agreement.
@@ -23,7 +33,9 @@ export async function fileToSend({ kind, name, url, title, blob }, { accountId, 
   // copy in Downloads is not touched.
   if (/^(text\/|application\/json)/.test(blob.type)) {
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer());
-    blob = new Blob([cloudText(text, secrets)], { type: blob.type });
+    const clean = blob.type.split(';')[0] === 'text/csv' ? cloudCsv : cloudText;
+    blob = new Blob([clean(text, secrets)], { type: blob.type });
+    if (!blob.size || blob.size > FILE_BYTES) return null;
   }
   return { id: crypto.randomUUID(), accountId, device, version, takenAt: now, after: now, tries: 0, kind,
     name: cloudText(name, secrets).trim().slice(0, 200) || 'File', url: activityUrl(url, secrets),
@@ -40,17 +52,17 @@ export const roomFor = (waiting, file) => waiting.length < WAITING_FILES &&
 // were given up on for any other reason.
 export async function sendFiles(queue, client, { accountId, device }, answer, live, now = Date.now) {
   let full = false, dropped = 0;
-  if (!answer) return { full, dropped };
-  if (!filesOn(answer)) {
-    await queue.clear(accountId);
-    return { full, dropped };
-  }
+  if (!Number.isSafeInteger(answer?.changedAt)) return { full, dropped };
   const waiting = (await queue.list(accountId)).sort((a, b) => a.takenAt - b.takenAt);
   for (const file of waiting) {
-    // Queued under another sign-in, or before the agreement last changed: it is dropped, as a run is.
-    if (file.device !== device || file.version !== answer.changedAt) { await queue.remove(file.id); continue; }
-    if (file.after > now()) continue;
     if (!live()) return { full, dropped };
+    // Another panel can have a newer agreement already. An older round cannot decide for it.
+    if (file.version > answer.changedAt) continue;
+    if (!filesOn(answer) || file.device !== device || file.version !== answer.changedAt) {
+      await queue.remove(file.id);
+      continue;
+    }
+    if (file.after > now()) continue;
     try {
       await client.uploadFile(file);
       await queue.remove(file.id);

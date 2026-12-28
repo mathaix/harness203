@@ -5016,6 +5016,15 @@ test('snaps and saved files go up only under the agreement they were made under,
   assert.equal(snap.historyId, await localRecordId('history', 'run', Date.parse(run.startedAt)), 'the same id its run is saved under');
   assert.equal((await make({ url: 'chrome://settings' })).url, null);
   assert.equal(await (await make({ blob: new Blob(['\ufeffname,link\nmade-up-key,https://a.example/?s=1'], { type: 'text/csv' }) })).blob.text(), 'name,link\n[redacted],https://a.example/');
+  const { tableFile } = await import('../src/panel/table-export.js');
+  const columns = ['Item', 'Link', 'Price', 'Count', 'Notes', ''];
+  const row = ['Tea', 'https://example.org/t?color=red', '19.00', 4, 'Été, "quoted"\nmade-up-key', ''];
+  const local = tableFile('shop', { columns, rows: [row, ['=2+2', 'https://example.org/a,b?x=3', '', 2, '', '']] });
+  const original = new Blob([local.text], { type: local.type });
+  const copy = await make({ blob: original });
+  const decode = async blob => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer());
+  assert.equal(await decode(copy.blob), local.text.replace('?color=red', '').replace('?x=3', '').replace('made-up-key', '[redacted]'));
+  assert.equal(await decode(original), local.text);
   assert.equal(await make({ blob: new Blob([new Uint8Array(FILE_BYTES + 1)]) }), null);
   assert.equal(roomFor(Array(100).fill(snap), snap), false);
 
@@ -5029,6 +5038,13 @@ test('snaps and saved files go up only under the agreement they were made under,
   const refuse = (status, code) => () => { throw Object.assign(new Error('no'), { status, code }); };
 
   const older = await make({}, 6), held = { ...await make(), after: at + 1000 };
+  waiting(snap);
+  for (const stale of [{ available: false }, { ...answer, changedAt: 6 }, { ...answer, files: false, changedAt: 6 }]) {
+    await send(stale);
+    assert.deepEqual([sent, [...rows.keys()]], [[], [snap.id]], 'an earlier answer cannot discard or send a newer file');
+  }
+  await send({ ...answer, files: false }, () => false);
+  assert.equal(rows.size, 1, 'an ended session cannot purge waiting files');
   waiting(snap, older, held);
   await send(null);
   assert.deepEqual([sent, rows.size], [[], 3], 'no answer: nothing is sent and nothing lost');
@@ -5058,6 +5074,16 @@ test('snaps and saved files go up only under the agreement they were made under,
   sent.length = 0;
   await send(answer, () => false);
   assert.deepEqual([sent, rows.size], [[], 1], 'a session that ended sends nothing');
+});
+
+test('a failed daily renewal backs off without moving the real expiry', async () => {
+  const { renewalDelay } = await import('../src/panel/cloud/hosted-session.js');
+  const day = 86_400_000, now = day + 10;
+  const delay = failures => renewalDelay(now + day, 0, failures, now);
+  assert.deepEqual([0, 1, 2, 5, 100].map(delay), [1000, 60_000, 120_000, 900_000, 900_000]);
+  assert.equal(renewalDelay(now + 15_000, 0, 5, now), 15_000);
+  assert.equal(renewalDelay(now + 360_000, now, 0, now), 60_000);
+  assert.equal(renewalDelay(now + 2 * day, now, 0, now), day);
 });
 
 test('an upload is one line of details and then the file, and the switch says which choice it saw', async () => {

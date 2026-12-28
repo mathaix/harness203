@@ -5,6 +5,15 @@
 import { store } from '../store.js';
 import { hosted } from './client.js';
 
+// Renew daily or five minutes before expiry. Once due, retry from one to fifteen minutes apart.
+// Waking at expiry lets renewSession notice that the saved session has ended.
+export function renewalDelay(expiresAt, renewedAt, failures = 0, now = Date.now()) {
+  const remaining = expiresAt - now;
+  const delay = failures ? Math.min(remaining, 60_000 * Math.min(15, 2 ** (failures - 1))) :
+    Math.min(remaining - 5 * 60_000, renewedAt + 24 * 3_600_000 - now);
+  return Math.max(1000, delay);
+}
+
 const locked = run => navigator.locks.request('harness203-cloud-session', run);
 async function read() {
   const { cloudSession: saved } = await store.get('cloudSession');

@@ -8,7 +8,7 @@ Longer references: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DEVELOPME
 
 ## What this is
 
-harness203 is a Chrome extension (Manifest V3). It puts a chat panel beside a web page. The user connects their own model, and the model reads and changes the page through tools. There is no server of ours: everything runs in the browser, and requests go straight to the model provider the user chose.
+harness203 is a Manifest V3 Chrome extension. Its chat panel sends requests directly to the user's model provider. Tools read and change the page. Only Cloud builds offer sign-in.
 
 The whole design follows from one fact: **the model reads text written by strangers (web pages, tool servers) and can act in the user's browser.** Every rule below exists to keep a stranger's text from turning into an action the user did not agree to.
 
@@ -74,7 +74,7 @@ Breaking one of these is a security bug even if every test passes.
 8. **Model-written HTML is untrusted.** It goes through `sanitize` in `src/content/edits.js` (pages) or the cleaner in `src/panel/cards.js` (chat cards). Build our own interface with `h()`; do not assemble markup strings from anything that is not a constant.
 9. **Nothing remote is executed.** No `eval`, no `new Function`, no script loaded from the network. Imported and model-written skills can supply instructions and declarative text card layouts only. Built-in skills may use reviewed JavaScript bundled by esbuild. Use literal imports and keep helpers free of browser APIs, network access and secrets.
 10. **Changes to a page can be undone.** Record them through the journal in `src/content/edits.js`.
-11. **No telemetry, no server of ours.** Data leaves only for the model provider, a tool server, or a destination the user set up.
+11. **No telemetry.** Send only to user-chosen destinations. Default and Store builds omit Cloud. In Cloud builds, sync only after sign-in. Respect account ownership, pause and separate opt-ins for connections, runs and files. See ARCHITECTURE.md.
 
 **Security is weighed against the user's effort.** Choose the least restrictive safeguard that works. Do not invent a new question, warning or block for the user without the owner's agreement: more prompts were considered and declined, and the README tells users to stick to sites they trust instead. For an unlikely edge case, state how it fails, how likely it is and what the fix costs, and get agreement before adding code.
 

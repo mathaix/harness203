@@ -36,7 +36,7 @@ export function wireSaved(cloud) {
   const menu = accountMenu({ signOut: () => attempt(cloud.signOut), devices: () => attempt(cloud.devices), retry: cloud.sync,
     // The switch shows what was saved, so it goes back if saving failed.
     pause: on => attempt(() => savePause(on).catch(error => { menu.showPaused(cloud.syncPaused()); throw error; })),
-    files: on => attempt(() => cloud.setFiles(on)) });
+    files: on => attempt(() => cloud.setFiles(on)), showWaiting: () => cloud.showWaiting() });
   const search = $('history-search');
   search.placeholder = 'Search saved work and history';
   search.addEventListener('input', () => attempt(refresh));

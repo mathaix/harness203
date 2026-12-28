@@ -191,7 +191,7 @@ A playback click uses the existing video tool on the main document of each remai
 The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
 `node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
 exercise the developer fixtures in History. The default and Store builds exclude both.
-The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session.
+The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session. Failed renewals retry after one minute, doubling up to fifteen minutes, bounded by the original expiry.
 
 What syncs has five parts (four by owner decision, 2026-12-27; snaps and files added with the owner's approval on 2026-12-28), and no other switches:
 
@@ -219,6 +219,7 @@ Signing in and out, session renewal and the device list still work. Signing out 
 that merely ends does not. A paused browser learns that its access was revoked only when a panel opens or
 the session is renewed (daily), not at the next sync.
 
+Chats begun before the account reconnects stay on this device until the user chooses **Save chat**.
 The panel binds new chats and notes to their original
 account and excludes raw history and traces from Google sync, including older queued uploads.
 The one exception is an account that has agreed, on its Cloud account page, to save its runs. The panel
@@ -240,7 +241,10 @@ is one that syncs; anything else is never picked up later. It waits in an Indexe
 ([`file-queue.js`](src/panel/cloud/file-queue.js), at most 100 files or 64 MB), until the run ends so the
 account can tell which chat it belongs to, and is sent beside the sync round, never inside it. Failed sends
 back off from 30 seconds to an hour and stop after three days. Page addresses lose their query and text files
-pass the same redaction as chats, so a saved CSV can differ from the one in Downloads. Pictures are sent as
+pass the same redaction as chats. CSV redaction works one cell at a time to preserve neighboring columns.
+An older consent reply cannot remove files queued under a newer agreement. The account menu shows the
+waiting file count separately from workspace sync. Sign-out lists waiting downloads
+and rechecks the queue under the same lock that guards new files before discarding them. Pictures are sent as
 they are. Exports of history and traces, and downloads of what the account already holds, are not sent.
 
 One panel syncs for each account in a browser profile. The panels share one saved queue, so the panel

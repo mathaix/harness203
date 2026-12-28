@@ -6,7 +6,15 @@ import { fileToSend, filesOn, roomFor, sendFiles } from './files.js';
 // are sent, and the switch in the account menu. The switch is the account's own choice, kept by the service,
 // so it is the same one the Cloud account page shows and it holds for every signed-in browser.
 export function wireFiles(cloud) {
-  Object.assign(cloud, { heardFiles, sendWaiting, filesSettled, setFiles });
+  Object.assign(cloud, { heardFiles, sendWaiting, filesSettled, setFiles, showWaiting });
+
+  // File uploads finish separately from workspace sync. Keep their count visible even when sync is paused.
+  function showWaiting(current = cloud.session) {
+    if (!current?.base) return;
+    fileQueue.count(current.accountId).then(count => {
+      if (current === cloud.session) cloud.menu.showFilesWaiting(count);
+    }).catch(() => {});
+  }
 
   // A file made during a run waits for the run to end, because a new chat has no place in the account before
   // then. If the panel is closed first, it goes without its chat after this long.
@@ -32,10 +40,17 @@ export function wireFiles(cloud) {
     if (!roomFor(await fileQueue.list(current.accountId), made)) {
       return cloud.menu.showFilesNote('Too many files are waiting, so the last one was not kept for your account.');
     }
-    if (cloud.session !== current) return;
-    await fileQueue.put({ ...made, conversationId: chat, ...(run && { after: made.takenAt + HOLD }) });
+    const queued = await current.store.protect('shared', async () => {
+      // A sign-out in a different panel invalidates this store even before its broadcast arrives.
+      await current.store.read();
+      if (cloud.session !== current || current.fileConsent?.changedAt !== made.version || !filesOn(current.fileConsent)) return false;
+      await fileQueue.put({ ...made, conversationId: chat, ...(run && { after: made.takenAt + HOLD }) });
+      return true;
+    });
+    if (!queued) return;
     // A panel signed out while that was being written: nothing of the account stays behind.
     if (cloud.session !== current) return fileQueue.remove(made.id);
+    showWaiting(current);
     if (!run) return cloud.sync();
     mine.files.push(made.id);
     if (mine.ended) await release(mine);
@@ -56,7 +71,13 @@ export function wireFiles(cloud) {
 
   // What the service answered in a sync round, here or in the panel that leads. Null means it did not say.
   function heardFiles(current, answer) {
+    if (cloud.session !== current) return;
+    if (Number.isSafeInteger(answer?.changedAt)) {
+      if (answer.changedAt < (current.fileRevision ?? current.fileConsent?.changedAt ?? 0)) return;
+      current.fileRevision = answer.changedAt;
+    }
     current.fileConsent = answer ?? null;
+    showWaiting(current);
     if (answer) cloud.menu.showFiles(answer);
   }
 
@@ -66,6 +87,7 @@ export function wireFiles(cloud) {
     navigator.locks.request('harness203-cloud-files:' + current.accountId, { ifAvailable: true }, async lock => {
       if (!lock) return;
       const { full, dropped } = await sendFiles(fileQueue, client, current, current.fileConsent, live);
+      if (live()) showWaiting(current);
       if (dropped && live()) cloud.menu.showFilesNote(dropped === 1 ? 'One file could not be saved to your account.' : dropped + ' files could not be saved to your account.');
       if (full && live()) cloud.menu.showFilesNote('Your account’s file storage is full. Delete some files there to save more.');
     }).catch(error => { if (live()) cloud.handleAccessError(current, error); });
@@ -78,14 +100,16 @@ export function wireFiles(cloud) {
     let note = '';
     try {
       const answer = await current.client.setFileConsent({ files: on, ...(on && { seen: current.fileConsent?.changedAt }) });
-      current.fileConsent = { ...answer, available: true };
-      if (!on) await fileQueue.clear(current.accountId);
+      if (cloud.session !== current) return;
+      heardFiles(current, { ...answer, available: true });
+      if (!on && Number.isSafeInteger(answer.changedAt)) await fileQueue.clear(current.accountId, answer.changedAt);
     } catch (error) {
       if (cloud.session !== current || cloud.handleAccessError(current, error)) return;
       note = error.status === 409 ? 'This was changed somewhere else, so nothing was changed here. Check it and try again.' : 'That could not be changed just now. Try again.';
-      if (error.status === 409) current.fileConsent = await current.client.fileConsent().catch(() => current.fileConsent);
+      if (error.status === 409) heardFiles(current, await current.client.fileConsent().catch(() => current.fileConsent));
     }
     if (cloud.session !== current) return;
+    showWaiting(current);
     cloud.menu.showFiles(current.fileConsent);
     cloud.menu.showFilesNote(note);
     cloud.sync();

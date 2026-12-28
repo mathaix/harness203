@@ -2,7 +2,7 @@ import { $, h } from '../dom.js';
 import { state } from '../state.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
 import { claimConnections, forgetConnections } from './connections.js';
-import { clearSession, renewSession, savedSession, saveSession } from './hosted-session.js';
+import { clearSession, renewalDelay, renewSession, savedSession, saveSession } from './hosted-session.js';
 import { accountLogin, accountVault, checkVersion } from './vault.js';
 import { vaultDialog } from './vault-dialog.js';
 import { usageDialog } from './usage.js';
@@ -44,7 +44,7 @@ export function wireAuth(cloud) {
   }
 
   // Swaps the bearer for a new one a few minutes before it runs out, for as long as the service allows.
-  function keepSignedIn(current, expiresAt, renewedAt = Date.now()) {
+  function keepSignedIn(current, expiresAt, renewedAt = Date.now(), failures = 0) {
     clearTimeout(current.expiry);
     current.expiry = setTimeout(async () => {
       if (current !== cloud.session) return;
@@ -56,12 +56,9 @@ export function wireAuth(cloud) {
       } catch (error) {
         if (current !== cloud.session) return;
         if (endsSession(error)) handleAccessError(current, error);
-        // Offline or the service is down: try again in a minute while the bearer still has time.
-        else keepSignedIn(current, Date.now() + 6 * 60_000, renewedAt);
+        else keepSignedIn(current, expiresAt, renewedAt, failures + 1);
       }
-    // Once a day, or a few minutes before the bearer runs out if that is sooner. Daily renewal is what lets
-    // someone who opens the panel now and then stay signed in.
-    }, Math.max(1000, Math.min(expiresAt - Date.now() - 5 * 60_000, renewedAt + 24 * 3_600_000 - Date.now(), 2 ** 31 - 1)));
+    }, renewalDelay(expiresAt, renewedAt, failures));
   }
 
   function handleAccessError(current, error) {
@@ -124,7 +121,7 @@ export function wireAuth(cloud) {
         if (mode === 'resume') saved = await savedSession();
         if (mode === 'resume' && (!saved || cloud.session)) { if (!cloud.session) cloud.menu.progress(false); return; }
         // Shown as signed in from the first moment: nobody already signed in is offered Google while this panel reconnects.
-        if (saved) cloud.menu.away(saved.email, 'Reconnecting…');
+        if (saved) cloud.menu.away(saved.email, 'Reconnecting… Chats started now stay on this device until you choose Save chat.');
         // One Google window for the whole browser. A second panel waits for the first: the session reaches it through storage.
         const value = saved ? saved.token : base ? await navigator.locks.request('harness203-google-sign-in', { ifAvailable: true }, lock => {
           if (!lock) throw Object.assign(new Error('Sign-in is open in another panel. Finish it there.'), { code: 'busy' });
@@ -156,6 +153,7 @@ export function wireAuth(cloud) {
         // hold the lock for as long as the panel lived and no panel could lead.
         current.coordinator = syncCoordinator(me.accountId, { run: () => cloud.syncNow(current), heard: outcome => cloud.heardSync(current, outcome) });
         cloud.session = current;
+        cloud.updateSave();
         resumeFailures = 0;
         cloud.shared.hidden = false;
         if (base) cloud.menu.signedIn(me.email);
@@ -210,7 +208,7 @@ export function wireAuth(cloud) {
             // Still signed in: local work carries on and this panel keeps trying by itself.
             reconnect = true;
             const token = saved.token;
-            cloud.menu.away(saved.email, 'Offline. Your work is saved here and syncs when you’re back.', {
+            cloud.menu.away(saved.email, 'Offline. Queued changes will sync when you reconnect. For new chats, choose Save chat after reconnecting.', {
               retry: () => resume(),
               leave: () => cloud.attempt(async () => { clearTimeout(resumeTimer); reconnect = false; await clearSession({ token, signingOut: true }); connectForm(); }),
             });

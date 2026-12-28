@@ -1,6 +1,7 @@
 import { download, h, plural } from '../dom.js';
 import { state } from '../state.js';
 import { cloudClient } from './client.js';
+import { fileQueue } from './file-queue.js';
 import { clearSession } from './hosted-session.js';
 import { accountActions } from './account.js';
 import { clearResumeState } from './conversations.js';
@@ -50,6 +51,7 @@ export function wireAccount(cloud) {
   async function signOut() {
     const current = cloud.session;
     const { pending, chats, tables, documents, memories, definitions: draftsById } = await current.store.read();
+    const files = await fileQueue.list(current.accountId);
     if (current !== cloud.session) return;
     if (cloud.errorText && !cloud.exported) throw new Error('Export or retry your unsaved work before signing out.');
     const fields = [h('p', { text: 'Synced chats stay in your account and are removed from this browser.' })];
@@ -63,12 +65,23 @@ export function wireAccount(cloud) {
           ids.map(id => activityById.get(id) ?? draftsById?.[id] ?? (memories?.[id] ? portableMemory(memories[id]) : documents?.[id] ? portableDocument(documents[id]) :
             tables?.[id] ? portableTable(tables[id]) : cloud.portableChat(chats[id]))))));
     }
-    cloud.confirm('Sign out of this profile?', fields, ids.length ? 'Discard changes and sign out' : 'Sign out', async () => {
+    const reviewed = new Set(files.map(file => file.id));
+    if (files.length) {
+      const size = files.reduce((total, file) => total + file.blob.size, 0);
+      fields.push(h('p', { text: plural(files.length, 'unsynced file') + ' (' + size.toLocaleString() + ' bytes) will be discarded.' }),
+        h('details', {}, h('summary', { text: 'Download waiting files' }),
+          files.map(({ name, blob }) => button('Download ' + name, () => download(name, blob, blob.type)))));
+    }
+    cloud.confirm('Sign out of this profile?', fields, ids.length || files.length ? 'Discard changes and sign out' : 'Sign out', async () => {
       if (cloud.session !== current) return;
-      await current.store.clear(cache => {
-        if (pending.length !== cache.pending.length || pending.some((op, i) => cache.pending[i].key !== op.key)) {
-          throw new Error('Pending changes have changed. Cancel and review them again.');
-        }
+      await current.store.protect('exclusive', async () => {
+        const waiting = await fileQueue.list(current.accountId);
+        if (waiting.some(file => !reviewed.has(file.id))) throw new Error('More files are waiting. Cancel and review them again.');
+        await current.store.clear(cache => {
+          if (pending.length !== cache.pending.length || pending.some((op, i) => cache.pending[i].key !== op.key)) {
+            throw new Error('Pending changes have changed. Cancel and review them again.');
+          }
+        });
       });
       if (cloud.session !== current) return;
       // Another panel may have renewed a moment ago: end the newest bearer, not this panel's older copy.

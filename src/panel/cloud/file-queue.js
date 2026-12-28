@@ -19,6 +19,7 @@ async function run(mode, work) {
 }
 
 export const fileQueue = {
+  count: accountId => run('readonly', files => files.index('account').count(accountId)),
   list: accountId => run('readonly', files => files.index('account').getAll(accountId)),
   put: file => run('readwrite', files => files.put(file)),
   // Only a file still waiting is changed: one sent or dropped meanwhile must not come back.
@@ -27,12 +28,12 @@ export const fileQueue = {
     request.onsuccess = () => { if (request.result) files.put({ ...request.result, ...patch }); };
   }),
   remove: id => run('readwrite', files => files.delete(id)),
-  clear: accountId => run('readwrite', files => {
-    const request = files.index('account').openKeyCursor(accountId);
+  clear: (accountId, through = Infinity) => run('readwrite', files => {
+    const request = files.index('account').openCursor(accountId);
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      files.delete(cursor.primaryKey);
+      if (through === Infinity || cursor.value.version <= through) cursor.delete();
       cursor.continue();
     };
   }),

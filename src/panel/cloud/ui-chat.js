@@ -71,7 +71,9 @@ export function wireChat(cloud) {
     if (!cloud.prior || state.busy || cloud.errorText) updates.hidden = true;
     save.disabled = state.busy || !!cloud.switching;
     if (cloud.errorText) chatStatus.textContent = cloud.exported ? 'Not saved. Check your download before closing.' : cloud.errorText;
-    else if (!cloud.prior) chatStatus.textContent = turns.length ? 'On this device' : '';
+    else if (!cloud.prior && turns.length && cloud.session?.base && !keptLocal && !cloud.startedFor) {
+      chatStatus.textContent = 'On this device. Choose Save chat to sync.';
+    } else if (!cloud.prior) chatStatus.textContent = turns.length ? 'On this device' : '';
     else if (cloud.saving) chatStatus.textContent = 'Saving on this device…';
   }
 

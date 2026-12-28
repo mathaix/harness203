@@ -26,7 +26,7 @@ function choices(login, local, first) {
   return { content, google, status, title, why, more };
 }
 
-export function accountMenu({ signOut, devices, retry, pause, files }) {
+export function accountMenu({ signOut, devices, retry, pause, files, showWaiting }) {
   const label = h('span');
   const account = h('button', { id: 'nav-account', type: 'button', class: 'nav cloud-account',
     popovertarget: 'account-menu', 'aria-haspopup': 'dialog' }, label);
@@ -37,6 +37,7 @@ export function accountMenu({ signOut, devices, retry, pause, files }) {
   const close = () => { if (menu.matches(':popover-open')) menu.hidePopover(); };
   // However the menu closes (its buttons, Escape, a click outside), typing carries on where it was.
   menu.addEventListener('toggle', event => {
+    if (event.newState === 'open') showWaiting();
     if (event.newState === 'closed' && document.body.dataset.view === 'chat' && !document.querySelector('dialog[open]')) {
       $('input').focus({ preventScroll: true });
     }
@@ -78,17 +79,22 @@ export function accountMenu({ signOut, devices, retry, pause, files }) {
     filesBox.disabled = true;
     files(filesBox.checked);
   } });
+  const filesWaiting = h('p', { class: 'account-keys', role: 'status', hidden: true });
   const filesNote = h('p', { class: 'account-keys', role: 'status' });
   const filesRow = h('div', { class: 'account-files', hidden: true }, h('label', { class: 'switch' }, filesBox, h('span', {},
     h('b', { text: 'Also save snaps and files harness203 saves' }),
     h('small', { id: 'account-files-about', text: 'A snap is a picture harness203 takes of the page. It can show anything on the screen, such as names, messages or balances, and nothing is blotted out. ' +
-      'Harness203 Cloud can read what is saved. This is for every browser signed in to this account, from now on. Turning it off deletes nothing.' }))),
+      'Harness203 Cloud can read what is saved. This is for every browser signed in to this account, from now on. Turning it off discards waiting uploads. Files already in your account stay there.' }))),
     filesNote, button('See saved files', () => { close(); openAccount(false, 'storage'); }, 'link'));
   // The account's choice as the service last gave it. Not offered where the service does not have it.
   function showFiles(answer) {
     filesRow.hidden = !answer?.available;
     filesBox.checked = answer?.files === true;
     filesBox.disabled = pauseBox.checked;
+  }
+  function showFilesWaiting(count) {
+    filesWaiting.hidden = !count;
+    filesWaiting.textContent = count ? count + (count === 1 ? ' file waiting to upload.' : ' files waiting to upload.') : '';
   }
   const showFilesNote = text => { filesNote.textContent = text; };
   function showPaused(on) {
@@ -174,6 +180,7 @@ export function accountMenu({ signOut, devices, retry, pause, files }) {
     showKeys();
     showFiles(null);
     showFilesNote('');
+    showFilesWaiting(0);
     showPaused(false);
     forms = [];
     initial(email, 'Account');
@@ -186,9 +193,9 @@ export function accountMenu({ signOut, devices, retry, pause, files }) {
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),
         actionRow('clock', 'Saved work', 'Chats, tables and notes this browser has synced.', () => showView('history')),
         actionRow('shield', 'Devices', 'The browsers signed in to your account.', devices)),
-      keysOff, filesRow, pauseRow,
+      filesWaiting, keysOff, filesRow, pauseRow,
       h('div', { class: 'account-leave' }, action('Sign out', signOut),
         h('p', { text: 'Signs out this browser only. Synced chats stay in your account and leave this browser. Model keys and tool connections on this browser stay here and keep working.' })));
   }
-  return { signedIn, signedOut, showStatus, showKeys, showFiles, showFilesNote, showPaused, open, progress, connected, away };
+  return { signedIn, signedOut, showStatus, showKeys, showFiles, showFilesNote, showFilesWaiting, showPaused, open, progress, connected, away };
 }

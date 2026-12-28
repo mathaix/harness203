@@ -1,6 +1,11 @@
 const UNSPECIFIED = 'https://local-table.invalid/';
 const uuid = () => crypto.randomUUID();
 
+// Whether what the open chat makes may go to the signed-in account. Not from a chat kept on this device, or one
+// begun signed out or under another account. A panel where no chat has begun yet is the signed-in account's.
+export const chatOwned = ({ prior, keptLocal, started, startedFor }, accountId) =>
+  !!prior || (!keptLocal && (!started || startedFor === accountId));
+
 export function citationUrl(value) {
   try {
     const url = new URL(value);

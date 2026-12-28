@@ -4967,7 +4967,7 @@ async function withStorage(data, run) {
   try { return await run(); } finally { globalThis.chrome = old; }
 }
 
-test('model keys sync only on a clear yes, or on a service from before the choice existed', async () => {
+test('model keys sync only on a clear yes', async () => {
   const { connectionsAllowed } = await import('../src/panel/cloud/connections.js');
   const { cloudClient } = await import('../src/panel/cloud/client.js');
   const asked = [];
@@ -4978,8 +4978,7 @@ test('model keys sync only on a clear yes, or on a service from before the choic
   assert.equal(await ask(200, { connections: true, changedAt: 1 }), true);
   assert.deepEqual(asked, ['/v1/sync-settings']);
   for (const body of [{ connections: false, changedAt: 0 }, {}, null, { connections: 'true' }, { connections: 1 }]) assert.equal(await ask(200, body), false, JSON.stringify(body));
-  assert.equal(await ask(404, { error: { code: 'not_found' } }), true, 'an older service');
-  for (const [status, code] of [[500, 'internal'], [429, 'slow_down'], [409, 'connections_sync_off'], [403, 'sync_settings_unavailable']]) assert.equal(await ask(status, { error: { code } }), null, code + ': not known, so the caller reports a failure and retries');
+  for (const [status, code] of [[404, 'not_found'], [500, 'internal'], [429, 'slow_down'], [409, 'connections_sync_off'], [403, 'sync_settings_unavailable']]) assert.equal(await ask(status, { error: { code } }), null, code + ': not known, so the caller reports a failure and retries');
   assert.equal(await ask(200, '<html>'), null);
   assert.equal(await connectionsAllowed({ syncSettings: async () => { throw new TypeError('Failed to fetch'); } }), null);
   await assert.rejects(ask(401, { error: { code: 'unauthorized' } }), { status: 401 });
@@ -5008,6 +5007,11 @@ test('snaps and saved files go up only under the agreement they were made under,
     blob: new Blob(['picture'], { type: 'image/jpeg' }), ...more }, { ...session, version, run }, ['made-up-key'], at);
   const snap = await make();
   assert.equal(snap.url, 'https://shop.example/a');
+  assert.equal((await fileToSend({ kind: 'snap', name: 'a.jpg', blob: new Blob(['p']) }, { ...session, version: 7, since: at + 5000 }, [], at)).takenAt, at + 5000, 'a clock behind the service does not date a file before the agreement');
+  const { chatOwned } = await import('../src/panel/cloud/conversations.js');
+  assert.equal(chatOwned({ started: false, startedFor: null }, 'a'), true, 'a panel with no chat yet: a snap there is the signed-in account\'s');
+  for (const chat of [{ started: true, startedFor: null }, { started: true, startedFor: 'b' }, { started: true, startedFor: 'a', keptLocal: true }, { keptLocal: true }]) assert.equal(chatOwned(chat, 'a'), false, JSON.stringify(chat));
+  assert.equal(chatOwned({ started: true, startedFor: 'a' }, 'a') && chatOwned({ prior: { id: 'c' }, started: true, startedFor: 'b' }, 'a'), true);
   assert(!snap.title.includes('abcdefgh'));
   assert.equal(snap.historyId, await localRecordId('history', 'run', Date.parse(run.startedAt)), 'the same id its run is saved under');
   assert.equal((await make({ url: 'chrome://settings' })).url, null);
@@ -5046,7 +5050,7 @@ test('snaps and saved files go up only under the agreement they were made under,
   for (const [status, code] of [[409, 'file_consent_required'], [410, 'id_deleted'], [413, 'file_storage_full'], [415, 'file_type_not_allowed'], [400, 'invalid_fields']]) {
     waiting(snap);
     reply = refuse(status, code);
-    assert.deepEqual([(await send()).full, rows.size], [code === 'file_storage_full', 0], code);
+    assert.deepEqual([await send(), rows.size], [{ full: code === 'file_storage_full', dropped: +(code !== 'file_storage_full') }, 0], code);
   }
   waiting(snap);
   reply = refuse(401);

@@ -79,7 +79,8 @@ function back() {
   }
 }
 
-export function showView(name, returning = false) {
+// keepMenus: the panel's start calls this after the buttons already work, so a menu the user has opened stays.
+export function showView(name, returning = false, keepMenus = false) {
   const from = document.body.dataset.view;
   if (name === 'chat' || name === 'terms') trail.length = 0;
   else if (!returning && from && from !== name && from !== 'terms' && from !== 'chat') {
@@ -97,9 +98,11 @@ export function showView(name, returning = false) {
     }
   }
   document.body.dataset.view = name;
-  closeMenus();
+  const menuOpen = keepMenus && MENUS.some((id) => $(id)?.matches(':popover-open'));
+  if (!menuOpen) closeMenus();
   for (const draw of drawn[name] ?? []) draw();
   updateBack();
+  if (menuOpen) return;
   if (name === 'chat') $('input').focus();
   else if (name === 'terms') $('terms-view')?.querySelector('h2')?.focus();
 }
@@ -124,8 +127,10 @@ export function openDocs(sectionId) {
   if (sectionId) $(sectionId)?.scrollIntoView({ block: 'start' });
 }
 
+const MENUS = ['model-menu', 'routines-menu', 'tabs-menu'];
+
 export function closeMenus() {
-  for (const id of ['model-menu', 'routines-menu', 'tabs-menu']) {
+  for (const id of MENUS) {
     const el = $(id);
     if (el?.matches(':popover-open')) el.hidePopover();
   }

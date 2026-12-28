@@ -166,6 +166,8 @@ export function wireTabs({ onChange, onDetachNote }) {
       else if (e.key === 'End') next = items.length - 1;
       items[next].focus();
     });
+    // Opened before this ran, so nothing filled it.
+    if (menu.matches(':popover-open')) renderTabsMenu(onChange);
   }
 
   onAttachedTabsChange((ev) => {

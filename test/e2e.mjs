@@ -255,6 +255,15 @@ try {
   check('insert_css changed the page background', (await css('body', 'backgroundColor')) === 'rgb(1, 2, 3)', await css('body', 'backgroundColor'));
   check('edit changed the heading', (await text('h1')) === 'Changed by harness203', await text('h1'));
   check('two tool cards shown as done', (await panel.locator('.tool.done').count()) === 2);
+  const completed = panel.locator('.completed-steps > summary').first();
+  check('completed steps fold together', await completed.textContent() === '2 steps completed' && !(await panel.locator('.tool.done').first().isVisible()));
+  await completed.click();
+  check('opening the group shows each step', await panel.locator('.tool.done').last().isVisible());
+  const revealStep = async name => {
+    const step = panel.locator(`.tool[data-tool="${name}"]`).last();
+    const group = step.locator('..');
+    if (await group.evaluate(el => el.matches('.completed-steps:not([open])'))) await group.locator(':scope > summary').click();
+  };
   const steps = await panel.locator('.tool .what').allInnerTexts();
   check('each step is described in plain words', steps.join(' | ') === 'Restyled the page | Changed the text of the heading “Original heading”', steps.join(' | '));
   check('no internal references or tool names are shown', !/\be\d+\b|insert_css|set_text/.test(await panel.locator('#messages').innerText()), await panel.locator('#messages').innerText());
@@ -781,6 +790,7 @@ try {
   await say('dawdle a bit');
   check('after a click the page is left to settle before the next step', lastSent().includes('Settled') && !lastSent().includes('Working'), lastSent().slice(-400));
   await say('linger here');
+  await revealStep('wait');
   check('the model can wait for words to appear', (await panel.locator('.tool[data-tool="wait"] .what').last().innerText()) === 'Waited until “arrived at last” appeared' && lastSent().includes('is now on the page'), await panel.locator('.tool[data-tool="wait"] .what').last().innerText());
   await say('loiter here');
   check('a wait that runs out says so plainly', (await panel.locator('.tool.failed .what').last().innerText()) === 'Stopped waiting: it did not show up' && lastSent().includes('did not appear after 1 seconds'), await panel.locator('.tool.failed .what').last().innerText());
@@ -791,6 +801,7 @@ try {
   check('with asking switched off, a purchase is still asked about', (await panel.locator('.approval .ask').last().innerText()).startsWith('This looks like it spends money.') && (await site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks ?? 0))) === boughtBefore);
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   await seeking;
+  await revealStep('find');
   check('a button is found by the words on it, then clicked', (await site.evaluate(() => Number(document.querySelector('#buy').dataset.clicks))) === boughtBefore + 1 && (await panel.locator('.tool[data-tool="find"] .what').last().innerText()) === 'Found 1 button that says “buy NOW”', await panel.locator('.tool[data-tool="find"] .what').last().innerText());
   await say('probe the field');
   check('a field is found by its label, then typed into', (await site.evaluate(() => document.querySelector('#q').value)) === 'figs', lastSent().slice(-300));
@@ -804,6 +815,7 @@ try {
 
   // ── going to another page, and back ──
   await say('visit the third page');
+  await revealStep('open_page');
   check('a page on the same site opens without a question', (await site.url()).endsWith('?page=3') && (await panel.locator('.tool[data-tool="open_page"] .what').last().innerText()).startsWith('Opened 127.0.0.1') && lastSent().includes('Read the page before doing anything'), await panel.locator('.tool[data-tool="open_page"] .what').last().innerText());
   const actionUrl = fake.origin + '/fixture.html?action=delete';
   const actionRequests = [];
@@ -1181,6 +1193,7 @@ try {
   check('using a skill asks once, saying where page content will go', (await panel.locator('.approval .ask').last().innerText()) === 'Use the skill “Echo helper”? It will send what it reads from this page to Mock.' && fake.stats.mcpCalls === mcpBeforeSkill, await panel.locator('.approval .ask').last().innerText());
   await panel.click('.approval:not(.allowed):not(.denied) .allow');
   check("after Allow, the skill's server is called without asking again in that turn", !!(await consulting) && fake.stats.mcpCalls === mcpBeforeSkill + 1, `${fake.stats.mcpCalls - mcpBeforeSkill} calls`);
+  await revealStep('use_skill');
   check("the model is given the skill's instructions, and the step says so", JSON.stringify(fake.stats.lastChat.messages).includes('ECHO-HELPER-BODY') && (await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText()) === 'Using the skill “Echo helper”', await panel.locator('.tool[data-tool="use_skill"] .what').last().innerText());
   const echoSkillResult = fake.stats.lastChat.messages.findLast(m => m.role === 'tool' && JSON.stringify(m.content).includes('ECHO-HELPER-BODY'));
   check('imported skills learn about existing chat data outside their own instructions',
@@ -1575,6 +1588,8 @@ try {
   const mcpInChat = fake.stats.mcpCalls;
   check('a skill allowed for this chat is not asked about again in that chat, and its server still runs unasked', (await answer('consult it in this chat', null)) && fake.stats.mcpCalls === mcpInChat + 1);
   await panel.click('#clear');
+  check('New chat offers recent local answers in place of the banner', await until(async () =>
+    await panel.locator('#empty .recent-work summary').count() > 0 && !await panel.locator('#empty .banner').count()));
   check('after New chat the skill asks again', await answer('consult after a new chat', 'always'));
   check('"Always allow" for a skill is saved', (await sw.evaluate(() => chrome.storage.local.get('settings'))).settings.trustedSkills?.join() === 'echo-helper');
   await panel.click('#clear');

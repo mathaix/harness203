@@ -160,7 +160,7 @@ export function addToolCard(ev) {
   const out = h('pre', { class: 'out', text: 'running…' });
   const card = h(
     'details',
-    { class: 'tool running', 'data-tool': ev.toolName },
+    { class: 'tool running', 'data-tool': ev.toolName, 'data-attached': !!attached },
     h('summary', { tabindex: state.settings.dev ? null : '-1' }, icon(glyph, 'small'), what, status),
     h('pre', { class: 'in', text: JSON.stringify(ev.args ?? {}, null, 2) }),
     out,
@@ -171,6 +171,7 @@ export function addToolCard(ev) {
 
 // Keep the reviewed text and origin together even if the tab navigates.
 function suggestSiteNote(card, { origin, text, accountId }) {
+  card.card.dataset.note = '';
   card.status.replaceChildren();
   if (!state.settings.memory) {
     card.what.textContent = 'Site note dismissed.';
@@ -230,6 +231,24 @@ function offerNoteUndo(card, id) {
   card.status.before(undo);
 }
 
+// Fold adjacent successes only. A reply, approval, failure or result card breaks the group.
+function groupSteps(card) {
+  // Keep the destination visible when the assistant reads or acts on another tab, and a
+  // suggested site note in reach of its Save, Dismiss and Undo buttons.
+  const stays = '[data-attached], [data-note], [open]';
+  if (card.matches(stays)) return;
+  const before = card.previousElementSibling;
+  let group = before;
+  if (before?.matches(`.tool.done:not(${stays})`)) {
+    group = h('details', { class: 'completed-steps' }, h('summary'));
+    before.before(group);
+    group.append(before);
+  }
+  if (!group?.matches('.completed-steps')) return;
+  group.append(card);
+  group.firstElementChild.textContent = (group.childElementCount - 1) + ' steps completed';
+}
+
 export function finishToolCard(ev) {
   const c = state.cards.get(ev.toolCallId);
   if (!c) return;
@@ -244,6 +263,7 @@ export function finishToolCard(ev) {
   const suggestion = ev.result?.details?.siteNote;
   if (!ev.isError && ev.toolName === 'remember' && suggestion) suggestSiteNote(c, suggestion);
   c.out.textContent = clip(output, 6000);
+  if (!ev.isError) groupSteps(c.card);
   const { table, tableId, creatorCards, preview } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;

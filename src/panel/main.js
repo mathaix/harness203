@@ -12,7 +12,7 @@ import { routineSites, setFullAccess, workOn } from './grants.js';
 import { quoted } from '../lib.js';
 import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, observeVisibleReplies, showThinking } from './chat.js';
 import { $, h, icon, plural } from './dom.js';
-import { historyEntry, renderHistory, wireHistory } from './history-ui.js';
+import { historyEntry, recentWork, renderHistory, wireHistory } from './history-ui.js';
 import { addEntry } from './history.js';
 import { loadMemory, memoryBlock } from './memory.js';
 import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
@@ -595,24 +595,23 @@ function renderEmpty(about) {
     rows >= 3 ? listIdea : ['read', 'Explain the key terms on this page'],
     ['book', 'What can Harness203 do?', 'What can Harness203 do? Give me three example prompts for this page, including one for viewing pages side by side.'],
   ];
+  const choices = h('div', { class: 'ideas' }, ideas.map(([glyph, label, prompt = label]) =>
+    h('button', { type: 'button', class: 'sheen', onclick: () => submit(prompt) }, icon(glyph), h('span', { text: label }), icon('out', 'small arrow'))));
+  // The page summary may arrive after someone has opened a recent answer.
+  const existing = $('empty')?.querySelector('.welcome');
+  if (about && existing && existing.dataset.site === siteOf(url)) {
+    $('empty').querySelector('.ideas').replaceWith(choices);
+    return;
+  }
+  const welcome = h('div', { class: 'welcome', 'data-site': siteOf(url) });
+  messages().replaceChildren(h('div', { id: 'empty', class: 'branded' }, welcome, choices));
+  recentWork(welcome, firstTime);
   if (!about) {
     const mine = ++emptyTurn;
-    (async () => {
-      try {
-        const p = await page({ type: 'ping', brief: true });
-        if (mine === emptyTurn && $('empty') && current()) renderEmpty(p);
-      } catch {}
-    })();
+    page({ type: 'ping', brief: true }).then(p => {
+      if (p && mine === emptyTurn && welcome.isConnected && current()) renderEmpty(p);
+    }).catch(() => {});
   }
-  messages().replaceChildren(
-    h(
-      'div',
-      { id: 'empty', class: 'branded' },
-      h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }),
-      h('div', { class: 'ideas' }, ideas.map(([glyph, label, prompt = label]) => h('button', { type: 'button', class: 'sheen', onclick: () => submit(prompt) }, icon(glyph), h('span', { text: label }), icon('out', 'small arrow')))),
-      firstTime(),
-    ),
-  );
 }
 
 // The user asks for a shorter chat. Words after /compact say what matters most.
@@ -713,6 +712,10 @@ async function onStored(changes, area) {
   if (changes.memory && settings) renderMemory();
   if (changes.traces && settings) renderTraces();
   if (changes.history && inView('history')) renderHistory();
+  if (changes.history || changes.settings && changes.settings.oldValue?.history !== changes.settings.newValue?.history) {
+    const welcome = $('empty')?.querySelector('.welcome');
+    if (welcome) recentWork(welcome, firstTime);
+  }
   if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
 }
 

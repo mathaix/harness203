@@ -115,6 +115,16 @@ model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
 
+The browser checks are in four groups that share nothing, so they run side by
+side and end in one summary. To run one alone, use
+`node test/e2e.mjs --group chat` (or `media`, `actions`, `pages`). A new check
+goes in the group whose saved state it needs. Before you click in a tab, make
+sure it is in front: Chrome draws a tab left behind once a second, and each
+click there takes two seconds.
+
+`npm run test:offline` runs the scripts that have a browser of their own
+(providers, sign-in, integrations, creator research), also side by side.
+
 Run `node test/style-prerender.mjs` separately after building. It launches Chromium
 with a temporary profile and no attached DevTools session, since DevTools can
 disable prerendering. The test checks that Chrome activated the preloaded
@@ -595,7 +605,7 @@ directory to capture the library, setup, error and export screens.
 Run `node test/creator-demo.mjs` for the offline research workflow. It runs
 Find creators twice, previews and appends two profiles to a simulated sheet
 and checks that the second comparison skips both. CI runs these checks and
-the OpenRouter test after the main browser suite.
+the OpenRouter test beside the main browser suite.
 
 Before releasing a sign-in option, check a real account with the target
 extension ID. The Chrome callback changes with the extension ID. Providers using
@@ -659,7 +669,7 @@ Two workflows in `.github/workflows/` run on every pull request and on every pus
 
 | Workflow | What it checks |
 |---|---|
-| `ci.yml` | Builds, then runs the unit checks and the browser checks |
+| `ci.yml` | Builds, then runs the unit checks, each group of browser checks and the offline scripts on separate machines. The job `test` passes only if all of them do, and is the one that protects `main` |
 | `security.yml` | Known flaws in dependencies (`npm audit`), package signatures, new risky dependencies in a pull request, CodeQL analysis of the code and of the workflows, and `scripts/check-bundle.mjs`, which fails if the built extension contains `eval`, `new Function` or a script loaded from the network |
 
 The security workflow also runs weekly. Dependabot opens update pull requests weekly. Neither workflow has secrets; the benchmark is never run on GitHub because it costs money.

@@ -12,7 +12,8 @@ export async function localRecordId(kind, localId, at) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
 }
 
-export async function queueLocalCreates(store, bodies, owner) {
+// `grant` records what a Google account had agreed to when a run was queued: the sign-in and the agreement's version.
+export async function queueLocalCreates(store, bodies, owner, grant) {
   const known = (cache, id) => cache.records[id] || cache.deleted[id] || cache.skippedCreates?.[id] ||
     cache.pending.some(op => op.chatId === id);
   const snapshot = await store.read();
@@ -21,7 +22,8 @@ export async function queueLocalCreates(store, bodies, owner) {
     for (const body of bodies) {
       const { id } = body;
       if (known(cache, id)) continue;
-      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true, ...(owner && { owner }) });
+      cache.pending.push({ key: crypto.randomUUID(), chatId: id, body, queuedAt: Date.now(), automatic: true, ...(owner && { owner }),
+        ...(owner && grant && /^(history|trace)\.create$/.test(body.kind) && { grant: { device: grant.device, version: grant.version } }) });
       if (body.kind === 'memory.create') (cache.memories ??= {})[id] = { ...body, kind: 'memory' };
     }
   });
@@ -204,7 +206,13 @@ export function resolveCloud(store, id, pending, revision, choice, copy) {
   }));
 }
 
-export function syncCloud(client, store, owner) {
+// A queued run from a Google account is sent only while the agreement it was queued under still stands:
+// the same sign-in, the same version of the agreement, and full details only while those are still agreed.
+// Anything else is dropped before it is sent. The original stays in this browser.
+const agreed = (op, grant) => !!grant && /^(history|trace)\.create$/.test(op.body.kind) && op.grant?.device === grant.device &&
+  op.grant.version === grant.version && (op.body.detail === undefined || grant.detail === true);
+
+export function syncCloud(client, store, owner, grant) {
   return store.lock(async () => {
     await pull(client, store);
     let expired = false;
@@ -213,7 +221,7 @@ export function syncCloud(client, store, owner) {
       // Older builds queued unowned notes, history and traces. Retire those
       // uploads before replay. The originals remain in local profile storage.
       const settled = pending.filter(op => op.automatic && (records[op.chatId] || deleted[op.chatId] ||
-        op.owner !== owner || (owner && op.body.kind !== 'memory.create')));
+        op.owner !== owner || (owner && op.body.kind !== 'memory.create' && !agreed(op, grant))));
       if (settled.length) {
         await store.update(cache => {
           for (const op of settled) acknowledge(cache, op);
@@ -230,6 +238,11 @@ export function syncCloud(client, store, owner) {
       catch (error) {
         if (error.code === 'subscription_ended' && !op.body.kind.endsWith('.delete')) {
           expired = true;
+          continue;
+        }
+        // The account withdrew its agreement between queueing and sending. Drop the upload; nothing else changes.
+        if (['activity_consent_required', 'trace_detail_off'].includes(error.code)) {
+          await store.update(cache => { const item = cache.pending.find(item => item.key === op.key); if (item) acknowledge(cache, item); });
           continue;
         }
         if (retryable(error) || error.status === 401 || error.status === 403) throw error;

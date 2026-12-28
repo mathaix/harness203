@@ -95,6 +95,13 @@ The staging panel sends eligible work and connections to the staging service aft
 The service holds the keys needed to decrypt connections. ChatGPT credentials, OAuth tool
 connections and grants stay local. The panel binds new chats and notes to their original
 account and excludes raw history and traces from Google sync, including older queued uploads.
+The one exception is an account that has agreed, on its Cloud account page, to save its runs. The panel
+asks the service for that agreement on every sync and treats anything but a clear yes as a no. A run is
+stamped with the account and sign-in when it starts, and is uploaded only if it was stamped for this account
+in this sign-in after the agreement began; nothing older is picked up. A queued upload is dropped before
+sending if the sign-in or the agreement has changed since. Full run details (tool input and output, model
+words, questions asked) need a second agreement and pass the same redaction. The service refuses both
+without the agreement. Uploads are also off for the whole service unless it sets `ACTIVITY_UPLOAD`.
 
 The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 

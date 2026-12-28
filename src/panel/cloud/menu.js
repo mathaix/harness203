@@ -2,16 +2,17 @@ import { $, h, icon } from '../dom.js';
 import { showView } from '../views.js';
 import { current } from '../state.js';
 import { openSettings } from '../providers-ui.js';
+import { accountUrl, openAccount } from './account-tab.js';
 
 export const manage = () => h('a', {
-  class: 'link', href: 'https://staging.harness203.dev/account/', target: '_blank', rel: 'noreferrer noopener', text: 'Manage account',
+  class: 'link', href: accountUrl, target: '_blank', rel: 'noreferrer noopener', text: 'Manage account',
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
 // The name is in the heading above. What leaves this browser, API keys included, is one click away.
 const benefit = 'Sync your chats and models across browsers. Free for 14 days.';
-const synced = 'New chats, tables, sources, documents and notes go to staging.harness203.dev. So do your API keys and tool server logins, which Harness203 Cloud can read.';
-const kept = 'Earlier chats and notes, local history, diagnostics, and your ChatGPT and tool sign-ins stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
+const synced = 'New chats, tables, sources, documents and notes go to staging.harness203.dev. So do your API keys, including one made by signing in to OpenRouter, and your tool server tokens. Harness203 Cloud can read them.';
+const kept = 'Earlier chats and notes, local history, diagnostics, your ChatGPT subscription sign-in, and tool servers you signed in to stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
 
 // The same disclosure and action are available from a blank profile and over an existing chat.
 function choices(login, local, first) {
@@ -40,6 +41,13 @@ export function accountMenu({ signOut, devices, retry }) {
     }
   });
   const action = (text, run) => button(text, () => { close(); run(); });
+  // One thing to do, with a line saying what it leads to. The name read out is the title alone.
+  let rows = 0;
+  function actionRow(name, title, about, run) {
+    const id = 'account-row-' + ++rows;
+    return h('button', { type: 'button', class: 'account-row', 'aria-label': title, 'aria-describedby': id, onclick: () => { close(); run(); } },
+      icon(name), h('span', {}, h('strong', { text: title }), h('small', { id, text: about })), icon('out', 'small'));
+  }
   const dismiss = h('button', { type: 'button', class: 'ghost', 'aria-label': 'Close account menu', onclick: close }, icon('x'));
   const heading = h('div', { class: 'account-heading' }, h('strong', {}, icon('logo'), 'Harness203 Cloud'), dismiss);
   const status = h('p', { role: 'status' });
@@ -48,6 +56,13 @@ export function accountMenu({ signOut, devices, retry }) {
   if (first) $('chat-view').prepend(first);
   const brand = () => h('strong', { class: 'cloud-brand' }, icon('logo'), 'Harness203 Cloud');
   let forms = [], signedInAs = '';
+  // Settings says keys are saved in Chrome. Signed in, that is half of it: they are in the account as well.
+  const also = [$('router-info'), document.querySelector('#settings-view .fineprint'), document.querySelector('.doc-safety span')].filter(Boolean).map(place => {
+    const note = h('span', { hidden: true, text: ' While you are signed in to Harness203 Cloud, model keys (an OpenRouter sign-in included) and tool server tokens are also saved to your account, which can read them, and sent to your other signed-in browsers.' });
+    place.append(note);
+    return note;
+  });
+  const keysAlsoSync = on => { for (const note of also) note.hidden = !on; };
   function connected() {
     if (!first?.isConnected) return;
     first.remove();
@@ -75,6 +90,7 @@ export function accountMenu({ signOut, devices, retry }) {
     account.setAttribute('aria-label', account.title);
   }
   function signedOut(login) {
+    keysAlsoSync(false);
     account.classList.remove('signed-in');
     account.removeAttribute('aria-label');
     label.textContent = 'Sign in';
@@ -119,12 +135,20 @@ export function accountMenu({ signOut, devices, retry }) {
   }
   function signedIn(email) {
     close();
+    keysAlsoSync(true);
     forms = [];
     initial(email, 'Account');
     signedInAs = email;
     showStatus('Syncing…');
-    menu.replaceChildren(heading, h('h2', { text: email || 'Signed in with Google' }), status, retryButton,
-      manage(), action('Saved work', () => showView('history')), action('Devices', devices), action('Sign out', signOut));
+    const who = h('div', { class: 'account-identity' }, h('span', { class: 'account-avatar', 'aria-hidden': 'true', text: (email || 'G').slice(0, 1).toUpperCase() }),
+      h('div', {}, h('h2', { text: email || 'Signed in with Google' }), h('div', { class: 'account-sync' }, status, retryButton)));
+    menu.replaceChildren(heading, who,
+      h('div', { class: 'account-rows' },
+        actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),
+        actionRow('clock', 'Saved work', 'Chats, tables and notes this browser has synced.', () => showView('history')),
+        actionRow('shield', 'Devices', 'The browsers signed in to your account.', devices)),
+      h('div', { class: 'account-leave' }, action('Sign out', signOut),
+        h('p', { text: 'Signs out this browser only. Synced chats stay in your account and leave this browser. Model keys and tool connections stay in your account, and also on this browser, where they keep working.' })));
   }
   return { signedIn, signedOut, showStatus, open, progress, connected, away };
 }

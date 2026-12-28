@@ -200,7 +200,9 @@ export async function submit(text, selections = state.selections, routine = null
       context += `\n${state.carry}`;
       state.carry = '';
     }
-    trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
+    // The account that agreed to save its runs, if any, is fixed on the run as it starts.
+    const savedFor = import.meta.cloudLocal && state.cloudActivityOwner?.();
+    trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(savedFor && { cloud: savedFor }), ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
     if (signal.aborted) {
@@ -262,7 +264,7 @@ export async function submit(text, selections = state.selections, routine = null
     if (trace) {
       if (signal.aborted && !trace.steps.some((s) => s.stop === 'aborted')) traceStep(trace, { stop: 'aborted' });
       const saved = endTrace(trace, crash, !!state.settings.traces);
-      if (state.settings.history) addEntry(historyEntry(trace, crash));
+      if (state.settings.history) addEntry({ ...historyEntry(trace, crash), ...(trace.cloud && { cloud: trace.cloud }) });
       state.lastTrace = trace.id;
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }

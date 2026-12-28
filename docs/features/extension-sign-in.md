@@ -2,7 +2,9 @@
 
 For the invited staging build, run `node build.mjs --cloud-staging` and load `extension/` in Chrome.
 
-**Success means I sign in once and carry on where I was.** The only window that opens is Google’s. No welcome tab, account dashboard, separate registration or success screen.
+**Success means I sign in once, see what my account holds, and get back to where I was in one click.** After Google's window closes, the Cloud account opens in a tab beside the page I was on (owner decision, 2026-12-27; this replaces the earlier "no account tab" rule). Someone with no model yet lands on model setup; everyone else lands on the overview. "Back to Harness203" on that page brings the original tab, and the panel with it, to the front. A panel that only picks its saved session back up opens nothing.
+
+The account page signs in on its own, so Google's account chooser appears a second time there. See "Known gaps".
 
 ## Two ways in
 
@@ -41,3 +43,8 @@ While Google is open, show **Finish in the Google window.** in the menu and **Si
 - [ ] Cancel, fail and retry with a half-written message. The draft survives and nothing is sent twice.
 - [ ] Successful login closes the menu. No extra tab opens. A second panel and a Chrome restart restore the same account without a prompt.
 - [ ] Local setup works without contacting HarnessCloud. Sign-out updates every panel and explains whether synced keys remain usable in this profile.
+
+## Known gaps
+
+- **Second Google chooser.** The extension's session is not handed to the account page, so the page asks Google again. Nothing here passes a session between the two.
+- **The way back needs the panel alive.** `src/panel/cloud/account-tab.js` listens from the panel that opened the tab. If that panel was closed, the page says to close the tab instead.

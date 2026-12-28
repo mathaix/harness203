@@ -6,14 +6,71 @@ import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
 import { hosted } from '../src/panel/cloud/client.js';
 
-const ext = resolve('extension');
+const ext = resolve(process.argv[2] ?? 'dist/chrome/cloud-staging');
+assert.notEqual(ext, resolve('extension'), 'Cloud tests must leave the default unpacked build alone');
 const ctx = await chromium.launchPersistentContext('', { headless: true, channel: 'chromium',
   viewport: { width: 360, height: 760 }, args: ['--disable-extensions-except=' + ext, '--load-extension=' + ext] });
 const fake = await startFakeServer();
 try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+  assert.equal(await sw.evaluate(() => chrome.runtime.getManifest().name), 'Harness203 • Cloud staging');
+  // Real first install, before any fixture settings or account are present.
+  const start = await ctx.newPage();
+  const callsBeforeLogin = [];
+  await start.route(/^https?:/, route => { callsBeforeLogin.push(route.request().resourceType()); return route.abort(); });
+  await start.goto('chrome-extension://' + new URL(sw.url()).host + '/panel.html');
+  await start.locator('#terms-accept').click();
+  await start.locator('#settings-view.first-connect').waitFor();
+  assert.equal(await start.locator('#nav-chat').isVisible(), false);
+  await start.getByRole('button', { name: 'Model', exact: true }).waitFor();
+  assert.ok(await start.locator('#nav-settings').evaluate(el =>
+    !!(el.compareDocumentPosition(document.getElementById('nav-account')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  await start.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });
+  assert.equal(await start.locator('#recbar i').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await start.locator('#nav-account').click();
+  await start.locator('#account-view #cloud-preview').click();
+  const ratio = await start.getByRole('searchbox').evaluate(el => {
+    function light(color) {
+      const [r, g, b] = color.match(/\d+/g).map(n => n / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    }
+    return (light(getComputedStyle(el, '::placeholder').color) + .05) / (light(getComputedStyle(el).backgroundColor) + .05);
+  });
+  assert.ok(ratio >= 4.5);
+  await start.getByRole('searchbox').fill('Higashiyama');
+  await start.getByText('2 sample items').waitFor();
+  await start.getByRole('searchbox').clear();
+  await start.keyboard.press('Escape');
+  await start.locator('#account-view').waitFor();
+  assert.equal(await start.evaluate(() => document.activeElement.id), 'cloud-preview');
+  for (const key of ['Escape', 'Enter']) {
+    await start.getByRole('button', { name: 'Close account' }).press(key);
+    assert.equal(await start.evaluate(() => document.activeElement.id), 'nav-settings');
+    await start.locator('#nav-account').click();
+  }
+  await start.locator('#nav-settings').click();
+  await start.locator('#settings-view.first-connect #router-login').waitFor();
+  // Simulate a provider arriving from another panel, then its removal.
+  const restored = { id: 'restored', name: 'Restored', api: 'openai-completions', baseUrl: 'https://example.test', models: ['local'] };
+  const restore = () => sw.evaluate(provider => chrome.storage.local.set({ providers: [provider] }), restored);
+  await restore();
+  await start.locator('#chat-view').waitFor();
+  await start.getByRole('button', { name: 'Settings', exact: true }).click();
+  await start.getByRole('button', { name: 'Remove Restored' }).click();
+  await start.locator('#settings-view.first-connect').waitFor();
+  assert.equal(await start.locator('#settings-view [data-back]').isVisible(), false);
+  await start.locator('#router-manual').click();
+  const key = start.locator('#provider-form [name=apiKey]');
+  await key.fill('local draft');
+  await restore();
+  await start.locator('#nav-chat').waitFor();
+  assert.ok(await key.isVisible() && (await key.inputValue()) === 'local draft', 'a sync cannot interrupt an edit');
+  assert.deepEqual(callsBeforeLogin, []);
+  await start.close();
   const site = await ctx.newPage();
   await site.goto(fake.origin + '/fixture.html');
+  // Enough text to check that sign-out reports the size of the waiting CSV in KB.
+  await site.locator('#feed li').first().evaluate(item => { item.textContent = 'sample '.repeat(220); });
   const tab = await sw.evaluate(async url => {
     await chrome.storage.local.set({
       settings: { termsAccepted: '2026-12-25' },
@@ -33,11 +90,11 @@ try {
     await panel.locator('#input').press('Enter');
     await panel.locator('body:not(.busy) .msg.assistant').getByText('Done: grabbed.').first().waitFor();
   };
-  let offline = false, writes = 0, holdConsent = false;
+  let offline = false, writes = 0, holdConsent = false, expiredPath = '', refused = 0;
   const release = Promise.withResolvers();
   const replies = {
     'hosted/token': { token: crypto.randomUUID() },
-    me: { accountId: 'test', deviceId: 'one', email: 'test@example.org', expiresAt: Date.now() + 86400000 },
+    me: { accountId: 'test', deviceId: 'one', email: 'test@example.org', trial: { endsAt: Date.now() + 14 * 86400000, active: true }, expiresAt: Date.now() + 86400000 },
     'activity-consent': { available: true, activity: false },
     'sync-settings': { connections: false },
     'file-consent': { available: true, files: false, changedAt: 1 },
@@ -48,6 +105,10 @@ try {
     if (url.startsWith(fake.origin + '/')) return route.continue();
     if (!url.startsWith(hosted + '/v1/') || offline) return route.abort();
     const path = url.slice(hosted.length + 4).split('?')[0];
+    if (expiredPath && path.startsWith(expiredPath)) {
+      refused++;
+      return route.fulfill({ status: 402, json: { error: { code: 'subscription_ended' } } });
+    }
     if (path === 'file-consent') {
       if (route.request().method() === 'PUT') {
         replies[path] = { available: true, files: true, changedAt: 2, since: 2 };
@@ -70,6 +131,10 @@ try {
       return back.href;
     };
   });
+  await panel.locator('#input').fill('Draft before sign-in');
+  await open();
+  await panel.keyboard.press('Escape');
+  assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
   await open();
   assert.equal(await panel.locator('.cloud-fixtures').count(), 0);
   const opened = ctx.waitForEvent('page', { timeout: 8000 });
@@ -77,6 +142,18 @@ try {
   await (await opened).close();
   await open();
   await menu.getByText('Synced at').waitFor();
+  await menu.getByText('Free trial ends').waitFor();
+  assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
+  // A signed-in panel must still handle the built-in commands locally.
+  await panel.keyboard.press('Escape');
+  await panel.fill('#input', '/video-workspace');
+  await panel.locator('#slash-menu [data-command="video-workspace"]').waitFor();
+  await panel.fill('#input', '/snap');
+  const calls = fake.stats.chat;
+  const [snap] = await Promise.all([panel.waitForEvent('download'), panel.press('#input', 'Enter')]);
+  assert.deepEqual((await readFile(await snap.path())).subarray(0, 8), Buffer.from('89504e470d0a1a0a', 'hex'));
+  assert.equal(fake.stats.chat, calls, '/snap never goes to the model');
+  console.log('ok - signed-in Chat offers Video Workspace and /snap saves a PNG locally');
   offline = true;
   await panel.reload();
   await open();
@@ -110,7 +187,7 @@ try {
   assert.equal(await files.isChecked(), true, 'an older sync cannot undo the newer setting');
   await button(menu, 'Sign out').click();
   const dialog = panel.getByRole('dialog', { name: 'Sign out of this profile?' });
-  await dialog.waitFor();
+  await dialog.getByText(/1 unsynced file .* KB/).waitFor();
   await dialog.getByText('Download waiting files').click();
   const [exported] = await Promise.all([panel.waitForEvent('download'),
     button(dialog, 'Download ' + original.suggestedFilename()).click()]);
@@ -126,6 +203,72 @@ try {
   await dialog.getByText(/2 unsynced files/).waitFor();
   await button(dialog, 'Discard changes and sign out').click();
   await panel.locator('#nav-account:not(.signed-in)').waitFor();
+  // A website-first login completes on this tab. An expired trial keeps
+  // the account reachable but must never start another sync or upload.
+  replies.me.trial = null;
+  await panel.evaluate(() => {
+    chrome.identity.launchWebAuthFlow = async ({ url }) => {
+      const start = new URL(url), back = new URL(start.searchParams.get('redirect_uri'));
+      back.searchParams.set('state', start.searchParams.get('state'));
+      back.searchParams.set('code', 'local');
+      back.searchParams.set('continued', '1');
+      return back.href;
+    };
+  });
+  // A paid account starts on a second browser without a provider or a trial
+  // timer. Restore its model from the service, then expire the subscription.
+  await sw.evaluate(() => chrome.storage.local.set({ providers: [] }));
+  await panel.locator('#settings-view.first-connect').waitFor();
+  replies['sync-settings'].connections = true;
+  replies.connections = { revision: 1, providers: [{ id: 'mock', name: 'Restored', api: 'openai-completions',
+    baseUrl: fake.origin + '/v1', apiKey: 'local-fixture', models: ['fake-model'] }], servers: [] };
+  const openedBefore = ctx.pages().length, writesBefore = writes;
+  await open();
+  await button(menu, 'Continue with Google').click();
+  await panel.locator('#chat-view').waitFor();
+  await menu.getByText('Synced at').waitFor({ state: 'attached' });
+  expiredPath = 'connections';
+  await panel.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await open();
+  await menu.getByText(/Subscription ended/).waitFor();
+  await panel.evaluate(() => window.dispatchEvent(new Event('focus')));
+  assert.equal(refused, 1);
+  assert.equal(await panel.locator('#nav-chat').isVisible(), true);
+  await button(menu, 'Sign out').click();
+  await button(dialog, 'Sign out').click();
+  await panel.locator('#nav-account:not(.signed-in)').waitFor();
+
+  // A trial expires while a file is going up. Keep it downloadable.
+  replies.me.trial = { active: true, endsAt: Date.now() + 86400000 };
+  expiredPath = 'files/';
+  await open();
+  await button(menu, 'Continue with Google').click();
+  await panel.locator('#nav-account.signed-in').waitFor();
+  await menu.getByText('Synced at').waitFor({ state: 'attached' });
+  await panel.fill('#input', '/snap');
+  const [localSnap] = await Promise.all([panel.waitForEvent('download'), panel.press('#input', 'Enter')]);
+  await open();
+  await menu.getByText(/Trial ended/).waitFor();
+  await button(menu, 'Sign out').click();
+  await dialog.getByText('Download waiting files').click();
+  const waiting = dialog.locator('details button');
+  assert.equal(await waiting.count(), 1);
+  const [retained] = await Promise.all([panel.waitForEvent('download'), waiting.click({ timeout: 4000 })]);
+  assert.ok((await readFile(await retained.path())).equals(await readFile(await localSnap.path())));
+  await button(dialog, 'Discard changes and sign out').click();
+  await panel.locator('#nav-account:not(.signed-in)').waitFor();
+  assert.equal(refused, 2);
+  replies.me.trial = { active: false, endsAt: Date.now() - 1 };
+  expiredPath = '';
+  await open();
+  await button(menu, 'Continue with Google').click();
+  await panel.locator('#nav-account.signed-in').waitFor();
+  await open();
+  await menu.getByText(/Trial ended/).waitFor();
+  await grab();
+  assert.equal(await button(panel, 'Save chat').isVisible(), false);
+  assert.equal(writes, writesBefore);
+  assert.equal(ctx.pages().length, openedBefore);
   console.log('PASS Cloud sign-in, offline chat ownership, pending downloads and sign-out');
 } finally {
   await ctx.close();

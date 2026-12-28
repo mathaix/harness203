@@ -21,12 +21,79 @@ the Chromium that the browser tests use, and builds `extension/`. It replaces
 `node_modules`, so run it again only when the packages change. If you do not
 plan to run the browser tests, `npm ci` and `npm run build` are enough.
 
-Then open `chrome://extensions`, switch on **Developer mode**, choose **Load
-unpacked** and pick the `extension` folder.
+### Check a panel change with Chrome DevTools
 
-After changing source files, run `npm run build` and press the reload arrow on
-the extension's card. `npm run watch` rebuilds on every save. Tabs that were
-already open keep the old page script until refreshed.
+Run this from the extension checkout. The optional runner uses an already installed
+`chrome-devtools-mcp` executable (tested with 1.8.0) on PATH or the absolute path
+in `CHROME_DEVTOOLS_MCP`. It uses the Chrome for Testing installed for Playwright.
+It does not install packages, attach to your browser, or log in to Cloud.
+
+```sh
+npm run devtools:local
+npm run devtools:local -- --watch --screen=account
+npm run devtools:local -- --width=320 --dark
+```
+
+The runner builds `dist/chrome/cloud-local`, opens a fresh profile and checks
+the real `panel.html` in a tab. The native side panel is not a selectable target
+in the tested headless browser. Inspect `dist/devtools/{terms,model,account,preview}.png`
+and `errors.json`. A missing control, unexpected screenshot width or console error
+in the panel or worker fails the check. Error reports omit message bodies.
+A focused run updates only its named screenshot. The default width is 380.
+
+For speed, the default check finds the buttons in the accessibility tree and
+calls DOM `.click()` on three known controls (accept terms, Account and preview).
+It waits for the next screen, fonts and two animation frames before capture.
+Use `npm run devtools:local -- --pointer` to check actual pointer clicks,
+including whether another element covers a button. To see the time each tool
+takes, run `DEVTOOLS_TIMINGS=1 npm run devtools:local`.
+
+Watch mode rebuilds on changes to the source, tools, skills, static assets or
+build script. It reloads the unpacked extension in the same isolated browser
+and reopens the panel. Terms appears on the first pass. For edits to Terms
+use `--screen=terms` so the runner leaves that step open. Stop with Ctrl+C.
+Use `npm run test:cloud` for sign-in and sync assertions and `npm test` after
+a normal build for the full regression suite. A screenshot cannot verify either.
+
+For Claude Code or another local agent, a useful instruction is
+
+> Run npm run devtools:local from the Cloud checkout before and after the edit.
+> Inspect the screenshots affected by the change and the console report.
+> Check the 320px dark theme for clipping. Run the relevant automated tests.
+> Keep live accounts and existing browser profiles out of this check.
+
+The [DevTools extension tools](https://developer.chrome.com/docs/devtools/agents/extensions)
+need `--categoryExtensions` and a workspace root containing the unpacked build.
+The runner restricts the MCP root to that build and uses `--isolated`,
+`--no-usage-statistics` and `--no-performance-crux`. It never uses
+[auto-connect](https://developer.chrome.com/docs/devtools/agents/use-cases/auto-connect).
+The server runs as a developer process over stdio. Keep it out of the panel's
+HTTP tool server list. [Issue #7](https://github.com/mathaix/harness203/issues/7)
+covers an external client requesting one reviewed excerpt from one chosen tab.
+DevTools access to an entire profile would not preserve that review step.
+
+### Load a build into Chrome
+
+Pick the Chrome profile first. Run one command in the extension checkout.
+
+| Build | Build and reveal | Build only | Folder for Load unpacked |
+|---|---|---|---|
+| Everyday use, Cloud excluded | `npm run chrome` | `npm run build` | `extension/` |
+| Local Cloud service and developer fixtures | `npm run chrome:local` | `npm run build:local` | `dist/chrome/cloud-local/` |
+| Google sign-in on staging | `npm run chrome:staging` | `npm run build:staging` | `dist/chrome/cloud-staging/` |
+
+The reveal command prints the absolute path and tries to open Chrome and your file manager.
+At `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and
+choose the folder containing `manifest.json`. On macOS, paste the path with **⌘⇧G**.
+
+Local and staging use the same extension ID for Google sign-in. Use a separate
+Chrome profile for each. Local also offers Google sign-in to staging. For a
+loopback-only session, use the developer fixtures in History instead.
+
+To rebuild on save, use `npm run watch`, adding `-- --cloud-local` or
+`-- --cloud-staging` for Cloud. Click **Reload** on the extension card and
+refresh tabs that were already open. Keep the build folder in place while installed.
+The Store packaging workflow still builds into `extension/`.
 
 ## Layout
 
@@ -87,7 +154,8 @@ skills/<name>/             SKILL.md, optional scripts, references and assets
 static/background.js       worker bundled with the shared style grant checks
 static/                    panel.html/css and icons copied directly, manifest assembled at build time
 extension/                 what Chrome loads; all of it is built, none is in git
-build.mjs                  builds static/ and src/ into extension/
+dist/chrome/               separate unpacked builds for local Cloud and staging
+build.mjs                  bundles static/ and src/ for the selected target
 scripts/package.mjs        builds the Chrome Web Store zip into dist/
 test/                      unit checks, and a browser test against a scripted fake model
 ```
@@ -125,9 +193,13 @@ click there takes two seconds.
 `npm run test:offline` runs the scripts that have a browser of their own
 (providers, sign-in, integrations, creator research), also side by side.
 
-Run `npm run test:cloud` to rebuild with `--cloud-staging` and check the account
-menu, offline chat and sign-out in a temporary Chromium profile. The test
-intercepts Cloud requests locally. Run `npm run build` to return to the default build.
+Run `npm run test:cloud` to check sign-in, offline chats, waiting files and sign-out.
+It builds staging in a temporary directory, uses a fresh Chromium profile and
+intercepts Cloud requests locally. Your unpacked builds stay in place.
+
+For the paired website tests, run `npm run build:local`, then run
+`HEADLESS=1 npm run test:cloud -- ../harness203` from the website checkout.
+See the website's `cloud/README.md` for setup and ports.
 
 Run `node test/style-prerender.mjs` separately after building. It launches Chromium
 with a temporary profile and no attached DevTools session, since DevTools can

@@ -4997,8 +4997,21 @@ test('a refusal because key sync is off leaves this browser\'s keys, and whose t
   }
 });
 
+test('partial connection lists cannot remove local providers, but a complete deletion still syncs', async () => {
+  const { syncConnections, print } = await import('../src/panel/cloud/connections.js');
+  const provider = { id: 'local', name: 'Local', api: 'openai-completions', baseUrl: 'https://example.test/v1', apiKey: 'fixture', models: ['m'] };
+  const data = { providers: [provider], servers: [], cloudConnections: { account: 'a', revision: 3, items: { local: print(provider) }, pending: [] } };
+  const before = structuredClone(data);
+  const client = { connections: async () => ({ revision: 4, providers: [{ id: 'local', name: 'Local', baseUrl: provider.baseUrl }], servers: [] }) };
+  await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'incomplete_connections' }));
+  assert.deepEqual(data, before);
+  client.connections = async () => ({ revision: 4, providers: [], servers: [] });
+  await withStorage(data, () => syncConnections(client, 'a'));
+  assert.equal(data.providers.length, 0);
+});
+
 test('snaps and saved files go up only under the agreement they were made under, retry when the service is down, and never carry a query', async () => {
-  const { FILE_BYTES, filesOn, fileToSend, roomFor, sendFiles } = await import('../src/panel/cloud/files.js');
+  const { FILE_BYTES, fileSize, filesOn, fileToSend, roomFor, sendFiles } = await import('../src/panel/cloud/files.js');
   const { localRecordId } = await import('../src/panel/cloud/sync.js');
   for (const answer of [null, undefined, { files: true }, { available: true, files: 'true' }, { available: false, files: true }]) assert.equal(filesOn(answer), false);
   const answer = { available: true, files: true, since: 1, changedAt: 7 }, session = { accountId: 'a', device: 'd' };
@@ -5025,7 +5038,10 @@ test('snaps and saved files go up only under the agreement they were made under,
   const decode = async blob => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer());
   assert.equal(await decode(copy.blob), local.text.replace('?color=red', '').replace('?x=3', '').replace('made-up-key', '[redacted]'));
   assert.equal(await decode(original), local.text);
-  assert.equal(await make({ blob: new Blob([new Uint8Array(FILE_BYTES + 1)]) }), null);
+  assert.match((await make({ blob: new Blob([], { type: 'text/plain' }) })).error, /empty/);
+  assert.match((await make({ blob: new Blob([new Uint8Array(FILE_BYTES + 1)]) })).error, /too large.*10 MB/);
+  assert.deepEqual([1, 81, 1024, 1536, 1234567, FILE_BYTES].map(fileSize),
+    ['1 byte', '81 bytes', '1 KB', '1.5 KB', '1.2 MB', '10 MB']);
   assert.equal(roomFor(Array(100).fill(snap), snap), false);
 
   const rows = new Map(), queue = { list: async () => [...rows.values()], remove: async id => rows.delete(id), clear: async () => rows.clear(),
@@ -5037,6 +5053,12 @@ test('snaps and saved files go up only under the agreement they were made under,
   const send = (consent = answer, live = () => true, now = at) => sendFiles(queue, client, session, consent, live, () => now);
   const refuse = (status, code) => () => { throw Object.assign(new Error('no'), { status, code }); };
 
+  waiting(snap);
+  reply = refuse(402, 'subscription_ended');
+  await assert.rejects(send(), { code: 'subscription_ended' });
+  assert.deepEqual([...rows.values()], [snap]);
+  reply = () => {};
+  sent.length = 0;
   const older = await make({}, 6), held = { ...await make(), after: at + 1000 };
   waiting(snap);
   for (const stale of [{ available: false }, { ...answer, changedAt: 6 }, { ...answer, files: false, changedAt: 6 }]) {

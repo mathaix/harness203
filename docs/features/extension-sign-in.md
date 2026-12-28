@@ -1,64 +1,50 @@
 # HarnessCloud first cut — extension sign-in
 
-For the invited staging build, run `node build.mjs --cloud-staging` and load `extension/` in Chrome.
+For the staging build, run `npm run chrome:staging` and load `dist/chrome/cloud-staging/` in Chrome. [Choose the right profile and build](../../DEVELOPMENT.md#load-a-build-into-chrome).
 
-**Success means I sign in once, see what my account holds, and get back to where I was in one click.** After Google's window closes, the Cloud account opens in a tab beside the page I was on (owner decision, 2026-12-27; this replaces the earlier "no account tab" rule). Someone with no model yet lands on model setup; everyone else lands on the overview. "Back to Harness203" on that page brings the original tab, and the panel with it, to the front. A panel that only picks its saved session back up opens nothing.
+## First install
 
-The account page signs in on its own, so Google's account chooser appears a second time there. See "Known gaps".
+Review the terms, then connect a model in **Model**. Chat becomes available
+once a model is connected. Cloud is optional. Open **Account** whenever you
+want to sync. **Preview your workspace** searches four local samples without
+contacting Cloud. **Control what you share** describes sync before sign-in.
 
-## Two ways in
+Use **Continue with Google** for both new and returning accounts. The first
+verified login provisions a personal workspace with one 14-day trial on the
+updated service. Reinstalling or adding a browser keeps the original deadline.
 
-**First use.** After the existing terms step, if there’s no model or saved session, show the following directly in the side panel. One click starts Google sign-in.
+## Moving between the extension and website
 
-> **Harness203 Cloud**
->
-> Sync your chats and saved work across browsers. Free for 14 days.
->
-> What’s synced? *(expands to the full list, the staging host, and what stays on this device)*
->
-> **Continue with Google**
->
-> Use without an account
+The extension opens the account page after a fresh sign-in. If the website was
+first, choose **Account** and **Continue with Google** in the extension. Within
+one minute, a browser hint lets Google verify the same account without another
+chooser when the session and consent allow it. The clients have separate sessions.
+A mismatch or cancellation never switches the signed-in account.
+If a prompt-free check fails, choose the account explicitly.
 
-**Already working.** Keep **Sign in** visible in the header. It opens the same disclosure and Google button in a small menu over the current view. Use **Not now** to dismiss it. Escape and clicking outside do the same. Never open History or Settings as part of sign-in.
+Opening another panel or restarting Chrome restores the extension session
+without opening another website tab. Escape leaves Account. Existing chat
+drafts stay in the panel and local conversations stay local until explicitly saved.
 
 ## What syncs
 
 Five parts, and no other switches (owner decisions, 2026-12-27 and 2026-12-28):
 
 1. **Workspace.** Chats with their tables and sources, saved documents, memory notes, skills and routines sync as one unit while signed in. **Stop syncing** keeps a single chat on this device.
-2. **Model keys and tool servers.** Off until the person turns them on under **Sync & privacy** on the account page, because the service can decrypt them. While off, the account menu says **Model keys and tool servers are not synced.** with a link there. Keys already in this browser or the account stay where they are.
+2. **Model keys and tool servers.** Off until the person turns them on under **Sync & privacy** on the account page, because the service can decrypt them. While off, the Account tab says **Model keys and tool servers are not synced.** with a link there. Keys already in this browser or the account stay where they are.
 3. **Activity runs.** Off until the person agrees on the account page.
-4. **Snaps and files harness203 saves.** Off until the person turns on **Also save snaps and files harness203 saves** in the account menu or agrees on the account page. One choice for the account. It says that a snap can show anything on the screen.
-5. **Pause sync on this browser.** One switch in the account menu, for every panel of this browser profile. Nothing is sent or fetched; new work waits here and goes up when the switch is turned off. Runs started while paused stay on this device for good. The pause survives a restart and is lifted by signing out.
+4. **Snaps and files harness203 saves.** Off until the person turns on **Also save snaps and files harness203 saves** in the Account tab or agrees on the account page. One choice for the account. It says that a snap can show anything on the screen.
+5. **Pause sync on this browser.** One switch in the Account tab, for every panel of this browser profile. Nothing is sent or fetched; new work waits here and goes up when the switch is turned off. Runs started while paused stay on this device for good. The pause survives a restart and is lifted by signing out.
 
-The account menu link opens `/account/?section=sync`.
-
-## Coming back from Google
-
-| Outcome | Panel behavior |
-|---|---|
-| Signed in | Close the menu automatically. Replace **Sign in** with the account initial. Show the email and **Sign out** when clicked. Restore the draft, cursor, selection and scroll position. A chat started locally stays local unless explicitly saved. |
-| First use, model available | Go straight to Chat with the composer focused. |
-| First use, no model | Wait for the first sync to finish. Offer **Connect a model** once, only if needed. |
-| Cancelled | Return to the prior view. Keep local use available. No error banner or automatic retry. |
-| Failed | Keep one short reason and **Try again** beside the Google button. For an uninvited account, offer **Use another account**. |
-| Returning user | Restore the session quietly across panels and Chrome restarts. The header shows the account initial from the first moment, never **Sign in**. |
-| Returning user, service unreachable | Keep the initial and local work. The menu shows the email, says that sync resumes by itself, and offers **Retry** and **Sign out**. Retry in the background. Never offer Google. |
-| Session ended | Show **Sign in** again with one reason and **Sign in again** in the menu. No sales text. |
-
-While Google is open, show **Finish in the Google window.** in the menu and **Signing in…** in the header, and prevent duplicate launches, in this panel and in every other one. A second panel says that a Google window is already open and signs in by itself when the first finishes. After a first sign-in, say who signed in and that saved work is arriving until Chat is ready. Announce status to screen readers. Never send work or credentials before the account is verified. Keep login success separate from sync status.
+The Account tab link opens `/account/?section=sync`.
 
 ## Manual checks
 
-- [ ] Fresh profile reaches Google in one click after terms. Existing users reach Google in two clicks from any panel view.
-- [ ] Cancel, fail and retry with a half-written message. The draft survives and nothing is sent twice.
-- [ ] Successful login closes the menu and opens the Cloud account in a tab beside the page; “Back to Harness203” returns to that page. A second panel and a Chrome restart restore the same account without a prompt.
-- [ ] Local setup works without contacting HarnessCloud. Sign-out updates every panel and explains that keys in this profile stay usable.
-- [ ] With keys off, a second browser gets chats but no keys, and the menu says so. Turn them on under **Sync & privacy**: they arrive. Turn them off: both browsers keep theirs.
-- [ ] Pause with two panels open: both say so at once. Save a document, restart Chrome, turn the pause off: it syncs once.
+- [ ] Start with a fresh profile, review the terms, and connect a local model without signing in.
+- [ ] Try the preview and return to an unfinished provider form. Check the selection and draft.
+- [ ] Sign in with a real Google account in both orders. Check the prompt-free path, different accounts, cancellation and expiry.
+- [ ] Open another panel and restart Chrome. Check saved work, key sync choices, pause and sign-out.
+- [ ] Verify the trial dates agree across devices and export still works when the trial ends.
 
-## Known gaps
-
-- **Second Google chooser.** The extension's session is not handed to the account page, so the page asks Google again. Nothing here passes a session between the two.
-- **The way back needs the panel alive.** `src/panel/cloud/account-tab.js` listens from the panel that opened the tab. If that panel was closed, the page says to close the tab instead.
+**Return navigation** depends on the panel that opened the account tab.
+If it closed, close the account tab to return manually.

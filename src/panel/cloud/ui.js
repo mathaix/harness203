@@ -26,7 +26,6 @@ export function wireCloud({ clear, running }) {
   cloud.connectForm();
   cloud.updateSave();
   return {
-    connected: cloud.menu.connected,
     // History and traces changed on this device. A Google account uploads those only through the agreed
     // path in ui-sync.js, so for it only a memory change starts a sync from here.
     localChanged: changes => {

@@ -16,7 +16,7 @@ export function wireChat(cloud) {
 
   let question, replies, resumeExcerpt, keptLocal, started, turns = [];
   state.cloudMemoryOwner = fromChat => {
-    if (!cloud.session?.base || (fromChat && !chatOwned({ prior: cloud.prior, keptLocal, started, startedFor: cloud.startedFor }, cloud.session.accountId))) return;
+    if (cloud.trialEnded() || !cloud.session?.base || (fromChat && !chatOwned({ prior: cloud.prior, keptLocal, started, startedFor: cloud.startedFor }, cloud.session.accountId))) return;
     return cloud.session.accountId;
   };
   // For a run that is starting: the Google account that has agreed to save its runs, if any. The answer is
@@ -64,13 +64,14 @@ export function wireChat(cloud) {
     titleBar.hidden = !cloud.prior;
     stop.hidden = !cloud.prior;
     stop.disabled = state.busy || !!cloud.switching;
-    save.hidden = !!cloud.prior && !cloud.errorText;
+    save.hidden = cloud.trialEnded() || (!!cloud.prior && !cloud.errorText);
     save.textContent = cloud.prior ? 'Retry save' : 'Save chat';
     exportLocal.hidden = !cloud.errorText;
     exportLocal.textContent = state.tables.size ? 'Export rows' : 'Export chat';
     if (!cloud.prior || state.busy || cloud.errorText) updates.hidden = true;
     save.disabled = state.busy || !!cloud.switching;
     if (cloud.errorText) chatStatus.textContent = cloud.exported ? 'Not saved. Check your download before closing.' : cloud.errorText;
+    else if (cloud.trialEnded()) chatStatus.textContent = 'On this device';
     else if (!cloud.prior && turns.length && cloud.session?.base && !keptLocal && !cloud.startedFor) {
       chatStatus.textContent = 'On this device. Choose Save chat to sync.';
     } else if (!cloud.prior) chatStatus.textContent = turns.length ? 'On this device' : '';
@@ -353,7 +354,7 @@ export function wireChat(cloud) {
       // activity, a routine run included, so nothing made before it can ride along.
       if (!started) {
         started = true;
-        cloud.startedFor = cloud.session?.base ? cloud.session.accountId : null;
+        cloud.startedFor = cloud.session?.base && !cloud.trialEnded() ? cloud.session.accountId : null;
       }
       question = text;
       replies = [];
@@ -365,7 +366,8 @@ export function wireChat(cloud) {
       if (turn && (!cloud.prior || turn.status === 'complete')) {
         cloud.exported = false;
         turns.push(turn);
-        if (cloud.prior && cloud.session) await continueChat();
+        if (cloud.trialEnded()) keptLocal = true;
+        else if (cloud.prior && cloud.session) await continueChat();
         else if (cloud.session?.base && !keptLocal && cloud.startedFor === cloud.session.accountId) await autoSave();
       }
       updateSave();

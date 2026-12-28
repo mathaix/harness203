@@ -1,5 +1,5 @@
 // Search saved catalogs locally. The same choices work in Settings and Chat.
-import { h, icon, plural } from './dom.js';
+import { composing, h, icon, plural } from './dom.js';
 import { OPENROUTER, modelHint, modelLabel, readsPictures } from './providers.js';
 
 export const SEARCH_FROM = 9;
@@ -90,7 +90,7 @@ export function modelPicker(providers, current, mark, choose, chat) {
   }
 
   root.addEventListener('keydown', (e) => {
-    if (e.target === publisher || e.isComposing) return;
+    if (e.target === publisher || composing(e)) return;
     if (e.key === 'Enter' && e.target === search) {
       e.preventDefault();
       const matches = list.querySelectorAll('[data-model]');

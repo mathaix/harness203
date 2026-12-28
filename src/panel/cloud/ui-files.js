@@ -36,7 +36,7 @@ export function wireFiles(cloud) {
     const made = await fileToSend(file, { accountId: current.accountId, device: current.device, version: answer.changedAt, since: answer.since,
       run: run?.cloud ? run : null }, cloud.secrets());
     if (cloud.session !== current) return;
-    if (!made) return cloud.menu.showFilesNote('The last file was too large to save to your account.');
+    if (made.error) return cloud.menu.showFilesNote(made.error);
     if (!roomFor(await fileQueue.list(current.accountId), made)) {
       return cloud.menu.showFilesNote('Too many files are waiting, so the last one was not kept for your account.');
     }
@@ -90,7 +90,15 @@ export function wireFiles(cloud) {
       if (live()) showWaiting(current);
       if (dropped && live()) cloud.menu.showFilesNote(dropped === 1 ? 'One file could not be saved to your account.' : dropped + ' files could not be saved to your account.');
       if (full && live()) cloud.menu.showFilesNote('Your account’s file storage is full. Delete some files there to save more.');
-    }).catch(error => { if (live()) cloud.handleAccessError(current, error); });
+    }).catch(error => {
+      if (!live()) return;
+      if (error.code === 'subscription_ended') {
+        cloud.endTrial(current);
+        current.coordinator.tell({ ok: true, result: { expired: true } });
+        return;
+      }
+      cloud.handleAccessError(current, error);
+    });
   }
 
   // The switch was pressed. Only what the service confirms is shown.

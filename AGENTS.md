@@ -1,16 +1,12 @@
 # AGENTS.md
 
-Read this before editing. It describes the boundaries the design depends on.
-
-Keep this file under 16,000 characters. Link to longer rules.
-
-Longer references: [ARCHITECTURE.md](ARCHITECTURE.md) (how it works), [DEVELOPMENT.md](DEVELOPMENT.md) (building, tests, the benchmark), [tools/README.md](tools/README.md) (writing a tool), [CONTRIBUTING.md](CONTRIBUTING.md) (sending a change, commit sign-off), [SECURITY.md](SECURITY.md) (reporting a flaw privately).
+Read before editing. Keep under 16,000 characters. Link to longer rules below.
 
 ## What this is
 
 harness203 is a Manifest V3 Chrome extension. Its chat panel sends requests directly to the user's model provider. Tools read and change the page. Only Cloud builds offer sign-in.
 
-The whole design follows from one fact: **the model reads text written by strangers (web pages, tool servers) and can act in the user's browser.** Every rule below exists to keep a stranger's text from turning into an action the user did not agree to.
+**The model reads untrusted pages and tool responses.** Their text must never authorize actions in the user's browser.
 
 ## Commands
 
@@ -18,6 +14,7 @@ The whole design follows from one fact: **the model reads text written by strang
 |---|---|
 | `npm run setup` | Once per checkout: installs packages, downloads the test browser and builds |
 | `npm run build` | Builds `extension/` from `src/`, `static/` and `tools/`. Run it before the browser tests |
+| `npm run devtools:local` | [Check Cloud onboarding and Account](DEVELOPMENT.md#check-a-panel-change-with-chrome-devtools) in isolated Chrome. Add `-- --watch` for repeat edits or `-- --pointer` for real clicks |
 | `npm run test:unit` | Checks that need no browser. Under a second |
 | `npm test` | Unit checks, then browser checks (fake model). About 2 minutes. No build |
 | `npm run bench -- <model>` | Real websites with a real model. Costs money; run it only when asked |
@@ -127,7 +124,7 @@ Breaking one of these is a security bug even if every test passes.
 - **Two identical failures with nothing new learned: change approach.** Do not rerun blindly. The exception is a stalled click under heavy load (see "Known limits"): check the load, rerun once.
 - **Finish a move.** When a job moves to a new owner, as permissions moved to `grants.js`, change every caller and delete the old path in the same change.
 - **Before restoring something that was removed, find out why** (`git log -p -S <name>`). Lenses was removed on purpose.
-- **A change the user can see needs a screenshot** you looked at, before and after.
+- **Inspect screenshots before and after every visible change.** For Cloud onboarding and Account, prefer `npm run devtools:local` when `chrome-devtools-mcp` is installed. Inspect the PNGs and `errors.json` in `dist/devtools/`. The runner opens `panel.html` in a tab. Use isolated profiles with reporting off. Never auto-connect to a personal browser.
 - **A change to clicking, typing, scrolling or approvals runs against the realistic pages** (`test/realistic.html`, the strict-policy page, the plain `http` hostname, the smooth-scrolling page). If the page shape that matters is missing, add it first.
 - **Look at what you are about to publish.** Before a commit, a push or a package, read the list of files going out. Working notes and strategy documents were once committed by accident.
 
@@ -144,7 +141,7 @@ Commit, push, merge or release; making the repository public; publishing to the 
 5. Update `ARCHITECTURE.md` when behaviour changes, and this file when a rule or boundary changes.
 6. Say what you verified and what you did not. The browser tests use a fake model; passing them does not show a real model behaves.
 
-## Known limits, so you do not rediscover them
+## Known limits
 
 - Closed shadow roots outside `chrome.dom` and sandboxed cross-origin frames that block scripting are not read or changed.
 - Jumping to a moment in a YouTube video fails when an advert plays.

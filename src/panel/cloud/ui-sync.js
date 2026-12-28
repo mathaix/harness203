@@ -1,3 +1,4 @@
+import { state } from '../state.js';
 import { onView, showView } from '../views.js';
 import { endsSession } from './client.js';
 import { connectionsAllowed, syncConnections } from './connections.js';
@@ -10,7 +11,7 @@ import { discardCreate, knownCreate, queueCloud, queueLocalCreates, syncCloud } 
 // (coordinator.js); the round itself is in sync.js. Nothing here decides what may be uploaded: activity.js,
 // memory.js and the service do.
 export function wireSync(cloud) {
-  Object.assign(cloud, { sync, syncShared, syncNow, heardSync, queue, discardActivity, syncPaused, showPaused });
+  Object.assign(cloud, { sync, syncShared, syncNow, heardSync, queue, discardActivity, syncPaused, showPaused, trialEnded, endTrial });
 
   cloud.failures = 0;
   // A model key added, changed or removed in Settings goes to the account straight away.
@@ -25,6 +26,7 @@ export function wireSync(cloud) {
     if (!changes.cloudPaused) return;
     paused = changes.cloudPaused.newValue === true;
     if (!cloud.session?.base) return;
+    if (trialEnded()) return endTrial(cloud.session);
     if (paused) showPaused();
     // A sign-out lifts the pause in the same change as the session. That is no reason to sync.
     else if (!changes.cloudSession) {
@@ -35,8 +37,25 @@ export function wireSync(cloud) {
     }
     cloud.attempt(cloud.refresh);
   });
-  function syncPaused() { return paused === true && !!cloud.session?.base; }
+  function trialEnded() {
+    const trial = cloud.session?.trial;
+    return !!trial && (!trial.active || trial.endsAt <= Date.now());
+  }
+  function endTrial(current) {
+    if (!current || current !== cloud.session) return;
+    clearTimeout(cloud.retryTimer);
+    clearTimeout(current.trialTimer);
+    current.trial = { ...current.trial, active: false };
+    current.consent = null;
+    delete state.saveTable;
+    cloud.notice.textContent = 'Cloud saves have stopped. New chats stay on this device.';
+    cloud.menu.endTrial(cloud.notice.textContent, !!current.trial.endsAt);
+    cloud.actions.replaceChildren();
+    cloud.updateSave();
+  }
+  function syncPaused() { return trialEnded() || (paused === true && !!cloud.session?.base); }
   function showPaused() {
+    if (trialEnded()) return endTrial(cloud.session);
     clearTimeout(cloud.retryTimer);
     cloud.notice.textContent = 'Sync is paused on this browser. Changes stay on this device until you turn it back on.';
     cloud.menu.showPaused(true);
@@ -44,15 +63,15 @@ export function wireSync(cloud) {
 
   // What a round did, shown the same way in the panel that ran it and in the panels that heard about it.
   function showSync(current, result) {
+    if (current.base && result.expired) return endTrial(current);
     if (syncPaused()) return showPaused();
-    cloud.notice.textContent = result.expired ? 'Test subscription ended. Pending saves stay on this device until renewal.' :
+    cloud.notice.textContent = result.expired ? 'Cloud saves are paused. Pending changes stay on this device.' :
       // Said separately, so a failure here is never hidden behind saved work that did sync.
       result.connections === 'failed' ? 'Saved work is in sync. Model keys and tool servers are not yet: trying again.' :
       result.connections === 'other' ? 'Saved work is in sync. Model keys follow the account signed in most recently in this browser.' : cloud.destination();
     if (current.base) {
       // 'off' is the account's own choice, not something that went wrong.
       const settled = result.connections === 'synced' || result.connections === 'off';
-      if (settled) cloud.menu.connected();
       cloud.menu.showKeys(result.connections !== 'off');
       const problem = result.expired || result.pending || !settled;
       const stamp = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -99,6 +118,10 @@ export function wireSync(cloud) {
       // Paused part-way: nothing failed, and there is nothing to tell the other panels, which paused too.
       outcome = error.code === 'sync_paused' ? null : { ok: false };
       if (cloud.session !== current || !outcome) return;
+      if (current.base && error.code === 'subscription_ended') {
+        outcome = { ok: true, result: { expired: true } };
+        return endTrial(current);
+      }
       if (!cloud.handleAccessError(current, error)) {
         showOffline(current);
         cloud.retryTimer = setTimeout(sync, Math.min(30000, 1000 * 2 ** cloud.failures++) + Math.random() * 500);
@@ -117,6 +140,7 @@ export function wireSync(cloud) {
   // In a panel that does not lead: what the leading panel's round did.
   function heardSync(current, { ok, result, consent, files }) {
     if (cloud.session !== current) return;
+    if (current.base && (result?.expired || trialEnded())) return endTrial(current);
     current.consent = consent ?? null;
     cloud.heardFiles(current, files);
     // The same count the leader keeps, so this panel words pending work the same way.
@@ -149,10 +173,10 @@ export function wireSync(cloud) {
     // Asked beside it: whether the account syncs model keys and tool servers (the rule is in connections.js), and
     // whether it keeps snaps and files (ui-files.js).
     const [answer, keys, files] = owner ? await Promise.all([client.activityConsent().catch(error => {
-      if (endsSession(error) || error.code === 'sync_paused') throw error;
+      if (endsSession(error) || error.code === 'sync_paused' || error.code === 'subscription_ended') throw error;
       return null;
     }), connectionsAllowed(client), client.fileConsent().catch(error => {
-      if (endsSession(error) || error.code === 'sync_paused') throw error;
+      if (endsSession(error) || error.code === 'sync_paused' || error.code === 'subscription_ended') throw error;
       // A service from before there were files does not have the choice.
       return error.status === 404 ? { available: false } : null;
     })]) : [null, false, null];
@@ -174,6 +198,7 @@ export function wireSync(cloud) {
     });
     if (current !== cloud.session) return;
     const result = await syncCloud(client, current.store, owner, grant);
+    if (owner && result?.expired) return result;
     if (owner && current === cloud.session) cloud.sendWaiting(current, client);
     if (current.base && result) result.pending = (await current.store.read()).pending.length;
     // Model keys sync for Google accounts. A failure here must not hold up saved work; only a lost session matters.
@@ -181,7 +206,7 @@ export function wireSync(cloud) {
       // Switched off, syncConnections must not run at all: it could take the service's answer for a removal.
       // Not known (the question failed): it does not run either, and the round says keys are not in sync yet.
       const synced = keys === null ? 'failed' : !keys ? 'off' : await syncConnections(client, current.accountId).catch(error => {
-        if (endsSession(error) || error.code === 'sync_paused') throw error;
+        if (endsSession(error) || error.code === 'sync_paused' || error.code === 'subscription_ended') throw error;
         // Switched off in the account since this round asked.
         return error.code === 'connections_sync_off' ? 'off' : 'failed';
       });

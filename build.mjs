@@ -1,25 +1,38 @@
-// Builds the extension into ./extension (which is what you load into Chrome).
-// Nothing in ./extension is written by hand: it is ./static plus what is bundled from ./src.
+// Default and Store builds use extension/. Each Cloud variant has a separate unpacked directory.
+// The Cloud browser test gets a disposable directory so Chrome never loads a test build.
 //   node build.mjs          one build
 //   node build.mjs --watch  rebuild on change
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { cpSync, lstatSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { cpSync, lstatSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, watch as watchFiles, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import * as esbuild from 'esbuild';
 import { parseControls } from './src/panel/control-spec.js';
 import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
-const storeBuild = process.argv.includes('--store');
-const staging = !storeBuild && process.argv.includes('--cloud-staging');
-const cloudLocal = staging || (!storeBuild && process.argv.includes('--cloud-local'));
-const chatGPT = storeBuild || process.argv.includes('--chatgpt');
-const watch = process.argv.includes('--watch');
+const flags = new Set(process.argv.slice(2));
+const variants = ['--cloud-local', '--cloud-staging', '--cloud-test', '--store'].filter(flag => flags.has(flag));
+const testCloud = flags.has('--cloud-test');
+const watch = flags.has('--watch');
+const reveal = flags.has('--open');
+if (variants.length > 1 || (testCloud && (watch || reveal))) {
+  throw new Error('Choose one build target. Cloud tests run alone.');
+}
+const storeBuild = flags.has('--store');
+const staging = testCloud || flags.has('--cloud-staging');
+const cloudLocal = staging || flags.has('--cloud-local');
+const chatGPT = storeBuild || flags.has('--chatgpt');
+const output = testCloud ? mkdtempSync(join(tmpdir(), 'harness203-cloud-test-')) :
+  staging ? 'dist/chrome/cloud-staging' : cloudLocal ? 'dist/chrome/cloud-local' : 'extension';
+if (testCloud) process.on('exit', () => rmSync(output, { recursive: true, force: true }));
+const built = (...names) => join(output, ...names);
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
 const builds = [
   // Bundle the worker with the same saved-style checks used in the panel.
-  { ...common, define: { 'import.meta.chatGPT': 'false', 'import.meta.cloudLocal': 'false' }, entryPoints: ['static/background.js'], outfile: 'extension/background.js', format: 'iife' },
+  { ...common, define: { 'import.meta.chatGPT': 'false', 'import.meta.storeBuild': 'false', 'import.meta.cloudLocal': 'false' }, entryPoints: ['static/background.js'], outfile: built('background.js'), format: 'iife' },
   // The side panel: chat UI plus Pi's model layer and agent loop. Pi loads each
   // provider's code on first use, so the panel is split into chunks; bundling
   // it into one file leaves parts of Pi uninitialised.
@@ -27,13 +40,13 @@ const builds = [
     ...common,
     define: { 'import.meta.cloudStaging': JSON.stringify(staging), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
     entryPoints: { panel: 'src/panel/main.js', table: 'src/panel/table-page.js', 'video-grid': 'src/video-grid/main.js' },
-    outdir: 'extension',
+    outdir: output,
     format: 'esm',
     splitting: true,
     chunkNames: 'chunks/[name]-[hash]',
   },
   // The script that runs inside pages: DOM tools and area selection.
-  { ...common, entryPoints: ['src/content/index.js'], outfile: 'extension/content.js', format: 'iife' },
+  { ...common, entryPoints: ['src/content/index.js'], outfile: built('content.js'), format: 'iife' },
 ];
 
 // Tools: one folder each in ./tools. tool.json says what the tool is; page.js runs inside the
@@ -74,11 +87,16 @@ const buildTools = () => {
 // Copy the panel's page, styles and icons. The manifest also gets the
 // Chrome permissions the tools ask for. The worker is bundled separately.
 const copyStatic = () => {
-  cpSync('static', 'extension', { recursive: true, filter: (path) => basename(path) !== 'background.js' });
-  if (cloudLocal) writeFileSync('extension/panel.css', readFileSync('src/panel/cloud/panel.css'), { flag: 'a' });
+  cpSync('static', output, { recursive: true, filter: (path) => basename(path) !== 'background.js' });
+  if (cloudLocal) writeFileSync(built('panel.css'), readFileSync('src/panel/cloud/panel.css'), { flag: 'a' });
   // The licence and its notices travel with every copy, as the licence requires.
-  for (const f of ['LICENSE', 'NOTICE']) cpSync(f, `extension/${f}`);
+  for (const f of ['LICENSE', 'NOTICE']) cpSync(f, built(f));
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
+  if (cloudLocal) {
+    manifest.name = staging ? 'Harness203 • Cloud staging' : 'Harness203 • Cloud local';
+    manifest.short_name = staging ? 'H203 staging' : 'H203 local';
+    manifest.action.default_title = 'Open ' + manifest.name;
+  }
   // Google binds its public OAuth client to one Chrome extension ID.
   // Per-service scopes are requested when the user connects each app.
   const google = process.env.HARNESS203_GOOGLE_CLIENT_ID?.trim();
@@ -94,7 +112,7 @@ const copyStatic = () => {
   if (storeBuild) manifest.optional_permissions = ['nativeMessaging'];
   else if (chatGPT) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
-  writeFileSync('extension/manifest.json', JSON.stringify(manifest, null, 2));
+  writeFileSync(built('manifest.json'), JSON.stringify(manifest, null, 2));
 };
 
 // Bind every packaged helper and resource to this version of the skill.
@@ -124,17 +142,17 @@ function packageSkill(dir) {
       else if (file.endsWith('.json')) JSON.parse(text);
       const hash = createHash('sha256').update(text).digest('hex');
       (skill.files ??= {})[path] = hash;
-      if (!script && path !== 'assets/panel.json' && path !== 'assets/controls.json') writeFileSync('extension/skill-data/' + hash + '.txt', text);
+      if (!script && path !== 'assets/panel.json' && path !== 'assets/controls.json') writeFileSync(built('skill-data', hash + '.txt'), text);
     }
   }
   // Local, read-only source for the Skills viewer. Keep it separate from
   // the hashed resources the model is allowed to request via use_skill.
-  writeFileSync('extension/skill-source/' + dir + '.json', JSON.stringify(source));
+  writeFileSync(built('skill-source', dir + '.json'), JSON.stringify(source));
   return skill;
 }
 
 const buildSkills = () => {
-  for (const dir of ['extension/skill-data', 'extension/skill-source']) {
+  for (const dir of [built('skill-data'), built('skill-source')]) {
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir);
   }
@@ -147,10 +165,10 @@ const buildSkills = () => {
         throw new Error(`skills/${d.name}: ${e.message}`);
       }
     });
-  writeFileSync('extension/skills.json', JSON.stringify(skills, null, 2));
+  writeFileSync(built('skills.json'), JSON.stringify(skills, null, 2));
 };
 
-rmSync('extension/chunks', { recursive: true, force: true });
+rmSync(built('chunks'), { recursive: true, force: true });
 buildTools();
 copyStatic();
 buildSkills();
@@ -170,4 +188,14 @@ if (watch) {
   console.log('watching for changes…');
 } else {
   await Promise.all(builds.map((b) => esbuild.build(b)));
+}
+
+if (testCloud) execFileSync(process.execPath, ['test/cloud.mjs', output], { stdio: 'inherit' });
+else {
+  console.log('Chrome unpacked folder  ' + resolve(output));
+  if (cloudLocal) console.log('Cloud local and staging share an extension ID. Use separate Chrome profiles for them.');
+}
+if (reveal) {
+  const { openChrome } = await import('./scripts/open-chrome.mjs');
+  openChrome(resolve(output));
 }

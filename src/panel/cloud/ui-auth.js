@@ -1,4 +1,4 @@
-import { $, h } from '../dom.js';
+import { $, composing, h } from '../dom.js';
 import { state } from '../state.js';
 import { cloudClient, endsSession, hosted, hostedSignIn, signIn } from './client.js';
 import { claimConnections, forgetConnections } from './connections.js';
@@ -123,9 +123,10 @@ export function wireAuth(cloud) {
         // Shown as signed in from the first moment: nobody already signed in is offered Google while this panel reconnects.
         if (saved) cloud.menu.away(saved.email, 'Reconnecting… Chats started now stay on this device until you choose Save chat.');
         // One Google window for the whole browser. A second panel waits for the first: the session reaches it through storage.
+        let websiteFirst = false;
         const value = saved ? saved.token : base ? await navigator.locks.request('harness203-google-sign-in', { ifAvailable: true }, lock => {
           if (!lock) throw Object.assign(new Error('Sign-in is open in another panel. Finish it there.'), { code: 'busy' });
-          return hostedSignIn({ redirect: chrome.identity.getRedirectURL(),
+          return hostedSignIn({ redirect: chrome.identity.getRedirectURL(), continued: () => { websiteFirst = true; },
             launch: url => chrome.identity.launchWebAuthFlow({ url, interactive: true }) });
         })
           : derived ? await signIn(derived.email, derived.login, mode === 'register') : fixture;
@@ -137,7 +138,8 @@ export function wireAuth(cloud) {
         // Known before the first round can start.
         await cloud.pauseKnown;
         store = await cloudStore(me.accountId);
-        const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base, device: me.deviceId };
+        const current = { client, store, held, get token() { return held.token; }, accountId: me.accountId, base, device: me.deviceId,
+          trial: base ? me.trial : null };
         // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
         if (base && (saved?.accountId !== me.accountId || saved.email !== me.email)) await saveSession(held.token, me.expiresAt, me.accountId, me.email);
         if (derived) {
@@ -156,11 +158,16 @@ export function wireAuth(cloud) {
         cloud.updateSave();
         resumeFailures = 0;
         cloud.shared.hidden = false;
-        if (base) cloud.menu.signedIn(me.email);
+        if (base) {
+          cloud.menu.signedIn(me.email, me.trial);
+          if (me.trial?.active) current.trialTimer = setTimeout(() => {
+            if (cloud.session === current) cloud.endTrial(current);
+          }, Math.max(0, me.trial.endsAt - Date.now()));
+        }
         else $('nav-account').hidden = true;
         // Someone who has just signed in sees their Cloud account next: what is saved and where to set things up.
         // A panel picking its session back up does not. The page has the way back.
-        if (base && mode === 'google') openAccount(true).catch(() => {});
+        if (base && mode === 'google' && !websiteFirst) openAccount(true).catch(() => {});
         state.saveTable = (table, id) => cloud.attempt(() => cloud.library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
         if (base) keepSignedIn(current, me.expiresAt, saved?.renewedAt);
@@ -180,6 +187,7 @@ export function wireAuth(cloud) {
           button('Share skill or routine', () => cloud.attempt(() => cloud.definitions.choose(current))),
           button('Refresh saved work', cloud.sync),
           ...(base ? [] : [button('Devices', () => cloud.attempt(cloud.devices)), button('Sign out', () => cloud.attempt(cloud.signOut))]));
+        if (cloud.trialEnded()) cloud.endTrial(current);
         await cloud.refresh();
         // A panel that took the lead has already started its first sync. Any other asks the leader for one.
         if (!current.coordinator.leads() && !cloud.syncPaused()) current.coordinator.request();
@@ -232,7 +240,7 @@ export function wireAuth(cloud) {
     resume = () => submit('resume');
     // Once per panel: pick up the session this browser already has.
     if (!resumeTried) { resumeTried = true; resume(); }
-    password.addEventListener('keydown', event => { if (event.key === 'Enter') submit('login'); });
+    password.addEventListener('keydown', event => { if (event.key === 'Enter' && !composing(event)) submit('login'); });
     if (import.meta.cloudStaging) { cloud.actions.replaceChildren(); return; }
     cloud.actions.replaceChildren(
       h('div', { class: 'cloud-login' },

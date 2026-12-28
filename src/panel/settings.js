@@ -2,7 +2,7 @@
 import { refreshAgent } from './agent.js';
 import { detachAfterTurn, detachIfUnused, hasDebuggerPermission } from './cdp.js';
 import { FORMATS, checkDestination } from './destinations.js';
-import { $, download, h, uid } from './dom.js';
+import { composing, $, download, h, uid } from './dom.js';
 import { loadMemory, removeNote, saveNote } from './memory.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
@@ -231,7 +231,7 @@ export function wireSettings() {
     input.value = '';
   };
   $('memory-add').addEventListener('click', addOwnNote);
-  $('memory-input').addEventListener('keydown', (e) => e.key === 'Enter' && addOwnNote());
+  $('memory-input').addEventListener('keydown', (e) => e.key === 'Enter' && !composing(e) && addOwnNote());
 
   // Traces
   $('traces-download').addEventListener('click', async () => download(`harness203-traces-${new Date().toISOString().slice(0, 10)}.json`, await exportTraces(), 'application/json'));

@@ -11,11 +11,11 @@ import { detachAfterTurn, detachAll, handleTabNavigation } from './cdp.js';
 import { routineSites, setFullAccess, workOn } from './grants.js';
 import { quoted } from '../lib.js';
 import { addNote, addUser, append, clearThinking, finishCreatorCards, messages, observeVisibleReplies, showThinking } from './chat.js';
-import { $, h, icon, plural } from './dom.js';
+import { composing, $, h, icon, plural } from './dom.js';
 import { historyEntry, recentWork, renderHistory, wireHistory } from './history-ui.js';
 import { addEntry } from './history.js';
 import { loadMemory, memoryBlock } from './memory.js';
-import { openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
+import { followModelChange, openSettings, renderModel, renderProviders, wireProviders } from './providers-ui.js';
 import { renderRecBar, renderRoutines, replayRoutine, wireRoutines } from './routines-ui.js';
 import { blankDefaults, blanksOf, routineBlock, saveRoutine } from './routines.js';
 import { applySettings, renderDestinations, renderMemory, renderMode, renderRealInput, renderTraces, renderWatch, wireSettings } from './settings.js';
@@ -700,9 +700,9 @@ async function onStored(changes, area) {
   if (changes.routines && settings) renderRoutines();
   if (changes.providers || changes.activeModel) {
     renderModel();
-    if (import.meta.cloudStaging && current()) cloud?.connected();
     if ($('empty')) renderEmpty();
     renderProviders();
+    if (import.meta.cloudLocal) followModelChange();
   }
   if (changes.servers) connectServers();
   if (changes.destinations) renderDestinations();
@@ -817,7 +817,7 @@ function wire() {
   syncSendState();
   $('input').addEventListener('keydown', (e) => {
     if (slashKey(e)) return;
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !composing(e)) {
       e.preventDefault();
       send();
     }
@@ -919,7 +919,7 @@ function wire() {
 }
 
 function startView(keepMenus = false) {
-  if (current() || import.meta.cloudStaging) showView('chat', false, keepMenus);
+  if (current()) showView('chat', false, keepMenus);
   else openSettings(true);
 }
 
@@ -927,7 +927,7 @@ async function start() {
   // The message box shows before the panel can send. Keep an early Enter or Send until it can.
   let early = '';
   const hold = (e) => {
-    if (e.type === 'click' ? !e.target.closest('#send') : e.target !== $('input') || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    if (e.type === 'click' ? !e.target.closest('#send') : e.target !== $('input') || e.key !== 'Enter' || e.shiftKey || composing(e)) return;
     e.preventDefault();
     early = $('input').value;
   };

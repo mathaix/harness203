@@ -11,6 +11,19 @@ export const FILE_BYTES = 10 * 1024 * 1024;
 const WAITING_BYTES = 64 * 1024 * 1024, WAITING_FILES = 100;
 const KEEP_TRYING = 3 * 24 * 3_600_000;
 
+// Use the same units and rounding as Storage on the account page.
+export function fileSize(bytes) {
+  if (bytes < 1024) return bytes + (bytes === 1 ? ' byte' : ' bytes');
+  const mb = bytes >= 1024 ** 2;
+  const value = bytes / (mb ? 1024 ** 2 : 1024);
+  return (value < 10 ? Math.round(value * 10) / 10 : Math.round(value)) + (mb ? ' MB' : ' KB');
+}
+
+function fileError(blob) {
+  if (!blob?.size) return 'The last file was empty, so it wasn’t saved to your account.';
+  if (blob.size > FILE_BYTES) return 'The last file was too large to save to your account. The limit is ' + fileSize(FILE_BYTES) + '.';
+}
+
 // Only a clear yes counts. Null when the service did not answer the question.
 export const filesOn = answer => answer?.available === true && answer.files === true;
 
@@ -28,14 +41,16 @@ function cloudCsv(text, secrets) {
 // that runs behind must not date it earlier: the service would refuse it as made before the agreement.
 export async function fileToSend({ kind, name, url, title, blob }, { accountId, device, version, since, run }, secrets, now = Date.now()) {
   now = Math.max(now, since ?? 0);
-  if (!blob?.size || blob.size > FILE_BYTES) return null;
+  const error = fileError(blob);
+  if (error) return { error };
   // A picture goes as it is. Text loses keys and the query part of links, as saved chats and tables do. The
   // copy in Downloads is not touched.
   if (/^(text\/|application\/json)/.test(blob.type)) {
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer());
     const clean = blob.type.split(';')[0] === 'text/csv' ? cloudCsv : cloudText;
     blob = new Blob([clean(text, secrets)], { type: blob.type });
-    if (!blob.size || blob.size > FILE_BYTES) return null;
+    const after = fileError(blob);
+    if (after) return { error: after };
   }
   return { id: crypto.randomUUID(), accountId, device, version, takenAt: now, after: now, tries: 0, kind,
     name: cloudText(name, secrets).trim().slice(0, 200) || 'File', url: activityUrl(url, secrets),
@@ -68,7 +83,7 @@ export async function sendFiles(queue, client, { accountId, device }, answer, li
       await queue.remove(file.id);
     } catch (error) {
       if (error.code === 'sync_paused' || !live()) return { full, dropped };
-      if (endsSession(error)) throw error;
+      if (endsSession(error) || error.code === 'subscription_ended') throw error;
       const later = !error.status || error.status >= 500 || error.status === 429;
       if (error.code === 'file_storage_full') full = true;
       // Anything else the service says will be the same next time.

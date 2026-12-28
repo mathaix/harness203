@@ -1,6 +1,7 @@
 import { download, h, plural } from '../dom.js';
 import { state } from '../state.js';
 import { cloudClient } from './client.js';
+import { fileSize } from './files.js';
 import { fileQueue } from './file-queue.js';
 import { clearSession } from './hosted-session.js';
 import { accountActions } from './account.js';
@@ -68,7 +69,7 @@ export function wireAccount(cloud) {
     const reviewed = new Set(files.map(file => file.id));
     if (files.length) {
       const size = files.reduce((total, file) => total + file.blob.size, 0);
-      fields.push(h('p', { text: plural(files.length, 'unsynced file') + ' (' + size.toLocaleString() + ' bytes) will be discarded.' }),
+      fields.push(h('p', { text: plural(files.length, 'unsynced file') + ' (' + fileSize(size) + ') will be discarded.' }),
         h('details', {}, h('summary', { text: 'Download waiting files' }),
           files.map(({ name, blob }) => button('Download ' + name, () => download(name, blob, blob.type)))));
     }
@@ -112,6 +113,7 @@ export function wireAccount(cloud) {
     current?.client.close();
     current?.coordinator.close();
     clearTimeout(current?.expiry);
+    clearTimeout(current?.trialTimer);
     if (clearing) {
       clearing.catch(err => {
         if (!cloud.session && err.code !== 'signed_out') cloud.notice.textContent += ' Couldn’t clear the local cache.';

@@ -122,7 +122,7 @@ For three to twelve videos, a ring uses a centered primary and equally spaced ou
 
 #### Composing a scene
 
-Ordinary Chat offers `browser_layout` for windows, grids and simple orbits. The larger [video_scene](tools/video-scene/tool.json) schema is scoped to Video Workspace. When the user picks the skill, the agent can declare the tool before the first model request. Otherwise [the agent](src/panel/agent.js) adds it to the current run after the built-in skill loads. The [model loop](src/panel/engine.js) preserves the tool list if the provider binds it to signed reasoning already in this turn. For those providers, naming Video Workspace or Video Grid in the user's own request reserves the scene schema before the first reply. This does not load the skill or count as a pick. Page text and routine output cannot reserve the schema. [Dispatch](src/panel/tools.js) checks the enabled built-in skill fingerprint for this turn even when the schema was offered in advance. Hooks never receive the tool.
+Ordinary Chat offers `browser_layout` for windows, grids and simple orbits. The larger [video_scene](tools/video-scene/tool.json) schema is scoped to Video Workspace. When the user picks the skill, the agent can declare the tool before the first model request. Otherwise [the agent](src/panel/agent.js) adds it to the current run after the built-in skill loads. The [model loop](src/panel/engine.js) preserves the tool list if the provider binds it to signed reasoning already in this turn. When a user asks to mix videos, Chat points the model to the built-in `video-workspace` skill and its timed fades. For providers with signed reasoning, that request or an explicit mention of Video Workspace or Video Grid reserves the scene schema before the first reply. This does not load the skill or count as a pick. Page text and routine output cannot reserve the schema. [Dispatch](src/panel/tools.js) checks the enabled built-in skill fingerprint for this turn even when the schema was offered in advance. Hooks never receive the tool.
 
 Both tools use the same [approval description](tools/browser-layout/describe.js), destination rules and one-time channel. The approval includes video labels, every card body and every annotation as plain text. The [schema checker](tools/browser-layout/check.js) reads field types, bounds and enumerations from the matching manifest before approval and again in the grid. [Scene validation](tools/browser-layout/scene.js) handles relationships among groups, tiles and drawings. The renderer converts a simple orbit into one ring track and uses the same timeline as a custom scene. Opening and editing an orbit both use stations easing, which slows the group as each tile approaches the next position. Only rings accept that easing.
 
@@ -191,6 +191,17 @@ A playback click uses the existing video tool on the main document of each remai
 The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
 `node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
 exercise the developer fixtures in History. The default and Store builds exclude both.
+[Cloud build folders](DEVELOPMENT.md#load-a-build-into-chrome) are separate from the default extension.
+They share a fixed extension ID, so each needs its own Chrome profile. Cloud tests build in a temporary directory.
+Cloud builds put Account alongside model setup after Terms. The workspace preview uses
+fixed samples in the panel. Chat requires a model. A prompt-free second Google
+check can connect the other client in the same profile within a minute. The
+server verifies the identity independently and does not share a client bearer.
+When a model arrives through sync, an untouched first-connect form gives way
+to Chat. A provider draft stays open. A trial or subscription deadline stops
+new saves. A partial connection list never replaces local settings. An expired
+upload leaves its file available for download at sign-out. Local Chat stays usable.
+
 The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session. Failed renewals retry after one minute, doubling up to fifteen minutes, bounded by the original expiry.
 
 What syncs has five parts (four by owner decision, 2026-12-27; snaps and files added with the owner's approval on 2026-12-28), and no other switches:
@@ -200,8 +211,8 @@ What syncs has five parts (four by owner decision, 2026-12-27; snaps and files a
 | Workspace: chats with their tables and sources, saved documents, memory notes, skills and routines | As one unit, while signed in. **Stop syncing** keeps one chat on this device. |
 | Model keys and tool servers | Only if the account turned it on, on its Cloud account page. Off by default, because the service holds the keys needed to decrypt them. |
 | Runs (history and traces) | Only if the account agreed to it, described below. |
-| Snaps and files harness203 saves | Only if the account turned it on, in the account menu or on its Cloud account page. Off by default, described below. |
-| This browser | **Pause sync on this browser**, in the account menu, stops all of the above here. |
+| Snaps and files harness203 saves | Only if the account turned it on, in the Account tab or on its Cloud account page. Off by default, described below. |
+| This browser | **Pause sync on this browser**, in the Account tab, stops all of the above here. |
 
 Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
 counts. Otherwise [`connections.js`](src/panel/cloud/connections.js) does not run its exchange at all, because

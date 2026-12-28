@@ -1031,6 +1031,11 @@ async function chatChecks() {
   await panel.waitForSelector('.approval .blanks input');
   check('the next run offers the value used last time', (await panel.locator('.approval .blanks input').inputValue()) === 'plums');
   await panel.fill('.approval .blanks input', 'quinces');
+  for (const signal of [{ isComposing: true }, { keyCode: 229 }, { isComposing: true, keyCode: 229 }]) {
+    const accepted = await panel.locator('.approval .blanks input').evaluate((el, signal) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...signal })), signal);
+    check('composition leaves the routine question open ' + JSON.stringify(signal), accepted && await panel.isVisible('.approval .blanks input'));
+  }
   await panel.press('.approval .blanks input', 'Enter');
   check('a step in your own words is handed to the model, after the ones that could be repeated', !!(await until(async () => (await panel.locator('.msg.assistant').last().innerText()).includes('Done: finished the skill.') && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000)) && (await site.evaluate(() => document.querySelector('#q').value)) === 'quinces' && (await panel.locator('.note').allTextContents()).includes('Step 2 is written in your own words, so the model carries on from there.'), (await panel.locator('.note').allTextContents()).slice(-2).join(' | '));
   const skillSent = JSON.stringify(fake.stats.lastChat.messages);
@@ -5504,8 +5509,14 @@ async function hookChecks() {
     const getHooks = () => sw.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks ?? []);
     const route = (path) => visit.evaluate((path) => history.pushState({}, '', path), path);
     const quiet = () => editor.waitForTimeout(1050);
-    await editor.click('#new-hook');
-    await editor.waitForSelector('#hook-edit:visible');
+    // Chrome 116–119 can parse the page with the URL constructor only.
+    await editor.evaluate(() => { window.savedCanParse = URL.canParse; URL.canParse = undefined; });
+    try {
+      await editor.click('#new-hook');
+      await editor.waitForSelector('#hook-edit:visible');
+    } finally {
+      await editor.evaluate(() => { URL.canParse = window.savedCanParse; delete window.savedCanParse; });
+    }
     check('a new hook starts as an empty message, and says when it runs and which model it uses',
       await editor.inputValue('#hook-when') === 'page:load' && await editor.isChecked('#hook-navigate') && await editor.inputValue('#hook-do') === '' && await editor.isDisabled('#hook-create') &&
       await editor.isDisabled('#hook-test') && /Every page on .*Runs while Harness203 is open in this tab.*Uses your model when it runs\. Page text goes to 127\.0\.0\.1:\d+ \(\w+-model\)/s.test(await editor.innerText('#hook-facts')) &&

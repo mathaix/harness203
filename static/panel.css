@@ -97,7 +97,6 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline
 }
 @media (prefers-reduced-motion: reduce) {
   body, header, .nav, .ideas button, .ideas button .arrow, #composer .box, .pill, #send, .bar button, .msg-actions, .terms-cta, details.doc-item > summary::after, .glow::after { transition: none; }
-  .tool.running > summary > .icon, #recbar i { animation: none; }
 }
 kbd { font: 600 11px/1.2 var(--mono); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--raised); box-shadow: 0 1px 0 var(--line-strong); }
 
@@ -171,7 +170,7 @@ body[data-view='hooks'] #nav-hooks,
 body[data-view='tools'] #nav-tools {
   color: var(--text);
   font-weight: 600;
-  background: color-mix(in oklab, var(--accent) 8%, var(--panel));
+  background: transparent;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 body[data-view='docs'] #nav-docs,
@@ -1050,7 +1049,7 @@ body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
 /* After the run strip and inline trace rules above, so these win over them. */
 @media (prefers-reduced-motion: reduce) {
   .run-segment { transition: none; }
-  .run-strip.live .live-current::after, .trace-inline { animation: none; }
+  .tool.running > summary > .icon, #recbar i, .run-strip.live .live-current::after, .trace-inline { animation: none; }
 }
 
 .skill-pick { margin: 8px 0; padding: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }

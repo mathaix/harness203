@@ -102,12 +102,12 @@ export const applyServers = (next, existing) => applyLocal(next, existing, clean
 // A request that failed says nothing about the choice. That is null: keys are not synced in
 // this round, and the caller says so as a failure and tries again, instead of reporting it as the account's choice.
 export const connectionsAllowed = client => client.syncSettings().then(answer => answer?.connections === true, error => {
-  if (endsSession(error) || error.code === 'sync_paused') throw error;
+  if (endsSession(error) || error.code === 'subscription_ended' || error.code === 'sync_paused') throw error;
   return null;
 });
 
 // Refused before anything was stored: the account does not sync connections, or sync was paused here.
-const notSent = error => error.code === 'connections_sync_off' || error.code === 'sync_paused';
+const notSent = error => error.code === 'subscription_ended' || error.code === 'connections_sync_off' || error.code === 'sync_paused';
 
 // Returns false when this browser's connections belong to another account signed in from another panel.
 // Run only after connectionsAllowed says yes: a partial answer from the service would read as "removed there"
@@ -119,7 +119,14 @@ export const syncConnections = (client, account) => locked(async () => {
   const rawP = allProviders.filter(p => p.auth !== 'chatgpt'), rawS = allServers.filter(s => !s.oauth);
   const localP = rawP.map(cleanProvider).filter(Boolean), localS = rawS.map(cleanServer).filter(Boolean);
   const remote = await client.connections();
-  const theirP = remote.providers.map(cleanProvider).filter(Boolean), theirS = (remote.servers ?? []).map(cleanServer).filter(Boolean);
+  // A summary or malformed record is not a deletion. Refuse the entire
+  // snapshot before changing the ownership marker or either local list.
+  const theirP = Array.isArray(remote?.providers) && remote.providers.map(cleanProvider);
+  const theirS = Array.isArray(remote?.servers) && remote.servers.map(cleanServer);
+  if (remote?.namesOnly || !Number.isSafeInteger(remote?.revision) || !theirP || !theirS ||
+      theirP.includes(null) || theirS.includes(null)) {
+    throw Object.assign(new Error('Incomplete connection list'), { code: 'incomplete_connections' });
+  }
   const base = marker.items ?? {};
   const providers = mergeItems(localP, theirP, base), servers = mergeItems(localS, theirS, base);
   const all = [...providers, ...servers], differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);

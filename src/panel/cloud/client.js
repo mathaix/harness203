@@ -15,13 +15,13 @@ export async function signIn(email, login, create, fetcher = globalThis.fetch) {
 export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
 const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
   .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-const refusals = { access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
+const refusals = { choose_account: 'Choose your Google account to continue.', access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
   not_invited: 'This Google account doesn’t have access yet.' };
 
 // Google sign-in for the extension: Chrome opens the service's start page in its own window and hands back the
 // address it returned to. The one-time code in it is worth nothing without the verifier kept here.
 // `launch` opens the window (chrome.identity.launchWebAuthFlow) and `redirect` is this extension's return address.
-export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetch }) {
+export async function hostedSignIn({ launch, redirect, continued, fetcher = globalThis.fetch }) {
   const verifier = random(48), state = random(24);
   const challenge = btoa(String.fromCharCode(...new Uint8Array(
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))))
@@ -29,7 +29,7 @@ export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetc
   let back;
   try {
     back = new URL(await launch(hosted + '/v1/hosted/start?' + new URLSearchParams({
-      redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
+      pair: 'continue', redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', state })));
   } catch (error) {
     const cancelled = /user (did not approve|cancelled|canceled|closed)/i.test(error?.message);
     throw Object.assign(new Error('Sign-in didn’t finish.'), { code: cancelled ? 'access_denied' : undefined });
@@ -49,7 +49,9 @@ export async function hostedSignIn({ launch, redirect, fetcher = globalThis.fetc
   });
   if (!response.ok) throw new Error(response.status === 429 ? 'Too many attempts. Try again in a minute.' :
     response.status === 503 ? 'Google sign-in is switched off.' : 'Sign-in didn’t finish.');
-  return (await response.json()).token;
+  const result = await response.json();
+  if (back.searchParams.get('continued') === '1') continued?.();
+  return result.token;
 }
 
 // The service switches some features off for Google accounts. Such a refusal says nothing about the session.

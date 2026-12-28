@@ -1,5 +1,7 @@
 // End-to-end check: loads the built extension into Chromium and drives it
 // against a scripted fake model. Run with: npm test
+// The checks are in four groups that share nothing: each has its own process, browser profile and
+// fake server. With no --group they all run at once. One group alone: node test/e2e.mjs --group media
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer as createNetServer } from 'node:net';
@@ -11,10 +13,45 @@ import * as esbuild from 'esbuild';
 import { parseSkill } from '../src/panel/skill-file.js';
 import { stylePrint } from '../src/panel/grants.js';
 import { startFakeServer } from './fake-server.mjs';
+import { runAll } from './parallel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ext = path.join(root, 'extension');
 const headed = process.argv.includes('--headed');
+
+// Each group runs its parts in this order. CI runs one job per group: .github/workflows/ci.yml lists the same names.
+const groups = {
+  chat: [chatChecks], // chat, approvals, skills, settings, memory, history
+  media: [mediaChecks], // search, the visual explainer, Video Grid, Canvas, live views
+  actions: [actionChecks, hookChecks], // side panels, frames, real input, attached tabs, hooks, tool servers
+  pages: [pageChecks], // realistic, hostile and strict pages
+};
+const groupAt = process.argv.indexOf('--group');
+if (groupAt < 0) process.exit(await runGroups());
+const group = process.argv[groupAt + 1];
+if (!Object.hasOwn(groups, group)) {
+  console.error(`Unknown group. Choose one of: ${Object.keys(groups).join(', ')}`);
+  process.exit(1);
+}
+
+// Runs every group at once and prints one summary. A group that dies before giving its count is a failure.
+async function runGroups() {
+  // A browser you watch runs alone.
+  const done = await runAll(Object.keys(groups).map((name) => ({ name, args: [fileURLToPath(import.meta.url), '--group', name, ...process.argv.slice(2)] })), headed ? 1 : undefined);
+  let [passed, total, ok] = [0, 0, true];
+  console.log();
+  for (const { name, lines, ...job } of done) {
+    const count = lines.map((line) => line.match(/^(\d+) of (\d+) checks passed\.$/)).findLast(Boolean);
+    const good = job.ok && !!count;
+    ok &&= good;
+    passed += Number(count?.[1] ?? 0);
+    total += Number(count?.[2] ?? 0);
+    console.log(`${name}: ${count ? `${count[1]} of ${count[2]}` : 'stopped early'}${good ? '' : ', FAILED'}`);
+    for (const line of lines) if (line.startsWith('FAIL  ')) console.log(`  ${line}`);
+  }
+  console.log(`\n${passed} of ${total} checks passed.`);
+  return ok ? 0 : 1;
+}
 
 function findChrome() {
   if (process.env.HARNESS203_CHROME) return process.env.HARNESS203_CHROME;
@@ -135,14 +172,58 @@ const ours = (page) => {
   return o;
 };
 
-try {
-  const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
-  const extId = new URL(sw.url()).host;
-
-  const site = await context.newPage();
+// What every group starts from: the extension's worker and a page open beside it.
+let sw, extId, site, tabId;
+let panel; // opened by the groups that chat from the first tab
+async function start() {
+  sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
+  extId = new URL(sw.url()).host;
+  site = await context.newPage();
   watch(site, 'page');
   await site.goto(`${fake.origin}/fixture.html`);
-  const tabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${fake.origin}/*`);
+  tabId = await sw.evaluate(async (pattern) => (await chrome.tabs.query({ url: pattern }))[0]?.id, `${fake.origin}/*`);
+}
+
+const openPanel = async () => {
+  const p = await context.newPage();
+  watch(p, 'panel');
+  await p.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
+  await p.waitForSelector('#input');
+  return p;
+};
+
+// Every page address a question was sent from, so History's page count is worked out, not written down.
+const askedOn = new Set();
+const say = async (text, done = 'Done') => {
+  askedOn.add(site.url());
+  const before = await panel.locator('.msg.assistant').count();
+  await panel.fill('#input', text);
+  await panel.press('#input', 'Enter');
+  return until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes(done) && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
+};
+const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
+
+// The groups after chat start with what someone who has used the extension has saved, as the chat checks leave it.
+// The hook checks need it: that a hook is offered no server, note or send tool proves nothing unless they are there.
+const savedSettings = (more) => sw.evaluate((settings) => chrome.storage.local.set({ settings }),
+  { autoApprove: false, dev: false, memory: true, traces: true, history: false, trusted: [], termsAccepted: '2026-01-01', ...more });
+async function startUsed() {
+  await savedSettings({ memory: false, adapt: false, look: true, realInputSites: [] });
+  const model = { api: 'openai-completions', baseUrl: `${fake.origin}/v1` };
+  await sw.evaluate((items) => chrome.storage.local.set(items), {
+    providers: [{ ...model, id: 'fake', name: 'Fake', apiKey: 'test-key', models: ['fake-model'] },
+      { ...model, id: 'second', name: 'Second', apiKey: '', models: ['other-model', 'third-model'], sees: ['third-model'] }],
+    activeModel: { providerId: 'second', modelId: 'third-model' },
+    servers: [{ id: 'mock', name: 'Mock', url: `${fake.origin}/mcp`, token: 'tok', ask: true }],
+    destinations: [{ id: 'd3', name: 'Broken', url: `${fake.origin}/hook/broken`, headers: '', format: 'batch' }],
+    memory: { everywhere: [{ id: 'm1', at: Date.now(), text: 'Use short paragraphs.' }],
+      sites: { [fake.origin]: [{ id: 'm2', at: Date.now(), text: 'The guest table needs scrolling to load everyone.' }] } },
+    agentSkills: [{ id: 'far', name: 'far-away', description: 'Needs a server that is not here.', servers: ['Nowhere'], optional: [], body: 'FAR-AWAY-BODY', version: 1, history: [], addedAt: Date.now() }],
+    agentSkillsOff: ['far-away'],
+  });
+}
+
+async function chatChecks() {
   check('extension loaded and found the test tab', Number.isInteger(tabId));
 
   // ── built-in agent skills are bundled by the build ──
@@ -203,24 +284,8 @@ try {
     { id: 'fake', name: 'Fake', api: 'openai-completions', baseUrl: `${fake.origin}/v1`, apiKey: 'test-key', modelId: 'fake-model' },
   );
 
-  const openPanel = async () => {
-    const p = await context.newPage();
-    watch(p, 'panel');
-    await p.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);
-    await p.waitForSelector('#input');
-    return p;
-  };
-  let panel = await openPanel();
+  panel = await openPanel();
 
-  // Every page address a question was sent from, so History's page count is worked out, not written down.
-  const askedOn = new Set();
-  const say = async (text, done = 'Done') => {
-    askedOn.add(site.url());
-    const before = await panel.locator('.msg.assistant').count();
-    await panel.fill('#input', text);
-    await panel.press('#input', 'Enter');
-    return until(async () => (await panel.locator('.msg.assistant').count()) > before && (await panel.locator('.msg.assistant').last().innerText()).includes(done) && !(await panel.evaluate(() => document.body.classList.contains('busy'))), 15000);
-  };
   const css = (sel, prop) => site.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [sel, prop]);
   const text = (sel) => site.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel);
 
@@ -282,7 +347,6 @@ try {
   check('a trace never holds the key', !JSON.stringify(traced).includes('test-key'));
 
   // ── history ──
-  const history = async () => (await sw.evaluate(() => chrome.storage.local.get('history'))).history ?? [];
   await until(async () => (await history()).length === 1);
   const first = (await history())[0];
   check('each question is kept with its page, trace and what was reported', first?.asked === 'restyle please' && first.id === run.id && first.url === `${fake.origin}/fixture.html` && first.title === 'harness203 test page' && first.reported.includes('Done: I restyled the page') && first.did.join('|') === 'Restyled the page|Changed the text of the heading “Original heading”' && first.result === 'finished', JSON.stringify(first));
@@ -2086,6 +2150,11 @@ try {
     check(prompt + ' allows another reply', await say('hello again', 'Hello from the fake model.') && fake.stats.lastChat.max_tokens === 8192);
   }
 
+}
+
+async function mediaChecks() {
+  await startUsed();
+  panel = await openPanel();
   await panel.click('#clear');
   await say('fixture local analysis', 'Done checking local data.');
   const localData = fake.stats.lastChat.messages.filter(m => m.role === 'tool').map(m => m.content);
@@ -3130,9 +3199,11 @@ try {
   }) && requests === fake.stats.chat);
   await sw.evaluate(ids => chrome.tabs.remove(ids), (await clipTabs()).map(t => t.id));
 
-  // ── real side panels, one per tab (everything above drove the panel opened as a tab) ──
-  await panel.close();
-  await site.reload();
+}
+
+async function actionChecks() {
+  await startUsed();
+  // ── real side panels, one per tab (the other groups drive the panel opened as a tab) ──
   const site2 = await context.newPage();
   await site2.goto(`${fake.origin}/fixture.html?second`);
   const tabId2 = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0]?.id, `${fake.origin}/fixture.html?second`);
@@ -4168,6 +4239,11 @@ try {
   await mtB.close();
   await mtA.close();
 
+}
+
+async function pageChecks() {
+  await startUsed();
+  await savedSettings({ trusted: [fake.origin] });
   // A non-trustworthy HTTP origin must load the content script and mint approval bindings.
   const insecureOrigin = `http://insecure.test:${new URL(fake.origin).port}`;
   const insecureSite = await context.newPage();
@@ -5222,6 +5298,10 @@ try {
   await strict.pane.close();
   await strict.page.close();
 
+}
+
+async function hookChecks() {
+  await savedSettings({ realInputSites: [fake.origin] });
   // The worker and top document must handle the whole visit without a panel.
   {
     const hook = { id: 'fixture', name: 'Read clearly', type: 'style', version: 1, events: ['page:load', 'page:navigate'],
@@ -5897,6 +5977,11 @@ try {
     await sw.evaluate((list) => chrome.storage.local.set({ servers: list }), keep);
     await srv.close();
   }
+}
+
+try {
+  await start();
+  for (const part of groups[group]) await part();
 } catch (e) {
   check('test run completed without crashing', false, e.stack || String(e));
 } finally {

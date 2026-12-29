@@ -26,7 +26,7 @@ import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/clo
 import { tableFile } from '../src/panel/cloud/library.js';
 import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
 import { cloudText } from '../src/panel/cloud/conversations.js';
-import { historyMutation, localActivityMutations, traceMutation } from '../src/panel/cloud/activity.js';
+import { historyMutation, localActivityMutations, runUsage, traceMutation } from '../src/panel/cloud/activity.js';
 import { definition, definitionPlan, hookSource } from '../src/panel/cloud/definitions.js';
 import { capAmount } from '../src/panel/cloud/usage.js';
 
@@ -322,6 +322,44 @@ test('trace activity keeps bounded diagnostics only and excludes step payloads a
   assert(Buffer.byteLength(JSON.stringify(wide)) <= 64 * 1024);
   assert.deepEqual((await traceMutation({ ...run, steps: [] })).steps, []);
   assert.equal(await traceMutation({ ...run, ms: -1 }), null);
+});
+
+test('a trace uploads its token counts and model host as numbers and a name, whatever else is left out', async () => {
+  const run = { id: 'counted', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
+    model: { provider: 'never share', host: 'api.example.com', api: 'never share', model: 'test', key: 'never share' }, steps: [
+      { at: 5, say: 'never share', stop: 'toolUse', usage: { input: 10, output: 2, cacheRead: 100, cacheWrite: 4, totalTokens: 116, cost: { total: 9 } } },
+      { at: 9, say: 'never share', stop: 'stop', usage: { input: 7, output: 3, cacheRead: -1, cacheWrite: 'x' } },
+      // A reply recorded after the run ended is not a step in the account, and still used tokens.
+      { at: 25, stop: 'stop', usage: { input: 1, output: 1 } },
+      { at: 12, tool: 'read', ms: 1, ok: true, usage: null },
+    ] };
+  const trace = await traceMutation(run, []);
+  assert.deepEqual(trace.usage, { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4, host: 'api.example.com' });
+  assert(!JSON.stringify(trace).includes('never share'));
+  assert.deepEqual(runUsage(run), { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4 });
+  assert.equal(runUsage({ steps: [{ at: 1, stop: 'stop' }, { at: 2, tool: 'read' }] }), null);
+  assert.equal(runUsage({ steps: [{ usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] }), null, 'a service that reports no counts');
+  assert.equal(runUsage({ steps: [{ usage: { input: Number.MAX_SAFE_INTEGER } }, { usage: { input: 1 } }] }), null);
+  // A host that is a saved secret, or not a host at all, is left out; the counts stay.
+  assert.deepEqual((await traceMutation({ ...run, model: { host: 'private-value' } }, ['private-value'])).usage,
+    { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4 });
+  assert.equal((await traceMutation({ ...run, model: { host: 'a b/c' } })).usage.host, undefined);
+  assert.equal((await traceMutation({ ...run, steps: [] })).usage, undefined);
+});
+
+test('a run on a model Pi lists carries its list price; any other model carries none', async () => {
+  const { listPrice } = await import('../src/panel/engine.js');
+  const run = { id: 'priced', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
+    model: { host: 'api.openai.com', model: 'gpt-4o' }, steps: [{ at: 5, stop: 'stop', usage: { input: 10, output: 2 } }] };
+  const price = (await traceMutation(run, [])).usage.price;
+  assert.deepEqual(Object.keys(price), ['input', 'output', 'cacheRead', 'cacheWrite']);
+  assert(price.input > 0 && price.output > price.input && Object.values(price).every(Number.isFinite));
+  assert.deepEqual(price, listPrice('api.openai.com', 'gpt-4o'));
+  // The same model name served from somewhere else has no known price.
+  assert.equal((await traceMutation({ ...run, model: { host: 'localhost:11434', model: 'gpt-4o' } }, [])).usage.price, undefined);
+  assert.equal(listPrice('api.openai.com', 'not-listed'), null);
+  assert.equal(listPrice('api.anthropic.com', 'gpt-4o'), null);
+  assert.equal(listPrice(undefined, undefined), null);
 });
 
 test('queued activity skips pending, saved and deleted records and acknowledges a synced deletion', async () => {

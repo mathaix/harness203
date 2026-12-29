@@ -1,3 +1,4 @@
+import { listPrice } from '../engine.js';
 import { h } from '../dom.js';
 import { loadHistory } from '../history.js';
 import { loadTraces } from '../traces.js';
@@ -75,6 +76,22 @@ function detailEvent(step, index, secrets) {
   return Object.keys(event).length > (index === undefined ? 1 : 2) ? event : null;
 }
 
+// What a run used, as numbers: how many replies reported their use, and the tokens of each kind added up.
+// Nothing here is text from a page, a prompt or a key. Absent when no reply reported its use. A reply whose
+// counts are all zero came from a service that reported none, and is left out rather than counted as free.
+const COUNTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
+export function runUsage(trace) {
+  const used = (Array.isArray(trace?.steps) ? trace.steps : []).filter(step => COUNTS.some(key => step?.usage?.[key] > 0));
+  if (!used.length) return null;
+  const usage = { calls: used.length };
+  for (const key of COUNTS) {
+    const sum = used.reduce((total, step) => total + (nonnegative(step.usage[key]) ? step.usage[key] : 0), 0);
+    if (!nonnegative(sum)) return null;
+    usage[key] = sum;
+  }
+  return usage;
+}
+
 // `full` is true only for a run recorded while this account had agreed to save full details.
 export async function traceMutation(trace, secrets = [], full = false) {
   const startedAt = timestamp(trace?.startedAt);
@@ -111,12 +128,16 @@ export async function traceMutation(trace, secrets = [], full = false) {
     steps.push(safe);
     if (steps.length === 200) { cut = position < all.length - 1; break; }
   }
+  // The same model name can be served, and priced, by different services, so the host goes with it.
+  const usage = runUsage(trace), named = String(trace.model?.host ?? ''), host = clean(named, secrets, 255) === named ? named : '';
   // A run's question is saved separately under an id made the same way, so the trace can name it. That is
   // the only thing that ties the two together in the account.
   return { kind: 'trace.create', id: await localRecordId('trace', trace.id, startedAt),
     historyId: await localRecordId('history', trace.id, startedAt),
     title: clean(trace.page?.title, secrets, 300) || 'Run trace', model: clean(trace.model?.model, secrets, 300),
     status: trace.outcome, startedAt, finishedAt: startedAt + trace.ms, steps,
+    ...(usage && { usage: { ...usage, ...(/^[\w.:[\]-]+$/.test(host) && { host }),
+      ...(listPrice(host, trace.model?.model) && { price: listPrice(host, trace.model.model) }) } }),
     ...(full && { detail: { events, ...(clean(trace.prompt, secrets, 4000) && { prompt: clean(trace.prompt, secrets, 4000) }), ...(cut && { cut: true }) } }) };
 }
 

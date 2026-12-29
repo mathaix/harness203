@@ -1,6 +1,6 @@
 // A fresh, extension-origin channel per card. Page scripts cannot subscribe.
 // The address holds only a random rendezvous ID. No table goes into storage.
-export function tableWindow(snapshot, pin) {
+export function tableWindow(snapshot, pin, saved) {
   let channel, windowId;
   function removed(id) {
     if (id !== windowId) return;
@@ -23,6 +23,7 @@ export function tableWindow(snapshot, pin) {
     channel.onmessage = ({ data }) => {
       if (data === 'ready') update();
       else if (Array.isArray(data)) pin(data);
+      else if (data?.saved) saved(data.saved);
     };
     try {
       const win = await chrome.windows.create({

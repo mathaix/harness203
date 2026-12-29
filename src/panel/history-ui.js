@@ -5,7 +5,7 @@ import { clearHistory, loadHistory, removeEntry } from './history.js';
 import { saveSettings, state } from './state.js';
 import { delimited } from './tables.js';
 import { hostOf, siteOf } from './urls.js';
-import { onView } from './views.js';
+import { onView, showView } from './views.js';
 
 // What a person wants to look back on: the page, the question, the answer.
 export function historyEntry(trace, crash) {
@@ -27,6 +27,37 @@ export function historyEntry(trace, crash) {
 }
 
 const whenText = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// Local answers are read-only here. Never put a previous question into the composer or a model request.
+export async function recentWork(welcome, firstTime) {
+  const { site } = welcome.dataset;
+  const slot = h('div');
+  welcome.parentElement.querySelector('.first-time')?.remove();
+  welcome.replaceChildren(slot);
+  const all = state.settings.history ? await loadHistory().catch(() => []) : [];
+  if (!slot.isConnected) return;
+  if (state.settings.history && !all.length) {
+    slot.append(h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }));
+    welcome.parentElement.append(firstTime());
+    return;
+  }
+  const recent = site && all.filter(e => siteOf(e.url) === site).slice(-3).reverse();
+  const history = h('button', { type: 'button', class: 'link', text: 'View history', onclick: () => {
+    showView('history');
+    $('history-search').focus();
+  } });
+  slot.append(h('div', { class: 'welcome-heading' }, h('h2', { text: 'New chat' }), history));
+  if (recent.length) {
+    const list = h('div', { class: 'recent-work' }, h('h3', { text: 'Recent on ' + hostOf(site) }));
+    for (const e of recent) {
+      list.append(h('details', {},
+        h('summary', {}, icon('clock', 'small'), h('span', { text: e.asked }), h('time', { text: whenText(e.at) })),
+        h('p', { text: e.reported || e.error || 'No answer recorded.' })));
+    }
+    slot.append(list);
+  }
+  slot.append(h('h3', { text: 'Ask about this page' }));
+}
 
 function historyCard(e) {
   const site = siteOf(e.url) ? hostOf(siteOf(e.url)) : 'not a website';
@@ -79,9 +110,7 @@ export async function renderHistory() {
   if (shown.length > 200) cards.push(h('p', { class: 'hint', text: `Showing the newest 200 of ${shown.length} matching questions. Narrow your search or export CSV to see all.` }));
   const emptyText = all.length
     ? 'Nothing matches that search.'
-    : paused
-      ? 'History is turned off. Turn it on above to keep questions and answers on this device.'
-      : 'Nothing yet. Each question you ask is kept here, with the page it was about and what came back.';
+    : paused ? 'Turn history on to keep new answers here.' : 'Your first question and answer will appear here.';
   $('history-list').replaceChildren(...(shown.length ? cards : [h('p', { class: 'hint', text: emptyText })]));
 }
 

@@ -75,20 +75,21 @@ function back() {
   showView(previous?.name ?? 'chat', true);
   if (previous) {
     section(previous.name).scrollTop = previous.scroll;
-    section(previous.name).querySelector('[data-back]').focus({ preventScroll: true });
+    section(previous.name).querySelector('[data-back]')?.focus({ preventScroll: true });
   }
 }
 
 // keepMenus: the panel's start calls this after the buttons already work, so a menu the user has opened stays.
 export function showView(name, returning = false, keepMenus = false) {
   const from = document.body.dataset.view;
+  if (import.meta.cloudLocal && document.body.classList.contains('model-needed') && name === 'chat') name = 'settings';
   if (name === 'chat' || name === 'terms') trail.length = 0;
   else if (!returning && from && from !== name && from !== 'terms' && from !== 'chat') {
     const index = trail.findIndex((entry) => entry.name === name);
     if (index >= 0) trail.length = index;
     else trail.push({ name: from, scroll: section(from).scrollTop });
   }
-  if (from && from !== name) section(from).dispatchEvent(new Event('viewleave'));
+  if (from && from !== name) section(from).dispatchEvent(new CustomEvent('viewleave', { detail: name }));
   for (const v of VIEWS) {
     $(`${v}-view`).hidden = v !== name;
     const nav = $(`nav-${v}`);
@@ -104,12 +105,17 @@ export function showView(name, returning = false, keepMenus = false) {
   updateBack();
   if (menuOpen) return;
   if (name === 'chat') $('input').focus();
+  else if (name === 'settings' && from === 'account' && document.body.classList.contains('model-needed')) {
+    $('nav-settings').focus();
+  }
   else if (name === 'terms') $('terms-view')?.querySelector('h2')?.focus();
 }
 
 export function wireNavigation() {
+  if (import.meta.cloudLocal) VIEWS.push('account');
   for (const name of VIEWS) {
     $('nav-' + name)?.addEventListener('click', () => {
+      if (import.meta.cloudLocal && name === 'settings' && inView('settings') && document.body.classList.contains('model-needed')) return;
       if (!inView(name) || name === 'chat') showView(name);
       else if (editor(name) || section(name).classList.contains('first-connect')) back();
       else showView('chat');

@@ -217,6 +217,8 @@ npm run build
 
 ### Add the extension to Chrome
 
+Run `npm run chrome` to rebuild and reveal the unpacked folder. For local Cloud or staging, see [Load a build into Chrome](DEVELOPMENT.md#load-a-build-into-chrome).
+
 Type `chrome://extensions` in Chrome’s address bar. Switch on **Developer mode** at the top right, then choose **Load unpacked** at the top left.
 
 <table>

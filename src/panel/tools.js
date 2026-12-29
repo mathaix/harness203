@@ -70,7 +70,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
       }
       if (appendTo && res.table) {
         // Keep the source banner and any collection limits. The original card owns the rows.
-        const update = appendRows(appendTo, res.table);
+        const update = appendRows(appendTo, res.table, import.meta.cloudLocal ? target.expected?.url : undefined);
         res = {
           result: [res.result.trim(), update.result].filter(Boolean).join('\n'),
           summary: target.entry || target.frameId ? `${res.summary}. ${update.summary}` : update.summary,
@@ -106,7 +106,7 @@ export function pageTools({ bindTarget, callPage, approve, settle, keepTable, ta
         return { result: preview + '\nSaved ' + evidence + '.', evidence, summary };
       }
       if (!res.table) return { result: res.result, summary };
-      const tableId = keepTable(res.table);
+      const tableId = keepTable(res.table, import.meta.cloudLocal ? target.expected?.url : undefined);
       return { result: `${res.result}\nThis table is ${tableId}. To add rows from another page or tab, pass append_to: "${tableId}" to extract. Use read_table to read rows and add_columns to add columns.`, summary, table: res.table, tableId, preview: params.preview_columns };
     });
   };
@@ -328,7 +328,7 @@ export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, 
     .filter(({ manifest: m }) => hooks(m) ? !!own[m.applies] : !Object.keys(own).length && (!m.applies || has[m.applies]))
     .map(({ manifest: m, run }) => {
       const sdk = (target, signal) => {
-        const { cdp = null, site = '', topOrigin = '', capture } = live(target, signal);
+        const { cdp = null, site = '', topOrigin = '', capture, saved = () => {} } = live(target, signal);
         return {
         ...(['browserLayout', 'videoScene'].includes(m.applies) ? { signal, windowId: target.tab.windowId, incognito: !!target.tab.incognito,
           onCanvas,
@@ -360,6 +360,8 @@ export function folderTools(entries, { bindTarget, callPage, approve, onCanvas, 
         capture,
         site,
         topOrigin,
+        // Told of a file once it is on the user's disk: saved({ name, blob }). It returns nothing and never throws.
+        saved,
         };
       };
       const parameters = m.name === 'canvas_patch' ? patchFields : m.parameters ?? {};

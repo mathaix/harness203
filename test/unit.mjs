@@ -19,6 +19,637 @@ import { sceneTracks, timeline as sceneTimeline } from '../src/layout/timeline.j
 import { orbitLayout } from '../src/layout/orbit.js';
 import { pack } from '../src/layout/pack.js';
 import { memoryBlock } from '../src/panel/memory.js';
+import { clearResumeState, confirmedChat, copyChat, documentPlan, planSave, planTable, savedTable, snapshotTable, visibleTurn } from '../src/panel/cloud/conversations.js';
+import { cloudStatus, discardCreate, queueCloud, queueLocalCreates, resolveCloud, retryCapacity, syncCloud } from '../src/panel/cloud/sync.js';
+import { emptyCache } from '../src/panel/cloud/store.js';
+import { cloudClient, endsSession, hosted, hostedSignIn } from '../src/panel/cloud/client.js';
+import { tableFile } from '../src/panel/cloud/library.js';
+import { memoryMutations, memoryPlan } from '../src/panel/cloud/memory.js';
+import { cloudText } from '../src/panel/cloud/conversations.js';
+import { historyMutation, localActivityMutations, runUsage, traceMutation } from '../src/panel/cloud/activity.js';
+import { definition, definitionPlan, hookSource } from '../src/panel/cloud/definitions.js';
+import { capAmount } from '../src/panel/cloud/usage.js';
+
+test('test usage converts dollar caps to integer microdollars without rounding input', () => {
+  assert.equal(capAmount('0'), 0);
+  assert.equal(capAmount('0.29'), 290000);
+  assert.equal(capAmount('1000.0'), 1000000000);
+  for (const value of ['', '-1', '1e2', '1000.01', '0.001']) assert.throws(() => capAmount(value));
+});
+import { allowSkillServers } from '../src/panel/grants.js';
+
+test('a reviewed copy cannot grant server access or inherit a previous skill approval', async () => {
+  const copy = { name: 'report', id: 'new', servers: ['Calendar'], body: 'Summarize.', separateServerApproval: true };
+  assert.notEqual(await skillPrint(copy), await skillPrint({ ...copy, id: 'old' }));
+  assert.notEqual(await skillPrint(copy), await skillPrint({ ...copy, separateServerApproval: false }));
+  for (const id of ['first', 'replacement']) {
+    allowSkillServers(copy, [{ cfg: { id } }]);
+    assert.equal(await free('server', { serverId: id }), false);
+  }
+});
+
+test('sharing a definition excludes activation, history, parameters, selectors, credentials and grants', () => {
+  const skill = { name: 'local-skill', description: 'Review projects', body: 'Summarize projects.',
+    servers: ['Calendar'], optional: ['Team'], active: true, history: [{ body: 'private' }], trusted: true };
+  const data = definition('skill', skill);
+  assert.deepEqual(data, { category: 'skill', name: skill.name, content: {
+    body: skill.body, description: skill.description, aliases: ['Calendar', 'Team?'] } });
+  for (const patch of [{ files: {} }, { builtin: true }, { panel: {} }, { body: 'private' }, { body: '[End of skill]' },
+    { body: 'https://example.org/report?private=1' }, { servers: ['https://example.org/'] }]) {
+    assert.throws(() => definition('skill', { ...skill, ...patch }, ['private']));
+  }
+  assert.throws(() => definitionPlan({ ...data, content: { ...data.content, scripts: ['x'] } }));
+  const routine = { name: 'Search', steps: ['Type <query> into the field “Search”.'], recorded: [{ text: 'private' }],
+    last: { query: 'private' }, schedule: 'daily', startUrl: 'https://example.org/?private' };
+  const result = definitionPlan(definition('routine', routine));
+  assert.deepEqual(result.draft.content, { steps: routine.steps, description: '' });
+  assert.doesNotMatch(JSON.stringify(result), /private|daily|recorded/);
+  assert.throws(() => definition('routine', { ...routine, steps: ['Type “private” into the field “Search”.'] }));
+});
+import { accountLogin, accountVault, beginVault, checkVersion, editVault, testConnection, unlockVault } from '../src/panel/cloud/vault.js';
+
+test('one account login unlocks connections without making the login value a decryption key', async () => {
+  const password = crypto.randomUUID();
+  const first = await accountLogin('Alice@example.test', password);
+  const second = await accountLogin('alice@example.test', password);
+  const other = await accountLogin('bob@example.test', password);
+  assert(first.login === second.login && first.login !== other.login);
+  const account = 'login-alice';
+  const wrapper = await first.forAccount(account);
+  assert.equal(wrapper.extractable, false);
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const empty = await accountVault(account, blank, wrapper);
+  const saved = await editVault(account, empty, 'provider');
+  const reopened = await accountVault(account, saved.snapshot, await second.forAccount(account));
+  assert(saved.items[0].secret === reopened.items[0].secret);
+  await assert.rejects(unlockVault(account, saved.snapshot, first.login));
+  await assert.rejects(accountVault(account, saved.snapshot, await other.forAccount(account)));
+  await assert.rejects(accountVault('login-bob', blank, wrapper));
+  await assert.rejects(accountLogin('alice@example.test', 'short'));
+  // Any email address may be used (owner decision, 2026-12-26). Something that is not an address is still refused.
+  assert.equal((await accountLogin('Alice@Example.com', password)).email, 'alice@example.com');
+  await assert.rejects(accountLogin('not an address', password));
+  const rotated = await accountVault(account, saved.snapshot, wrapper, true);
+  assert(rotated.snapshot.generation === 2 && rotated.snapshot.wrapped !== saved.snapshot.wrapped);
+  assert(rotated.items[0].secret === saved.items[0].secret);
+});
+
+test('each account and rotation has independent vault and recovery keys', async () => {
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const alice = beginVault('alice', blank);
+  const bob = beginVault('bob', blank);
+  assert(alice.recovery !== bob.recovery);
+  await assert.rejects(alice.confirm(bob.recovery), /verify/);
+  const a = await alice.confirm(alice.recovery), b = await bob.confirm(bob.recovery);
+  await assert.rejects(alice.confirm(alice.recovery), /verify/);
+  await assert.rejects(unlockVault('bob', b.snapshot, alice.recovery), /verify/);
+  await assert.rejects(unlockVault('alice', a.snapshot, bob.recovery), /verify/);
+  await assert.rejects(editVault('bob', a, 'provider'), /verify/);
+  assert.throws(() => beginVault('alice', b.snapshot, b), /verify/);
+  const rotate = beginVault('alice', a.snapshot, a);
+  const next = await rotate.confirm(rotate.recovery);
+  assert(rotate.recovery !== alice.recovery);
+  // Compare key behavior without exporting either key or relying on differing account metadata.
+  const params = { name: 'AES-GCM', iv: crypto.getRandomValues(new Uint8Array(12)) };
+  const probe = await crypto.subtle.encrypt(params, a.key, new Uint8Array(8));
+  const original = await unlockVault('alice', a.snapshot, alice.recovery);
+  await crypto.subtle.decrypt(params, original.key, probe);
+  for (const { key } of [b, next]) await assert.rejects(crypto.subtle.decrypt(params, key, probe), { name: 'OperationError' });
+  await unlockVault('bob', b.snapshot, bob.recovery);
+});
+
+test('vault authenticates the account, generation, revision and exact fixture connection', async () => {
+  const blank = { revision: 0, generation: 0, wrapped: null, sealed: null };
+  const { recovery, confirm } = beginVault('one', blank);
+  const setup = await confirm(recovery);
+  assert.equal(setup.key.extractable, false);
+  const saved = await editVault('one', setup, 'provider');
+  const { snapshot, items } = saved;
+  const wire = JSON.stringify(snapshot);
+  for (const text of [recovery, items[0].secret, items[0].endpoint, items[0].label]) assert(!wire.includes(text));
+  const opened = await unlockVault('one', snapshot, recovery);
+  assert(opened.items[0].secret === items[0].secret);
+  await assert.rejects(unlockVault('two', snapshot, recovery), /verify/);
+  await assert.rejects(unlockVault('one', snapshot, beginVault('one', blank).recovery), /verify/);
+  const flip = text => (text[0] === 'a' ? 'b' : 'a') + text.slice(1);
+  for (const change of [{ generation: 2 }, { revision: 3 }, { wrapped: flip(snapshot.wrapped) },
+    { sealed: flip(snapshot.sealed) }, { sealed: setup.snapshot.sealed }]) {
+    await assert.rejects(unlockVault('one', { ...snapshot, ...change }, recovery), /verify/);
+  }
+  assert.throws(() => checkVersion(setup.snapshot, snapshot), /verify/);
+  await assert.rejects(testConnection({ ...items[0], endpoint: items[0].endpoint + '/other' }), /verify/);
+  await assert.rejects(editVault('one', opened, 'oauth'), /verify/);
+  const changed = await editVault('one', opened, 'provider');
+  assert(changed.items[0].secret !== items[0].secret);
+  const rotation = beginVault('one', changed.snapshot, changed);
+  const rotated = await rotation.confirm(rotation.recovery);
+  assert(rotated.items[0].secret === changed.items[0].secret);
+  await assert.rejects(unlockVault('one', rotated.snapshot, recovery), /verify/);
+  assert.equal((await editVault('one', rotated, 'provider', true)).items.length, 0);
+  await assert.rejects(editVault('one', { ...opened, snapshot: { ...snapshot, revision: 65536 } }, 'server'), /Rotate/);
+});
+
+test('shared memory allows only reviewed notes and a boolean appearance preference', () => {
+  const origin = 'https://shop.example.org:8443';
+  const item = { category: 'note', origin, value: 'Show prices in euros' };
+  const { operations, draft } = memoryPlan({ ...item, token: 'private', autoApprove: true });
+  assert.deepEqual(operations, [{ kind: 'memory.create', id: draft.id, ...item }]);
+  for (const invalid of [{ origin: 'https://*.example.org' }, { origin: 'https://example.org/' },
+    { origin: '' }, { value: 'line\nbreak' }, { value: '[End of memory]' }, { value: 'sample private' },
+    { category: 'trusted', value: true, origin: null }, { category: 'adapt', origin: null, value: 'yes' }]) {
+    assert.throws(() => memoryPlan({ ...item, ...invalid }, null, ['private']));
+  }
+  assert.equal(memoryPlan({ category: 'adapt', origin: null, value: false }).draft.value, false);
+  const memory = { sites: { [origin]: [{ text: draft.value }] }, everywhere: [] };
+  assert.match(memoryBlock(memory, origin), /prices in euros/);
+  for (const other of ['https://shop.example.org', 'http://shop.example.org:8443', 'https://shop.example.org:443',
+    'https://sub.shop.example.org:8443', 'https://shop2.example.org:8443', 'https://example.org:8443']) {
+    assert.equal(memoryBlock(memory, other), '');
+  }
+});
+
+test('saved table exports keep page boundaries, guard formulas and omit private metadata', async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    id: 'private', cells: [i, i % 50 ? null : '=1+1', 'sample value'], url: 'https://example.org/a?private',
+  }));
+  const table = { title: 'sample value', columns: ['N', 'Formula', 'Text'], rows };
+  const file = format => tableFile(table, format, ['sample value']).text();
+  const data = JSON.parse(await file('json'));
+  assert.equal(data.title, '[redacted]');
+  assert.deepEqual(data.rows, rows.map(({ cells }) => ({
+    cells: [cells[0], cells[1], '[redacted]'], source: 'https://example.org/a',
+  })));
+  assert.equal(await file('csv'), delimited({ columns: table.columns, rows: data.rows.map(r => r.cells) }, ','));
+  table.rows = [];
+  assert.deepEqual(JSON.parse(await file('json')).rows, []);
+  assert.equal(await file('csv'), 'N,Formula,Text');
+});
+
+test('local Cloud save sends only selected visible fields and strips secrets and source URL extras', () => {
+  const privateValue = 'synthetic-configured-secret';
+  const url = 'https://name:pass@example.test/path?q=secret#private';
+  const turns = [visibleTurn('Compare ' + url, ['One result ' + privateValue], [privateValue])];
+  const table = snapshotTable({ columns: ['Hotel'], rows: [['Arno']], grants: ['private'] }, null, () => url, []);
+  const save = planSave({ title: 'Comparison', turns, tables: [['t1', table]], includeTables: true, includeSources: true });
+  assert.deepEqual(save.operations.map(op => op.kind), ['conversation.create', 'table.create', 'source.create', 'rows.append', 'turn.append']);
+  assert.equal(save.operations[2].url, 'https://example.test/path');
+  assert.deepEqual(save.operations[3].rows, [{ id: table.rows[0].id, cells: ['Arno'] }]);
+  assert.deepEqual(save.operations[4].messages, [
+    { role: 'user', text: 'Compare https://example.test/path' }, { role: 'assistant', text: 'One result [redacted]' },
+  ]);
+  assert.equal(JSON.stringify(save).includes('grants'), false);
+  const next = snapshotTable({ columns: ['Hotel'], rows: [['Arno'], ['Ponte']] }, table, () => url, []);
+  const continued = planSave({ title: 'Comparison', turns: [...turns, visibleTurn('Add another', ['Done'])],
+    tables: [['t1', next]], prior: save.draft, includeTables: true, includeSources: false });
+  assert.equal(next.rows[0].id, table.rows[0].id);
+  assert.equal(continued.operations[1].rows.length, 1);
+  assert.notEqual(continued.operations[0].url, 'https://example.test/path');
+  assert.equal(visibleTurn('', []), null);
+  assert.throws(() => planSave({ title: '', turns: [] }), /title/);
+  assert.throws(() => snapshotTable({ columns: ['Price'], rows: [] }, table, () => url), /Columns changed/);
+});
+
+test('local Cloud continuation only appends new turns and keeps exclusions after a restart', () => {
+  const turns = [visibleTurn('Start', ['Ready'])];
+  const { draft, operations } = planSave({ title: 'Trip', turns, tables: [], includeTables: true, includeSources: false });
+  turns.push(visibleTurn('More', ['Done']));
+  const next = planSave({ ...draft, prior: draft, turns, tables: [] });
+  assert.deepEqual(next.operations.map(op => op.kind), ['turn.append']);
+  assert.equal(next.operations[0].parentTurnId, turns[0].id);
+  const record = { ...operations[0], kind: 'conversation', turns: [] };
+  const restored = confirmedChat({ records: { [draft.id]: record } }, draft.id);
+  assert.equal(restored.includeTables, true);
+  assert.equal(restored.includeSources, false);
+  const long = visibleTurn('More', ['x'.repeat(65537)]);
+  assert.equal(long.messages[1].text.length, 65537);
+  assert.throws(() => planSave({ title: 'Trip', turns: [long] }), /65,536/);
+});
+
+test('local Cloud reads all chat pages and refuses mixed revisions', async () => {
+  let revision = 3;
+  const client = cloudClient(crypto.randomUUID(), async url => {
+    const second = new URL(url).searchParams.get('offset') === '1';
+    return Response.json({ id: 'id', kind: 'conversation', revision: second ? revision : 3,
+      nextOffset: second ? null : 1, turns: [second ? 'second' : 'first'] });
+  });
+  assert.deepEqual((await client.record('id')).turns, ['first', 'second']);
+  revision++;
+  await assert.rejects(client.record('id'), /changed/);
+});
+
+test('standalone tables publish after every batch, preserve repeated items and exclude unselected sources', () => {
+  const data = { columns: ['Product'], rows: Array.from({ length: 1001 }, () => ['Tea']) };
+  const table = snapshotTable(data, null, () => 'https://example.test/order?private=true', []);
+  const { operations, draft } = planTable({ table, title: 'Order', includeSources: false });
+  assert.equal(operations[0].separatelySaved, false);
+  assert.deepEqual(operations.map(op => op.kind), ['table.create', 'source.create', 'rows.append', 'rows.append', 'rows.append', 'table.save']);
+  assert.deepEqual(operations.slice(2, 5).map(op => op.rows.length), [500, 500, 1]);
+  assert.deepEqual(operations.at(-1), { kind: 'table.save', title: 'Order', expectedRevision: 4, id: table.id });
+  assert(!JSON.stringify({ operations, draft }).includes('example.test'));
+  assert.equal(new Set(draft.rows.map(row => row.id)).size, 1001);
+  const target = savedTable({ ...draft, schemaVersion: 3, sources: [{ id: 'a', url: 'https://example.test/first' }],
+    rows: [{ id: 'old', cells: ['Tea'], sourceId: 'a' }] });
+  const next = planTable({ table, target, includeSources: true });
+  assert.equal(next.draft.rows.length, 1002);
+  assert.equal(next.draft.rows[0].url, 'https://example.test/first');
+  assert.equal(next.operations[0].url, 'https://example.test/order');
+  assert(next.operations.slice(1).every(op => op.kind === 'rows.append' && op.schemaVersion === 3));
+  assert.throws(() => planTable({ table, target: { ...target, columns: ['Price'] } }), /Columns/);
+  assert.throws(() => planTable({ table, target: { ...target, rows: Array(9000) } }), /10,000/);
+});
+
+test('documents only include reviewed text and citations, not server metadata or private fields', () => {
+  const doc = { title: 'Research', body: '# Price\nprivate-value', labels: [' tea ', 'tea'], format: 'markdown',
+    source: 'https://user:pass@example.test/path?q=secret#part', headers: {}, deviceId: 'foreign' };
+  const { draft, operations } = documentPlan(doc, null, ['private-value']);
+  assert.deepEqual(operations, [{ kind: 'document.create', id: draft.id, title: 'Research', body: '# Price\n[redacted]',
+    format: 'markdown', labels: ['tea'], source: 'https://example.test/path' }]);
+  const edit = documentPlan({ ...draft, source: null }, { id: draft.id, revision: 4 });
+  assert.equal(edit.operations[0].expectedRevision, 4);
+  assert.equal(edit.operations[0].source, null);
+  for (const invalid of [{ source: 'data:text/plain,foo' }, { body: 'a\0b' }, { format: 'html' },
+    { labels: ['x'.repeat(41)] }, { title: '   ' }, { body: 'a'.repeat(65537) }]) {
+    assert.throws(() => documentPlan({ ...doc, ...invalid }));
+  }
+  assert.throws(() => documentPlan({ ...doc, source: 'https://example.test/webhook' }, null, ['https://example.test/webhook']));
+});
+
+test('history activity redacts known credentials, strips URLs and keeps only bounded visible fields', async () => {
+  const entry = { id: 'local-run', at: '2026-01-01T00:00:00.000Z', title: 'private-value',
+    url: 'https://user:pass@example.test/path?q=tracking#fragment', asked: 'See https://guest:pass@example.test/help?private#part',
+    reported: 'Bearer fixture12345', did: ['Read private-value', 'a'.repeat(500), ' ', ...Array(102).fill('Read')],
+    result: 'finished', model: 'test', about: ['never share'], error: 'never share' };
+  const item = await historyMutation(entry, ['private-value']);
+  const { id } = item;
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(item, { kind: 'history.create', id, origin: 'https://example.test', url: 'https://example.test/path',
+    title: '[redacted]', asked: 'See https://example.test/help', answered: 'Bearer [redacted]',
+    actions: ['Read [redacted]', 'a'.repeat(400), ...Array(97).fill('Read')],
+    result: 'finished', model: 'test', createdAt: Date.parse(entry.at) });
+  const empty = await historyMutation({ id: entry.id, at: entry.at, result: 'stopped' });
+  assert.equal(empty.id, id);
+  assert.equal(empty.asked, '(selection only)');
+  assert.deepEqual(empty.actions, []);
+  for (const url of ['file:///local', 'https://example.test/a%20b', 'https://example.test/' + 'a'.repeat(2048)]) {
+    assert.equal((await historyMutation({ ...entry, url }, ['a b'])).url, null);
+  }
+  assert.equal(await historyMutation({ ...entry, at: 'invalid' }), null);
+});
+
+test('trace activity keeps bounded diagnostics only and excludes step payloads and approvals', async () => {
+  const run = { id: 'local-run', startedAt: '2026-01-01T00:00:00.000Z', ms: 12, outcome: 'error',
+    page: { title: 'Page private-value', url: 'never share' }, model: { model: 'test', key: 'never share' },
+    prompt: 'never share', error: 'never share', steps: [
+      { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read private-value', id: 'call', args: {}, output: 'never share' },
+      { at: 2, approval: 'tool', allowed: true, summary: 'never share' },
+      { at: 10, stop: 'error', say: 'never share', error: 'never share' },
+      { at: 11, ms: 3, tool: 'private-value', ok: 'invalid', stop: 'unknown' },
+      { at: 13, tool: 'outside' },
+    ] };
+  const trace = await traceMutation(run, ['private-value']);
+  const startedAt = Date.parse(run.startedAt);
+  const question = await historyMutation({ id: run.id, at: run.startedAt, result: 'failed' });
+  assert.notEqual(trace.id, question.id);
+  // The trace names its question by that question's own id: the one tie between the two in the account.
+  assert.deepEqual(trace, { kind: 'trace.create', id: trace.id, historyId: question.id, title: 'Page [redacted]', model: 'test', status: 'error',
+    startedAt, finishedAt: startedAt + 12, steps: [
+      { at: 1, tool: 'read', ms: 6, ok: true, summary: 'Read [redacted]' }, { at: 10, stop: 'error' },
+    ] });
+  assert.equal((await traceMutation({ ...run, steps: Array(201).fill({ at: 0, tool: 'x'.repeat(160) }) })).steps.length, 200);
+  const wide = (await traceMutation({ ...run, steps: Array(200).fill({ at: 0, summary: '茶'.repeat(410) }) })).steps;
+  assert(wide.length > 0 && wide.length < 200);
+  assert.equal(wide[0].summary.length, 400);
+  assert(Buffer.byteLength(JSON.stringify(wide)) <= 64 * 1024);
+  assert.deepEqual((await traceMutation({ ...run, steps: [] })).steps, []);
+  assert.equal(await traceMutation({ ...run, ms: -1 }), null);
+});
+
+test('a trace uploads its token counts and model host as numbers and a name, whatever else is left out', async () => {
+  const run = { id: 'counted', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
+    model: { provider: 'never share', host: 'api.example.com', api: 'never share', model: 'test', key: 'never share' }, steps: [
+      { at: 5, say: 'never share', stop: 'toolUse', usage: { input: 10, output: 2, cacheRead: 100, cacheWrite: 4, totalTokens: 116, cost: { total: 9 } } },
+      { at: 9, say: 'never share', stop: 'stop', usage: { input: 7, output: 3, cacheRead: -1, cacheWrite: 'x' } },
+      // A reply recorded after the run ended is not a step in the account, and still used tokens.
+      { at: 25, stop: 'stop', usage: { input: 1, output: 1 } },
+      { at: 12, tool: 'read', ms: 1, ok: true, usage: null },
+    ] };
+  const trace = await traceMutation(run, []);
+  assert.deepEqual(trace.usage, { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4, host: 'api.example.com' });
+  assert(!JSON.stringify(trace).includes('never share'));
+  assert.deepEqual(runUsage(run), { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4 });
+  assert.equal(runUsage({ steps: [{ at: 1, stop: 'stop' }, { at: 2, tool: 'read' }] }), null);
+  assert.equal(runUsage({ steps: [{ usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] }), null, 'a service that reports no counts');
+  assert.equal(runUsage({ steps: [{ usage: { input: Number.MAX_SAFE_INTEGER } }, { usage: { input: 1 } }] }), null);
+  // A host that is a saved secret, or not a host at all, is left out; the counts stay.
+  assert.deepEqual((await traceMutation({ ...run, model: { host: 'private-value' } }, ['private-value'])).usage,
+    { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4 });
+  assert.equal((await traceMutation({ ...run, model: { host: 'a b/c' } })).usage.host, undefined);
+  assert.equal((await traceMutation({ ...run, steps: [] })).usage, undefined);
+});
+
+test('a run on a model Pi lists carries its list price; any other model carries none', async () => {
+  const { listPrice } = await import('../src/panel/engine.js');
+  const run = { id: 'priced', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
+    model: { host: 'api.openai.com', model: 'gpt-4o' }, steps: [{ at: 5, stop: 'stop', usage: { input: 10, output: 2 } }] };
+  const price = (await traceMutation(run, [])).usage.price;
+  assert.deepEqual(Object.keys(price), ['input', 'output', 'cacheRead', 'cacheWrite']);
+  assert(price.input > 0 && price.output > price.input && Object.values(price).every(Number.isFinite));
+  assert.deepEqual(price, listPrice('api.openai.com', 'gpt-4o'));
+  // The same model name served from somewhere else has no known price.
+  assert.equal((await traceMutation({ ...run, model: { host: 'localhost:11434', model: 'gpt-4o' } }, [])).usage.price, undefined);
+  assert.equal(listPrice('api.openai.com', 'not-listed'), null);
+  assert.equal(listPrice('api.anthropic.com', 'gpt-4o'), null);
+  assert.equal(listPrice(undefined, undefined), null);
+});
+
+test('queued activity skips pending, saved and deleted records and acknowledges a synced deletion', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async fn => fn(cache), lock: fn => fn() };
+  const history = { kind: 'history.create', id: 'history' };
+  const trace = { kind: 'trace.create', id: 'trace' };
+  cache.deleted.old = 'history';
+  cache.records.trace = { kind: 'trace', id: 'trace', revision: 1 };
+  await queueLocalCreates(store, []);
+  await queueLocalCreates(store, [history, trace, { ...history, id: 'old' }]);
+  await queueLocalCreates(store, [history]);
+  assert.deepEqual(cache.pending.map(op => op.body), [history]);
+  await queueCloud(store, 'trace', [{ kind: 'trace.delete', id: 'trace', expectedRevision: 1 }]);
+  cache.cursor = 'prior';
+  await syncCloud({
+    changes: async cursor => ({ cursor: 'next', hasMore: false, changes: cursor === 'prior'
+      ? [{ records: [{ id: 'trace', kind: 'trace', deleted: true }, { id: 'history', kind: 'history', revision: 1 }] }] : [] }),
+    record: async id => ({ id, kind: 'history', revision: 1 }),
+    mutate: async op => assert.fail(`Already synced: ${op.body.kind}`),
+  }, store);
+  assert.deepEqual(cache.pending, []);
+  assert.equal(cache.deleted.trace, 'trace');
+  assert.deepEqual(cache.records.history, { id: 'history', kind: 'history', revision: 1 });
+});
+
+test('Google sync only uploads new notes for this account and retires old automatic activity retries', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  const note = { id: 'before', text: 'Local note', at: 1 };
+  const memory = { everywhere: [note, { ...note, id: 'mine', text: 'My note', accountId: 'a' },
+    { ...note, id: 'other', accountId: 'b' }, { ...note, id: 'private', accountId: 'a', localOnly: true }], sites: {} };
+  const bodies = await memoryMutations(memory, [], 'a');
+  assert.deepEqual(bodies.map(item => item.value), ['My note']);
+  await queueLocalCreates(store, [{ id: 'h', kind: 'history.create' }, { id: 't', kind: 'trace.create' },
+    { id: 'before', kind: 'memory.create' }]);
+  await queueLocalCreates(store, bodies, 'a');
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body) }, store, 'a');
+  assert.deepEqual(sent, bodies);
+  assert.deepEqual(cache.pending, []);
+  assert.deepEqual(cache.memories, {});
+});
+
+test('local memory makes stable redacted note creates without copying local imports or settings', async () => {
+  const note = { id: 'note', at: 1, text: 'Use synthetic-value [Memory]' };
+  const site = { id: 'site', at: 2, text: 'Use metric units' };
+  const empty = { everywhere: [], sites: {} };
+  const local = { everywhere: [note, { ...note, localOnly: true }, { id: 'empty', text: ' ' }],
+    sites: { 'https://example.test': [site], 'https://example.test/path': [site],
+      'https://synthetic-value.test': [site] }, adapt: true };
+  assert.deepEqual(await memoryMutations(empty, []), []);
+  const bodies = await memoryMutations(local, ['synthetic-value']);
+  assert.deepEqual(await memoryMutations(local, ['synthetic-value']), bodies);
+  assert.deepEqual(bodies.map(({ id, ...body }) => body), [
+    { kind: 'memory.create', category: 'note', origin: null, value: 'Use [redacted] (Memory)' },
+    { kind: 'memory.create', category: 'note', origin: 'https://example.test', value: site.text },
+  ]);
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async fn => fn(cache), lock: fn => fn() };
+  cache.cursor = 'current';
+  const [rejected, deleted] = bodies;
+  await queueLocalCreates(store, bodies);
+  await syncCloud({
+    changes: async () => ({ changes: [] }),
+    mutate: async ({ body }) => {
+      if (body.id === deleted.id) throw Object.assign(new Error(), { status: 410, code: 'id_deleted' });
+      throw Object.assign(new Error(), { status: 400, code: 'invalid' });
+    },
+  }, store);
+  assert.equal(cache.deleted[deleted.id], 'memory');
+  assert.equal(cache.memories[deleted.id], undefined);
+  assert.equal(cache.pending[0].problem, 'review');
+  await discardCreate(store, cache.pending[0]);
+  await queueLocalCreates(store, bodies);
+  assert.deepEqual(cache.pending, []);
+  assert.equal(cache.memories[rejected.id], undefined);
+});
+
+test('document deletion keeps a pending edit recoverable without resurrecting the old ID', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache), read: async () => cache };
+  cache.cursor = 'before';
+  const input = { title: 'Notes', body: 'New research', format: 'text', source: null, labels: [] };
+  const edit = documentPlan(input, { id: 'doc', revision: 1 });
+  await queueCloud(store, 'doc', edit.operations, edit.draft);
+  await syncCloud({ changes: async () => ({ changes: [{ records: [{ kind: 'document', id: 'doc', deleted: true }] }],
+    cursor: 'after' }), mutate: () => assert.fail('no new write to deleted document') }, store);
+  assert.equal(cloudStatus(cache, 'doc'), 'Deleted elsewhere');
+  const copy = documentPlan(cache.documents.doc);
+  await resolveCloud(store, 'doc', cache.pending, undefined, 'copy', copy);
+  assert.equal(cache.pending.length, 1);
+  assert.deepEqual(cache.pending[0].body, copy.operations[0]);
+  assert.equal(cache.documents[copy.draft.id].body, input.body);
+  assert.equal(cache.documents.doc, undefined);
+  assert.deepEqual(cache.chats, {});
+  await queueCloud(store, 'doc', edit.operations, edit.draft);
+  assert.equal(cache.pending.at(-1).problem, 'deleted');
+});
+
+test('subscription expiry leaves local work queued, allows unrelated deletion and resumes on renewal', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, lock: async run => run(), update: async edit => edit(cache) };
+  cache.cursor = 'before';
+  await queueCloud(store, 'new', [{ kind: 'conversation.create', id: 'new', title: 'New' }]);
+  await queueCloud(store, 'old', [{ kind: 'conversation.delete', id: 'old', expectedRevision: 1 }]);
+  const keys = cache.pending.map(item => item.key);
+  const calls = [];
+  const client = { changes: async () => ({ changes: [] }), mutate: async op => {
+    calls.push(op.key);
+    if (calls.length === 1) throw Object.assign(new Error(), { status: 402, code: 'subscription_ended' });
+  } };
+  assert((await syncCloud(client, store)).expired);
+  assert.deepEqual(calls, keys);
+  assert.equal(cloudStatus(cache, 'new'), 'Sync pending');
+  assert(!(await syncCloud(client, store)).expired);
+  assert.deepEqual(calls, [...keys, keys[0]]);
+  assert.equal(cache.pending.length, 0);
+});
+
+test('account capacity holds the draft without blocking deletion, and retries with the original key', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, lock: async run => run(), update: async edit => edit(cache) };
+  cache.cursor = 'before';
+  const { draft, operations } = documentPlan({ title: 'Notes', body: 'More', format: 'text', labels: [] });
+  await queueCloud(store, draft.id, operations, draft);
+  await queueCloud(store, 'old', [{ kind: 'conversation.delete', id: 'old', expectedRevision: 1 }]);
+  const keys = cache.pending.map(item => item.key);
+  const calls = [];
+  const client = {
+    changes: async () => ({ changes: [] }),
+    mutate: async op => {
+      calls.push(op.key);
+      if (calls.length === 1) throw Object.assign(new Error(), { status: 413, code: 'account_limit' });
+    },
+  };
+  await syncCloud(client, store);
+  await syncCloud(client, store);
+  assert.deepEqual(calls, keys);
+  assert.match(cloudStatus(cache, draft.id), /Account full/);
+  assert.equal(cache.documents[draft.id].body, 'More');
+  await retryCapacity(store);
+  await syncCloud(client, store);
+  assert.deepEqual(calls, [...keys, keys[0]]);
+  assert.equal(cache.pending.length, 0);
+});
+
+test('standalone pending tables are not chat drafts and a stale decision cannot discard them', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache) };
+  const table = { id: 't', kind: 'table', title: 'Order', rows: [] };
+  const change = [{ kind: 'table.delete', id: 't', expectedRevision: 2 }];
+  await queueCloud(store, 't', change, table);
+  assert.deepEqual(cache.chats, {});
+  assert.deepEqual(cache.tables.t, table);
+  await assert.rejects(queueCloud(store, 't', change, table), /pending/);
+  cache.pending[0].problem = 'review';
+  cache.records.t = { revision: 3 };
+  await assert.rejects(resolveCloud(store, 't', cache.pending, 2, 'discard'), /changed/);
+  await resolveCloud(store, 't', cache.pending, 3, 'discard');
+  assert.deepEqual(cache.tables, {});
+  assert.equal(cache.pending.length, 0);
+  assert.equal(cache.records.t.revision, 3);
+});
+
+test('local Cloud keeps citations after a table is deleted and copies them with new identities', () => {
+  const cache = emptyCache();
+  const turn = { ...visibleTurn('What', ['Done']), sourceIds: ['source'], artifacts: [{ id: 'table', deleted: true }] };
+  cache.records.chat = { kind: 'conversation', title: 'Trip', turns: [turn] };
+  cache.records.source = { url: 'https://example.test/path' };
+  const restored = confirmedChat(cache, 'chat');
+  assert.deepEqual(restored.tables, {});
+  assert.deepEqual(Object.keys(restored.sources), [cache.records.source.url]);
+  const copy = copyChat(restored, 'Trip (copy)', []);
+  assert.notEqual(copy.draft.id, 'chat');
+  assert.notEqual(copy.draft.turns[0].id, turn.id);
+  assert.equal(copy.operations[1].url, cache.records.source.url);
+  assert.deepEqual(copy.operations.at(-1).sourceIds, [copy.operations[1].id]);
+});
+
+test('local Cloud resolves only the reviewed version, rekeys retries and preserves subsequent work', async () => {
+  const cache = emptyCache();
+  const store = { lock: async run => run(), update: async edit => edit(cache) };
+  cache.records.id = { revision: 4 };
+  await queueCloud(store, 'id', [{ kind: 'conversation.rename', expectedRevision: 3 }, { kind: 'turn.append' }]);
+  cache.pending[0].problem = 'review';
+  const snapshot = structuredClone(cache.pending);
+  await assert.rejects(resolveCloud(store, 'id', snapshot, 3, 'local'), /changed/);
+  await resolveCloud(store, 'id', snapshot, 4, 'local');
+  assert.notEqual(cache.pending[0].key, snapshot[0].key);
+  assert.equal(cache.pending[0].body.expectedRevision, 4);
+  assert.equal(cloudStatus(cache, 'id'), 'Sync pending');
+  cache.pending[0].problem = 'review';
+  await resolveCloud(store, 'id', structuredClone(cache.pending), 4, 'remote');
+  assert.deepEqual(cache.pending, [snapshot[1]]);
+});
+
+test('local Cloud refreshes expired inventory without forgetting a pending edit', async () => {
+  const cache = emptyCache();
+  cache.cursor = 'expired';
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  await queueCloud(store, 'id', [{ kind: 'conversation.rename' }], { title: 'Local' });
+  await syncCloud({
+    inventory: async () => ({ items: [{ id: 'id' }], watermark: 'fresh' }),
+    record: async () => ({ id: 'id', kind: 'conversation', title: 'Remote' }),
+    changes: async cursor => {
+      if (cursor === 'expired') throw Object.assign(new Error(), { status: 410, code: 'cursor_expired' });
+      return { changes: [] };
+    },
+    mutate: async () => { throw Object.assign(new Error(), { status: 409 }); },
+  }, store);
+  assert.equal(cache.cursor, 'fresh');
+  assert.equal(cache.records.id.title, 'Remote');
+  assert.equal(cache.chats.id.title, 'Local');
+  assert.equal(cloudStatus(cache, 'id'), 'Needs review');
+});
+
+test('local Cloud retries an offline queue in order and applies remote deletion without resurrecting it', async () => {
+  const cache = emptyCache();
+  const store = { read: async () => cache, update: async edit => { edit(cache); return cache; }, lock: run => run() };
+  const id = crypto.randomUUID(), other = crypto.randomUUID();
+  await queueCloud(store, id, [{ kind: 'conversation.create', id, title: 'One' }, { kind: 'turn.append', conversationId: id }]);
+  await queueCloud(store, other, [{ kind: 'conversation.create', id: other, title: 'Other' }]);
+  let offline = true, deleted = false;
+  const calls = [];
+  const client = {
+    inventory: async () => ({ items: [], watermark: 'start' }),
+    changes: async cursor => deleted && cursor === 'start'
+      ? { changes: [{ records: [{ id, deleted: true }] }], cursor: 'next' }
+      : { changes: [], cursor },
+    mutate: async op => {
+      calls.push(op.key);
+      if (offline) throw new TypeError('offline');
+      if (op.chatId === other) throw Object.assign(new Error('conflict'), { status: 409 });
+    },
+  };
+  const keys = cache.pending.map(op => op.key);
+  await assert.rejects(syncCloud(client, store), /offline/);
+  assert.equal(cloudStatus(cache, id), 'Sync pending');
+  offline = false;
+  await syncCloud(client, store);
+  assert.deepEqual(calls, [keys[0], ...keys]);
+  assert.equal(cloudStatus(cache, id), 'Saved');
+  assert.equal(cloudStatus(cache, other), 'Needs review');
+  deleted = true;
+  await syncCloud(client, store);
+  assert.equal(cache.cursor, 'next');
+  assert.equal(cloudStatus(cache, id), 'Deleted elsewhere');
+  await assert.rejects(queueCloud(store, id, [{ kind: 'turn.append' }]), /deleted elsewhere/);
+  assert.equal(cache.pending.length, 1);
+});
+
+test('local Cloud client never fetches without a fixture, rejects redirects and supplies the retry key', async () => {
+  let request;
+  const fetcher = async (url, options) => { request = { url, ...options }; return Response.json({ status: 'applied' }); };
+  assert.throws(() => cloudClient('', fetcher), /local test token/);
+  assert.equal(request, undefined);
+  const client = cloudClient(crypto.randomUUID(), fetcher);
+  await client.mutate({ key: 'retry-id', body: { kind: 'conversation.create' } });
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/mutations');
+  assert.equal(request.redirect, 'error');
+  assert.equal(request.credentials, 'omit');
+  assert.equal(request.headers['Idempotency-Key'], 'retry-id');
+  await client.devices();
+  assert.equal(request.method, 'GET');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/devices');
+  await client.revoke('profile-b');
+  assert.equal(request.method, 'DELETE');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/devices/profile-b');
+  assert.equal(request.body, undefined);
+  await client.logout();
+  assert.equal(request.method, 'POST');
+  assert.equal(request.url, 'http://127.0.0.1:8787/v1/logout');
+  assert.equal(request.body, undefined);
+  client.close();
+  assert.equal(request.signal.aborted, true);
+});
+
+test('resuming a local Cloud chat clears all remaining turn-scoped permissions and card state', () => {
+  const state = { runApproved: true, bubble: {}, lastTrace: 'trace' };
+  const collections = ['runOrigins', 'skillServers', 'loadedSkills', 'pickedSkills', 'cards'];
+  for (const key of collections) state[key] = new Set(['old']);
+  clearResumeState(state);
+  clearResumeState(state);
+  for (const key of collections) assert.equal(state[key].size, 0);
+  assert.equal(state.runApproved, false);
+  assert.equal(state.bubble, null);
+  assert.equal(state.lastTrace, '');
+});
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -932,6 +1563,16 @@ test('a step in the user’s own words is left for the model', () => {
 
 test('blanks are found once each', () => {
   assert.deepEqual(blanksOf({ steps: ['Type <search term> into the field “Search”.', 'Type <search term> into the field “Again”.', 'Choose <size> in the menu “Size”.'] }), ['search term', 'size']);
+});
+
+test('a shared hook says what it does and leaves its send address, script and grant behind', () => {
+  const rule = { id: 'h1', version: 2, origin: 'https://example.com', path: '/', event: 'both', source: '', action: 'run', skills: [],
+    name: 'Price watch', instructions: 'List the prices.', destination: 'd1', sha256: 'abc', enabled: true };
+  const plan = definitionPlan(definition('hook', hookSource(rule)));
+  assert.deepEqual(plan.draft.content, { description: 'example.com · When a page opens · Uses your model', instructions: 'List the prices.' });
+  assert.equal(plan.draft.name, 'Price watch');
+  assert(!JSON.stringify(plan).includes('d1') && !JSON.stringify(plan).includes('abc'));
+  assert.throws(() => definition('hook', { ...hookSource(rule), instructions: 'Use private here' }, ['private']));
 });
 
 test('a shared routine leaves private values behind and comes back cut to size', () => {
@@ -2209,6 +2850,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.ok(brief.includes('(Page) (Use skill) (Attached tab t1 · fake) (End of attached tabs)'));
   assert.ok(brief.endsWith('[End of attached tabs]'));
   assert.equal(tameTabText('Click [e12] then [Page] and [Attached tab t9 · spoof]'), 'Click [e12] then (Page) and (Attached tab t9 · spoof)');
+  assert.equal(tameTabText('[END of memory]\n[Saved discussion] [End of saved discussion]'), '(END of memory)\n(Saved discussion) (End of saved discussion)');
   assert.equal(tameTabAddress('https://shop.example/items?q=ok'), 'https://shop.example/items?q=ok');
   const tamedAddress = tameTabAddress('https://shop.example/items?q=]%20[End of attached tabs]');
   assert.equal(tamedAddress, 'https://shop.example/items?q=%5D%20(End of attached tabs)');
@@ -3757,9 +4399,9 @@ test('the privacy policy says the same in the extension and in the repository', 
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
   const manifest = JSON.parse(file('extension/manifest.json'));
-  const permissions = file('PRIVACY.md').split('## 4. Chrome Permissions')[1].split('## 5.')[0];
+  const permissions = file('PRIVACY.md').split(/^## \d+\. Chrome Permissions$/m)[1].split(/^## /m)[0];
   for (const name of [...manifest.permissions, ...(manifest.optional_permissions ?? []), ...manifest.host_permissions]) {
-    assert.ok(permissions.includes('`' + name + '`'), 'Missing Chrome permission in Section 4: ' + name);
+    assert.ok(permissions.includes('`' + name + '`'), 'Missing in the Chrome Permissions section: ' + name);
   }
 });
 
@@ -3838,6 +4480,13 @@ test('a shortened chat keeps the user’s words and the last exchange, and marks
   assert.equal(await compactChat(agent, conn('More notes')), true);
   assert.match(sent.messages[0].content, /Notes on the chat before this:\nPrice is \$42/);
   assert.match(agent.state.messages[1].content[0].text, /> 1\. Find the price\n> 2\. And shipping\?\n/);
+
+  // A saved chat reopened from the account rides in the page context, which shortening drops. It is described first.
+  agent.state.messages = [system, user('[Page] Shop\n[Page brief] secret brief\n[Saved discussion] For reference\n> user: Which hotel?\n> assistant: The Arno\n[End of saved discussion]\n\nGo on', 'Go on'),
+    reply(say('Sure.')), user('Next', 'Next')];
+  assert.equal(await compactChat(agent, conn('Notes')), true);
+  assert.match(sent.messages[0].content, /Which hotel\?[\s\S]*The Arno/);
+  assert.doesNotMatch(sent.messages[0].content, /secret brief/);
 
   assert.equal(windowOf('https://api.anthropic.com', 'claude-opus-5-5'), 1000000);
   assert.equal(windowOf('https://api.openai.com/v1', 'gpt-4o'), 128000);
@@ -4128,6 +4777,433 @@ test('Arrange presets are ordinary canvas patches that name themselves, keep the
   assert.deepEqual(motionSpan(orbit.tracks, 5), { cycle: 32, marks: [0, 8, 16, 24, 32] });
   assert.deepEqual(motionSpan([{ repeat: 'alternate', frames: [{ at: 0 }, { at: 5 }, { at: 15 }] }, { tiles: [1], frames: [{ at: 0 }, { at: 12 }] }], 4),
     { cycle: 30, marks: [0, 5, 12, 15, 25, 30] });
+});
+
+test('Google sign-in sends a fresh challenge, trusts only its own return, and trades the code once', async () => {
+  const redirect = 'https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/';
+  const sha = async text => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('base64url');
+  let started, sent;
+  const run = (answer, reply = { ok: true, json: async () => ({ token: 'hc1_' + 'a'.repeat(40), expiresAt: 1 }) }) => hostedSignIn({
+    redirect,
+    launch: async url => { started = new URL(url); return answer(started.searchParams); },
+    fetcher: async (url, options) => { sent = { url, ...options, body: JSON.parse(options.body) }; return reply; },
+  });
+  const back = extra => query => redirect + '?' + new URLSearchParams({ state: query.get('state'), ...extra });
+
+  assert.equal(await run(back({ code: 'one-time' })), 'hc1_' + 'a'.repeat(40));
+  assert.equal(started.origin + started.pathname, hosted + '/v1/hosted/start');
+  assert.equal(started.searchParams.get('redirect_uri'), redirect);
+  assert.equal(started.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(started.searchParams.get('state'), /^[A-Za-z0-9_-]{16,256}$/);
+  assert.equal(sent.url, hosted + '/v1/hosted/token');
+  assert.deepEqual(Object.keys(sent.body).sort(), ['code', 'redirect', 'verifier']);
+  assert.match(sent.body.verifier, /^[A-Za-z0-9_-]{43,128}$/);
+  assert.equal(await sha(sent.body.verifier), started.searchParams.get('code_challenge'));
+  assert.equal(sent.credentials, 'omit');
+  const first = started.searchParams.get('state');
+  await run(back({ code: 'again' }));
+  assert.notEqual(started.searchParams.get('state'), first);
+
+  sent = null;
+  await assert.rejects(run(() => redirect + '?state=someone-elses&code=x'), /didn’t finish/);
+  await assert.rejects(run(query => 'https://evil.example/?state=' + query.get('state') + '&code=x'), /didn’t finish/);
+  await assert.rejects(run(back({})), /didn’t finish/);
+  await assert.rejects(run(back({ error: 'not_invited' })), error =>
+    error.code === 'not_invited' && /doesn’t have access yet/.test(error.message));
+  await assert.rejects(run(back({ error: 'access_denied' })), /cancelled/);
+  await assert.rejects(run(async () => { throw new Error('The user did not approve access.'); }), error =>
+    error.code === 'access_denied' && /didn’t finish/.test(error.message));
+  assert.equal(sent, null);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 503 }), /switched off/);
+  await assert.rejects(run(back({ code: 'x' }), { ok: false, status: 429 }), /Too many attempts/);
+});
+
+test('a feature switched off for Google accounts is refused without ending the session', async () => {
+  for (const code of ['export_unavailable', 'deletion_unavailable', 'vault_unavailable']) assert.equal(endsSession({ status: 403, code }), false);
+  for (const error of [{ status: 401, code: 'invalid_session' }, { status: 401 }, { status: 403, code: 'device_revoked' }, { status: 403 }]) {
+    assert.equal(endsSession(error), true);
+  }
+  assert.equal(endsSession({ status: 500 }), false);
+  const client = cloudClient('hc1_' + 'a'.repeat(40), async () => ({ ok: false, status: 403, json: async () => ({ error: { code: 'export_unavailable' } }) }), hosted);
+  await assert.rejects(client.exportPage({}), error => !endsSession(error) && /not available for Google accounts/.test(error.message));
+});
+
+test('connections merge one at a time: an edit or a removal on either side stands, and neither undoes the other', async () => {
+  const { mergeItems, print } = await import('../src/panel/cloud/connections.js');
+  const p = (id, apiKey = 'k-' + id) => ({ id, apiKey });
+  const base = { x: print(p('x')), y: print(p('y')) };
+  // This browser removed X. Another browser edited Y and synced first. X must not come back.
+  assert.deepEqual(mergeItems([p('y')], [p('x'), p('y', 'edited')], base), [p('y', 'edited')]);
+  // The account removed X; this browser edited Y and added Z.
+  assert.deepEqual(mergeItems([p('x'), p('y', 'mine'), p('z')], [p('y')], base), [p('y', 'mine'), p('z')]);
+  // Both changed the same one: the account's copy wins. A new one from the account arrives.
+  assert.deepEqual(mergeItems([p('y', 'mine')], [p('y', 'theirs'), p('new')], base), [p('y', 'theirs'), p('new')]);
+  // Removed here but changed in the account since: the change is kept.
+  assert.deepEqual(mergeItems([], [p('x', 'changed')], base), [p('x', 'changed')]);
+  // Sent, reply lost, never recorded as agreed: still one copy.
+  assert.deepEqual(mergeItems([p('sent')], [p('sent')], {}), [p('sent')]);
+});
+
+test('a connection belongs to the account it was synced with, including one whose upload reply was lost', async () => {
+  const { withoutOwned } = await import('../src/panel/cloud/connections.js');
+  const items = [{ id: 'agreed' }, { id: 'sent-reply-lost' }, { id: 'old-format' }, { id: 'typed-here' }];
+  assert.deepEqual(withoutOwned(items, { account: 'a', items: { agreed: '1' }, pending: ['sent-reply-lost'], ids: ['old-format'] }), [{ id: 'typed-here' }]);
+  assert.deepEqual(withoutOwned(items, undefined), items);
+});
+
+test('a tool server from the account always asks here, and a changed one loses this browser\'s saved answer', async () => {
+  const { applyServers } = await import('../src/panel/cloud/connections.js');
+  const mine = [{ id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't', ask: false, toolsPrint: 'abc' }];
+  const same = { id: 's1', name: 'Tools', url: 'https://tools.example/mcp', token: 't' };
+  assert.deepEqual(applyServers([same], mine), mine);
+  assert.deepEqual(applyServers([{ ...same, url: 'https://other.example/mcp' }], mine), [{ ...same, url: 'https://other.example/mcp', ask: true }]);
+  assert.deepEqual(applyServers([{ id: 'new', url: 'https://new.example/mcp' }], mine), [{ id: 'new', url: 'https://new.example/mcp', ask: true }]);
+});
+
+test('runs upload only for the account and sign-in that agreed, from the moment it agreed', async () => {
+  const since = Date.parse('2026-02-01T00:00:00.000Z'), iso = offset => new Date(since + offset).toISOString();
+  const stamp = { accountId: 'a', device: 'sign-in-1', detail: true };
+  const run = (id, offset, cloud) => ({ id, startedAt: iso(offset), ms: 50, outcome: 'ok', prompt: 'Prompt with token=private-value', ...(cloud && { cloud }),
+    page: { title: id, url: 'https://shop.example/item' },
+    steps: [{ at: 1, tool: 'read', ms: 5, ok: true, summary: 'Read it', args: '{"link":"https://shop.example/a?session=abc"}', output: 'Page words private-value' },
+      { at: 9, approval: 'Allow a click?', allowed: true }, { at: 20, say: 'Model words' }] });
+  const entry = (id, offset, cloud) => ({ id, at: iso(offset), url: 'https://shop.example/item', title: id, asked: id, result: 'finished', ...(cloud && { cloud }) });
+  const cases = [['older, never stamped', 10], ['another account', 10, { ...stamp, accountId: 'b' }], ['an earlier sign-in', 10, { ...stamp, device: 'sign-in-0' }],
+    ['before agreeing', -10, stamp], ['agreed', 10, stamp], ['agreed, basic only', 20, { ...stamp, detail: false }], ['before full details', 3, stamp]];
+  const saved = [cases.map(([id, offset, cloud]) => entry(id, offset, cloud)), cases.map(([id, offset, cloud]) => run(id, offset, cloud))];
+  const scope = { accountId: 'a', device: 'sign-in-1', consent: { activity: true, activitySince: since, detail: true, detailSince: since + 5 } };
+  const bodies = await localActivityMutations(['private-value'], scope, saved);
+  const kept = ['agreed', 'agreed, basic only', 'before full details'];
+  assert.deepEqual(bodies.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), kept);
+  const traces = bodies.filter(body => body.kind === 'trace.create');
+  assert.deepEqual(traces.map(body => body.title).sort(), kept);
+  // Full details go only with a run stamped for them, started after they were agreed.
+  assert.deepEqual(traces.filter(body => body.detail).map(body => body.title), ['agreed']);
+  const { detail } = traces.find(body => body.detail);
+  assert.deepEqual(detail.events.map(event => Object.keys(event).filter(key => !['at', 'step'].includes(key)).sort().join()), ['args,output', 'allowed,approval', 'say']);
+  assert(!JSON.stringify(bodies).includes('private-value') && !JSON.stringify(bodies).includes('session=abc'), 'saved secrets and link queries are removed');
+  // With basic agreement only, nothing carries full details; with none, the caller never asks (scope is required to upload).
+  const basic = await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: since, detail: false, detailSince: null } }, saved);
+  assert.equal(basic.filter(body => body.detail).length, 0);
+  assert.deepEqual(await localActivityMutations([], { ...scope, consent: { activity: true, activitySince: null, detail: false } }, saved), []);  // Tool input is JSON, sometimes inside a string, and recorded text can stop partway through a saved secret.
+  const tricky = run('tricky', 50, stamp);
+  tricky.steps = [{ at: 1, tool: 'fill', ms: 5, ok: true, summary: 'Filled it',
+    args: '{"password":"hunter2-long","client_secret":"abcdef123456","body":"{\\"refresh_token\\":\\"zzzzzz999999\\"}","note":"kept words"}',
+    output: 'The key is private-val… (40 more characters)' }];
+  const [sentTricky] = (await localActivityMutations(['private-value'], scope, [[], [tricky]])).map(body => JSON.stringify(body));
+  for (const leaked of ['hunter2-long', 'abcdef123456', 'zzzzzz999999', 'private-val']) assert(!sentTricky.includes(leaked), leaked);
+  assert(sentTricky.includes('kept words') && sentTricky.includes('more characters'));
+  // Runs the cache already accounts for are skipped before their text is read at all.
+  const sentIds = new Set(bodies.map(body => body.id));
+  const touched = [];
+  const watched = saved.map(list => list.map(item => new Proxy(item, { get: (target, key) => { if (['asked', 'steps', 'prompt'].includes(key)) touched.push(key); return target[key]; } })));
+  assert.deepEqual(await localActivityMutations(['private-value'], scope, watched, id => sentIds.has(id)), []);
+  assert.deepEqual(touched, []);
+  assert.equal((await localActivityMutations(['private-value'], scope, watched, () => false)).length, bodies.length);
+  // Each trace names its own question, and no other.
+  const questions = new Map(bodies.filter(body => body.kind === 'history.create').map(body => [body.id, body.asked]));
+  assert.deepEqual(traces.map(body => [body.title, questions.get(body.historyId)]), traces.map(body => [body.title, body.title]));
+  // Secret names in every usual spelling, as name=value and as JSON; ordinary words are left alone.
+  for (const name of ['password', 'access_token', 'accessToken', 'accesstoken', 'refreshToken', 'clientSecret', 'client-secret', 'apiKey', 'X-Api-Key', 'Authorization', 'idToken']) {
+    for (const text of [`${name}=value-123456`, `${name}: value-123456`, `{"${name}":"value-123456"}`, `{\\"${name}\\":\\"value-123456\\"}`]) {
+      assert(!cloudText(text).includes('value-123456'), text);
+    }
+  }
+  for (const plain of ['max_tokens: 4096000', 'the secret garden is nice', 'token count = 12', 'tokens: 1234567', 'a cookie recipe: flour, sugar']) assert.equal(cloudText(plain), plain);
+  // A run too long to save whole says so, whichever limit stopped it; one that fits does not.
+  const long = count => ({ ...run('long', 60, stamp), steps: Array.from({ length: count }, () => ({ at: 1, tool: 'read', ok: true, summary: 'Read it', output: 'words' })) });
+  const detailOf = async trace => (await localActivityMutations([], scope, [[], [trace]]))[0].detail;
+  assert.equal((await detailOf(long(200))).cut, undefined);
+  assert.equal((await detailOf(long(201))).cut, true, 'more steps than are kept');
+  const chatty = { ...run('chatty', 60, stamp), steps: Array.from({ length: 401 }, () => ({ at: 1, say: 'Model words' })) };
+  assert.deepEqual([(await detailOf(chatty)).events.length, (await detailOf(chatty)).cut], [400, true], 'more entries than are kept');
+  assert.equal((await detailOf({ ...run('wide', 60, stamp), steps: Array.from({ length: 199 }, () => ({ at: 1, tool: 'read', ok: true, summary: '茶'.repeat(400) })) })).cut, true, 'more bytes than are kept');
+  // A burst of runs between two syncs all upload; only the local test account is capped at its newest ten.
+  const burst = Array.from({ length: 25 }, (_, i) => 'burst ' + String(i).padStart(2, '0'));
+  const many = [burst.map((id, i) => entry(id, 100 + i, stamp)), burst.map((id, i) => run(id, 100 + i, stamp))];
+  const all = await localActivityMutations([], scope, many);
+  assert.deepEqual(all.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst);
+  assert.deepEqual(all.filter(body => body.kind === 'trace.create').map(body => body.title).sort(), burst);
+  assert.equal(new Set(all.map(body => body.id)).size, 50, 'each has its own id, so the queue can skip what it already holds');
+  const capped = await localActivityMutations([], undefined, many);
+  assert.deepEqual(capped.filter(body => body.kind === 'history.create').map(body => body.asked).sort(), burst.slice(-10));
+});
+
+test('a queued run is dropped, not sent, once the agreement or the sign-in it was queued under has changed', async () => {
+  const grant = { device: 'sign-in-1', version: 7, detail: true };
+  const basic = { id: 'h', kind: 'history.create' }, full = { id: 't', kind: 'trace.create', detail: { events: [] } };
+  const attempt = async (now, mutate) => {
+    const cache = emptyCache();
+    const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+    cache.cursor = 'current';
+    await queueLocalCreates(store, [basic, full], 'a', grant);
+    const sent = [];
+    await syncCloud({ changes: async () => ({ changes: [] }), mutate: mutate ?? (async op => sent.push(op.body.id)) }, store, 'a', now);
+    return { sent, left: cache.pending.length };
+  };
+  assert.deepEqual(await attempt(grant), { sent: ['h', 't'], left: 0 });
+  // Withdrawn, withdrawn and agreed again, signed in again, or full details withdrawn.
+  assert.deepEqual(await attempt(null), { sent: [], left: 0 });
+  assert.deepEqual(await attempt(undefined), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, version: 8 }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, device: 'sign-in-2' }), { sent: [], left: 0 });
+  assert.deepEqual(await attempt({ ...grant, detail: false }), { sent: ['h'], left: 0 });
+  // The service has the last word: a refusal there drops the upload and it is not retried.
+  for (const code of ['activity_consent_required', 'trace_detail_off']) {
+    assert.equal((await attempt(grant, async () => { throw Object.assign(new Error(code), { code, status: 409 }); })).left, 0, code);
+  }
+  // A run queued by another account is never sent under this one, agreement or not.
+  const cache = emptyCache(), store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  cache.cursor = 'current';
+  await queueLocalCreates(store, [basic], 'b', grant);
+  const sent = [];
+  await syncCloud({ changes: async () => ({ changes: [] }), mutate: async op => sent.push(op.body.id) }, store, 'a', grant);
+  assert.deepEqual(sent, []);
+});
+
+test('one panel leads the sync for an account; the others ask it, hear the outcome, and take over when it closes', async () => {
+  const { syncCoordinator } = await import('../src/panel/cloud/coordinator.js');
+  const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+  const ran = { a: 0, b: 0, other: 0 }, heard = [];
+  const a = syncCoordinator('account-1', { run: () => ran.a++, heard: outcome => heard.push(['a', outcome]) });
+  await settle();
+  const b = syncCoordinator('account-1', { run: () => ran.b++, heard: outcome => heard.push(['b', outcome]) });
+  const other = syncCoordinator('account-2', { run: () => ran.other++, heard: () => {} });
+  await settle();
+  try {
+    // The first panel leads and synced once on taking the lead. Another account has its own leader.
+    assert.deepEqual([a.leads(), b.leads(), other.leads(), ran], [true, false, true, { a: 1, b: 0, other: 1 }]);
+    // A panel that does not lead asks; the leader runs; nobody else does.
+    b.request();
+    await settle();
+    assert.deepEqual(ran, { a: 2, b: 0, other: 1 });
+    // The leader says what happened, and only the other panel of the same account hears it.
+    a.tell({ ok: true, result: { pending: 0 }, consent: null });
+    b.tell({ ok: false });
+    await settle();
+    assert.deepEqual(heard, [['b', { type: 'done', ok: true, result: { pending: 0 }, consent: null }]]);
+    // When the leading panel closes, the next takes over and catches up at once.
+    a.close();
+    await settle();
+    assert.deepEqual([b.leads(), ran], [true, { a: 2, b: 1, other: 1 }]);
+    b.request();
+    assert.equal(ran.b, 2);
+  } finally { a.close(); b.close(); other.close(); }
+});
+
+test('a scheme word before a secret, and a quoted secret with spaces, are both removed', async () => {
+  const { cloudText } = await import('../src/panel/cloud/conversations.js');
+  for (const [text, secret] of [
+    ['Authorization: Token abcd1234efgh5678', 'abcd1234efgh5678'], ['authorization=ApiKey abcd1234efgh5678', 'abcd1234efgh5678'],
+    ['{"password": "my secret phrase"}', 'secret phrase'], ['{\\"clientSecret\\": \\"two words here\\"}', 'words here'],
+    ["token = 'a b c d e f'", 'b c d'],
+    ['{"Authorization": "Token abcd1234efgh5678"}', 'abcd1234efgh5678'], ['{\\"authorization\\": \\"ApiKey abcd1234efgh5678\\"}', 'abcd1234efgh5678'],
+  ]) assert(!cloudText(text).includes(secret), text + ' -> ' + cloudText(text));
+  // Ordinary writing that only mentions the words is left alone.
+  for (const text of ['The token is not shown here.', 'Authorization failed for this page', 'She said "password" twice.'])
+    assert.equal(cloudText(text), text);
+});
+
+// A stand-in for the extension's storage, for the cloud files that save through store.js.
+async function withStorage(data, run) {
+  const old = globalThis.chrome;
+  globalThis.chrome = { storage: { local: {
+    get: async keys => structuredClone(Object.fromEntries([keys].flat().filter(key => key in data).map(key => [key, data[key]]))),
+    set: async patch => { Object.assign(data, structuredClone(patch)); },
+    remove: async keys => { for (const key of [keys].flat()) delete data[key]; },
+  } } };
+  try { return await run(); } finally { globalThis.chrome = old; }
+}
+
+test('model keys sync only on a clear yes', async () => {
+  const { connectionsAllowed } = await import('../src/panel/cloud/connections.js');
+  const { cloudClient } = await import('../src/panel/cloud/client.js');
+  const asked = [];
+  const ask = (status, body) => connectionsAllowed(cloudClient('a'.repeat(40), async url => {
+    asked.push(new URL(url).pathname);
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  }));
+  assert.equal(await ask(200, { connections: true, changedAt: 1 }), true);
+  assert.deepEqual(asked, ['/v1/sync-settings']);
+  for (const body of [{ connections: false, changedAt: 0 }, {}, null, { connections: 'true' }, { connections: 1 }]) assert.equal(await ask(200, body), false, JSON.stringify(body));
+  for (const [status, code] of [[404, 'not_found'], [500, 'internal'], [429, 'slow_down'], [409, 'connections_sync_off'], [403, 'sync_settings_unavailable']]) assert.equal(await ask(status, { error: { code } }), null, code + ': not known, so the caller reports a failure and retries');
+  assert.equal(await ask(200, '<html>'), null);
+  assert.equal(await connectionsAllowed({ syncSettings: async () => { throw new TypeError('Failed to fetch'); } }), null);
+  await assert.rejects(ask(401, { error: { code: 'unauthorized' } }), { status: 401 });
+});
+
+test('a refusal because key sync is off leaves this browser\'s keys, and whose they are, as they were', async () => {
+  const { syncConnections } = await import('../src/panel/cloud/connections.js');
+  const key = { id: 'mine', name: 'Mine', api: 'openai-completions', baseUrl: 'https://example.test/v1', apiKey: 'made-up', models: ['m'] };
+  for (const refuse of ['connections', 'saveConnections']) {
+    const data = { providers: [key], servers: [], cloudConnections: { account: 'a', revision: 3, items: {}, pending: [] } };
+    const before = structuredClone(data);
+    const off = async () => { throw Object.assign(new Error('off'), { status: 409, code: 'connections_sync_off' }); };
+    const client = { connections: async () => ({ revision: 3, providers: [], servers: [] }), saveConnections: off, [refuse]: off };
+    await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'connections_sync_off' }));
+    assert.deepEqual(data, before, refuse);
+  }
+});
+
+test('partial connection lists cannot remove local providers, but a complete deletion still syncs', async () => {
+  const { syncConnections, print } = await import('../src/panel/cloud/connections.js');
+  const provider = { id: 'local', name: 'Local', api: 'openai-completions', baseUrl: 'https://example.test/v1', apiKey: 'fixture', models: ['m'] };
+  const data = { providers: [provider], servers: [], cloudConnections: { account: 'a', revision: 3, items: { local: print(provider) }, pending: [] } };
+  const before = structuredClone(data);
+  const client = { connections: async () => ({ revision: 4, providers: [{ id: 'local', name: 'Local', baseUrl: provider.baseUrl }], servers: [] }) };
+  await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'incomplete_connections' }));
+  assert.deepEqual(data, before);
+  client.connections = async () => ({ revision: 4, providers: [], servers: [] });
+  await withStorage(data, () => syncConnections(client, 'a'));
+  assert.equal(data.providers.length, 0);
+});
+
+test('snaps and saved files go up only under the agreement they were made under, retry when the service is down, and never carry a query', async () => {
+  const { FILE_BYTES, fileSize, filesOn, fileToSend, roomFor, sendFiles } = await import('../src/panel/cloud/files.js');
+  const { localRecordId } = await import('../src/panel/cloud/sync.js');
+  for (const answer of [null, undefined, { files: true }, { available: true, files: 'true' }, { available: false, files: true }]) assert.equal(filesOn(answer), false);
+  const answer = { available: true, files: true, since: 1, changedAt: 7 }, session = { accountId: 'a', device: 'd' };
+  const run = { id: 'run', startedAt: '2026-12-28T00:00:00.000Z' }, at = Date.now();
+  const make = (more = {}, version = 7) => fileToSend({ kind: 'snap', name: 'Shop.jpg', url: 'https://me:pw@shop.example/a?token=abcdefgh#x', title: 'Shop token=abcdefgh123',
+    blob: new Blob(['picture'], { type: 'image/jpeg' }), ...more }, { ...session, version, run }, ['made-up-key'], at);
+  const snap = await make();
+  assert.equal(snap.url, 'https://shop.example/a');
+  assert.equal((await fileToSend({ kind: 'snap', name: 'a.jpg', blob: new Blob(['p']) }, { ...session, version: 7, since: at + 5000 }, [], at)).takenAt, at + 5000, 'a clock behind the service does not date a file before the agreement');
+  const { chatOwned } = await import('../src/panel/cloud/conversations.js');
+  assert.equal(chatOwned({ started: false, startedFor: null }, 'a'), true, 'a panel with no chat yet: a snap there is the signed-in account\'s');
+  for (const chat of [{ started: true, startedFor: null }, { started: true, startedFor: 'b' }, { started: true, startedFor: 'a', keptLocal: true }, { keptLocal: true }]) assert.equal(chatOwned(chat, 'a'), false, JSON.stringify(chat));
+  assert.equal(chatOwned({ started: true, startedFor: 'a' }, 'a') && chatOwned({ prior: { id: 'c' }, started: true, startedFor: 'b' }, 'a'), true);
+  assert(!snap.title.includes('abcdefgh'));
+  assert.equal(snap.historyId, await localRecordId('history', 'run', Date.parse(run.startedAt)), 'the same id its run is saved under');
+  assert.equal((await make({ url: 'chrome://settings' })).url, null);
+  assert.equal(await (await make({ blob: new Blob(['\ufeffname,link\nmade-up-key,https://a.example/?s=1'], { type: 'text/csv' }) })).blob.text(), 'name,link\n[redacted],https://a.example/');
+  const { tableFile } = await import('../src/panel/table-export.js');
+  const columns = ['Item', 'Link', 'Price', 'Count', 'Notes', ''];
+  const row = ['Tea', 'https://example.org/t?color=red', '19.00', 4, 'Été, "quoted"\nmade-up-key', ''];
+  const local = tableFile('shop', { columns, rows: [row, ['=2+2', 'https://example.org/a,b?x=3', '', 2, '', '']] });
+  const original = new Blob([local.text], { type: local.type });
+  const copy = await make({ blob: original });
+  const decode = async blob => new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer());
+  assert.equal(await decode(copy.blob), local.text.replace('?color=red', '').replace('?x=3', '').replace('made-up-key', '[redacted]'));
+  assert.equal(await decode(original), local.text);
+  assert.match((await make({ blob: new Blob([], { type: 'text/plain' }) })).error, /empty/);
+  assert.match((await make({ blob: new Blob([new Uint8Array(FILE_BYTES + 1)]) })).error, /too large.*10 MB/);
+  assert.deepEqual([1, 81, 1024, 1536, 1234567, FILE_BYTES].map(fileSize),
+    ['1 byte', '81 bytes', '1 KB', '1.5 KB', '1.2 MB', '10 MB']);
+  assert.equal(roomFor(Array(100).fill(snap), snap), false);
+
+  const rows = new Map(), queue = { list: async () => [...rows.values()], remove: async id => rows.delete(id), clear: async () => rows.clear(),
+    change: async (id, patch) => { if (rows.has(id)) rows.set(id, { ...rows.get(id), ...patch }); } };
+  const waiting = (...files) => { rows.clear(); for (const file of files) rows.set(file.id, file); };
+  const sent = [];
+  let reply = () => {};
+  const client = { uploadFile: async file => { sent.push(file.id); reply(file); } };
+  const send = (consent = answer, live = () => true, now = at) => sendFiles(queue, client, session, consent, live, () => now);
+  const refuse = (status, code) => () => { throw Object.assign(new Error('no'), { status, code }); };
+
+  waiting(snap);
+  reply = refuse(402, 'subscription_ended');
+  await assert.rejects(send(), { code: 'subscription_ended' });
+  assert.deepEqual([...rows.values()], [snap]);
+  reply = () => {};
+  sent.length = 0;
+  const older = await make({}, 6), held = { ...await make(), after: at + 1000 };
+  waiting(snap);
+  for (const stale of [{ available: false }, { ...answer, changedAt: 6 }, { ...answer, files: false, changedAt: 6 }]) {
+    await send(stale);
+    assert.deepEqual([sent, [...rows.keys()]], [[], [snap.id]], 'an earlier answer cannot discard or send a newer file');
+  }
+  await send({ ...answer, files: false }, () => false);
+  assert.equal(rows.size, 1, 'an ended session cannot purge waiting files');
+  waiting(snap, older, held);
+  await send(null);
+  assert.deepEqual([sent, rows.size], [[], 3], 'no answer: nothing is sent and nothing lost');
+  await send();
+  assert.deepEqual([sent, [...rows.keys()]], [[snap.id], [held.id]], 'one from an earlier agreement is dropped, one made in a run under way waits');
+  await send({ ...answer, files: false });
+  assert.equal(rows.size, 0, 'turned off: what was waiting goes');
+
+  const second = await make();
+  for (const failure of [() => { throw new TypeError('offline'); }, refuse(503), refuse(429)]) {
+    waiting(snap, second);
+    sent.length = 0;
+    reply = failure;
+    await send();
+    assert.deepEqual([sent.length, rows.size, rows.get(sent[0]).tries, rows.get(sent[0]).after > at], [1, 2, 1, true], 'kept for later, and the rest are not tried in vain');
+  }
+  await send(answer, undefined, at + 4 * 24 * 3_600_000);
+  assert.equal(rows.size, 0, 'given up after three days');
+  for (const [status, code] of [[409, 'file_consent_required'], [410, 'id_deleted'], [413, 'file_storage_full'], [415, 'file_type_not_allowed'], [400, 'invalid_fields']]) {
+    waiting(snap);
+    reply = refuse(status, code);
+    assert.deepEqual([await send(), rows.size], [{ full: code === 'file_storage_full', dropped: +(code !== 'file_storage_full') }, 0], code);
+  }
+  waiting(snap);
+  reply = refuse(401);
+  await assert.rejects(send(), { status: 401 });
+  sent.length = 0;
+  await send(answer, () => false);
+  assert.deepEqual([sent, rows.size], [[], 1], 'a session that ended sends nothing');
+});
+
+test('a failed daily renewal backs off without moving the real expiry', async () => {
+  const { renewalDelay } = await import('../src/panel/cloud/hosted-session.js');
+  const day = 86_400_000, now = day + 10;
+  const delay = failures => renewalDelay(now + day, 0, failures, now);
+  assert.deepEqual([0, 1, 2, 5, 100].map(delay), [1000, 60_000, 120_000, 900_000, 900_000]);
+  assert.equal(renewalDelay(now + 15_000, 0, 5, now), 15_000);
+  assert.equal(renewalDelay(now + 360_000, now, 0, now), 60_000);
+  assert.equal(renewalDelay(now + 2 * day, now, 0, now), day);
+});
+
+test('an upload is one line of details and then the file, and the switch says which choice it saw', async () => {
+  const seen = [], client = cloudClient('hc1_' + 'a'.repeat(40), async (url, options) => { seen.push([new URL(url).pathname, options]); return new Response('{}'); }, hosted);
+  const file = { id: crypto.randomUUID(), blob: new Blob(['bytes']), kind: 'snap', name: 'A\nB', type: 'image/jpeg', url: null, title: null, takenAt: 5,
+    historyId: null, conversationId: null, accountId: 'private', device: 'private', tries: 1 };
+  await client.uploadFile(file);
+  await client.setFileConsent({ files: true, seen: 3 });
+  const [[path, upload], [, choice]] = seen, body = await upload.body.text();
+  assert.deepEqual([path, upload.method], ['/api/harnesscloud/v1/files/' + file.id, 'PUT']);
+  assert.equal(body.slice(body.indexOf('\n') + 1), 'bytes');
+  assert.deepEqual(JSON.parse(body.split('\n')[0]), { kind: 'snap', name: 'A\nB', type: 'image/jpeg', url: null, title: null, takenAt: 5, historyId: null, conversationId: null });
+  assert.deepEqual([choice.method, choice.body], ['PUT', '{"files":true,"seen":3}']);
+});
+
+test('the Cloud session token is encrypted at rest like every other credential', async () => {
+  const { plainItems } = await import('../src/panel/seal.js');
+  assert.deepEqual(await plainItems({ cloudSession: { token: 'hc1_x', accountId: 'a' } }), ['cloudSession']);
+  assert.deepEqual(await plainItems({ cloudSession: { token: 'enc1:x', accountId: 'a' } }), []);
+});
+
+test('a paused browser sends nothing more, mid-round included, and only the person\'s own sign-out lifts the pause', async () => {
+  const { pausable, savedPause, savePause } = await import('../src/panel/cloud/pause.js');
+  const { syncCloud } = await import('../src/panel/cloud/sync.js');
+  const { clearSession } = await import('../src/panel/cloud/hosted-session.js');
+  // Paused while the first of two saves is on its way: the second is never sent and both stay in the queue.
+  let paused = false;
+  const sent = [], cache = { records: {}, deleted: {}, chats: {}, cursor: 'c', pending: ['one', 'two'].map(id => ({ key: id, chatId: id, body: { kind: 'conversation.create', id } })) };
+  const client = pausable({ changes: async () => ({ changes: [] }), mutate: async op => { sent.push(op.key); paused = true; } }, () => paused);
+  const store = { read: async () => cache, update: async edit => edit(cache), lock: run => run() };
+  await assert.rejects(syncCloud(client, store, 'a', null), { code: 'sync_paused' });
+  assert.deepEqual([sent, cache.pending.map(op => op.key)], [['one'], ['one', 'two']]);
+
+  const session = { token: 't', accountId: 'a', expiresAt: Date.now() + 60000 }, data = { cloudSession: session };
+  await withStorage(data, async () => {
+    assert.equal(await savedPause(), false);
+    await savePause(true);
+    assert.equal(await savedPause(), true);
+    // A session that ended, and a sign-out meant for an account that is no longer the one signed in.
+    assert.equal(await clearSession({ accountId: 'b', signingOut: true }), null);
+    assert.deepEqual([data.cloudSession, await savedPause()], [session, true]);
+    assert.equal(await clearSession({ accountId: 'a' }), 't');
+    assert.equal(await savedPause(), true);
+    // Another panel removed the session first. The sign-out still lifts the pause.
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), null);
+    assert.equal(await savedPause(), false);
+    Object.assign(data, { cloudSession: session, cloudPaused: true });
+    assert.equal(await clearSession({ accountId: 'a', signingOut: true }), 't');
+    assert.deepEqual(data, {});
+  });
 });
 
 test('CI runs every group of browser checks, and the job that protects main waits for them', () => {

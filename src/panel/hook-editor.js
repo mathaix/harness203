@@ -4,7 +4,7 @@ import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
 import { clip } from '../lib.js';
 import { stepFor } from './chat.js';
-import { $, h, icon, markdown } from './dom.js';
+import { composing, $, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
 import { changeSkillHook, deliveryLabel, hookSites, newCapabilities, readsOnly, destinationPrint, hookDestination, requestsDelivery, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
 import { deliver, deliveryText } from './hook-delivery.js';
@@ -335,7 +335,7 @@ const askHere = (mine, signal) => ({ question, choices }) => new Promise((resolv
   };
   // Enter answers the question. It must not press Create hook.
   input.onkeydown = (ev) => {
-    if (ev.key !== 'Enter' || ev.isComposing) return;
+    if (ev.key !== 'Enter' || composing(ev)) return;
     ev.preventDefault();
     answer(input.value);
   };

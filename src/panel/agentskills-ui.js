@@ -4,10 +4,11 @@ import { parsePanel } from './panel-spec.js';
 import { skillFiles } from './skill-files.js';
 import { CREATORS, creatorServer } from './creator-servers.js';
 import { creatorSearch } from './creator-search.js';
-import { bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
+import { allowSkillServers, bindCreatorGrant, pickPrint, skillPrint, skillResourceHash, verifySkillResource } from './grants.js';
 import { approve } from './approve.js';
 import { append } from './chat.js';
-import { $, clip, download, h, icon, uid } from './dom.js';
+import { $, clip, h, icon, uid } from './dom.js';
+import { downloadKept } from './saved-file.js';
 import { saveSettings, state } from './state.js';
 import { store } from './store.js';
 import { onView } from './views.js';
@@ -138,7 +139,7 @@ export async function useSkill({ name, resource }) {
   }
   if (binding) {
     for (const client of binding.clients.keys()) state.skillServers.add(client.config.id);
-  } else for (const s of servers) state.skillServers.add(s.cfg.id);
+  } else allowSkillServers(skill, servers);
   state.loadedSkills.set(skill.name, print);
   state.previewColumns = skill.header?.metadata?.['harness203-preview-columns']?.split(',', 3);
   const layout = skill.header?.metadata?.['harness203-panel'];
@@ -401,7 +402,7 @@ export function renderAgentSkills() {
           h('button', { type: 'button', class: 'ghost update', text: 'Update', title: 'Edit this skill or load a newer SKILL.md file', onclick: () => openSkillEditor(s) }),
           h('button', { type: 'button', class: 'ghost export-skill', text: 'Download SKILL.md', onclick: async () => {
             const { skillMarkdown } = await import('./skill-file.js');
-            download('SKILL.md', skillMarkdown(s), 'text/markdown');
+            downloadKept('SKILL.md', skillMarkdown(s), 'text/markdown', { apart: true });
           } }),
           history.length
             ? h(

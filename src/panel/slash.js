@@ -2,7 +2,7 @@
 import { skillTitle } from './agentskills.js';
 import { missingServers, skillsOn, skillSummary } from './agentskills-ui.js';
 import { isWatchingTab } from './cdp.js';
-import { $, h, icon } from './dom.js';
+import { composing, $, h, icon } from './dom.js';
 import { state } from './state.js';
 import { closeMenus } from './views.js';
 
@@ -168,7 +168,7 @@ export function wireSlash(run, hasSkill) {
   });
   $('input').addEventListener('blur', () => setOpen(false));
   return (e) => {
-    if ($('slash-menu').hidden || e.isComposing) return false;
+    if ($('slash-menu').hidden || composing(e)) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (at < 0) at = e.key === 'ArrowDown' ? 0 : shown.length - 1;
       else at = (at + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;

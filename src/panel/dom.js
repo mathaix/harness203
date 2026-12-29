@@ -5,6 +5,10 @@ export { clip, h, uid } from '../lib.js';
 
 export const $ = (id) => document.getElementById(id);
 
+// Enter can commit a character before the person is ready to submit.
+// Some keyboards end composition just before that keydown and still send 229.
+export const composing = event => event.isComposing || event.keyCode === 229;
+
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // An icon from the set defined at the top of panel.html.

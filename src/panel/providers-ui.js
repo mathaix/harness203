@@ -1,5 +1,5 @@
 // Choosing a model, and the providers they come from.
-import { $, h, icon, plural, uid } from './dom.js';
+import { composing, $, h, icon, plural, uid } from './dom.js';
 import { APIS, testProfile } from './engine.js';
 import { disconnect } from './chatgpt-auth.js';
 import { planForm, usageLink } from './chatgpt-ui.js';
@@ -57,6 +57,16 @@ const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...(p.auth ==
 
 export function renderModel() {
   const cur = resolveActive(state.providers, state.active);
+  if (import.meta.cloudLocal) {
+    document.body.classList.toggle('model-needed', !cur);
+    const settings = $('nav-settings'), label = cur ? 'Settings' : 'Model';
+    settings.querySelector('span').textContent = label;
+    settings.setAttribute('aria-label', label);
+    settings.title = cur ? 'Settings — Providers, permissions, memory and extras' : 'Connect a model';
+    const nav = settings.parentElement, account = $('nav-account');
+    if (account && cur && nav.firstElementChild !== account) nav.prepend(account);
+    if (account && !cur && nav.lastElementChild !== account) nav.append(account);
+  }
   const plan = cur?.provider.auth === 'chatgpt';
   const label = cur ? labelFor(cur.provider, cur.modelId) : 'Add a model';
   $('model-name').textContent = plan ? (cur.provider.slot ? label : 'Reconnect') + ' · ' + cur.provider.name : label;
@@ -391,6 +401,7 @@ function fillProviderForm(p, preset) {
 
 function openProviderForm(existing, first = false) {
   closePicker();
+  draft.edited = false;
   $('settings-view').classList.toggle('first-connect', first);
   pf().querySelector('[type=submit]').textContent = first ? 'Save model' : 'Save';
   $('preset-row').hidden = !!existing;
@@ -499,9 +510,21 @@ export function openSettings(addProvider) {
   if (addProvider && pf().hidden) openProviderForm(null, !state.providers.length);
 }
 
+// A returning browser can regain a model after setup is already visible.
+// Never replace a form the person has started editing or an active login.
+export function followModelChange() {
+  if (!document.body.classList.contains('model-needed')) {
+    if (!pf().closest('.first-connect') || draft.edited || pendingLogin) return;
+    closeProviderForm();
+    if (inView('settings')) showView('chat');
+  } else if (inView('chat') || (inView('settings') && pf().hidden)) openSettings(true);
+}
+
 export function wireProviders() {
-  $('settings-view').addEventListener('viewleave', () => {
+  if (import.meta.cloudLocal) pf().addEventListener('input', () => { draft.edited = true; });
+  $('settings-view').addEventListener('viewleave', event => {
     closePicker();
+    if (import.meta.cloudLocal && event.detail === 'account') return;
     if (pf().closest('.first-connect')) closeProviderForm();
   });
   let modelSearch = null;
@@ -562,7 +585,7 @@ export function wireProviders() {
   });
   $('model-filter').addEventListener('input', renderDraftModels);
   $('model-filter').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || composing(e)) return;
     e.preventDefault();
     $('provider-models').querySelector('input')?.click();
   });

@@ -54,7 +54,8 @@ function siteScope({ origin, path }, pageUrl) {
 
 // A schedule has no page of its own, so it names the one to open.
 export function pageAddress(address) {
-  const url = URL.canParse(address) ? new URL(address) : null;
+  let url;
+  try { url = new URL(address); } catch { /* Report the same guidance for malformed and unsupported addresses. */ }
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error('Enter the address of a web page, starting with https://.');
   if (!url.hash) url.hash = ''; // drops a bare #. The rest can be the route of an app, such as #/orders.
   return url;

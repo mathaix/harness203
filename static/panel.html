@@ -114,7 +114,7 @@
           <textarea id="input" rows="2" role="combobox" aria-autocomplete="list" aria-controls="slash-menu" aria-expanded="false" aria-label="Message" aria-describedby="skill-notice" placeholder="Ask about this page, or say what to change…"></textarea>
           <div class="tools">
             <button id="slash-btn" type="button" class="pill keycap" title="Commands, skills and routines (type /)" aria-label="Commands" aria-haspopup="listbox" aria-expanded="false">/</button>
-            <button id="areaSelect" type="button" class="pill" title="Click one item on the page or drag to select several">
+            <button id="areaSelect" aria-label="Select area" type="button" class="pill" title="Click one item on the page or drag to select several">
               <svg class="icon" aria-hidden="true"><use href="#i-select" /></svg><span>Select area</span>
             </button>
             <button id="routines" type="button" popovertarget="routines-menu" class="pill quiet" title="Run a saved routine, or record a new one" aria-label="Routines" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-play" /></svg><span>Routines</span></button>
@@ -144,7 +144,6 @@
 
     <section id="history-view" hidden>
       <div class="viewhead"><h2>History</h2><button type="button" data-back class="ghost"><svg class="icon small" aria-hidden="true"><use href="#i-back" /></svg>Back to chat</button></div>
-      <p class="hint">Every question you asked, the page it was about, and what came back. Newest first.</p>
       <div id="history-paused" class="notice" role="status" hidden>
         <span>History is turned off. New questions are not being saved.</span>
         <button id="history-resume" type="button" class="ghost">Turn on</button>
@@ -232,7 +231,7 @@
         <p class="lede">Harness203 is a browser assistant. Select a provider to receive your questions and relevant page content.</p>
         <div id="doc-providers"></div>
         <button type="button" class="primary" id="doc-add-provider"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Add a provider</button>
-        <p>Choose <b>Skip for now</b> during setup to explore Skills and Tools first.</p>
+        <p id="doc-skip-setup">Choose <b>Skip for now</b> during setup to explore Skills and Tools first.</p>
       </article>
 
       <article id="doc-first-chat">

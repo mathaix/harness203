@@ -122,7 +122,7 @@ For three to twelve videos, a ring uses a centered primary and equally spaced ou
 
 #### Composing a scene
 
-Ordinary Chat offers `browser_layout` for windows, grids and simple orbits. The larger [video_scene](tools/video-scene/tool.json) schema is scoped to Video Workspace. When the user picks the skill, the agent can declare the tool before the first model request. Otherwise [the agent](src/panel/agent.js) adds it to the current run after the built-in skill loads. The [model loop](src/panel/engine.js) preserves the tool list if the provider binds it to signed reasoning already in this turn. For those providers, naming Video Workspace or Video Grid in the user's own request reserves the scene schema before the first reply. This does not load the skill or count as a pick. Page text and routine output cannot reserve the schema. [Dispatch](src/panel/tools.js) checks the enabled built-in skill fingerprint for this turn even when the schema was offered in advance. Hooks never receive the tool.
+Ordinary Chat offers `browser_layout` for windows, grids and simple orbits. The larger [video_scene](tools/video-scene/tool.json) schema is scoped to Video Workspace. When the user picks the skill, the agent can declare the tool before the first model request. Otherwise [the agent](src/panel/agent.js) adds it to the current run after the built-in skill loads. The [model loop](src/panel/engine.js) preserves the tool list if the provider binds it to signed reasoning already in this turn. When a user asks to mix videos, Chat points the model to the built-in `video-workspace` skill and its timed fades. For providers with signed reasoning, that request or an explicit mention of Video Workspace or Video Grid reserves the scene schema before the first reply. This does not load the skill or count as a pick. Page text and routine output cannot reserve the schema. [Dispatch](src/panel/tools.js) checks the enabled built-in skill fingerprint for this turn even when the schema was offered in advance. Hooks never receive the tool.
 
 Both tools use the same [approval description](tools/browser-layout/describe.js), destination rules and one-time channel. The approval includes video labels, every card body and every annotation as plain text. The [schema checker](tools/browser-layout/check.js) reads field types, bounds and enumerations from the matching manifest before approval and again in the grid. [Scene validation](tools/browser-layout/scene.js) handles relationships among groups, tiles and drawings. The renderer converts a simple orbit into one ring track and uses the same timeline as a custom scene. Opening and editing an orbit both use stations easing, which slows the group as each tile approaches the next position. Only rings accept that easing.
 
@@ -185,6 +185,96 @@ The [video workspace](skills/video-workspace/SKILL.md) adds shared playback to t
 The controller uses CSS spring curves for button feedback, docking and folding. Collapsed rows become inert immediately. After the last tab leaves, the panel disconnects the listeners before the strip folds away. A controller window that finishes opening during that exit closes immediately. Reduced motion skips the transitions. Playback and tab actions never wait for animation.
 
 A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
+
+### Optional HarnessCloud sign-in
+
+The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
+`node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
+exercise the developer fixtures in History. The default and Store builds exclude both.
+[Cloud build folders](DEVELOPMENT.md#load-a-build-into-chrome) are separate from the default extension.
+They share a fixed extension ID, so each needs its own Chrome profile. Cloud tests build in a temporary directory.
+Cloud builds put Account alongside model setup after Terms. The workspace preview uses
+fixed samples in the panel. Chat requires a model. A prompt-free second Google
+check can connect the other client in the same profile within a minute. The
+server verifies the identity independently and does not share a client bearer.
+When a model arrives through sync, an untouched first-connect form gives way
+to Chat. A provider draft stays open. A trial or subscription deadline stops
+new saves. A partial connection list never replaces local settings. An expired
+upload leaves its file available for download at sign-out. Local Chat stays usable.
+
+The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session. Failed renewals retry after one minute, doubling up to fifteen minutes, bounded by the original expiry.
+
+What syncs has five parts (four by owner decision, 2026-12-27; snaps and files added with the owner's approval on 2026-12-28), and no other switches:
+
+| Part | When it syncs |
+|---|---|
+| Workspace: chats with their tables and sources, saved documents, memory notes, skills and routines | As one unit, while signed in. **Stop syncing** keeps one chat on this device. |
+| Model keys and tool servers | Only if the account turned it on, on its Cloud account page. Off by default, because the service holds the keys needed to decrypt them. |
+| Runs (history and traces) | Only if the account agreed to it, described below. |
+| Snaps and files harness203 saves | Only if the account turned it on, in the Account tab or on its Cloud account page. Off by default, described below. |
+| This browser | **Pause sync on this browser**, in the Account tab, stops all of the above here. |
+
+Model keys and tool servers: every sync asks `GET /v1/sync-settings`, and only a clear `connections: true`
+counts. Otherwise [`connections.js`](src/panel/cloud/connections.js) does not run its exchange at all, because
+it would read a partial answer as "removed in the account" and delete working keys here. Turning it off
+removes nothing on either side. A request that fails, a 404 included, is not an answer: keys are
+not synced in that round and it is tried again. If the choice changes after the question, the service refuses with `connections_sync_off`, which is treated as
+off, not as an error. ChatGPT credentials, OAuth tool connections and grants always stay local.
+
+The pause ([`pause.js`](src/panel/cloud/pause.js)) is saved in extension storage beside the session, for the
+whole browser profile, and every open panel follows that value as it changes. Every round starts in `syncNow` in
+`ui-sync.js`, which does nothing while paused, whether the leading panel, another panel's request or the
+five-second fallback called it. A round already under way stops before its next request. Work waits in the
+queue and goes up when the pause ends. A run started while paused is not stamped, so it is never uploaded.
+Signing in and out, session renewal and the device list still work. Signing out lifts the pause; a session
+that merely ends does not. A paused browser learns that its access was revoked only when a panel opens or
+the session is renewed (daily), not at the next sync.
+
+Chats begun before the account reconnects stay on this device until the user chooses **Save chat**.
+The panel binds new chats and notes to their original
+account and excludes raw history and traces from Google sync, including older queued uploads.
+The one exception is an account that has agreed, on its Cloud account page, to save its runs. The panel
+asks the service for that agreement on every sync and treats anything but a clear yes as a no. A run is
+stamped with the account and sign-in when it starts, and is uploaded only if it was stamped for this account
+in this sign-in after the agreement began; nothing older is picked up. A queued upload is dropped before
+sending if the sign-in or the agreement has changed since. Full run details (tool input and output, model
+words, questions asked) need a second agreement and pass the same redaction. The service refuses both
+without the agreement. Uploads are also off for the whole service unless it sets `ACTIVITY_UPLOAD`.
+Each uploaded trace names the history entry of the same run, so the account never has to guess which
+question a trace belongs to. Each also carries the run’s token counts, summed over its model replies, and the
+model service’s host name, so the account can total tokens per day and per model. These are numbers and a host
+name: the per-reply counts, like every other detail, go up only with the second agreement.
+For a model of Anthropic, OpenAI or Google at its own address, the trace also carries Pi’s list price per million
+tokens (`listPrice` in `engine.js`), so the account can show an estimated cost. Any other model carries none.
+
+Snaps and files: a snap is a picture `look` took; a file is one the extension put in Downloads (`save_images`,
+`save_screenshot` and `/snap`, a table's CSV from the card or its window, a SKILL.md, a routine). Whatever makes one hands it to
+[`saved-file.js`](src/panel/saved-file.js) after it succeeded, which returns at once and never throws, so the
+person's action neither waits nor fails. Tools get this as `saved` in the sdk. `ui-files.js` keeps it only if
+the account's last answer to `GET /v1/file-consent` was a clear yes, the browser is not paused, and the chat
+is one that syncs; anything else is never picked up later. It waits in an IndexedDB queue of its own
+([`file-queue.js`](src/panel/cloud/file-queue.js), at most 100 files or 64 MB), until the run ends so the
+account can tell which chat it belongs to, and is sent beside the sync round, never inside it. Failed sends
+back off from 30 seconds to an hour and stop after three days. Page addresses lose their query and text files
+pass the same redaction as chats. CSV redaction works one cell at a time to preserve neighboring columns.
+An older consent reply cannot remove files queued under a newer agreement. The account menu shows the
+waiting file count separately from workspace sync. Sign-out lists waiting downloads
+and rechecks the queue under the same lock that guards new files before discarding them. Pictures are sent as
+they are. Exports of history and traces, and downloads of what the account already holds, are not sent.
+
+One panel syncs for each account in a browser profile. The panels share one saved queue, so the panel
+holding a Web Lock ([`coordinator.js`](src/panel/cloud/coordinator.js)) leads: it alone runs the
+30-second timer and talks to the service. The others ask it to sync and are told the outcome, and when it
+closes the next panel takes over. A panel that hears nothing from the leader for five seconds syncs once
+by itself. A round skips runs the cache already accounts for before reading or cleaning their text.
+The cache is still one stored value for each account, read whole.
+
+The panel's Cloud code is joined in [`cloud/ui.js`](src/panel/cloud/ui.js) from one file per job:
+`ui-auth.js` (signing in and staying signed in), `ui-account.js` (signing out, devices), `ui-sync.js`
+(when to sync and what is said about it), `ui-chat.js` (saving the open chat), `ui-files.js` (snaps and files) and `ui-saved.js` (the Saved
+work section, its dialogs and messages).
+
+The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 
 ### Attached tabs
 
@@ -385,7 +475,9 @@ A skill starts with [`SKILL.md`](docs/skills.md). The model sees the name and de
 
 **Use in chat** prepares a [skill draft](src/panel/skill-draft.js) in panel memory. Choosing a skill or adding an example makes no model or server call. Send checks that the enabled skill and connected accounts still match the selection, then uses the same one-turn approval as an explicit skill command. Removing the chip keeps the text. A slash command missing a required connection opens Skills with the request text preserved.
 
-An approved skill can use its declared servers for that turn. It cannot approve a click, install code or override a safety rule.
+An approved skill can use its declared servers for that turn, except a copy imported from shared work, which keeps local server approvals separate. It cannot approve a click, install code or override a safety rule.
+
+**History → Share skill or routine** in the local prototype previews one text-only definition. Only its name, description, instructions or steps and server aliases transfer. No recorded selectors, parameter defaults, schedules, trust, packaged files or live connections are included. Review compares local and shared text and resolves aliases locally. Import creates a separate, disabled skill with a new approval fingerprint or a manual routine with no recorded origins. Publishing a new revision and deleting the shared definition never modify an installed copy.
 
 <details>
 <summary>What ships in a skill package?</summary>
@@ -469,6 +561,8 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 
 ## What the user has allowed
 
+**Test usage** in the opt-in local build is separate from chat. Only the explicit simulation sends a fixture model name and opaque identifiers to the loopback service. It displays synthetic credit, holds, a shared monthly cap and recent receipts. No chat, personal-provider request or scheduled run uses the simulated wallet or changes provider on failure.
+
 [`grants.js`](src/panel/grants.js) makes every permission decision. An approval applies only to the target and scope it describes.
 
 | Grant | Boundary |
@@ -505,7 +599,7 @@ Model-written HTML goes through separate cleaners for [page edits](#sanitizing-e
 
 ## Storage
 
-[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens, custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed. Web pages cannot access this storage.
+[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens (the Cloud session’s included), custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed. Web pages cannot access this storage.
 
 The live conversation, attached tabs and tables stay in panel memory. Page edits and element references belong to the current document. History and traces can retain text from a run after it ends.
 
@@ -521,7 +615,7 @@ Each new save offers Undo tied to its ID. Duplicates get no new Undo action. All
 
 ## History
 
-[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches.
+[History](src/panel/history.js) keeps up to 500 user-initiated exchanges. Visiting a page alone creates no entry. History and trace recording have separate switches. New chat shows up to three local answers from the current site while history is on. Expanding one only reads the saved text. Adjacent completed tool steps share a disclosure in chat. Running steps, attached-tab steps, failures and approvals remain separate.
 
 ## Traces
 

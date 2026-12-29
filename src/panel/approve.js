@@ -8,7 +8,7 @@
 //   load     a page change that fetches from other websites  { sites }
 //   tool     a question a tool in ./tools asks in its own words  { ask }
 import { append } from './chat.js';
-import { clip, h, icon } from './dom.js';
+import { composing, clip, h, icon } from './dom.js';
 import { allowAlways, allowServer, allowSkill, free, lasting, navigationRisk, newSites, sitesOf, strays, trustSite, outsideHook, workOn } from './grants.js';
 import { state } from './state.js';
 import { assertTarget, currentTab, frameInfo, page, resolveFrameTarget, StaleTargetError, watchTarget } from './tab.js';
@@ -67,7 +67,19 @@ async function look({ tool, params }, { frameId, tabId, expected, expectOrigin }
 
 // Resolves when the user allows the request (for a routine, with the values they gave);
 // rejects when they decline.
+let cloudApprovalScope;
+
+export function cancelCloudApprovals(reason) {
+  cloudApprovalScope?.abort(reason);
+  cloudApprovalScope = new AbortController();
+}
+
 export async function approve(request, { target: destination, signal = state.runController?.signal, hook } = {}) {
+  if (import.meta.cloudLocal) {
+    cloudApprovalScope ??= new AbortController();
+    const scope = cloudApprovalScope.signal;
+    signal = signal ? AbortSignal.any([signal, scope]) : scope;
+  }
   signal?.throwIfAborted();
   const { kind } = request;
   const acting = kind === 'act';
@@ -257,7 +269,7 @@ export async function approve(request, { target: destination, signal = state.run
       // Catch a detach or navigation during inspection, before the listeners existed.
       assertTarget(destination, signal).catch(cancel);
     }
-    for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), allow('once')));
+    for (const l of blanks) l.lastChild.addEventListener('keydown', (e) => e.key === 'Enter' && !composing(e) && (e.preventDefault(), allow('once')));
     if (blanks[0]) {
       blanks[0].lastChild.focus();
       blanks[0].lastChild.select();

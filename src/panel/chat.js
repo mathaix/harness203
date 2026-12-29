@@ -13,6 +13,9 @@ import { stopTraceProgress } from './trace-chat.js';
 
 export const messages = () => $('messages');
 
+let onVisibleReply;
+export function observeVisibleReplies(listener) { onVisibleReply = listener; }
+
 const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 48;
 
 export function scrollDown(force = false) {
@@ -58,6 +61,7 @@ export function renderAssistant(message, done = false) {
   if (!state.bubble) state.bubble = append(h('div', { class: 'msg assistant' }), follow);
   markdown(text, state.bubble);
   if (done) {
+    if (import.meta.cloudLocal && !['error', 'aborted'].includes(message.stopReason)) onVisibleReply?.(text);
     const copy = h('button', {
       type: 'button',
       class: 'msg-copy',
@@ -156,7 +160,7 @@ export function addToolCard(ev) {
   const out = h('pre', { class: 'out', text: 'running…' });
   const card = h(
     'details',
-    { class: 'tool running', 'data-tool': ev.toolName },
+    { class: 'tool running', 'data-tool': ev.toolName, 'data-attached': !!attached },
     h('summary', { tabindex: state.settings.dev ? null : '-1' }, icon(glyph, 'small'), what, status),
     h('pre', { class: 'in', text: JSON.stringify(ev.args ?? {}, null, 2) }),
     out,
@@ -166,7 +170,8 @@ export function addToolCard(ev) {
 }
 
 // Keep the reviewed text and origin together even if the tab navigates.
-function suggestSiteNote(card, { origin, text }) {
+function suggestSiteNote(card, { origin, text, accountId }) {
+  card.card.dataset.note = '';
   card.status.replaceChildren();
   if (!state.settings.memory) {
     card.what.textContent = 'Site note dismissed.';
@@ -186,7 +191,7 @@ function suggestSiteNote(card, { origin, text }) {
       if (!state.settings.memory) return;
       save.disabled = dismiss.disabled = true;
       try {
-        const saved = await saveNote({ origin, text });
+        const saved = await saveNote({ origin, text, accountId });
         card.what.textContent = saved.created ? `Remembered for ${hostOf(origin)}: “${saved.text}”` : `Already saved for ${hostOf(origin)}.`;
         card.status.replaceChildren(icon('check', 'small'));
         if (saved.created) offerNoteUndo(card, saved.id);
@@ -226,6 +231,24 @@ function offerNoteUndo(card, id) {
   card.status.before(undo);
 }
 
+// Fold adjacent successes only. A reply, approval, failure or result card breaks the group.
+function groupSteps(card) {
+  // Keep the destination visible when the assistant reads or acts on another tab, and a
+  // suggested site note in reach of its Save, Dismiss and Undo buttons.
+  const stays = '[data-attached], [data-note], [open]';
+  if (card.matches(stays)) return;
+  const before = card.previousElementSibling;
+  let group = before;
+  if (before?.matches(`.tool.done:not(${stays})`)) {
+    group = h('details', { class: 'completed-steps' }, h('summary'));
+    before.before(group);
+    group.append(before);
+  }
+  if (!group?.matches('.completed-steps')) return;
+  group.append(card);
+  group.firstElementChild.textContent = (group.childElementCount - 1) + ' steps completed';
+}
+
 export function finishToolCard(ev) {
   const c = state.cards.get(ev.toolCallId);
   if (!c) return;
@@ -240,6 +263,7 @@ export function finishToolCard(ev) {
   const suggestion = ev.result?.details?.siteNote;
   if (!ev.isError && ev.toolName === 'remember' && suggestion) suggestSiteNote(c, suggestion);
   c.out.textContent = clip(output, 6000);
+  if (!ev.isError) groupSteps(c.card);
   const { table, tableId, creatorCards, preview } = ev.result?.details ?? {};
   if (!ev.isError && creatorCards && state.creatorRun) {
     if (!creatorCards.length) return;

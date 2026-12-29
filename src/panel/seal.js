@@ -11,6 +11,7 @@ const FIELDS = {
   profiles: ['apiKey'],
   servers: ['url', 'token', 'headers'],
   destinations: ['url', 'headers'],
+  cloudSession: ['token'],
 };
 const fieldsOf = (name) => FIELDS[name] ?? (name.startsWith('mcpAuth:') ? ['access', 'refresh'] : null);
 const MARK = 'enc1:';

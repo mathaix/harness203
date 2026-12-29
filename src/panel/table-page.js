@@ -1,7 +1,7 @@
 // Independent extension window. Only the opener's table and display choices
 // arrive here. Filtering, sorting and exporting never call the agent.
-import { $, h, plural } from './dom.js';
-import { delimited, downloadTable } from './table-export.js';
+import { $, download, h, plural } from './dom.js';
+import { delimited, tableFile } from './table-export.js';
 import { tableMatches } from './table-view.js';
 
 const channel = new BroadcastChannel(location.hash.slice(1));
@@ -15,7 +15,11 @@ function exportTable() {
   return { columns: table.columns, rows: matches };
 }
 
-$('csv').onclick = () => downloadTable(host, exportTable());
+$('csv').onclick = () => {
+  const file = tableFile(host, exportTable());
+  download(file.name, file.text, file.type);
+  channel.postMessage({ saved: file });
+};
 $('copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText(delimited(exportTable(), '\t'));

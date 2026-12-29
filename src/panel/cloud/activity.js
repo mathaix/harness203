@@ -77,10 +77,11 @@ function detailEvent(step, index, secrets) {
 }
 
 // What a run used, as numbers: how many replies reported their use, and the tokens of each kind added up.
-// Nothing here is text from a page, a prompt or a key. Absent when no reply reported its use.
+// Nothing here is text from a page, a prompt or a key. Absent when no reply reported its use. A reply whose
+// counts are all zero came from a service that reported none, and is left out rather than counted as free.
 const COUNTS = ['input', 'output', 'cacheRead', 'cacheWrite'];
 export function runUsage(trace) {
-  const used = (Array.isArray(trace?.steps) ? trace.steps : []).filter(step => COUNTS.some(key => nonnegative(step?.usage?.[key])));
+  const used = (Array.isArray(trace?.steps) ? trace.steps : []).filter(step => COUNTS.some(key => step?.usage?.[key] > 0));
   if (!used.length) return null;
   const usage = { calls: used.length };
   for (const key of COUNTS) {

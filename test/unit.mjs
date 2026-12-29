@@ -338,6 +338,7 @@ test('a trace uploads its token counts and model host as numbers and a name, wha
   assert(!JSON.stringify(trace).includes('never share'));
   assert.deepEqual(runUsage(run), { calls: 3, input: 18, output: 6, cacheRead: 100, cacheWrite: 4 });
   assert.equal(runUsage({ steps: [{ at: 1, stop: 'stop' }, { at: 2, tool: 'read' }] }), null);
+  assert.equal(runUsage({ steps: [{ usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] }), null, 'a service that reports no counts');
   assert.equal(runUsage({ steps: [{ usage: { input: Number.MAX_SAFE_INTEGER } }, { usage: { input: 1 } }] }), null);
   // A host that is a saved secret, or not a host at all, is left out; the counts stay.
   assert.deepEqual((await traceMutation({ ...run, model: { host: 'private-value' } }, ['private-value'])).usage,

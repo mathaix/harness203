@@ -1,6 +1,6 @@
 {
  "source": "Retire.js, Apache License 2.0",
- "updated": "2026-12-22",
+ "updated": "2026-12-29",
  "libraries": [
   {
    "name": "jquery",
@@ -1955,18 +1955,32 @@
      "about": "Remote code execution in handlebars when compiling templates"
     },
     {
-     "from": "4.0.0",
+     "from": "0",
+     "below": "4.7.9",
+     "severity": "high",
+     "id": "CVE-2026-33941",
+     "about": "The Handlebars CLI precompiler is vulnerable to code injection through multiple unsanitized inputs: template file names,"
+    },
+    {
+     "from": "3.0.0",
      "below": "4.7.9",
      "severity": "medium",
      "id": "CVE-2026-33916",
      "about": "Handlebars is vulnerable to XSS via prototype pollution: the resolvePartial() function looks up partial names with an un"
     },
     {
-     "from": "4.0.0",
+     "from": "3.0.0",
      "below": "4.7.9",
      "severity": "critical",
      "id": "CVE-2026-33937",
      "about": "Handlebars is vulnerable to Remote Code Execution when Handlebars.compile() is passed an attacker-controlled pre-parsed "
+    },
+    {
+     "from": "3.0.0",
+     "below": "4.7.9",
+     "severity": "high",
+     "id": "CVE-2026-33940",
+     "about": "Handlebars is vulnerable to Remote Code Execution through dynamic partial lookups. A crafted object with call: true plac"
     },
     {
      "from": "4.0.0",
@@ -1990,25 +2004,18 @@
      "about": "Handlebars is vulnerable to Denial of Service via unregistered decorator syntax. When a template contains a decorator re"
     },
     {
-     "from": "4.0.0",
-     "below": "4.7.9",
-     "severity": "high",
-     "id": "CVE-2026-33940",
-     "about": "Handlebars is vulnerable to Remote Code Execution through dynamic partial lookups. A crafted object with call: true plac"
-    },
-    {
-     "from": "4.0.0",
-     "below": "4.7.9",
-     "severity": "high",
-     "id": "CVE-2026-33941",
-     "about": "The Handlebars CLI precompiler is vulnerable to code injection through multiple unsanitized inputs: template file names,"
-    },
-    {
      "from": "4.6.0",
      "below": "4.7.9",
      "severity": "medium",
      "id": "GHSA-7rx3-28cr-v5wh",
      "about": "Handlebars has an asymmetric prototype method blocklist where __lookupSetter__ is omitted while its counterparts are blo"
+    },
+    {
+     "from": "0",
+     "below": "4.7.10",
+     "severity": "medium",
+     "id": "CVE-2026-106444",
+     "about": "Handlebars: JavaScript Injection via Unsafe Inline Embedding of Precompiled Templates"
     },
     {
      "from": "3.0.0",
@@ -2023,13 +2030,6 @@
      "severity": "critical",
      "id": "CVE-2026-106446",
      "about": "Handlebars: JavaScript Injection via AST Type Confusion in compile (bypass of CVE-2026-33937)"
-    },
-    {
-     "from": "4.0.0",
-     "below": "4.7.10",
-     "severity": "medium",
-     "id": "CVE-2026-106444",
-     "about": "Handlebars: JavaScript Injection via Unsafe Inline Embedding of Precompiled Templates"
     }
    ]
   },
@@ -3511,6 +3511,13 @@
      "about": "Axios: Excessive recursion in formDataToJSON can cause denial of service"
     },
     {
+     "from": "0.28.0",
+     "below": "0.33.0",
+     "severity": "medium",
+     "id": "CVE-2026-67312",
+     "about": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service"
+    },
+    {
      "from": "0.31.0",
      "below": "0.33.0",
      "severity": "medium",
@@ -3539,13 +3546,6 @@
      "about": "Axios: Prototype pollution gadgets can alter axios request construction"
     },
     {
-     "from": "0.28.0",
-     "below": "0.33.0",
-     "severity": "medium",
-     "id": "CVE-2026-67312",
-     "about": "Axios: Deep formToJSON Key Recursion Can Cause Denial of Service"
-    },
-    {
      "from": "0.27.2",
      "below": "0.34.0",
      "severity": "medium",
@@ -3558,6 +3558,13 @@
      "severity": "high",
      "id": "CVE-2026-101909",
      "about": "Axios: Prototype Pollution Gadget in axios toFormData Options"
+    },
+    {
+     "from": "0",
+     "below": "0.36.0",
+     "severity": "medium",
+     "id": "CVE-2026-144616",
+     "about": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL"
     },
     {
      "from": "1.0.0",
@@ -3928,6 +3935,20 @@
      "severity": "high",
      "id": "CVE-2026-101907",
      "about": "Axios: maxRedirects: 0 is not enforced by the fetch adapter, allowing redirect-based SSRF"
+    },
+    {
+     "from": "1.7.6",
+     "below": "1.21.0",
+     "severity": "high",
+     "id": "CVE-2026-139876",
+     "about": "axios: Prototype-polluted unsubscribe causes an uncaught exception in fetch signal cleanup"
+    },
+    {
+     "from": "1.0.0",
+     "below": "1.22.0",
+     "severity": "medium",
+     "id": "CVE-2026-144616",
+     "about": "Axios: allowAbsoluteUrls bypass can redirect requests from a slash-only baseURL"
     }
    ]
   },
@@ -6637,6 +6658,25 @@
      "severity": "medium",
      "id": "CVE-2026-137192",
      "about": "protobufjs: Denial of service from oversized integer literals in ProtoJSON and Text Format"
+    }
+   ]
+  },
+  {
+   "name": "es-toolkit",
+   "uri": [
+    "/es-toolkit@([0-9][0-9.a-z_\\-]+)/"
+   ],
+   "filename": [
+    "es-toolkit-([0-9][0-9.a-z_\\-]+)(?:\\.min)?\\.js"
+   ],
+   "content": [],
+   "flaws": [
+    {
+     "from": "1.26.0",
+     "below": "1.53.1",
+     "severity": "high",
+     "id": "CVE-2026-144776",
+     "about": "es-toolkit `compat` `template` compiles attacker-controlled options into executable source (three injection sites)"
     }
    ]
   },

@@ -346,6 +346,21 @@ test('a trace uploads its token counts and model host as numbers and a name, wha
   assert.equal((await traceMutation({ ...run, steps: [] })).usage, undefined);
 });
 
+test('a run on a model Pi lists carries its list price; any other model carries none', async () => {
+  const { listPrice } = await import('../src/panel/engine.js');
+  const run = { id: 'priced', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
+    model: { host: 'api.openai.com', model: 'gpt-4o' }, steps: [{ at: 5, stop: 'stop', usage: { input: 10, output: 2 } }] };
+  const price = (await traceMutation(run, [])).usage.price;
+  assert.deepEqual(Object.keys(price), ['input', 'output', 'cacheRead', 'cacheWrite']);
+  assert(price.input > 0 && price.output > price.input && Object.values(price).every(Number.isFinite));
+  assert.deepEqual(price, listPrice('api.openai.com', 'gpt-4o'));
+  // The same model name served from somewhere else has no known price.
+  assert.equal((await traceMutation({ ...run, model: { host: 'localhost:11434', model: 'gpt-4o' } }, [])).usage.price, undefined);
+  assert.equal(listPrice('api.openai.com', 'not-listed'), null);
+  assert.equal(listPrice('api.anthropic.com', 'gpt-4o'), null);
+  assert.equal(listPrice(undefined, undefined), null);
+});
+
 test('queued activity skips pending, saved and deleted records and acknowledges a synced deletion', async () => {
   const cache = emptyCache();
   const store = { read: async () => cache, update: async fn => fn(cache), lock: fn => fn() };

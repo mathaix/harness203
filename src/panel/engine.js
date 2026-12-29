@@ -44,6 +44,14 @@ export const APIS = {
 // address. Any other model, or a newer one, gets a size that is safe for current hosted models.
 const SIZES = { 'https://api.anthropic.com': ANTHROPIC_MODELS, 'https://api.openai.com/v1': OPENAI_MODELS, [GEMINI.baseUrl]: GOOGLE_MODELS };
 export const windowOf = (baseUrl, id) => Object.values(SIZES[baseUrl] ?? {}).find((m) => m.id === id)?.contextWindow ?? 128000;
+// Pi's list price for a model of those three services, in US dollars per million tokens, or null for any other
+// model. The list is as old as the Pi version in package.json, and holds no discounts, batch or long-context rates.
+export function listPrice(host, id) {
+  const [, list] = Object.entries(SIZES).find(([baseUrl]) => new URL(baseUrl).host === host) ?? [];
+  const cost = Object.values(list ?? {}).find((m) => m.id === id)?.cost;
+  if (!cost || !(cost.input > 0 || cost.output > 0)) return null;
+  return { input: cost.input, output: cost.output, cacheRead: cost.cacheRead ?? 0, cacheWrite: cost.cacheWrite ?? 0 };
+}
 // Where a chat is shortened. The ceiling keeps a large model from paying to reread a very long chat.
 export const compactAt = (model) => Math.min(model.contextWindow * 0.7, 90_000);
 

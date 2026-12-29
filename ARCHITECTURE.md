@@ -244,6 +244,8 @@ Each uploaded trace names the history entry of the same run, so the account neve
 question a trace belongs to. Each also carries the run’s token counts, summed over its model replies, and the
 model service’s host name, so the account can total tokens per day and per model. These are numbers and a host
 name: the per-reply counts, like every other detail, go up only with the second agreement.
+For a model of Anthropic, OpenAI or Google at its own address, the trace also carries Pi’s list price per million
+tokens (`listPrice` in `engine.js`), so the account can show an estimated cost. Any other model carries none.
 
 Snaps and files: a snap is a picture `look` took; a file is one the extension put in Downloads (`save_images`,
 `save_screenshot` and `/snap`, a table's CSV from the card or its window, a SKILL.md, a routine). Whatever makes one hands it to

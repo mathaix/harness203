@@ -1,3 +1,4 @@
+import { listPrice } from '../engine.js';
 import { h } from '../dom.js';
 import { loadHistory } from '../history.js';
 import { loadTraces } from '../traces.js';
@@ -134,7 +135,8 @@ export async function traceMutation(trace, secrets = [], full = false) {
     historyId: await localRecordId('history', trace.id, startedAt),
     title: clean(trace.page?.title, secrets, 300) || 'Run trace', model: clean(trace.model?.model, secrets, 300),
     status: trace.outcome, startedAt, finishedAt: startedAt + trace.ms, steps,
-    ...(usage && { usage: { ...usage, ...(/^[\w.:[\]-]+$/.test(host) && { host }) } }),
+    ...(usage && { usage: { ...usage, ...(/^[\w.:[\]-]+$/.test(host) && { host }),
+      ...(listPrice(host, trace.model?.model) && { price: listPrice(host, trace.model.model) }) } }),
     ...(full && { detail: { events, ...(clean(trace.prompt, secrets, 4000) && { prompt: clean(trace.prompt, secrets, 4000) }), ...(cut && { cut: true }) } }) };
 }
 

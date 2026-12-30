@@ -23,7 +23,11 @@ if (store && JSON.parse(readFileSync(path.join(folder, 'manifest.json'), 'utf8')
 for (const file of files) {
   const text = readFileSync(file, 'utf8');
   if (store) {
-    if (file.endsWith('.js') && text.includes('https://harness203.dev/api/harnesscloud')) production = true;
+    if (file.endsWith('.js')) {
+      for (const [, , url] of text.matchAll(/(["'])(https:\/\/[^\s"'\\]+)\1/g)) {
+        if (url === 'https://harness203.dev/api/harnesscloud') production = true;
+      }
+    }
     if (/staging\.harness203\.dev|127\.0\.0\.1:8787|Create test account|Developer fixtures/.test(text))
       found.push(file + ': development Cloud target or sign-in controls');
   }

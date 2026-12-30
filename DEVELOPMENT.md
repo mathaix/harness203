@@ -326,6 +326,11 @@ Run `node test/onboarding.mjs` after building to exercise the welcome screen,
 skipping setup, local model discovery, the first chat and approval controls.
 It intercepts the server requests, so you can leave local model servers off.
 CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+For a Store candidate, put the manifest version at the top of [CHANGELOG.md](CHANGELOG.md).
+Use one heading per version and date each candidate or release underneath it. Summarize
+what people can do, changes to defaults or permissions and any upgrade steps. Keep
+internal build attempts and review outcomes in the release issue.
+
 Run `node test/package.mjs` from a clean checkout after a standard build to check the
 Store ZIP, its imports and the original unpacked manifest. For local testing only,
 `node test/package.mjs --allow-dirty` produces a separate `-trial.zip`.

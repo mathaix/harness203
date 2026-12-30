@@ -273,14 +273,11 @@ Keep the public policy and setup guide accessible separately when publishing. Th
 
 ## Version history
 
-| Version | Date | Changes | Status |
+See the [changelog](CHANGELOG.md) for user-facing changes and earlier source builds. The [submission checklist](https://github.com/mathaix/harness203/issues/92) tracks the exact commit, checks, ZIP and review outcome.
+
+| Version | Prepared | Stage | Highlights |
 | --- | --- | --- | --- |
-| 0.2.1 | 2026-12-24 | Ask first, Auto and Full access under the message box, Always allow on more questions, and /compact for long chats. Scheduled hooks, full table views, browser search and arranged browser views. Listing explains hooks, and the privacy section covers only data and permissions. | Needs a new ZIP |
-| 0.2.1 | 2026-12-22 | Combined with main: Hooks and saved styles, Summarize page and Translate skills, site notes saved only by choice, steadier approval warnings, HTTPS for remote model servers, encrypted saved credentials. Listing, permissions and privacy text updated to match. | Superseded |
-| 0.2.1 | 2026-12-21 | Updated homepage, model choice, custom skills, MCP, tracing, use cases and permissions. Five screenshots and light promo. Local V21 preview. | Superseded |
-| 0.2.1 | 2026-12-13 | First submission candidate with optional ChatGPT subscription support on macOS, multi-tab actions, model setup, skills, integrations, routines, traces and opt-in diagnostics | Draft |
-| 0.2.0 | 2026-12-10 | Embedded frames, Shadow DOM, image saving and browser input | Draft |
-| 0.1.0 | 2026-12-09 | Initial side panel, extraction and page edits | Draft |
+| 0.2.1 | 2026-12-30 | Candidate, awaiting submission | Optional production Cloud, Account, Video Grid, scheduling, hooks and updated privacy disclosures |
 
 ## Reviewer references
 

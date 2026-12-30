@@ -1567,11 +1567,12 @@ test('blanks are found once each', () => {
 
 test('a shared hook says what it does and leaves its send address, script and grant behind', () => {
   const rule = { id: 'h1', version: 2, origin: 'https://example.com', path: '/', event: 'both', source: '', action: 'run', skills: [],
-    name: 'Price watch', instructions: 'List the prices.', destination: 'd1', sha256: 'abc', enabled: true };
+    name: 'Price watch', instructions: 'List the prices.', destination: 'private-destination', sha256: 'private-fingerprint', enabled: true };
   const plan = definitionPlan(definition('hook', hookSource(rule)));
   assert.deepEqual(plan.draft.content, { description: 'example.com · When a page opens · Uses your model', instructions: 'List the prices.' });
   assert.equal(plan.draft.name, 'Price watch');
-  assert(!JSON.stringify(plan).includes('d1') && !JSON.stringify(plan).includes('abc'));
+  // Short hex fragments can match a randomly generated plan ID.
+  assert(!JSON.stringify(plan).includes(rule.destination) && !JSON.stringify(plan).includes(rule.sha256));
   assert.throws(() => definition('hook', { ...hookSource(rule), instructions: 'Use private here' }, ['private']));
 });
 
@@ -2868,7 +2869,11 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   const builtManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
   // The Store panel requests access at sign-in. Only the opt-in unpacked
   // build requires it at install. Derive the variant from the panel itself.
-  const panel = readFileSync(new URL('../extension/panel.js', import.meta.url), 'utf8');
+  // Cloud builds share the companion code between panel.js and lazy chunks.
+  const chunks = new URL('../extension/chunks/', import.meta.url);
+  const panel = [new URL('../extension/panel.js', import.meta.url),
+    ...readdirSync(chunks).filter(name => name.endsWith('.js')).map(name => new URL(name, chunks))]
+    .map(file => readFileSync(file, 'utf8')).join('\n');
   const companion = panel.includes('com.claramap.harness203');
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
   const permissions = ['alarms', 'debugger', 'declarativeNetRequestWithHostAccess', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
@@ -4398,10 +4403,24 @@ test('the privacy policy says the same in the extension and in the repository', 
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
+  const cloud = file('PRIVACY.md').split('## 4. Harness203 Cloud')[1].split('## 5.')[0];
+  for (const paragraph of cloud.split('\n\n').slice(1).filter(p => p && !p.startsWith('- '))) {
+    assert.ok(file('static/privacy.html').includes('<p>' + asPage(paragraph) + '</p>'), paragraph);
+  }
+  for (const name of ['PRIVACY.md', 'docs/security.md', 'CHROMEWEBSTORE.md']) {
+    assert.match(file(name), /OAuth (?:login )?identifier/, name);
+    assert.doesNotMatch(file(name), /Google profile details|Google name|Google tells Claramap your name/i, name);
+  }
   const manifest = JSON.parse(file('extension/manifest.json'));
+  const listing = file('CHROMEWEBSTORE.md');
+  assert.ok(listing.includes('| Privacy policy | https://harness203.dev/privacy/ |'));
+  assert.ok(listing.includes('| Name | ' + manifest.name + ' |'));
+  assert.ok(listing.includes('| Short description | ' + manifest.description + ' |'));
+  const justifications = listing.split('### Permission justifications')[1].split('### Data use')[0];
   const permissions = file('PRIVACY.md').split(/^## \d+\. Chrome Permissions$/m)[1].split(/^## /m)[0];
   for (const name of [...manifest.permissions, ...(manifest.optional_permissions ?? []), ...manifest.host_permissions]) {
     assert.ok(permissions.includes('`' + name + '`'), 'Missing in the Chrome Permissions section: ' + name);
+    assert.ok(justifications.includes('| `' + name + '`'), 'Missing Store permission justification for ' + name);
   }
 });
 

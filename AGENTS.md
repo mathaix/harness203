@@ -71,7 +71,7 @@ Breaking one of these is a security bug even if every test passes.
 8. **Model-written HTML is untrusted.** It goes through `sanitize` in `src/content/edits.js` (pages) or the cleaner in `src/panel/cards.js` (chat cards). Build our own interface with `h()`; do not assemble markup strings from anything that is not a constant.
 9. **Nothing remote is executed.** No `eval`, no `new Function`, no script loaded from the network. Imported and model-written skills can supply instructions and declarative text card layouts only. Built-in skills may use reviewed JavaScript bundled by esbuild. Use literal imports and keep helpers free of browser APIs, network access and secrets.
 10. **Changes to a page can be undone.** Record them through the journal in `src/content/edits.js`.
-11. **No telemetry.** Send only to user-chosen destinations. Default and Store builds omit Cloud. In Cloud builds, sync only after sign-in. Respect account ownership, pause and separate opt-ins for connections, runs and files. See ARCHITECTURE.md.
+11. **No telemetry.** Send only to user-chosen destinations. Default builds omit Cloud. Store builds use production. In Cloud builds, sync only after sign-in. Respect account ownership, pause and separate opt-ins for connections, runs and files. See ARCHITECTURE.md.
 
 **Security is weighed against the user's effort.** Choose the least restrictive safeguard that works. Do not invent a new question, warning or block for the user without the owner's agreement: more prompts were considered and declined, and the README tells users to stick to sites they trust instead. For an unlikely edge case, state how it fails, how likely it is and what the fix costs, and get agreement before adding code.
 

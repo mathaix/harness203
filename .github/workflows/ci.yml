@@ -53,9 +53,15 @@ jobs:
         run: npm run test:unit
       - if: matrix.group == 'offline'
         run: npm run test:offline
-      # Chromium loads a disposable staging build. The default extension stays in place.
+      # Chromium loads disposable staging and Store builds. The default extension stays in place.
       - if: matrix.group == 'offline'
-        run: npm run test:cloud
+        run: npm run test:cloud && npm run test:store
+      - if: matrix.group == 'offline'
+        name: Verify the Store archive and split panel permissions
+        run: |
+          node test/package.mjs
+          npm run build:store
+          npm run test:unit
 
   # The one check that protects main. It must keep this name, and it runs even when a group fails or is
   # cancelled: a skipped job would count as a pass.

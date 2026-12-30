@@ -94,19 +94,22 @@ export function wireAuth(cloud) {
   }
 
   function connectForm() {
-    const token = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Local test token', placeholder: 'Local test token' });
-    const email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.com' });
-    const password = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Test password',
-      placeholder: 'Password · 8+ characters', maxlength: 256 });
+    let token, email, password;
+    const localButtons = [];
+    function busy(value) {
+      connecting = value;
+      for (const button of localButtons) button.disabled = value;
+    }
     cloud.notice.textContent = '';
     cloud.list.replaceChildren();
-    cloud.shared.hidden = import.meta.cloudStaging;
+    cloud.shared.hidden = import.meta.cloudHosted;
     $('nav-account').hidden = false;
     const submit = mode => cloud.attempt(async () => {
+      if (import.meta.cloudHosted && mode !== 'google' && mode !== 'resume') return;
       if (connecting || cloud.switching || !state.settings.termsAccepted) return;
       reconnect = false;
       clearTimeout(resumeTimer);
-      connect.disabled = login.disabled = register.disabled = connecting = true;
+      busy(true);
       if (mode === 'google') cloud.menu.progress(true, 'Finish in the Google window.');
       let client, store, saved = null;
       // Declared out here because the handler below needs it too when a sign-in fails part-way.
@@ -114,9 +117,8 @@ export function wireAuth(cloud) {
       try {
         // Only the local test account has an address and password. Google sign-in asks for neither.
         const credentials = mode === 'login' || mode === 'register' ? accountLogin(email.value, password.value) : null;
-        password.value = '';
-        const fixture = token.value.trim();
-        token.value = '';
+        const fixture = token?.value.trim();
+        if (password) password.value = token.value = '';
         const derived = await credentials;
         if (mode === 'resume') saved = await savedSession();
         if (mode === 'resume' && (!saved || cloud.session)) { if (!cloud.session) cloud.menu.progress(false); return; }
@@ -159,7 +161,7 @@ export function wireAuth(cloud) {
         resumeFailures = 0;
         cloud.shared.hidden = false;
         if (base) {
-          cloud.menu.signedIn(me.email, me.trial);
+          cloud.menu.signedIn(me, { interactive: mode === 'google' });
           if (me.trial?.active) current.trialTimer = setTimeout(() => {
             if (cloud.session === current) cloud.endTrial(current);
           }, Math.max(0, me.trial.endsAt - Date.now()));
@@ -231,17 +233,22 @@ export function wireAuth(cloud) {
           return;
         }
         throw error;
-      } finally { connect.disabled = login.disabled = register.disabled = connecting = false; }
+      } finally { busy(false); }
     });
-    const connect = button('Connect', () => submit('fixture'));
-    const login = button('Sign in', () => submit('login'));
-    const register = button('Create test account', () => submit('register'));
     cloud.menu.signedOut(() => submit(reconnect ? 'resume' : 'google'));
     resume = () => submit('resume');
     // Once per panel: pick up the session this browser already has.
     if (!resumeTried) { resumeTried = true; resume(); }
+    if (import.meta.cloudHosted) { cloud.actions.replaceChildren(); return; }
+    token = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Local test token', placeholder: 'Local test token' });
+    email = h('input', { type: 'email', autocomplete: 'off', 'aria-label': 'Test email', placeholder: 'you@example.com' });
+    password = h('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Test password',
+      placeholder: 'Password · 8+ characters', maxlength: 256 });
+    const connect = button('Connect', () => submit('fixture'));
+    const login = button('Sign in', () => submit('login'));
+    const register = button('Create test account', () => submit('register'));
+    localButtons.push(connect, login, register);
     password.addEventListener('keydown', event => { if (event.key === 'Enter' && !composing(event)) submit('login'); });
-    if (import.meta.cloudStaging) { cloud.actions.replaceChildren(); return; }
     cloud.actions.replaceChildren(
       h('div', { class: 'cloud-login' },
       h('strong', { text: 'Sign in with email' }),

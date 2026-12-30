@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
 
-const ext = resolve('extension');
+const ext = resolve(process.argv[2] ?? 'extension');
 const ctx = await chromium.launchPersistentContext('', { headless: true, channel: 'chromium',
   viewport: { width: 360, height: 760 },
   args: ['--disable-extensions-except=' + ext, '--load-extension=' + ext] });
@@ -43,7 +43,8 @@ try {
   await panel.press('#terms-accept', 'Enter');
   await panel.waitForSelector('#router-login');
   assert.ok(await panel.isVisible('#provider-options input:checked:focus'));
-  if (await panel.evaluate(() => chrome.runtime.getManifest().optional_permissions?.includes('nativeMessaging'))) {
+  const store = await panel.evaluate(() => chrome.runtime.getManifest().optional_permissions?.includes('nativeMessaging'));
+  if (store) {
     const option = panel.locator('#provider-options input[value=chatgpt]');
     const mac = await panel.evaluate(() => navigator.userAgentData?.platform === 'macOS');
     assert.equal(await option.count(), mac ? 1 : 0);
@@ -66,26 +67,38 @@ try {
   await panel.evaluate(() => document.fonts.ready);
   if (process.env.HARNESS203_SHOTS) await panel.waitForTimeout(150);
   await shot('first');
-  await panel.click('#nav-skills');
-  await panel.click('#nav-settings');
-  assert.equal(await panel.innerText('#settings-view h2'), 'Settings');
-  assert.ok(await panel.isVisible('#destinations-group'));
-  assert.ok(await panel.isVisible('#add-provider'));
-  await panel.click('#nav-chat');
-  await panel.click('#empty .setup');
+  if (store) {
+    assert.ok(await panel.isHidden('#nav-skills'));
+    assert.ok(await panel.isHidden('#nav-chat'));
+    assert.ok(await panel.isVisible('#nav-account'));
+  } else {
+    await panel.click('#nav-skills');
+    await panel.click('#nav-settings');
+    assert.equal(await panel.innerText('#settings-view h2'), 'Settings');
+    assert.ok(await panel.isVisible('#destinations-group'));
+    assert.ok(await panel.isVisible('#add-provider'));
+    await panel.click('#nav-chat');
+    await panel.click('#empty .setup');
+  }
   await panel.waitForSelector('#settings-view.first-connect');
   await panel.setViewportSize({ width: 320, height: 680 });
   await panel.emulateMedia({ colorScheme: 'dark' });
   await shot('narrow');
   assert.equal(await panel.innerText('#settings-view h2'), 'Connect a model');
   assert.ok(await panel.isHidden('#destinations-group'));
-  await panel.click('#settings-view [data-back]');
-  await panel.waitForSelector('#empty .setup');
-  await panel.click('#nav-settings');
-  assert.ok(await panel.isVisible('#add-provider'));
-  await panel.click('#nav-chat');
-  await panel.click('#empty .setup');
-  assert.ok(await panel.isVisible('#provider-options input:checked:focus'));
+  if (store) {
+    assert.ok(await panel.isHidden('#settings-view [data-back]'));
+    await panel.click('#nav-account');
+    await panel.click('#nav-settings');
+  } else {
+    await panel.click('#settings-view [data-back]');
+    await panel.waitForSelector('#empty .setup');
+    await panel.click('#nav-settings');
+    assert.ok(await panel.isVisible('#add-provider'));
+    await panel.click('#nav-chat');
+    await panel.click('#empty .setup');
+  }
+  assert.ok(await panel.isVisible(store ? '#nav-settings:focus' : '#provider-options input:checked:focus'));
   await panel.check('#provider-options [value=openai]');
   assert.equal(await panel.getAttribute('#provider-help a', 'href'), 'https://platform.openai.com/api-keys');
   await shot('openai');
@@ -318,7 +331,7 @@ try {
   await panel.click('[aria-label="Edit llama.cpp"]');
   assert.ok(await panel.isVisible('#key-row input'));
   assert.equal(await panel.inputValue('#key-row input'), '');
-  console.log('PASS onboarding navigation, focus, skip, local discovery, first chat, reload, approvals, refresh and local authentication');
+  console.log('PASS onboarding navigation, focus, model setup, local discovery, first chat, reload, approvals, refresh and local authentication');
 } finally {
   await ctx.close();
   await fake.close();

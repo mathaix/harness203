@@ -82,7 +82,7 @@ function back() {
 // keepMenus: the panel's start calls this after the buttons already work, so a menu the user has opened stays.
 export function showView(name, returning = false, keepMenus = false) {
   const from = document.body.dataset.view;
-  if (import.meta.cloudLocal && document.body.classList.contains('model-needed') && name === 'chat') name = 'settings';
+  if (import.meta.cloudEnabled && document.body.classList.contains('model-needed') && name === 'chat') name = 'settings';
   if (name === 'chat' || name === 'terms') trail.length = 0;
   else if (!returning && from && from !== name && from !== 'terms' && from !== 'chat') {
     const index = trail.findIndex((entry) => entry.name === name);
@@ -112,10 +112,10 @@ export function showView(name, returning = false, keepMenus = false) {
 }
 
 export function wireNavigation() {
-  if (import.meta.cloudLocal) VIEWS.push('account');
+  if (import.meta.cloudEnabled) VIEWS.push('account');
   for (const name of VIEWS) {
     $('nav-' + name)?.addEventListener('click', () => {
-      if (import.meta.cloudLocal && name === 'settings' && inView('settings') && document.body.classList.contains('model-needed')) return;
+      if (import.meta.cloudEnabled && name === 'settings' && inView('settings') && document.body.classList.contains('model-needed')) return;
       if (!inView(name) || name === 'chat') showView(name);
       else if (editor(name) || section(name).classList.contains('first-connect')) back();
       else showView('chat');

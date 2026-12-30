@@ -290,7 +290,7 @@ async function openPage({ url, tab: tabRef }, signal, ask = approve) {
 // A site suggestion lets the task continue. Only the user's Save button
 // writes it. A preference for every site still waits for approval.
 async function rememberNote({ note, scope }) {
-  const accountId = import.meta.cloudLocal && state.cloudMemoryOwner?.(true);
+  const accountId = import.meta.cloudEnabled && state.cloudMemoryOwner?.(true);
   if (!state.settings.memory) throw new Error('Memory is off.');
   const text = noteText(note);
   if (!text) throw new Error('The note is empty.');

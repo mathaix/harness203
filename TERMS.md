@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last Updated:** December 9, 2026
+**Last Updated:** December 30, 2026
 
 Harness203 is developed and provided by **Claramap LLC** ("Claramap", "we", "us"), [claramap.com](https://claramap.com). By installing, copying, or using the **Harness203** Google Chrome extension ("Harness203" or the "Software"), you agree to be bound by the following terms and conditions ("Terms of Service"). If you do not agree with these Terms, do not install or use the Software.
 
@@ -24,7 +24,7 @@ You are responsible for all activity carried out through Harness203 in your brow
 
 ## 3. Bring Your Own Key (BYOK) and Third-Party Services
 
-Harness203 runs locally in your browser. It does not operate backend servers and does not provide AI models.
+Harness203 runs in your browser and connects to the model you choose. Claramap provides optional account and sync services through Harness203 Cloud. Signing in syncs workspace data with Claramap. You can separately enable sync for model keys and tool credentials, run history and traces, and screenshots and files. See section 4 of the Privacy Policy for details. Claramap does not provide AI models.
 
 - **Third-Party Providers:** To use AI features, you connect your own model provider account or local model runtime (such as Anthropic, OpenAI, OpenRouter, or Ollama), as well as any optional MCP tool servers or webhook destinations you configure.
 - **Your Responsibility:** You are solely responsible for safeguarding your API keys and access tokens, complying with each third-party provider's terms of service and acceptable use policies, and paying any usage fees or charges incurred through your keys.

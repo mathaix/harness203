@@ -61,7 +61,7 @@ export function renderAssistant(message, done = false) {
   if (!state.bubble) state.bubble = append(h('div', { class: 'msg assistant' }), follow);
   markdown(text, state.bubble);
   if (done) {
-    if (import.meta.cloudLocal && !['error', 'aborted'].includes(message.stopReason)) onVisibleReply?.(text);
+    if (import.meta.cloudEnabled && !['error', 'aborted'].includes(message.stopReason)) onVisibleReply?.(text);
     const copy = h('button', {
       type: 'button',
       class: 'msg-copy',

@@ -4,15 +4,18 @@
 
 Everything the panel does, feature by feature.
 
-**Contents:** [The basics](#the-basics) · [Hooks](#run-a-skill-automatically) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
+**Contents:** [The basics](#the-basics) · [Video Grid](#watch-videos-together) · [Hooks](#suggest-a-skill-on-matching-pages) · [Scheduling](#scheduling) · [Getting lists out of a page](#getting-lists-out-of-a-page) · [Routines](#routines-repeating-a-task) · [Skills](#skills-know-how-for-one-kind-of-task) · [Connect an app](#connect-an-app) · [Tavily setup](#connect-tavily) · [Find creators](#find-creators) · [History](#history) · [Memory](#memory) · [Using it responsibly](#using-it-responsibly) · [Words used here](#words-used-here)
 
 ## The basics
 
-Open a page you trust and click the Harness203 icon in Chrome. On first use,
-[connect a model](setup.md#5-connect-a-model) or choose **Skip for now**.
-You can explore Skills, Tools and Hooks, then return to **Chat → Connect a model**.
+Open a page you trust and click the Harness203 icon. Review the terms, then
+[connect a model](setup.md#5-connect-a-model) to start chatting.
 
-<img align="right" width="235" src="images/getting-started.png" alt="Getting started in the Docs tab with six provider shortcuts and Get key links">
+In the Store build, open **Account** to preview [Harness203 Cloud](features/extension-sign-in.md) or sign in to sync your work. You can use Chat without a Cloud account.
+
+In the default source build, **Skip for now** lets you explore Skills, Tools and Hooks before connecting a model.
+
+<img align="right" width="235" height="496" src="images/getting-started.png" alt="Getting started in the Docs tab with six provider shortcuts and Get key links">
 
 ### Your first chat
 
@@ -47,6 +50,8 @@ the open edit. Choose **Chat** to go straight to the conversation.
 | [Extract data into a table](#getting-lists-out-of-a-page) | Select the table suggestion or ask for specific columns |
 | Go to another page | Ask for it, such as "open my orders page" |
 | See the page as it was | Use **Hold to see original** |
+| [Watch videos together](#watch-videos-together) | Paste 2–12 video links in Chat and ask for Video Grid |
+| [Schedule a page check](#scheduling) | Choose **Hooks → New hook → On a schedule** |
 | [Run a skill when a page opens](#run-a-skill-automatically) | Choose **New hook** in **Hooks** |
 | [Keep a style on one site](#keep-a-style-on-one-site) | Choose **Keep on this site** after a CSS change in Chat |
 | Restore the page for this visit | Press **Undo changes** |
@@ -213,12 +218,12 @@ Select the resulting `narration.wav` in **Add narration**. Keep the tab visible 
 <table>
   <tr>
     <td width="50%" align="left" valign="top">
-      <img src="images/examples/reviews.svg" width="100%" alt="Headphones beside a one-star review that mentions a tight fit and a return.">
+      <img src="images/examples/reviews.svg" width="384" height="136" alt="Headphones beside a one-star review that mentions a tight fit and a return.">
       <p><b>See why buyers return a product</b></p>
       On a product page, ask “Group one- and two-star reviews by complaint. Which buyers explicitly said they returned the product?”
     </td>
     <td width="50%" align="left" valign="top">
-      <img src="images/examples/debug.svg" width="100%" alt="A Save button beside an example request that returned HTTP 422.">
+      <img src="images/examples/debug.svg" width="384" height="136" alt="A Save button beside an example request that returned HTTP 422.">
       <p><b>Debug a form that won’t save</b></p>
       Start <code>/watch</code> on your test site and click Save. Ask “Which requests failed when I clicked Save?” Approve access to redacted console and network details to investigate.
     </td>
@@ -237,7 +242,7 @@ Select the resulting `narration.wav` in **Add narration**. Keep the tab visible 
 
 ## Suggest a skill on matching pages
 
-A hook runs a prompt or skill for you when something happens, such as a page opening or a set time. Open **Hooks** on a site and choose **New hook**.
+Open **Hooks → New hook** to suggest a shortcut or run a task on a matching page. Keep the panel open for page and skill triggers. [Scheduled checks](#scheduling) and [saved styles](#keep-a-style-on-one-site) also work with the panel closed.
 
 **When** is what starts it.
 
@@ -246,11 +251,11 @@ A hook runs a prompt or skill for you when something happens, such as a page ope
 | **A page opens or reloads** | You visit or reload a page. Clear the checkbox to skip path changes inside a web app |
 | **The path changes without a reload** | Only when the site switches views without reloading |
 | **A skill finishes** | A skill you choose completes its work |
-| **On a schedule** | At the times you choose, with the panel closed too |
+| [**On a schedule**](#scheduling) | At the times you choose, even with the panel closed |
 
 Under **Do**, choose **A prompt** and type what you want, such as “If this is a job listing, tell me the pay and the deadline”. Or choose a skill from the same menu and add optional instructions. No model is needed to set up a hook this way.
 
-<img src="images/hook-new.png" width="300" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
+<img src="images/hook-new.png" width="300" height="633" alt="Create a hook for news.example.com, with When, Do, what it covers, Test on this page and Create hook."> <img src="images/hook-test.png" width="300" height="667" alt="The same hook after a test, with the steps that passed, the answer, and the seconds, requests and tokens used.">
 
 **Test on this page** runs the hook once on the page you have open, before you save it. It uses your model. It does the work for real, such as clicking or saving a file, but posts nothing to your destination. It saves no hook, and styles it added are taken off again when you stop the test, change the hook or leave. The answer shows under the button with the seconds, requests to the model and tokens it used. For a prompt you typed, the test builds the hook. It asks you about anything unclear, tries steps on the page, fixes the ones that fail and shows what it built under **How it does this**. To improve it, write what should change and choose **Change it and test again**. Once saved, the hook runs those steps itself. It uses your model only for parts such as a summary, or when the site has changed and a step stops working. Then its activity says so, and another test repairs it. If a change produces no new steps, the editor says the change was not kept. Choosing another page for a schedule means testing again, because the steps were made for the first page.
 
@@ -266,18 +271,22 @@ A hook has the built-in tools you have in Chat. It can read, click, type, open p
 
 **A skill finishes** starts or offers a next step once a turn that used the selected skill finishes successfully. A cancelled or failed turn does not count. The suggestion lasts until a new turn, a new chat or a page change.
 
-<img src="images/hook-shortcut.png" width="300" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" alt="Translate appears under Next steps after Summarize page completes.">
+<img src="images/hook-shortcut.png" width="300" height="633" alt="Summarize page and Translate on a simulated news page."> <img src="images/hook-follow-up.png" width="300" height="633" alt="Translate appears under Next steps after Summarize page completes.">
 
 These screenshots use a simulated news page. Claude Haiku 5.5 summarized a fictional library announcement in the second example.
 
-**To check a page on a schedule**, choose **On a schedule**. Give the page to open and how often: from every minute to every 12 hours, or at a time every day, on weekdays or on one day. Write what to look for, or add a skill, such as “Find the price. Tell me when it drops.”
+## Scheduling
 
-<img src="images/hook-schedule.png" width="300" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
+1. Open **Hooks → New hook → On a schedule** and enter the page to check.
+2. Pick a repeat interval from one minute to 12 hours, or a time each day, on weekdays or on a specific day of the week.
+3. Write a prompt or choose a skill. Check the page, model and allowed actions before you choose **Create hook**. Each scheduled run can use your model and act without asking again.
+4. Open **Hooks** to read the result, pause the schedule or change it.
+
+<img src="images/hook-schedule.png" width="300" height="633" alt="Create a hook on a schedule, with the page to open, how often, and what to do."> <img src="images/hook-schedule-result.png" width="300" height="633" alt="The saved hook in the list, with a new result: the price dropped from €59.00 to €49.00.">
 
 - The panel can be closed. Harness203 opens the page in a background tab, does the work and closes the tab. For a screenshot the page comes to the front for a moment. A second tab of its own shows while it works. Close either tab to stop that check. If you go to the site’s tab while it works, or pin it, it is yours and stays open. If you then go to another page or another part of the app in it, the check stops.
 - Chrome must be open and the computer awake. A time that passes while the computer sleeps is checked once when it wakes. If Chrome is running with no regular window open, each hook catches up once when you open a regular window. After you save a change to a repeating hook, or resume it, it checks within a minute. If you quit Chrome or it crashes, a repeating hook checks again within a minute of Chrome starting.
 - The page opens with your own sign-in to that site. If the site sends it to another site, such as a sign-in page, the check stops and says so. If the site answers with an error, the check fails without using your model. A 404 page is still checked, because some apps work that way.
-- If a hook takes a picture, its page comes to the front for a moment.
 - Each check can compare up to five earlier results from the same approved setup. A hook with a script uses your model only when a step breaks or something needs judging.
 - The toolbar number counts unread results. A hook’s results count as read when its news comes into view in **Hooks**. A check that stops working counts as news once, however often it fails before it works again. Up to ten results stay on your device. For a hook that sends data, one place is reserved for the last successful send. **Check now** runs it at once.
 

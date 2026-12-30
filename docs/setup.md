@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-A step-by-step walkthrough. If you have never used a terminal, it tells you exactly what to type. You do this once, and it takes about ten minutes.
+Building Harness203 from source takes about ten minutes. If you already have the extension installed, [connect a model](#5-connect-a-model).
 
 **Contents:** [What you need](#what-you-need) · [1. Install Node.js](#1-install-nodejs) · [2. Download](#2-download-harness203) · [3. Get it ready](#3-get-it-ready) · [4. Add it to Chrome](#4-add-it-to-chrome) · [5. Connect a model](#5-connect-a-model) · [Updating](#updating)
 
@@ -12,9 +12,6 @@ A step-by-step walkthrough. If you have never used a terminal, it tells you exac
 - **A model to connect.** Either an account with a company that runs models
   (Anthropic, OpenAI, Google Gemini or OpenRouter), or
   a server on your own computer such as Ollama, LM Studio or llama.cpp.
-- **About ten minutes for a one-time setup.** Because it is not in the Chrome
-  Web Store, setup has a few more steps than a normal extension. If you have
-  never used a terminal, the steps below tell you exactly what to type.
 
 ## 1. Install Node.js
 
@@ -79,7 +76,9 @@ Choose where your questions and relevant page content will go.
   </tr>
 </table>
 
-**Want to look around first?** Choose **Skip for now**. You can explore
+**Using the Store build?** Connect a model to open Chat. [Harness203 Cloud](features/extension-sign-in.md) sign-in is optional.
+
+**Using the default source build?** Choose **Skip for now** to explore
 Skills and Tools without sending a model request. Return to **Chat → Connect
 a model** when you’re ready. To add another provider later, open **Settings →
 Add a provider** or select a provider name in [Docs → Getting started](guide.md#your-first-chat).

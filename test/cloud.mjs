@@ -1,10 +1,13 @@
-// Run against --cloud-staging. Exercise the packaged panel without a Google account or live Cloud traffic.
+// Run against --cloud-staging or --store. Exercise the packaged panel without a Google account or live Cloud traffic.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
-import { hosted } from '../src/panel/cloud/client.js';
+// Independent expectations also catch a build accidentally targeting the wrong service.
+const store = process.argv[3] === '--store';
+const website = store ? 'https://harness203.dev' : 'https://staging.harness203.dev';
+const hosted = website + '/api/harnesscloud';
 
 const ext = resolve(process.argv[2] ?? 'dist/chrome/cloud-staging');
 assert.notEqual(ext, resolve('extension'), 'Cloud tests must leave the default unpacked build alone');
@@ -13,7 +16,11 @@ const ctx = await chromium.launchPersistentContext('', { headless: true, channel
 const fake = await startFakeServer();
 try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
-  assert.equal(await sw.evaluate(() => chrome.runtime.getManifest().name), 'Harness203 • Cloud staging');
+  const manifest = await sw.evaluate(() => chrome.runtime.getManifest());
+  assert.equal(manifest.name, store ? 'Harness203: Open-Source AI Browser Agent' : 'Harness203 • Cloud staging');
+  assert.equal(!!manifest.key, !store);
+  assert.equal(!!manifest.optional_permissions?.includes('nativeMessaging'), store);
+  await ctx.route(/^https?:/, route => route.abort());
   // Real first install, before any fixture settings or account are present.
   const start = await ctx.newPage();
   const callsBeforeLogin = [];
@@ -68,6 +75,7 @@ try {
   assert.deepEqual(callsBeforeLogin, []);
   await start.close();
   const site = await ctx.newPage();
+  await site.route(fake.origin + '/**', route => route.continue());
   await site.goto(fake.origin + '/fixture.html');
   // Enough text to check that sign-out reports the size of the waiting CSV in KB.
   await site.locator('#feed li').first().evaluate(item => { item.textContent = 'sample '.repeat(220); });
@@ -92,9 +100,10 @@ try {
   };
   let offline = false, writes = 0, holdConsent = false, expiredPath = '', refused = 0;
   const release = Promise.withResolvers();
+  let resume;
   const replies = {
     'hosted/token': { token: crypto.randomUUID() },
-    me: { accountId: 'test', deviceId: 'one', email: 'test@example.org', trial: { endsAt: Date.now() + 14 * 86400000, active: true }, expiresAt: Date.now() + 86400000 },
+    me: { accountId: 'test', deviceId: 'one', email: 'test@example.org', beta: store, trial: store ? null : { endsAt: Date.now() + 14 * 86400000, active: true }, expiresAt: Date.now() + 86400000 },
     'activity-consent': { available: true, activity: false },
     'sync-settings': { connections: false },
     'file-consent': { available: true, files: false, changedAt: 1 },
@@ -102,9 +111,11 @@ try {
   };
   await ctx.route(/^https?:/, route => {
     const url = route.request().url();
+    if (url === website + '/account/?signin&from=extension') return route.fulfill({ body: 'Account' });
     if (url.startsWith(fake.origin + '/')) return route.continue();
     if (!url.startsWith(hosted + '/v1/') || offline) return route.abort();
     const path = url.slice(hosted.length + 4).split('?')[0];
+    if (path === 'me' && resume) return resume.promise.then(() => route.fulfill({ json: replies.me }));
     if (expiredPath && path.startsWith(expiredPath)) {
       refused++;
       return route.fulfill({ status: 402, json: { error: { code: 'subscription_ended' } } });
@@ -123,27 +134,51 @@ try {
     return route.fulfill({ json: replies[path] });
   });
   await panel.goto('chrome-extension://' + new URL(sw.url()).host + '/panel.html?tab=' + tab);
-  await panel.evaluate(() => {
+  await panel.evaluate(api => {
     chrome.identity.launchWebAuthFlow = async ({ url }) => {
       const start = new URL(url), back = new URL(start.searchParams.get('redirect_uri'));
+      if (start.origin + start.pathname !== api + '/v1/hosted/start' ||
+          back.href !== chrome.identity.getRedirectURL()) throw new Error('Unexpected sign-in target');
       back.searchParams.set('state', start.searchParams.get('state'));
       back.searchParams.set('code', 'local');
       return back.href;
     };
-  });
+  }, hosted);
   await panel.locator('#input').fill('Draft before sign-in');
   await open();
   await panel.keyboard.press('Escape');
   assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
   await open();
   assert.equal(await panel.locator('.cloud-fixtures').count(), 0);
+  assert.ok(await menu.getByText('Free during beta.').isVisible());
+  assert.ok(await menu.getByText('to ' + new URL(website).host + '. Claramap can read').isVisible());
   const opened = ctx.waitForEvent('page', { timeout: 8000 });
   await button(menu, 'Continue with Google').click();
-  await (await opened).close();
+  const account = await opened;
+  await account.waitForURL(website + '/account/?signin&from=extension', { timeout: 8000 });
+  await account.close();
+  assert.ok(await panel.locator('#chat-view').isVisible(), 'interactive sign-in returns to Chat');
   await open();
   await menu.getByText('Synced at').waitFor();
-  await menu.getByText('Free trial ends').waitFor();
+  if (store) assert.equal(await menu.getByText('Free trial ends').count(), 0);
+  else await menu.getByText('Free trial ends').waitFor();
   assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
+  // Open Account during a paused session's restart, before the service replies.
+  const pause = menu.getByLabel('Pause sync on this browser');
+  const paused = menu.getByText('Sync is paused on this browser.');
+  await pause.check();
+  await paused.waitFor();
+  resume = Promise.withResolvers();
+  await Promise.all([panel.waitForRequest(hosted + '/v1/me'), panel.reload()]);
+  await open();
+  await menu.waitFor();
+  resume.resolve();
+  resume = null;
+  await paused.waitFor();
+  assert.ok(await pause.isChecked());
+  if (store) await menu.getByText('Free during beta.').waitFor();
+  await pause.uncheck();
+  await menu.getByText('Synced at').waitFor();
   // A signed-in panel must still handle the built-in commands locally.
   await panel.keyboard.press('Escape');
   await panel.fill('#input', '/video-workspace');
@@ -160,6 +195,16 @@ try {
   await menu.getByText(/Offline\./).waitFor();
   assert.match(await menu.innerText(), /Save chat after reconnecting/);
   await grab();
+  const view = panel.locator('.data-actions .view-table').last();
+  for (const colorScheme of ['dark', 'light']) {
+    await panel.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await panel.mouse.move(0, 0);
+    const colors = () => view.evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
+    const accent = await colors();
+    await view.hover();
+    assert.ok(await view.evaluate(el => el.matches(':hover')));
+    assert.deepEqual(await colors(), accent, 'View table keeps its accent and text color on hover in ' + colorScheme);
+  }
   offline = false;
   await open();
   await button(menu, 'Retry').click();
@@ -174,7 +219,7 @@ try {
   holdConsent = true;
   await Promise.all([panel.waitForRequest(hosted + '/v1/file-consent'),
     panel.evaluate(() => window.dispatchEvent(new Event('focus')))]);
-  const files = menu.getByLabel('Also save snaps and files harness203 saves');
+  const files = menu.getByLabel('Also save snaps and files Harness203 saves');
   await files.check();
   await panel.waitForFunction(() => document.querySelector('.account-files input:checked:enabled'));
   await grab();
@@ -205,16 +250,19 @@ try {
   await panel.locator('#nav-account:not(.signed-in)').waitFor();
   // A website-first login completes on this tab. An expired trial keeps
   // the account reachable but must never start another sync or upload.
+  replies.me.beta = false;
   replies.me.trial = null;
-  await panel.evaluate(() => {
+  await panel.evaluate(api => {
     chrome.identity.launchWebAuthFlow = async ({ url }) => {
       const start = new URL(url), back = new URL(start.searchParams.get('redirect_uri'));
+      if (start.origin + start.pathname !== api + '/v1/hosted/start' ||
+          back.href !== chrome.identity.getRedirectURL()) throw new Error('Unexpected sign-in target');
       back.searchParams.set('state', start.searchParams.get('state'));
       back.searchParams.set('code', 'local');
       back.searchParams.set('continued', '1');
       return back.href;
     };
-  });
+  }, hosted);
   // A paid account starts on a second browser without a provider or a trial
   // timer. Restore its model from the service, then expire the subscription.
   await sw.evaluate(() => chrome.storage.local.set({ providers: [] }));
@@ -227,6 +275,7 @@ try {
   await button(menu, 'Continue with Google').click();
   await panel.locator('#chat-view').waitFor();
   await menu.getByText('Synced at').waitFor({ state: 'attached' });
+  assert.equal(await menu.getByText('Free during beta.').count(), 0);
   expiredPath = 'connections';
   await panel.evaluate(() => window.dispatchEvent(new Event('focus')));
   await open();

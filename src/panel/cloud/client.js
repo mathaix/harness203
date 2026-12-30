@@ -1,6 +1,9 @@
-const origin = 'http://127.0.0.1:8787';
+import { api as hosted } from './target.js';
+
+const origin = import.meta.cloudHosted ? undefined : 'http://127.0.0.1:8787';
 
 export async function signIn(email, login, create, fetcher = globalThis.fetch) {
+  if (import.meta.cloudHosted) throw new Error('Use Google to sign in.');
   const response = await fetcher(origin + (create ? '/v1/register' : '/v1/login'), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, login }), credentials: 'omit', redirect: 'error',
@@ -11,8 +14,7 @@ export async function signIn(email, login, create, fetcher = globalThis.fetch) {
   return (await response.json()).token;
 }
 
-// The hosted pilot. Only the staging host; production has no account service.
-export const hosted = 'https://staging.harness203.dev/api/harnesscloud';
+export { hosted };
 const random = bytes => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
   .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const refusals = { choose_account: 'Choose your Google account to continue.', access_denied: 'Sign-in was cancelled.', email_not_verified: 'Google has not verified this email address.',
@@ -61,8 +63,9 @@ export const endsSession = error => (error.status === 401 || error.status === 40
 
 // `token` may be a function, for a session whose bearer is renewed while the client is in use.
 export function cloudClient(token, fetcher = globalThis.fetch, base = origin) {
+  if (import.meta.cloudHosted && base !== hosted) throw new Error('Invalid Cloud service.');
   const bearer = typeof token === 'function' ? token : () => token;
-  if (!/^[A-Za-z0-9_-]{22,128}$/.test(bearer() ?? '')) throw new Error('Enter a local test token.');
+  if (!/^[A-Za-z0-9_-]{22,128}$/.test(bearer() ?? '')) throw new Error(import.meta.cloudHosted ? 'Sign in again.' : 'Enter a local test token.');
   const controller = new AbortController();
   const read = async (path, { key, body, file, method = key ? 'POST' : 'GET' } = {}) => {
     const headers = { Authorization: 'Bearer ' + bearer() };

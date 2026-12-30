@@ -78,6 +78,7 @@ Pick the Chrome profile first. Run one command in the extension checkout.
 
 | Build | Build and reveal | Build only | Folder for Load unpacked |
 |---|---|---|---|
+| Store with production Cloud | — | `npm run build:store` | `extension/` |
 | Everyday use, Cloud excluded | `npm run chrome` | `npm run build` | `extension/` |
 | Local Cloud service and developer fixtures | `npm run chrome:local` | `npm run build:local` | `dist/chrome/cloud-local/` |
 | Google sign-in on staging | `npm run chrome:staging` | `npm run build:staging` | `dist/chrome/cloud-staging/` |
@@ -93,7 +94,9 @@ loopback-only session, use the developer fixtures in History instead.
 To rebuild on save, use `npm run watch`, adding `-- --cloud-local` or
 `-- --cloud-staging` for Cloud. Click **Reload** on the extension card and
 refresh tabs that were already open. Keep the build folder in place while installed.
-The Store packaging workflow still builds into `extension/`.
+The Store and everyday builds replace each other in `extension/`. Store builds point at
+harness203.dev and omit the development ID. An unpacked copy normally has a different ID
+from the Store listing. For Google sign-in use the registered build. See [release checks](CHROMEWEBSTORE.md#before-submitting).
 
 ## Layout
 
@@ -156,7 +159,7 @@ static/                    panel.html/css and icons copied directly, manifest as
 extension/                 what Chrome loads; all of it is built, none is in git
 dist/chrome/               separate unpacked builds for local Cloud and staging
 build.mjs                  bundles static/ and src/ for the selected target
-scripts/package.mjs        builds the Chrome Web Store zip into dist/
+scripts/package.mjs        packages a fresh Store build in dist/ without touching extension/
 test/                      unit checks, and a browser test against a scripted fake model
 ```
 
@@ -193,9 +196,10 @@ click there takes two seconds.
 `npm run test:offline` runs the scripts that have a browser of their own
 (providers, sign-in, integrations, creator research), also side by side.
 
-Run `npm run test:cloud` to check sign-in, offline chats, waiting files and sign-out.
-It builds staging in a temporary directory, uses a fresh Chromium profile and
-intercepts Cloud requests locally. Your unpacked builds stay in place.
+Run `npm run test:cloud` for staging and `npm run test:store` for production routing.
+Both use disposable builds, fresh Chromium profiles and fake Google and Cloud responses.
+They check sign-in, offline chats, waiting files and sign-out. The Store test also checks
+the packaged targets, manifest and model setup. Neither verifies the live redirect allowlist.
 
 For the paired website tests, run `npm run build:local`, then run
 `HEADLESS=1 npm run test:cloud -- ../harness203` from the website checkout.
@@ -322,6 +326,14 @@ Run `node test/onboarding.mjs` after building to exercise the welcome screen,
 skipping setup, local model discovery, the first chat and approval controls.
 It intercepts the server requests, so you can leave local model servers off.
 CI also runs `node test/chatgpt-callback.mjs` with a temporary loopback port.
+For a Store candidate, put the manifest version at the top of [CHANGELOG.md](CHANGELOG.md).
+Use one heading per version and date each candidate or release underneath it. Summarize
+what people can do, changes to defaults or permissions and any upgrade steps. Keep
+internal build attempts and review outcomes in the release issue.
+
+Run `node test/package.mjs` from a clean checkout after a standard build to check the
+Store ZIP, its imports and the original unpacked manifest. For local testing only,
+`node test/package.mjs --allow-dirty` produces a separate `-trial.zip`.
 The Web Store package uses `npm run build -- --store` with optional native
 messaging. Run `node test/onboarding.mjs` on this build to check setup without
 a companion and permission denial on Mac. On macOS, `node test/chatgpt-plan.mjs`

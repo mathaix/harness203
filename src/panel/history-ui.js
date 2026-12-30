@@ -37,7 +37,7 @@ export async function recentWork(welcome, firstTime) {
   const all = state.settings.history ? await loadHistory().catch(() => []) : [];
   if (!slot.isConnected) return;
   if (state.settings.history && !all.length) {
-    slot.append(h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203: your personal browser assistant' }));
+    slot.append(h('img', { class: 'banner', src: 'banner-panel.svg', alt: 'Harness203' }));
     welcome.parentElement.append(firstTime());
     return;
   }

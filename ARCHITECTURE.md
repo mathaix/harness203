@@ -186,13 +186,20 @@ The controller uses CSS spring curves for button feedback, docking and folding. 
 
 A playback click uses the existing video tool on the main document of each remaining view. [The panel](src/panel/tab.js) checks the approved origin, tab, window and document before dispatch. No player text goes to the model. Sound controls change Chrome tab muting, so a player muted by its site can stay silent.
 
-### Optional HarnessCloud sign-in
+### Optional Harness203 Cloud sign-in
 
-The [extension sign-in flow](docs/features/extension-sign-in.md) runs only in cloud builds. Use
-`node build.mjs --cloud-staging` for Google sign-in in the panel, or `--cloud-local` to also
-exercise the developer fixtures in History. The default and Store builds exclude both.
-[Cloud build folders](DEVELOPMENT.md#load-a-build-into-chrome) are separate from the default extension.
-They share a fixed extension ID, so each needs its own Chrome profile. Cloud tests build in a temporary directory.
+The default source build omits [Cloud sign-in](docs/features/extension-sign-in.md).
+The Store build selects `https://harness203.dev` in [target.js](src/panel/cloud/target.js).
+Google sign-in, token exchange and sync use its `/api/harnesscloud` API. Account links use its
+`/account/` page. Only the Store assigns the production extension ID. The service must allow
+the exact return URL from Chrome Identity for that ID.
+The [local and staging builds](DEVELOPMENT.md#load-a-build-into-chrome) share a fixed development
+ID and use Google sign-in on staging. Only local exposes loopback fixtures. Use separate profiles.
+Cloud tests use temporary directories and intercept service requests.
+Packaging builds in an empty directory under `dist/` and checks that directory before
+creating the ZIP. The unpacked extension stays in place. Trial archives have a separate name.
+Restoring a saved session preserves the current view, including an open Account tab.
+Only a new interactive sign-in closes Account. A beta label requires the service's explicit beta flag.
 Cloud builds put Account alongside model setup after Terms. The workspace preview uses
 fixed samples in the panel. Chat requires a model. A prompt-free second Google
 check can connect the other client in the same profile within a minute. The
@@ -202,7 +209,7 @@ to Chat. A provider draft stays open. A trial or subscription deadline stops
 new saves. A partial connection list never replaces local settings. An expired
 upload leaves its file available for download at sign-out. Local Chat stays usable.
 
-The staging panel sends eligible work to the staging service after sign-in. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session. Failed renewals retry after one minute, doubling up to fifteen minutes, bounded by the original expiry.
+After sign-in, the panel sends eligible work to its configured service. A Web Lock allows one Google window across all panels. The saved session keeps the email so the header shows the account while the service is unreachable; the panel retries by itself and asks for Google again only when the service refuses the session. Failed renewals retry after one minute, doubling up to fifteen minutes, bounded by the original expiry.
 
 What syncs has five parts (four by owner decision, 2026-12-27; snaps and files added with the owner's approval on 2026-12-28), and no other switches:
 
@@ -274,7 +281,7 @@ The panel's Cloud code is joined in [`cloud/ui.js`](src/panel/cloud/ui.js) from 
 (when to sync and what is said about it), `ui-chat.js` (saving the open chat), `ui-files.js` (snaps and files) and `ui-saved.js` (the Saved
 work section, its dialogs and messages).
 
-The HarnessCloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
+The Harness203 Cloud backend and architecture are maintained in [`harness203-website` → `cloud/ARCHITECTURE.md`](https://github.com/mathaix/harness203-website/blob/devin/1798230489-harness-cloud-local/cloud/ARCHITECTURE.md).
 
 ### Attached tabs
 

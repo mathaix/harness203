@@ -75,7 +75,7 @@ export function cancelCloudApprovals(reason) {
 }
 
 export async function approve(request, { target: destination, signal = state.runController?.signal, hook } = {}) {
-  if (import.meta.cloudLocal) {
+  if (import.meta.cloudEnabled) {
     cloudApprovalScope ??= new AbortController();
     const scope = cloudApprovalScope.signal;
     signal = signal ? AbortSignal.any([signal, scope]) : scope;

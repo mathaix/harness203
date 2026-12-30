@@ -10,16 +10,31 @@ const banned = [
   [/<script[^>]+src=["']?https?:/i, 'a script tag loaded from the network'],
 ];
 
-const files = readdirSync('extension', { recursive: true })
-  .map((f) => path.join('extension', f))
+const store = process.argv[2] === '--store';
+const folder = store && process.argv[3] ? process.argv[3] : 'extension';
+const files = readdirSync(folder, { recursive: true })
+  .map((f) => path.join(folder, f))
   .filter((f) => /\.(js|html)$/.test(f));
 
 const found = [];
+let production = false;
+if (store && JSON.parse(readFileSync(path.join(folder, 'manifest.json'), 'utf8')).key)
+  found.push('The Store manifest must not pin a development ID.');
 for (const file of files) {
   const text = readFileSync(file, 'utf8');
+  if (store) {
+    if (file.endsWith('.js')) {
+      for (const [, , url] of text.matchAll(/(["'])(https:\/\/[^\s"'\\]+)\1/g)) {
+        if (url === 'https://harness203.dev/api/harnesscloud') production = true;
+      }
+    }
+    if (/staging\.harness203\.dev|127\.0\.0\.1:8787|Create test account|Developer fixtures/.test(text))
+      found.push(file + ': development Cloud target or sign-in controls');
+  }
   for (const [pattern, name] of banned) if (pattern.test(text)) found.push(`${file}: ${name}`);
 }
 
+if (store && !production) found.push('Missing production Cloud target.');
 if (!files.length) found.push('extension/ is empty: run `npm run build` first');
 if (found.length) {
   console.error(found.join('\n'));

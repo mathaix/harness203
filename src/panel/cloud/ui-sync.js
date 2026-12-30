@@ -1,3 +1,4 @@
+import { serviceName } from './target.js';
 import { state } from '../state.js';
 import { onView, showView } from '../views.js';
 import { endsSession } from './client.js';
@@ -81,7 +82,7 @@ export function wireSync(cloud) {
   }
   function showOffline(current) {
     if (syncPaused()) return showPaused();
-    cloud.notice.textContent = (current.base ? 'Harness203 Cloud staging' : 'Local test service') + ' unavailable. Changes stay on this device until they sync.';
+    cloud.notice.textContent = (current.base ? serviceName : 'Local test service') + ' unavailable. Changes stay on this device until they sync.';
     if (current.base) cloud.menu.showStatus('Offline or unavailable. Changes stay on this device until sync resumes.', true);
   }
 

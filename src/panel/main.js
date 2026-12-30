@@ -59,7 +59,7 @@ function setBusy(on) {
   state.busy = on;
   hookBusy();
   state.runController = on ? new AbortController() : null;
-  if (import.meta.cloudLocal) {
+  if (import.meta.cloudEnabled) {
     if (on) runDone = new Promise(resolve => { finishRun = resolve; });
     else finishRun?.();
     cloud?.busy(on);
@@ -127,7 +127,7 @@ function renderChips() {
 // Explicitly choosing a skill counts as allowing it once for this turn.
 export async function submit(text, selections = state.selections, routine = null, values = {}, { picked = '', fromArea = false, lookAtSelection = false } = {}) {
   text = text.trim();
-  if (state.busy || (import.meta.cloudLocal && cloud?.switching()) || (!text && !selections.length && !routine)) return;
+  if (state.busy || (import.meta.cloudEnabled && cloud?.switching()) || (!text && !selections.length && !routine)) return;
   if (!current()) return openSettings(true);
   if (state.rec) return addNote('You are recording a routine. Press Finish or Cancel first.');
   // What the user sees and what history keeps, as against what the model is told.
@@ -148,7 +148,7 @@ export async function submit(text, selections = state.selections, routine = null
   // Keep the protocol marker in the model prompt and trace, outside the chat bubble.
   const visibleQuestion = picked ? shown.slice(shown.indexOf('\n') + 1) : shown || '(selection only)';
   addUser(visibleQuestion, selections, picked && skillTitle(picked));
-  if (import.meta.cloudLocal) cloud?.begin(!routine ? visibleQuestion : '');
+  if (import.meta.cloudEnabled) cloud?.begin(!routine ? visibleQuestion : '');
   // A question from the page uses its own input. Keep the independent panel draft.
   if (!fromArea) {
     draftSkill = null;
@@ -222,7 +222,7 @@ export async function submit(text, selections = state.selections, routine = null
       state.carry = '';
     }
     // The account that agreed to save its runs, if any, is fixed on the run as it starts.
-    const savedFor = import.meta.cloudLocal && state.cloudActivityOwner?.();
+    const savedFor = import.meta.cloudEnabled && state.cloudActivityOwner?.();
     trace = (state.trace = beginTrace({ kind: 'chat', page: where, model: modelInfo(), prompt: shown, ...(savedFor && { cloud: savedFor }), ...(routine ? { routine: routine.name } : {}), selections: selections.map((s) => s.label) }));
     showTraceProgress(trace);
     let ask = true;
@@ -284,7 +284,7 @@ export async function submit(text, selections = state.selections, routine = null
       }
       if (!routine && !picked && !signal.aborted) prepareVideoScene(text);
       if (!signal.aborted) {
-        if (import.meta.cloudLocal && !routine) context += cloud?.takeContext() ?? '';
+        if (import.meta.cloudEnabled && !routine) context += cloud?.takeContext() ?? '';
         await promptChat(agent, context, told, memory);
       }
     }
@@ -312,7 +312,7 @@ export async function submit(text, selections = state.selections, routine = null
       state.lastTrace = trace.id;
       attachTraceSummary(trace, !!state.settings.traces, saved);
     }
-    if (import.meta.cloudLocal) await cloud?.finish(signal.aborted || !!crash);
+    if (import.meta.cloudEnabled) await cloud?.finish(signal.aborted || !!crash);
     setBusy(false);
     if (!signal.aborted) hookRunner.finish(expected, loaded, trace);
     clearThinking(true);
@@ -415,7 +415,7 @@ const samePage = (a, b) => String(a ?? '').split('#')[0] === String(b ?? '').spl
 async function runRoutine(routine) {
   closeMenus();
   showView('chat');
-  if (state.busy || state.rec || (import.meta.cloudLocal && (routineController || cloud?.switching()))) return;
+  if (state.busy || state.rec || (import.meta.cloudEnabled && (routineController || cloud?.switching()))) return;
   if (!current()) return openSettings(true);
   const blanks = blanksOf(routine);
   const defaults = blankDefaults(routine);
@@ -424,7 +424,7 @@ async function runRoutine(routine) {
   const fills = !!typed && blanks.length === 1;
   if (fills) defaults[blanks[0]] = typed;
   let answer, target, startUrl;
-  const controller = import.meta.cloudLocal ? new AbortController() : null;
+  const controller = import.meta.cloudEnabled ? new AbortController() : null;
   let resolveRoutine;
   if (controller) {
     routineController = controller;
@@ -619,7 +619,7 @@ function renderEmpty(about) {
 
 // The user asks for a shorter chat. Words after /compact say what matters most.
 async function compactNow(focus) {
-  if (state.busy || (import.meta.cloudLocal && cloud?.switching())) return;
+  if (state.busy || (import.meta.cloudEnabled && cloud?.switching())) return;
   if (!current()) return openSettings(true);
   const agent = state.agent && ensureAgent();
   setBusy(true);
@@ -639,7 +639,7 @@ async function compactNow(focus) {
 function newChat() {
   if (state.busy) return;
   hookRunner.reset();
-  if (import.meta.cloudLocal) cloud?.reset();
+  if (import.meta.cloudEnabled) cloud?.reset();
   state.agent = null;
   state.carry = '';
   state.evidence = evidenceStore();
@@ -702,7 +702,7 @@ async function onStored(changes, area) {
     renderModel();
     if ($('empty')) renderEmpty();
     renderProviders();
-    if (import.meta.cloudLocal) followModelChange();
+    if (import.meta.cloudEnabled) followModelChange();
   }
   if (changes.servers) connectServers();
   if (changes.destinations) renderDestinations();
@@ -719,7 +719,7 @@ async function onStored(changes, area) {
     const welcome = $('empty')?.querySelector('.welcome');
     if (welcome) recentWork(welcome, firstTime);
   }
-  if (import.meta.cloudLocal && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
+  if (import.meta.cloudEnabled && (changes.history || changes.traces || changes.memory)) cloud?.localChanged(changes);
 }
 
 function wire() {
@@ -739,7 +739,7 @@ function wire() {
         syncInputSize();
         return showView('hooks');
       }
-      if (state.busy || (import.meta.cloudLocal && cloud?.switching())) return;
+      if (state.busy || (import.meta.cloudEnabled && cloud?.switching())) return;
       if (!current()) return openSettings(true);
       if (state.rec) return addNote('Finish or cancel the recording first.');
       return draftSkillHook(text, { setBusy, syncInputSize, review: (draft) => draft.plan.action === 'style' ? reviewStyle(draft, refreshTab) : openHook(draft) });
@@ -935,7 +935,7 @@ async function start() {
   await loadStore();
   await loadBuiltinSkills();
   if (scheduledId) return runScheduled();
-  if (import.meta.cloudLocal) {
+  if (import.meta.cloudEnabled) {
     const { wireCloud } = await import('./cloud/ui.js');
     cloud = wireCloud({ clear: clearForCloud, running: () => !!(state.busy || routineController || state.rec) });
     observeVisibleReplies(text => cloud.reply(text));

@@ -21,6 +21,8 @@ extension allows, and in you reading what it asks.
 
 ## Where your data goes
 
+The table describes use without Cloud. In the Store build, signing in to **Harness203 Cloud** also sends your Google email address, verification status and OAuth login identifier, new chats with tables and sources, documents, notes and shared skills and routines to Claramap. Browser sync of model and tool credentials, saved runs, and screenshots and files requires separate opt-ins. Connections you save directly on the website go to Claramap even with browser sync off. Claramap can decrypt synced credentials. See the [Cloud privacy disclosure](../PRIVACY.md#4-harness203-cloud-optional-sign-in).
+
 | What | Where it goes |
 |---|---|
 | Prompts, relevant notes, page excerpts and any screenshots you or the model take | To your model provider. Choose a local Ollama model to keep inference on your computer. |

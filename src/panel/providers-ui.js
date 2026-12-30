@@ -57,7 +57,7 @@ const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...(p.auth ==
 
 export function renderModel() {
   const cur = resolveActive(state.providers, state.active);
-  if (import.meta.cloudLocal) {
+  if (import.meta.cloudEnabled) {
     document.body.classList.toggle('model-needed', !cur);
     const settings = $('nav-settings'), label = cur ? 'Settings' : 'Model';
     settings.querySelector('span').textContent = label;
@@ -521,10 +521,10 @@ export function followModelChange() {
 }
 
 export function wireProviders() {
-  if (import.meta.cloudLocal) pf().addEventListener('input', () => { draft.edited = true; });
+  if (import.meta.cloudEnabled) pf().addEventListener('input', () => { draft.edited = true; });
   $('settings-view').addEventListener('viewleave', event => {
     closePicker();
-    if (import.meta.cloudLocal && event.detail === 'account') return;
+    if (import.meta.cloudEnabled && event.detail === 'account') return;
     if (pf().closest('.first-connect')) closeProviderForm();
   });
   let modelSearch = null;

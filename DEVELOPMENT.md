@@ -186,6 +186,10 @@ model, a local test page, a mock tool server and a mock destination. Run
 `node test/e2e.mjs --headed` to watch. Set `HARNESS203_CHROME` to the path
 of a Chromium binary to use a specific one.
 
+CI runs the full browser suite against both the default and Store builds. To
+check the Store version locally, run `npm run build:store` followed by `npm test`.
+Run `npm run build` afterward to restore the default unpacked build.
+
 The browser checks are in four groups that share nothing, so they run side by
 side and end in one summary. To run one alone, use
 `node test/e2e.mjs --group chat` (or `media`, `actions`, `pages`). A new check

@@ -10,7 +10,7 @@ import { namesOf, onPage, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
 import { stopCheck, withScheduledTabs } from './scheduled-tabs.js';
 import { loadStore, modelInfo, state } from './state.js';
-import { read } from './store.js';
+import { changedLists, read } from './store.js';
 import { page, posing, workOnTab } from './tab.js';
 import { beginTrace, endTrace, traceStep } from './traces.js';
 
@@ -58,6 +58,19 @@ async function check(id, run, openPage, keepPage) {
   // Listen before reading the grant, including while this tab is loading its settings.
   chrome.storage.onChanged.addListener(async (items, area) => {
     if (area !== 'local' || signal.aborted) return;
+    // Compare the approved rules, never the randomized ciphertext. Stop if
+    // a changed rule cannot be read.
+    try {
+      for (const name of ['skillHooks', 'agentSkills']) {
+        if (!items[name]) continue;
+        const [oldValue, newValue] = await changedLists(name, items[name]);
+        items = { ...items, [name]: { oldValue, newValue } };
+      }
+    } catch {
+      why = 'changed';
+      stop.abort();
+      return;
+    }
     const removed = items.skillHooks && !items.skillHooks.newValue?.some(r => r?.id === id && r.sha256 === revision);
     const revoked = items.settings && !items.settings.newValue?.termsAccepted;
     if (!removed && !revoked && !items.providers && !items.activeModel && !(rule && skillChanged(rule, items))) {

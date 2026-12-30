@@ -2084,15 +2084,19 @@ test('matching the page keeps text and accents readable', () => {
   assert.ok(contrast(rgb(tinted['--border-control']), rgb(tinted['--bg'])) >= 3);
 });
 
-test('a tool server allows https, localhost and local networks, with its own error wording', () => {
+test('models and tools require HTTPS beyond this computer, including saved server addresses', async () => {
   assert.equal(checkServerUrl('https://tools.example/mcp').host, 'tools.example');
   assert.equal(checkServerUrl('http://localhost:8000/mcp').host, 'localhost:8000');
-  assert.equal(checkServerUrl('http://192.168.1.20:8000/mcp').host, '192.168.1.20:8000');
-  assert.equal(checkServerUrl('http://pi.local:3000/mcp').host, 'pi.local:3000');
+  for (const host of ['192.168.1.20', '10.0.0.4', '172.16.0.1', 'pi.local', 'localhost.example', '[fd00::1]']) {
+    assert.throws(() => checkServerUrl('http://' + host + '/mcp'), /tool server must use https/);
+    assert.throws(() => checkModelUrl('http://' + host + '/v1'), /model server must use https/);
+  }
+  assert.equal(checkModelUrl('http://[::1]:1234/v1').host, '[::1]:1234');
+  await assert.rejects(new ToolServer({ url: 'http://pi.local/mcp' }).rpc('initialize', {}), /tool server must use https/);
   assert.throws(() => checkServerUrl('http://example.com/mcp'), /A tool server must use https/);
   assert.throws(() => checkServerUrl('not a url'), /tool server address/);
   assert.equal(checkModelUrl('https://models.example/v1').host, 'models.example');
-  assert.equal(checkModelUrl('http://192.168.1.20:11434/v1').host, '192.168.1.20:11434');
+  assert.equal(checkModelUrl('https://192.168.1.20:11434/v1').host, '192.168.1.20:11434');
   assert.throws(() => checkModelUrl('http://models.example/v1'), /A model server must use https/);
   assert.throws(() => checkModelUrl('http://localhost.example/v1'), /A model server must use https/);
 });
@@ -5231,5 +5235,7 @@ test('CI runs every group of browser checks, and the job that protects main wait
   const ci = read('../.github/workflows/ci.yml');
   assert.ok(groups.length > 1);
   assert.deepEqual(ci.match(/^        group: \[(.*)\]$/m)[1].split(', '), [...groups, 'offline']);
+  assert.match(ci, /build: \[default, store\]\n        exclude:\n          - group: offline\n            build: store\n/);
+  assert.match(ci, /if: matrix.build == 'store'\n        run: npm run build:store/);
   assert.match(ci, /^  test:\n    needs: checks\n    if: always\(\)\n/m);
 });

@@ -1,4 +1,4 @@
-// The one way into extension storage. Credentials are encrypted on the way in and opened on the
+// The one way into extension storage. Private content and credentials are encrypted on the way in and opened on the
 // way out. ChatGPT credentials live separately in macOS Keychain.
 import { plainItems, seal, unseal } from './seal.js';
 
@@ -28,12 +28,19 @@ export const session = {
 
 // Rewriting a list gives its saved credentials new ciphertext even when they are unchanged.
 export const changedLists = async (key, { oldValue, newValue }) => Promise.all([oldValue, newValue].map(async list =>
-  (await unseal({ [key]: Array.isArray(list) ? list : [] }))[key]));
+  (await unseal({ [key]: list ?? [] }))[key]));
 
 // Encrypt what an earlier version saved as plain text. Runs in the worker, before a panel is open.
 export const sealSaved = () => write(async () => {
   const names = await plainItems(await chrome.storage.local.get(null));
-  if (names.length) await chrome.storage.local.set(await seal(await unseal(await chrome.storage.local.get(names))));
+  // Convert one key at a time so a quota failure leaves the original intact
+  // and does not prevent the remaining items from being protected.
+  let failure;
+  for (const name of names) {
+    try { await chrome.storage.local.set(await seal(await chrome.storage.local.get(name), { migrate: true })); }
+    catch (error) { failure = error; }
+  }
+  if (failure) throw failure;
 });
 
 export const read = async (key, fallback) => (await store.get(key))[key] ?? fallback;

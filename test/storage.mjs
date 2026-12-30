@@ -1,0 +1,116 @@
+// A disposable extension profile. Use the real startup listener for upgrades
+// and the same storage modules as the panel to read the results.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import { launch } from './hook-app.mjs';
+import { saved } from './saved.mjs';
+
+const profile = await mkdtemp(join(tmpdir(), 'h203-storage-'));
+const legacy = {
+  agentSkills: [{ body: 'Private skill' }], styleHooks: [{ origin: 'https://example.test', css: 'h1{}' }], skillHooks: [],
+  history: [{ id: 'one', text: 'Example history 🧭' }], memory: { sites: { 'https://example.test': [{ text: 'My note' }] } },
+  traces: [{ prompt: 'A long trace'.repeat(30000) }], feedback: [{ text: 'Example feedback' }],
+  routines: [{ steps: [{ value: 'Sample entry' }] }], hookRuns: { one: [{ said: 'A saved result' }] },
+};
+const keys = Object.keys(legacy);
+const module = (await build({ stdin: { resolveDir: process.cwd(), contents: `
+  export { cloudStore } from './src/panel/cloud/store.js';
+  export { fileQueue } from './src/panel/cloud/file-queue.js';
+  export { store } from './src/panel/store.js';
+` }, format: 'iife', globalName: 'stores', bundle: true, write: false })).outputFiles[0].text;
+let ctx;
+async function start() {
+  ctx = await launch(profile);
+  const worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+  await worker.evaluate(module);
+  return worker;
+}
+try {
+  let worker = await start();
+  await worker.evaluate(async items => {
+    await chrome.storage.local.set(items);
+    chrome.runtime.onStartup.dispatch();
+  }, legacy);
+  const raw = () => worker.evaluate(names => chrome.storage.local.get(names), keys);
+  for (let i = 0; i < 100 && Object.values(await raw()).some(v => typeof v !== 'string'); i++)
+    await new Promise(resolve => setTimeout(resolve, 50));
+  const first = await raw();
+  for (const name of keys) assert.match(first[name], /^data1:/);
+  assert.deepEqual(await saved(worker, keys), legacy);
+  await worker.evaluate(items => stores.store.set(items), legacy);
+  for (const [key, value] of Object.entries(await raw())) assert.notEqual(value, first[key]);
+  await worker.evaluate(async () => {
+    const a = await stores.cloudStore('test'), b = await stores.cloudStore('test');
+    await Promise.all([a.update(c => c.pending.push('first entry')), b.update(c => c.pending.push('second entry'))]);
+    await stores.fileQueue.put({ accountId: 'test', id: 'one', name: 'private.png', version: 4,
+      type: 'image/png', blob: new Blob(['synthetic picture'], { type: 'image/png' }) });
+    await stores.fileQueue.change('one', { tries: 1 });
+    // Older Cloud builds wrote structured clones directly, including Blobs.
+    async function seed(dbName, table, value, id) {
+      const request = indexedDB.open(dbName);
+      const db = await new Promise(resolve => { request.onsuccess = () => resolve(request.result); });
+      const tx = db.transaction(table, 'readwrite');
+      tx.objectStore(table).put(value, id);
+      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });
+      db.close();
+    }
+    await seed('harness203-cloud-local', 'accounts', { pending: ['old edit'] }, 'old');
+    await seed('harness203-cloud-files', 'files', { accountId: 'old', id: 'two', version: 2,
+      name: 'note.txt', type: 'text/plain', blob: new Blob(['old file'], { type: 'text/plain' }) });
+    const old = await stores.cloudStore('old');
+    await old.read();
+    await stores.fileQueue.list('old');
+    old.close();
+    a.close();
+    b.close();
+  });
+  await ctx.close();
+  worker = await start();
+  assert.deepEqual(await saved(worker, keys), legacy);
+  const result = await worker.evaluate(async () => {
+    async function read(dbName, table, id) {
+      const req = indexedDB.open(dbName);
+      const db = await new Promise(resolve => { req.onsuccess = () => resolve(req.result); });
+      const record = db.transaction(table).objectStore(table).get(id);
+      return new Promise(resolve => { record.onsuccess = () => { db.close(); resolve(record.result); }; });
+    }
+    const migrated = await read('harness203-cloud-local', 'accounts', 'old');
+    const migratedFile = await read('harness203-cloud-files', 'files', 'two');
+    const old = await stores.cloudStore('old');
+    const oldEdit = (await old.read()).pending[0];
+    const oldText = await (await stores.fileQueue.list('old'))[0].blob.text();
+    old.close();
+    const cache = await read('harness203-cloud-local', 'accounts', 'test');
+    const file = await read('harness203-cloud-files', 'files', 'one');
+    const a = await stores.cloudStore('test'), b = await stores.cloudStore('test');
+    const { pending } = await a.read();
+    const [restored] = await stores.fileQueue.list('test');
+    await b.clear();
+    let stale;
+    try { await a.update(c => c.pending.push('late')); } catch (err) { stale = err.code; }
+    a.close();
+    b.close();
+    return { oldEdit, oldText, migrated: !!migrated.protectedCache && !migrated.pending &&
+        !!migratedFile.content && !migratedFile.blob && !migratedFile.name,
+      pending: pending.sort(), stale, count: await stores.fileQueue.count('test'),
+      encrypted: cache.protectedCache?.body instanceof ArrayBuffer && !cache.pending &&
+        file.content?.body instanceof ArrayBuffer && file.info?.body instanceof ArrayBuffer && !file.blob && !file.name,
+      restored: [restored.name, await restored.blob.text(), restored.blob.type, restored.tries] };
+  });
+  assert.deepEqual(result, { oldEdit: 'old edit', oldText: 'old file', migrated: true, pending: ['first entry', 'second entry'], stale: 'signed_out', count: 0, encrypted: true,
+    restored: ['private.png', 'synthetic picture', 'image/png', 1] });
+  // A misplaced encrypted record must never appear as empty history.
+  await worker.evaluate(async () => {
+    const { traces } = await chrome.storage.local.get('traces');
+    await chrome.storage.local.set({ history: traces });
+  });
+  await assert.rejects(saved(worker, 'history'), /OperationError/);
+  assert.equal((await raw()).history, (await raw()).traces);
+  console.log('PASS encrypted storage, migration, restart, concurrent edits and sign-out');
+} finally {
+  await ctx?.close();
+  await rm(profile, { recursive: true, force: true });
+}

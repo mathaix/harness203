@@ -169,7 +169,7 @@ without page content and may use credits.
   update the key and select **Save**.
 - When entering an address, include `/v1` if required. Leave off `/models`
   and `/chat/completions`. Changing the local address clears the key field.
-- A model server outside your computer or local network must use `https`. If an
+- Model and tool servers on other computers need `https`, even on your local network. If an
   address redirects, enter the final address.
 - **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public

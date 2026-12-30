@@ -1,6 +1,14 @@
+import { decryptBytes, encryptBytes } from '../seal.js';
 import { fileQueue } from './file-queue.js';
 
 export const emptyCache = () => ({ records: {}, pending: [], deleted: {}, cursor: null, chats: {} });
+
+function finished(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+}
 
 export async function cloudStore(accountId) {
   const db = await new Promise((resolve, reject) => {
@@ -14,33 +22,38 @@ export async function cloudStore(accountId) {
   // A suspended panel may miss the broadcast. Never let it refill a signed-out cache.
   const epochKey = ['epoch', accountId];
   let epoch;
-  const transaction = (edit, clear = false) => new Promise((resolve, reject) => {
-    const tx = db.transaction('accounts', edit || clear ? 'readwrite' : 'readonly');
+  // Web Crypto cannot run inside a live IDB transaction. Serialize the whole
+  // read/edit/write across panels with a lock distinct from sync and purge.
+  const slot = 'cloud-cache:' + accountId;
+  const transaction = (edit, clear = false) => navigator.locks.request(slot, async () => {
+    const tx = db.transaction('accounts');
     const store = tx.objectStore('accounts');
     const version = store.get(epochKey);
     const request = store.get(accountId);
-    let cache, error;
-    request.onsuccess = () => {
-      try {
-        epoch ??= version.result ?? 0;
-        if (epoch !== (version.result ?? 0)) {
-          throw Object.assign(new Error('Signed out in another panel.'), { code: 'signed_out' });
-        }
-        cache = request.result ?? emptyCache();
-        edit?.(cache);
-        if (clear) {
-          store.delete(accountId);
-          store.put(epoch + 1, epochKey);
-        } else if (edit) store.put(cache, accountId);
-      }
-      catch (err) { error = err; tx.abort(); }
-    };
-    tx.onabort = () => reject(error ?? tx.error);
-    tx.oncomplete = () => {
-      if (clear && !closed) channel.postMessage('signed_out');
-      else if (edit && !closed) channel.postMessage('changed');
-      resolve(cache);
-    };
+    await finished(tx);
+    epoch ??= version.result ?? 0;
+    if (epoch !== (version.result ?? 0)) {
+      throw Object.assign(new Error('Signed out in another panel.'), { code: 'signed_out' });
+    }
+    // Revocation and account deletion must still erase an unreadable cache.
+    const saved = clear && !edit ? undefined : request.result;
+    const cache = saved?.protectedCache
+      ? JSON.parse(new TextDecoder().decode(await decryptBytes(slot, saved.protectedCache)))
+      : saved ?? emptyCache();
+    edit?.(cache);
+    // Rewrite a legacy cache on first use, including a read before going offline.
+    if (clear || edit || (saved && !saved.protectedCache)) {
+      const protectedCache = clear ? null : await encryptBytes(slot, new TextEncoder().encode(JSON.stringify(cache)));
+      const write = db.transaction('accounts', 'readwrite');
+      const records = write.objectStore('accounts');
+      if (clear) {
+        records.delete(accountId);
+        records.put(epoch + 1, epochKey);
+      } else records.put({ protectedCache }, accountId);
+      await finished(write);
+    }
+    if (!closed && (clear || edit)) channel.postMessage(clear ? 'signed_out' : 'changed');
+    return cache;
   });
   return {
     rememberVault: check => new Promise((resolve, reject) => {

@@ -1,5 +1,6 @@
 // Run separately with BFCache enabled. Playwright disables it by default.
 // Exclude one URL in a disposable copy to simulate a tab open before install.
+import { saved as readSaved } from './saved.mjs';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -224,10 +225,11 @@ try {
   assert.doesNotMatch(await ui.innerText('#messages'), /Fixture error/);
   console.log('PASS  Stop cancels the visit, but failure skips only the failed skill’s follow-ups');
 
-  const hooks = () => worker.evaluate(() => chrome.storage.local.get(['skillHooks', 'styleHooks']));
+  const hooks = () => readSaved(worker, ['skillHooks', 'styleHooks']);
   const original = (await hooks()).skillHooks;
   const option = ui.locator('#style-sources input');
   await ui.click('#keep-style');
+  await option.waitFor({ state: 'visible' });
   assert.equal(await option.count(), 1);
   assert.equal(await option.isChecked(), true);
   assert.equal(await ui.inputValue('#style-range'), 'section');
@@ -237,6 +239,7 @@ try {
   await ui.click('#style-cancel');
   assert.deepEqual((await hooks()).skillHooks, original);
   await ui.click('#keep-style');
+  await option.waitFor({ state: 'visible' });
   assert.equal(await option.isChecked(), true);
   await worker.evaluate(rules => chrome.storage.local.set({ skillHooks: rules }), original.slice(0, 2));
   await ui.click('#style-save');

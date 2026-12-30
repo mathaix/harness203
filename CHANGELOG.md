@@ -17,6 +17,11 @@ Review the terms, then connect a model to open Chat. You can use your own API ke
 - Browser sync for model keys and tool credentials, activity uploads, and screenshot and file uploads each start **off**. [Review what syncs](docs/features/extension-sign-in.md#what-syncs) or [read the privacy policy](PRIVACY.md#4-harness203-cloud-optional-sign-in).
 - Pausing sync applies to every panel in this browser profile. If you open Account during startup, reconnecting keeps the tab open and shows the saved pause status.
 
+#### Local storage and connections
+
+- Harness203 now encrypts saved chats in History, traces, notes, feedback, routines, added skills, hooks, hook results and saved styles. It also encrypts the local Cloud cache and files waiting to upload. The key stays in your Chrome profile. Older builds cannot read converted records.
+- Model and tool servers on other computers now require HTTPS, including servers on your home or office network. For a server on this computer, you can still use HTTP with `localhost`, `127.0.0.1` or `[::1]`.
+
 #### Browsing and automation
 
 | Feature | What you can do |

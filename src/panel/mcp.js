@@ -1,6 +1,7 @@
 // A small Model Context Protocol client for remote tool servers that speak
 // Streamable HTTP (JSON-RPC over POST, replies as JSON or an event stream).
 // Covers what harness203 needs: connect, list tools, call a tool.
+import { checkServerUrl } from './destinations.js';
 import { callNotion, connectNotion } from './notion.js';
 import { accessToken, clearRejectedToken } from './mcp-auth.js';
 import { cleanHeaders, httpDetail, redact, redactAll } from './mcp-setup.js';
@@ -60,6 +61,8 @@ export class ToolServer {
   }
 
   async rpc(method, params, { notify = false, timeoutMs = 0, signal } = {}) {
+    // Saved and synced connections may predate the HTTPS requirement.
+    checkServerUrl(this.config.url);
     const token = this.config.oauth ? await accessToken(this.config) : this.config.token;
     const extra = cleanHeaders(this.config.headers, { token }).headers;
     // The user's extra headers go first, so the ones the protocol needs always win.

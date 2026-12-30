@@ -7,6 +7,7 @@ const scripts = {
   'creator-demo': 'creator research, export and reuse',
   modes: 'approval modes and long chats',
   integrations: 'integration setup and OAuth',
+  storage: 'encrypted local data, Cloud cache and pending files',
   onboarding: 'first setup and local model discovery',
   'anthropic-prefix': 'Claude requests keep their tools and history',
   openrouter: 'OpenRouter sign-in and model discovery',

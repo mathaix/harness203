@@ -1,4 +1,5 @@
 // What the hook suites share: a browser with the extension, the scheduled-hook helpers and the runner.
+import { saved as readSaved } from './saved.mjs';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -55,7 +56,7 @@ export const schedule = ({ ctx, site, worker }) => {
   const settle = async (test, tries = 100) => { for (let i = 0; i < tries && !await test(); i++) await site.waitForTimeout(200); assert.ok(await test(), 'Timed out waiting for ' + test); };
   return {
     settle,
-    runs: (from = worker) => from.evaluate(async () => Object.values((await chrome.storage.local.get('hookRuns')).hookRuns ?? {}).flat()),
+    runs: (from = worker) => readSaved(from, 'hookRuns').then(data => Object.values(data.hookRuns ?? {}).flat()),
     badge: () => worker.evaluate(() => chrome.action.getBadgeText({})),
     runners: () => ctx.pages().filter((p) => p.url().includes('panel.html?hook=')),
     tabTo: (path) => worker.evaluate(async (end) => (await chrome.tabs.query({})).find((t) => (t.pendingUrl || t.url)?.endsWith(end))?.id, path),

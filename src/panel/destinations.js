@@ -11,8 +11,6 @@ export const FORMATS = {
 };
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
-const PRIVATE_NET =
-  /^(localhost|127\.0\.0\.1|\[::1\]|.*\.local|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/i;
 
 // "Name: value" on each line.
 function parseHeaders(text) {
@@ -42,20 +40,20 @@ export function checkDestination(dest) {
   return url;
 }
 
-function checkPrivate(raw, what) {
+function checkEndpoint(raw, what) {
   let url;
   try {
     url = new URL(raw);
   } catch {
     throw new Error(`The ${what} address is not a valid URL.`);
   }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && PRIVATE_NET.test(url.hostname)))
-    throw new Error(`A ${what} must use https. Plain http is allowed only on localhost or a local network.`);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOCAL.test(url.hostname)))
+    throw new Error(`A ${what} must use https. Plain http is allowed only on localhost.`);
   return url;
 }
 
-export const checkServerUrl = (raw) => checkPrivate(raw, 'tool server');
-export const checkModelUrl = (raw) => checkPrivate(raw, 'model server');
+export const checkServerUrl = (raw) => checkEndpoint(raw, 'tool server');
+export const checkModelUrl = (raw) => checkEndpoint(raw, 'model server');
 
 // For requests that carry a key or the user's data. Chrome would pass a header such as x-api-key,
 // and the body, on to wherever an address redirects, so a redirect ends the request here. The user's cookies never go along.

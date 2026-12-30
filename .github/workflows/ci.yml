@@ -22,6 +22,10 @@ jobs:
       matrix:
         # The groups are those in test/e2e.mjs. test/unit.mjs fails if one is missing here.
         group: [chat, media, actions, pages, offline]
+        build: [default, store]
+        exclude:
+          - group: offline
+            build: store
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -34,7 +38,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - if: matrix.build == 'default'
+        run: npm run build
+      - if: matrix.build == 'store'
+        run: npm run build:store
       - name: Find the Playwright version, which decides the browser
         id: playwright
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -48,6 +55,8 @@ jobs:
       - run: npx playwright install --with-deps --no-shell chromium
       # The extension needs a display, so the browser checks run under a virtual one.
       - if: matrix.group != 'offline'
+        env:
+          EXPECT_BUILD: ${{ matrix.build }}
         run: xvfb-run -a node test/e2e.mjs --group ${{ matrix.group }}
       - if: matrix.group == 'offline'
         run: npm run test:unit

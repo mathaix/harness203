@@ -10,7 +10,7 @@ import { completedTurn, isOwn, suggests, titleOf } from './hook-plan.js';
 import { hookSkill, runHook } from './hook-run.js';
 import { destinationChanged, skillHookAllowed, skillPrint } from './grants.js';
 import { modelInfo, state } from './state.js';
-import { read } from './store.js';
+import { changedLists, read } from './store.js';
 import { currentTab, fixedTab, page } from './tab.js';
 import { pageUrl } from './urls.js';
 import { attachTraceSummary, showTraceProgress } from './trace-chat.js';
@@ -207,7 +207,7 @@ export function wireSkillEvents(controls) {
     // Wait out bursts of client-side redirects. A stale document simply drops out.
     timer = setTimeout(() => start([visit], turn), 750);
   });
-  chrome.storage.onChanged.addListener((changes, area) => {
+  chrome.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
     if (changes.providers || changes.activeModel || changes.agentSkills || changes.agentSkillsOff) return cancel('changed');
     if (changes.destinations && active?.rule.destination) {
@@ -219,7 +219,9 @@ export function wireSkillEvents(controls) {
       });
     }
     if (!changes.skillHooks) return;
-    const { oldValue, newValue } = changes.skillHooks;
+    let oldValue, newValue;
+    try { [oldValue, newValue] = await changedLists('skillHooks', changes.skillHooks); }
+    catch { return cancel('changed'); }
     const before = new Map((Array.isArray(oldValue) ? oldValue : []).map(r => [r?.id, r]));
     for (const rule of Array.isArray(newValue) ? newValue : []) {
       if (JSON.stringify(before.get(rule?.id)) !== JSON.stringify(rule)) changed.add(rule?.id);

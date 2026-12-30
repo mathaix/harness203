@@ -2,22 +2,33 @@
 
 [Back to the README](../README.md#harness203-vs-claude-in-chrome)
 
-**Comparison from December 12, 2026** · Harness203 0.2.1 on [`chrome-execution` at `1dd30aa`](https://github.com/mathaix/harness203/tree/1dd30aa) and [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn?hl=en-US) 1.0.112.
+**Package measurements from December 12, 2026** · Harness203 0.2.1 on [`chrome-execution` at `1dd30aa`](https://github.com/mathaix/harness203/tree/1dd30aa) and [Claude in Chrome](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn?hl=en-US) 1.0.112.
 
 The measurements below predate [Find creators](guide.md#find-creators) and [skill panels](../DEVELOPMENT.md#agent-skills). They describe the two specific builds above. The linked help pages describe Anthropic’s current product.
 
 Harness203 embeds Pi in the Chrome side panel. You choose the model, can change the tools in source and can replay supported actions without asking a model. Claude in Chrome connects the browser to Claude sessions, scheduled shortcuts and desktop workflows. Both can read and act across tabs.
 
-This is a static comparison of Harness203 source and the two browser packages. The Claude observations come from its distributed JavaScript and manifest. Anthropic’s original source, server logic and tests are outside the comparison.
+The package analysis uses Harness203 source and the two browser packages. The current feature ratings also use Anthropic’s product documentation. Anthropic’s original source, server logic and tests are outside the comparison.
+
+## How we score browser features
+
+The [README comparison](../README.md#harness203-vs-claude-in-chrome) gives each of 11 features the same weight. These are editorial judgments based on the workflows each product supports. A zero means we found no documented built-in equivalent in Claude in Chrome. It does not rule out custom code or another application.
+
+| Feature | Harness203 | Claude in Chrome |
+|---|---|---|
+| Scheduling | **9.0** · [Schedule a check](guide.md#scheduling) in the browser. Run it at intervals or at a set time with the panel closed. Chrome needs to be running and the computer awake. | **8.5** · [Anthropic’s browser guide](https://academy.claude.com/tutorials/simplify-your-browsing-experience-with-claude-for-chrome) uses Claude Desktop to schedule work in Chrome. The browser workflow requires both apps open. |
+| Hooks | **9.0** · [Offer or run a skill](hooks.md) on a page load, path change or successful skill run. These triggers need an open panel. Saved styles also work with it closed. | **0.0** · We found no equivalent event triggers in the [browser extension](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome). [Claude Code hooks](https://code.claude.com/docs/en/hooks) respond to events in a coding session. |
+| Desktop integration | **3.0** · The [Mac companion](local-model-bridge.md) connects a ChatGPT subscription. It does not automate desktop apps. | **9.0** · Claude Desktop and [Claude Code](https://code.claude.com/docs/en/chrome) can direct work in Chrome. |
+| Video Grid | **9.0** · [Arrange 2–12 videos](guide.md#watch-videos-together) in one tab. YouTube and TikTok support shared controls. Instagram uses its own controls. | **0.0** · We found no [built-in player grid](https://claude.com/claude-in-chrome) with shared playback controls. Opening multiple tabs counts under multi-tab control. |
 
 ## How the code divides the work
 
 | Question | Harness203 | Claude in Chrome |
 |---|---|---|
-| Where does the work run? | [Pi runs in the panel](../src/panel/engine.js). The [worker](../static/background.js) opens per-tab panels and restricts storage access. Closing the panel stops the run. | The side panel and service worker reference shared shortcut and saved-prompt modules. The worker handles alarms and native messaging. The [Cowork side panel](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome) can continue sessions across devices. |
+| Where does the work run? | [Pi runs in the panel](../src/panel/engine.js). The [worker](../static/background.js) opens per-tab panels and restricts storage access. Closing the panel stops a chat run. Current [scheduled checks](../src/panel/schedule.js) start from the worker. | The side panel and service worker reference shared shortcut and saved-prompt modules. The worker handles alarms and native messaging. The [Cowork side panel](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome) can continue sessions across devices. |
 | How does it read a page? | A [page index](../src/content/pageindex.js) supports search and direct row extraction. The model can request a visible screenshot. | An accessibility script runs at document start in matching frames. The bundle also contains text, form, screenshot and coordinate tools. |
 | What happens on a click? | Chat and routine replay call the same [executor](../src/panel/executor.js). [Grants](../src/panel/grants.js) govern approval. The [page helper](../src/content/index.js) checks the document and URL before dispatch. Real input is opt-in per site for chat. Routine replay uses DOM events. | The shortcut module includes Chrome debugger mouse and keyboard commands, screenshot capture, tab grouping and frame enumeration. The bundle contains both debugger attach and detach paths. This does not establish that every click uses the debugger. |
-| How does a task repeat? | [Recorded steps](../src/panel/routines-ui.js) replay on demand. A missing control or rewritten step can require model help. Skills carry reusable instructions. | The classic panel supports workflow recording. Claude also supports [scheduled shortcuts](https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome) and [Claude Code integration](https://code.claude.com/docs/en/chrome). |
+| How does a task repeat? | [Recorded steps](../src/panel/routines-ui.js) replay on demand. A missing control or rewritten step can require model help. Skills carry reusable instructions. | The classic panel supports workflow recording. See the [scheduling comparison](#how-we-score-browser-features) for recurring browser tasks. |
 
 Both declare Manifest V3, `<all_urls>` host access and the `debugger` permission. Claude also declares permissions for features such as tab groups, alarms, offscreen documents and native messaging. Counting permissions cannot establish which product is safer.
 

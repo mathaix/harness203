@@ -4,7 +4,9 @@
 // person came from. Nothing is read from the page and it is sent nothing.
 import { currentTab } from '../tab.js';
 
-export const accountUrl = 'https://staging.harness203.dev/account/';
+import { site } from './target.js';
+
+export const accountUrl = site + '/account/';
 
 // `section` names the part of the page to open on, such as 'sync' for "Sync & privacy".
 export async function openAccount(afterSignIn = false, section) {

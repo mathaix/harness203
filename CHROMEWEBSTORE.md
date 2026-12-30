@@ -1,20 +1,25 @@
 # Chrome Web Store submission · Harness203
 
-**Draft for 0.2.1 · Updated December 24, 2026 · Not submitted**
+**Draft for 0.2.1 · Updated December 30, 2026 · Not submitted**
 
 [Checklist](#before-submitting) · [Listing copy](#store-listing) · [Artwork](#graphics-and-assets) · [Privacy and permissions](#privacy-practices) · [Reviewer instructions](#private-test-instructions) · [Supporting documents](#supporting-documents)
 
 **Five screenshots selected.** The [promo video](https://www.youtube.com/watch?v=ce9dpxxgzt8) is public on YouTube. Confirm its soundtrack and image rights before adding it to the Store. The public listing copy is under Store listing. Keep the checklist, reviewer instructions and test credentials out of the public description.
 
-The Store package includes **ChatGPT subscription** on macOS. Its Mac companion installs separately. OpenAI API keys work on all supported platforms. Google Gemini uses an AI Studio key. This package uses manual tokens for Google Docs and Sheets. Google sign-in needs a Chrome OAuth client at build time.
+The Store package includes **ChatGPT subscription** on macOS. Its Mac companion installs separately. OpenAI API keys work on all supported platforms. Google Gemini uses an AI Studio key. This package uses manual tokens for Google Docs and Sheets. Google Workspace integrations need a Chrome OAuth client for OAuth. **Harness203 Cloud** uses a separate Google sign-in through harness203.dev and needs the Store ID registered on the service.
+
+Track progress in [#92](https://github.com/mathaix/harness203/issues/92).
 
 ## Before submitting
 
 - [ ] Confirm the Claramap LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
-- [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Then deploy the matching website pages (privacy, security and homepage). They are generated from this policy in the separate `harness203-website` repository, and publishing them to Cloudflare is a manual step.
-- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build -- --store`, `npm test`, then `npm run package` and `node scripts/check-bundle.mjs`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. ZIPs built before December 24 lack scheduled hooks, browser search and the later safety fixes.
+- [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Compare the [public policy](https://harness203.dev/privacy/) and terms with the bundled copies. Coordinate any necessary updates with the website release.
+- [x] Verified on December 30 that the [public policy](https://harness203.dev/privacy/) covers optional Cloud sign-in with Google and browser sync. Recheck the final release against the live page before certification.
+- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build`, `npm test`, `npm run test:offline`, `npm run test:cloud`, `npm run test:store`, `npm run build:store`, `npm run test:unit`, then `npm run package`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. Check the ZIP contains the production Cloud build and no development manifest key.
 - [ ] Decide on the storage point under [Security review](#security-review-before-release) before certifying the data answers.
 - [ ] Upload the package as a draft to obtain the extension ID. Check OpenRouter and hosted integrations using that ID. Track real-account results in [#36](https://github.com/mathaix/harness203/issues/36) and [#39](https://github.com/mathaix/harness203/issues/39). If offering Google Workspace sign-in, bind the client to this ID and rebuild with `HARNESS203_GOOGLE_CLIENT_ID`. Recheck the final package after any change.
+- [ ] In `harness203-website/cloud/wrangler.production.toml`, preserve the website entry and add the exact [Chrome Identity return URL](https://developer.chrome.com/docs/extensions/reference/api/identity#method-getRedirectURL) for the draft listing. The comma-separated value for `HOSTED_REDIRECTS` is `https://harness203.dev/account/,https://<store-id>.chromiumapp.org/`. Replace the placeholder with the actual 32-letter ID. Never use a development ID or wildcard. Update the matching allowlist in the website release policy and its tests. Verify that unrelated redirects are refused. Release the service through the website production workflow.
+- [ ] Before submitting, install with the listing ID and verify sign-in from both clients, cancellation, sync choices, export and sign-out in clean profiles. Check a fresh beta account shows no trial countdown. The automated Store tests stub Google and the service. They cannot prove live access. Confirm reviewers can use Cloud without sharing personal credentials.
 - [ ] Publish the [companion setup guide](docs/local-model-bridge.md#install-for-the-chrome-web-store) and Store installer source before review. Use the draft ID to test on a clean Mac. Check permission denial, grant, sign-in, a tool call, restart and sign-out. Verify the provider stays hidden on other platforms.
 - [ ] Run the [reviewer walkthrough](#private-test-instructions) with a dedicated, capped test key in a fresh profile. Provide the key privately in the dashboard. Keep it valid during review and revoke it afterwards.
 - [ ] Compare the selected gallery with the release build and confirm rights to displayed content. Check support links, certification and distribution. Select deferred publishing if you want to choose the launch date after approval.
@@ -33,7 +38,7 @@ The Store package includes **ChatGPT subscription** on macOS. Its Mac companion 
 | Promo video | https://www.youtube.com/watch?v=ce9dpxxgzt8 |
 | Homepage | https://harness203.dev |
 | Support | https://github.com/mathaix/harness203/issues |
-| Privacy policy | https://github.com/mathaix/harness203/blob/main/PRIVACY.md |
+| Privacy policy | https://harness203.dev/privacy/ |
 
 ### Detailed description
 
@@ -107,6 +112,8 @@ Hooks that use your model send it the matching pages you open while the panel is
 
 Searches you approve go to Google, Bing or YouTube. Optional tools receive permitted requests only after you connect them. If you use creator search, the panel may load public previews from social sites.
 
+Harness203 Cloud is optional and free during beta. Sign in with Google to sync new chats, tables, sources, documents, notes and shared skills and routines across browsers. Claramap can read synced data. Model keys and tool credentials, run history and traces, and screenshots and files each require separate opt-in.
+
 Chrome stores API keys, settings, hooks, history and traces locally. You can turn off vision, history, memory and tracing in Settings. The optional Mac companion stores ChatGPT tokens in Keychain. The current version of Harness203 collects no usage telemetry.
 
 Why Chrome asks for each permission
@@ -114,7 +121,9 @@ Why Chrome asks for each permission
 • Read and change data on websites: to work with the pages you choose, across tabs.
 • Debugger: for real mouse and keyboard input on sites you enable, and for diagnostics when you start /watch. Both start off.
 • Downloads: to save page pictures and screenshots.
+• Side panel and scripting: to open Harness203 beside a page and run the page tools you choose.
 • Storage, alarms and identity: to keep your settings on this device, start scheduled hooks and sign in to services you connect.
+• Request rules: to identify Harness203 to YouTube while Video Grid plays embedded videos.
 • Native messaging (optional): to start the Mac companion if you use a ChatGPT subscription.
 
 Website
@@ -126,7 +135,7 @@ https://github.com/mathaix/harness203
 
 ## Graphics and assets
 
-Use the five numbered 1280 × 800 PNGs in the local submission folder. The first three pair the original V21 artwork with unsent example prompts captured in Harness203. The last two show settings captured from a fresh profile of the December 21 Store build, and still match the December 22 panel. Set `video/Harness203-thumbnail.png` as the video’s cover on YouTube. Keep the gallery, promo, video and internal notes separate from the extension ZIP.
+Use the five numbered 1280 × 800 PNGs in the local submission folder. The first three pair the original V21 artwork with unsent example prompts captured in Harness203. The last two show Skill builder and the model and integration choices. All five drafts were refreshed from a trial Store build. Compare them with the final Store package before upload. Set `video/Harness203-thumbnail.png` as the video’s cover on YouTube. Keep the gallery, promo, video and internal notes separate from the extension ZIP.
 
 | Filename | What the viewer sees |
 | --- | --- |
@@ -156,7 +165,7 @@ Use the generated ZIP manifest. Tool declarations add three permissions during t
 | `alarms` | Starts the hooks the user has put on a schedule, at the times the user chose. |
 | `storage` | Keeps model connections, credentials, permissions, preferences, notes, skills, saved styles, hooks and their recent results, routines, history and traces on the device across sessions. |
 | `scripting` | Loads the page tools into selected tabs and embedded frames when needed, including pages already open at installation. |
-| `identity` | Opens the sign-in window and receives the callback when the user connects OpenRouter or a supported tool service. |
+| `identity` | Opens the sign-in window and receives the callback when the user signs in to Harness203 Cloud with Google, connects OpenRouter or connects a supported tool service. |
 | `nativeMessaging` (optional) | On macOS, users can choose to use their ChatGPT subscription. OpenAI requires a sign-in callback on the same computer at 127.0.0.1. The extension cannot listen on that address or access macOS Keychain directly. After the user chooses Continue with ChatGPT, Chrome can launch the separately installed Harness203 companion to receive one sign-in code and to store, retrieve or delete that account’s tokens in Keychain. The companion accepts only the registered extension ID. It receives no prompts, page content or browser commands. The panel sends model requests directly to OpenAI. Other providers work without this permission. |
 | `debugger` | Sends browser input to controls that ignore ordinary page events on sites the user enables. A hook the user created can use this on those sites without asking again. It also captures redacted console and network diagnostics, including cookie names and protections but not values, when the user starts /watch. If the user runs /security-check while watching, it also checks the page’s security settings, forms and scripts. The permission is declared at install. Both features are off by default. Users approve diagnostic reads separately, or with Full access for one chat, and hooks cannot read them. |
 | `declarativeNetRequestWithHostAccess` | Identifies Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer to the app name and extension ID only for approved YouTube embed URLs requested by the extension in the Video Grid tab. |
@@ -184,17 +193,19 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 
 | Dashboard category | HARPA | Claude | Harness203 | What the build does | Where to check |
 | --- | --- | --- | --- | --- | --- |
-| Personally identifiable information | Yes | Yes | **Yes** | Page text, prompts and tool results can hold names and contact details. ChatGPT sign-in stores an account identifier. | `chatgpt-auth.js` |
-| Authentication information | No | No | **Yes** | Saves API keys, headers and service tokens, and sends each to the address set up for it. | `providers-ui.js`, `mcp-auth.js` |
+| Personally identifiable information | Yes | Yes | **Yes** | Cloud sign-in sends Claramap the Google email address, verification status and OAuth login identifier. Page content may include contact details. ChatGPT sign-in stores an account identifier. | `chatgpt-auth.js` |
+| Authentication information | No | No | **Yes** | Stores provider and service credentials. Cloud receives a sign-in code. If connection sync is enabled, Claramap also receives and can decrypt model keys and eligible tool credentials. | `providers-ui.js`, `mcp-auth.js` |
 | Personal communications | Yes | Yes | **Yes** | Reads mail or messages when the user works on such a page or connects such a tool. The website offers Gmail examples. | `tab.js`, `mcp.js` |
-| Web history | Yes | Yes | **Yes** | Saves the address, title and time of pages the user asks about or a hook runs on, and the address a scheduled hook opens. Keeps no list of other browsing. | `history.js`, `traces.js` |
-| User activity | No | Yes | **Yes** | Records clicks and typing during routine recording, and redacted console and network details, including cookie names, after /watch. | `recorder.js`, `cdp.js`, `security-log.js` |
-| Website content | Yes | Yes | **Yes** | Sends page text, tables and screenshots to the chosen model. A scheduled hook keeps up to 200 collected rows with each result. A hook can send data to a destination the user picked. | `agent.js`, `tab.js` |
+| Web history | Yes | Yes | **Yes** | Synced sources can include page URLs. Saves the address, title and time of pages the user asks about or a hook runs on, and the address a scheduled hook opens. Keeps no list of other browsing. | `history.js`, `traces.js` |
+| User activity | No | Yes | **Yes** | Cloud stores runs with consent. Records clicks and typing during routine recording, and redacted console and network details, including cookie names, after /watch. | `recorder.js`, `cdp.js`, `security-log.js` |
+| Website content | Yes | Yes | **Yes** | Sends page content to the chosen model. Cloud stores synced workspace data and, with separate consent, screenshots and files. A scheduled hook keeps up to 200 collected rows with each result. A hook can send data to a destination the user picked. | `agent.js`, `tab.js` |
 | Financial and payment information | No | No | **Yes, incidental** | Not requested. Can be in a page, a form field or a question. Recording masks fields it recognizes as payment fields. | `dom.js`, `recorder.js` |
 | Health information | No | No | **Yes, incidental** | Not requested. Can be in a page or a question. | None specific |
 | Location | No | Yes | **Yes, incidental** | No location permission or lookup. Places can be in pages or searches, and contacted services see the IP address. | None specific |
 
 **Uncertain: the three incidental categories.** The public pages we read do not say whether data that merely appears in page text belongs under its own category or only under Website content. HARPA and Claude also read arbitrary pages and leave out health and financial. The draft keeps all three because the [privacy policy](PRIVACY.md) says such information can be sent, and Google can remove an item whose answers contradict its policy. Check the wording beside each box in the dashboard before deciding.
+
+**Harness203 Cloud** — Review the [sync controls](docs/features/extension-sign-in.md#what-syncs) and [privacy policy](PRIVACY.md#4-harness203-cloud-optional-sign-in). Account sign-in uses Google. Claramap stores synced data with Cloudflare, including device and session records. Review the [Store disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) against both the signed-out and signed-in flows before certification.
 
 **ChatGPT data flow** — The Mac companion handles one temporary callback and local Keychain operations. The panel exchanges the code, checks identity and uses tokens for OpenAI requests. Chrome keeps account and client identifiers, a lookup ID and the model list. Sign out before uninstalling to remove the Keychain session and request revocation. The companion is a separate local install.
 
@@ -202,8 +213,8 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 
 | Declaration | What supports it | What the code cannot show |
 | --- | --- | --- |
-| Not sold to third parties | The built code contains no Claramap or harness203.dev address and no analytics or advertising code, so nothing goes to Claramap by default. | Claramap’s own dealings, including anything users send to support. Any future hosted service needs a fresh answer. |
-| Not used or transferred for unrelated purposes | Requests go to the chosen model, tools and destinations the user connects, search engines for searches the user approves, sites the user works on, and hosts of pictures the user saves or previews. History, traces and feedback stay in Chrome unless exported. | What providers do under their own terms, including model training. The policy says each service sets its own rules. |
+| Not sold to third parties | Cloud sync starts only after sign-in. The policy limits Claramap’s use to providing requested features. | Claramap’s own dealings, including anything users send to support. Confirm the service and its processors follow the policy. |
+| Not used or transferred for unrelated purposes | Requests go to the chosen model, tools and destinations the user connects, search engines for searches the user approves, sites the user works on, and hosts of pictures the user saves or previews. Cloud syncs saved work after sign-in. Uploading run history and traces requires separate consent. | What providers do under their own terms, including model training. The policy says each service sets its own rules. |
 | Not used for creditworthiness or lending | No feature does this, and the policy rules it out. | Claramap’s own dealings. |
 
 OpenRouter requests also carry the name and address of the Pi library (`pi`, `https://pi.dev`) as the app. This is not user data, but it credits usage to Pi, not Harness203.
@@ -228,6 +239,8 @@ Use the dashboard’s private credential field for the dedicated OpenRouter key.
 
 ```text
 This OpenRouter walkthrough requires no Harness203 account or companion app.
+
+To inspect optional Harness203 Cloud before connecting a model, choose Account, then Preview your workspace. The preview contains sample data. Close it to return to Account. To test sync, use Continue with Google with a dedicated review account. Review Control what you share first. Leave connection sync off when using the test model key.
 
 1. Open https://example.com/ in a new tab. Click Harness203 in Chrome’s extensions menu.
 2. Choose “I agree & continue”. Select OpenRouter and “Use an API key instead”.

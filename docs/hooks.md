@@ -1,6 +1,8 @@
 # Write a page hook
 
-A hook pairs an event on a site with a task. The author supplies CSS or a skill. The person installing it picks the site, section and trigger in Chrome. Sharing a file never shares an approval.
+A hook connects a browser event to a task. With the panel open, a page load, a change of path or a successful skill run can offer a shortcut or start an approved task. A saved style can apply with the panel closed.
+
+For a time-based check, use [Scheduling](guide.md#scheduling). The same editor saves the page and the time. Chrome can start the check with the panel closed. Sharing a skill file never shares an approval.
 
 | When I open… | I want to… | What to write |
 | --- | --- | --- |
@@ -46,6 +48,8 @@ For “After Summarize page finishes on this site, suggest Translate” the acti
 }
 ```
 
+## Scheduling
+
 A schedule names the page to open. Use `every` with 1, 5, 15, 30, 60, 180, 360 or 720 minutes, or `at` with `days`, where 0 is Sunday.
 
 ```json
@@ -59,6 +63,8 @@ A schedule names the page to open. Use `every` with 1, 5, 15, 30, 60, 180, 360 o
 ```
 
 A scheduled skill gets the built-in tools, up to five earlier results, and [report_result](../tools/report-result/tool.json). When the hook sends data, those results include the last successful send for the same approved setup. Clearing activity clears that comparison. It ends by calling the tool with a short message, the value it saw and whether it is news. So a skill that watches a price says how to find it and what counts as news: “Tell the user when the price is lower than in the newest earlier result”.
+
+## Run a prompt or skill
 
 When no skill covers the request, `run` carries its own instructions. For “When a job listing opens, tell me the pay and the deadline” the proposal looks like this.
 

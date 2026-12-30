@@ -1,3 +1,4 @@
+import { serviceName, site } from './target.js';
 import { $, download, h, plural } from '../dom.js';
 import { state } from '../state.js';
 import { cloudText, confirmedChat } from './conversations.js';
@@ -20,7 +21,7 @@ export function wireSaved(cloud) {
 
   let refreshId = 0;
   // Every card that saves or shows saved work names where it goes, read when the card opens.
-  const destination = () => cloud.session?.base ? 'Harness203 Cloud staging · staging.harness203.dev' : 'Local test service · This computer';
+  const destination = () => cloud.session?.base ? serviceName + ' · ' + new URL(site).host : 'Local test service · This computer';
   const notice = h('p', { role: 'status', class: 'hint' });
   const list = h('div');
   const actions = h('div', { class: 'historybar' });
@@ -46,7 +47,7 @@ export function wireSaved(cloud) {
   );
   const shared = actions.closest('.cloud-history');
   Object.assign(cloud, { destination, notice, list, actions, dialog, controls, library, notes, definitions, menu, search, shared });
-  $('history-view').querySelector('.fineprint').textContent = import.meta.cloudStaging ?
+  $('history-view').querySelector('.fineprint').textContent = import.meta.cloudHosted ?
     'Up to 500 entries stay on this device. Turn off local history in Settings.' :
     'Up to 500 entries are kept on this device. Recent history syncs automatically while you are signed in. You can switch off local history in Settings.';
 
@@ -63,7 +64,7 @@ export function wireSaved(cloud) {
     Promise.resolve().then(fn).catch(error => {
       if (cloud.session !== current) return;
       if (current && cloud.handleAccessError(current, error)) return;
-      notice.textContent = error.message || (cloud.session?.base ? 'Harness203 Cloud staging is unavailable.' : 'The local test service is unavailable.');
+      notice.textContent = error.message || (cloud.session?.base ? serviceName + ' is unavailable.' : 'The local test service is unavailable.');
       cloud.chatStatus.textContent = notice.textContent;
       if (!current) menu.progress(false, notice.textContent, error.code);
     });

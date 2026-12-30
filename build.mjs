@@ -13,32 +13,40 @@ import { parsePanel } from './src/panel/panel-spec.js';
 import { parseSkill } from './src/panel/skill-file.js';
 
 const flags = new Set(process.argv.slice(2));
-const variants = ['--cloud-local', '--cloud-staging', '--cloud-test', '--store'].filter(flag => flags.has(flag));
-const testCloud = flags.has('--cloud-test');
+const variants = ['--cloud-local', '--cloud-staging', '--cloud-test', '--store-test', '--store'].filter(flag => flags.has(flag));
+const testCloud = flags.has('--cloud-test') || flags.has('--store-test');
 const watch = flags.has('--watch');
 const reveal = flags.has('--open');
 if (variants.length > 1 || (testCloud && (watch || reveal))) {
   throw new Error('Choose one build target. Cloud tests run alone.');
 }
-const storeBuild = flags.has('--store');
-const staging = testCloud || flags.has('--cloud-staging');
-const cloudLocal = staging || flags.has('--cloud-local');
+const storeBuild = flags.has('--store') || flags.has('--store-test');
+const staging = flags.has('--cloud-test') || flags.has('--cloud-staging');
+const development = staging || flags.has('--cloud-local');
+const cloudEnabled = development || storeBuild;
 const chatGPT = storeBuild || flags.has('--chatgpt');
-const output = testCloud ? mkdtempSync(join(tmpdir(), 'harness203-cloud-test-')) :
-  staging ? 'dist/chrome/cloud-staging' : cloudLocal ? 'dist/chrome/cloud-local' : 'extension';
+// The packager supplies a new empty directory so a release cannot include old unpacked files.
+const packageDir = process.argv.find(arg => arg.startsWith('--package-dir='))?.slice('--package-dir='.length);
+if (packageDir !== undefined && (!flags.has('--store') || watch || reveal || !packageDir || readdirSync(packageDir).length)) {
+  throw new Error('Packaging needs --store and an empty output directory.');
+}
+const output = packageDir ?? (testCloud ? mkdtempSync(join(tmpdir(), 'harness203-cloud-test-')) :
+  staging ? 'dist/chrome/cloud-staging' : development ? 'dist/chrome/cloud-local' : 'extension');
 if (testCloud) process.on('exit', () => rmSync(output, { recursive: true, force: true }));
 const built = (...names) => join(output, ...names);
 const common = { bundle: true, platform: 'browser', target: 'chrome116', logLevel: 'info', legalComments: 'none' };
 
 const builds = [
   // Bundle the worker with the same saved-style checks used in the panel.
-  { ...common, define: { 'import.meta.chatGPT': 'false', 'import.meta.storeBuild': 'false', 'import.meta.cloudLocal': 'false' }, entryPoints: ['static/background.js'], outfile: built('background.js'), format: 'iife' },
+  { ...common, define: { 'import.meta.chatGPT': 'false', 'import.meta.storeBuild': 'false', 'import.meta.cloudEnabled': 'false' }, entryPoints: ['static/background.js'], outfile: built('background.js'), format: 'iife' },
   // The side panel: chat UI plus Pi's model layer and agent loop. Pi loads each
   // provider's code on first use, so the panel is split into chunks; bundling
   // it into one file leaves parts of Pi uninitialised.
   {
     ...common,
-    define: { 'import.meta.cloudStaging': JSON.stringify(staging), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudLocal': JSON.stringify(cloudLocal) },
+    // Remove unreachable development branches and endpoints from the Store bundle.
+    minifySyntax: storeBuild,
+    define: { 'import.meta.cloudHosted': JSON.stringify(staging || storeBuild), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudEnabled': JSON.stringify(cloudEnabled) },
     entryPoints: { panel: 'src/panel/main.js', table: 'src/panel/table-page.js', 'video-grid': 'src/video-grid/main.js' },
     outdir: output,
     format: 'esm',
@@ -88,11 +96,11 @@ const buildTools = () => {
 // Chrome permissions the tools ask for. The worker is bundled separately.
 const copyStatic = () => {
   cpSync('static', output, { recursive: true, filter: (path) => basename(path) !== 'background.js' });
-  if (cloudLocal) writeFileSync(built('panel.css'), readFileSync('src/panel/cloud/panel.css'), { flag: 'a' });
+  if (cloudEnabled) writeFileSync(built('panel.css'), readFileSync('src/panel/cloud/panel.css'), { flag: 'a' });
   // The licence and its notices travel with every copy, as the licence requires.
   for (const f of ['LICENSE', 'NOTICE']) cpSync(f, built(f));
   const manifest = JSON.parse(readFileSync('static/manifest.json', 'utf8'));
-  if (cloudLocal) {
+  if (development) {
     manifest.name = staging ? 'Harness203 • Cloud staging' : 'Harness203 • Cloud local';
     manifest.short_name = staging ? 'H203 staging' : 'H203 local';
     manifest.action.default_title = 'Open ' + manifest.name;
@@ -108,7 +116,7 @@ const copyStatic = () => {
   }
   // A public key fixes this development build's ID (kjjfokpplagbnmopbgldninbodnhcodi) wherever it is loaded from, so the account
   // service can register its sign-in return address. It is not a secret. The Store build never carries it.
-  if (cloudLocal) manifest.key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+guXxDn6USzBuyA9ElMZIoz2scIeHVlWQ/SrPyMMjUvAdXXmsa3HZlG9YGxNAb29XIYz8Ku+wxFrTZGCjgjQQgDe+vgwZYLqQeVErC8QH9lmjWJuQpbj8HDxOQRtFXAeVGglXc1orwCifpkdYdtR5S/2pxml76uSnPiYFeo3U4KzQRjMpWHWyJMiCkRCzW4n3eenV7MhKKyvOf1E2p1RJs5syOp7nG2FNposlVBWIz18Yijpm70u4rgsU+bCfwZuwdFnbIIfYPfClyFbyVclAr10lBmio+lnb2k493Y5rnxCQIzuxUJbCV5ZZHqIxlIg2f39E6978MvfRDSujIjPswIDAQAB';
+  if (development) manifest.key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+guXxDn6USzBuyA9ElMZIoz2scIeHVlWQ/SrPyMMjUvAdXXmsa3HZlG9YGxNAb29XIYz8Ku+wxFrTZGCjgjQQgDe+vgwZYLqQeVErC8QH9lmjWJuQpbj8HDxOQRtFXAeVGglXc1orwCifpkdYdtR5S/2pxml76uSnPiYFeo3U4KzQRjMpWHWyJMiCkRCzW4n3eenV7MhKKyvOf1E2p1RJs5syOp7nG2FNposlVBWIz18Yijpm70u4rgsU+bCfwZuwdFnbIIfYPfClyFbyVclAr10lBmio+lnb2k493Y5rnxCQIzuxUJbCV5ZZHqIxlIg2f39E6978MvfRDSujIjPswIDAQAB';
   if (storeBuild) manifest.optional_permissions = ['nativeMessaging'];
   else if (chatGPT) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
@@ -190,10 +198,16 @@ if (watch) {
   await Promise.all(builds.map((b) => esbuild.build(b)));
 }
 
-if (testCloud) execFileSync(process.execPath, ['test/cloud.mjs', output], { stdio: 'inherit' });
-else {
+if (testCloud) {
+  const run = (...args) => execFileSync(process.execPath, args, { stdio: 'inherit' });
+  if (storeBuild) {
+    run('scripts/check-bundle.mjs', '--store', output);
+    run('test/onboarding.mjs', output);
+  }
+  run('test/cloud.mjs', output, storeBuild ? '--store' : '--staging');
+} else {
   console.log('Chrome unpacked folder  ' + resolve(output));
-  if (cloudLocal) console.log('Cloud local and staging share an extension ID. Use separate Chrome profiles for them.');
+  if (development) console.log('Cloud local and staging share an extension ID. Use separate Chrome profiles for them.');
 }
 if (reveal) {
   const { openChrome } = await import('./scripts/open-chrome.mjs');

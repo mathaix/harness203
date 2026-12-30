@@ -227,7 +227,7 @@ export function wireSettings() {
   const addOwnNote = async () => {
     const input = $('memory-input');
     if (!input.value.trim()) return;
-    await saveNote({ text: input.value, origin: null, accountId: import.meta.cloudLocal && state.cloudMemoryOwner?.() });
+    await saveNote({ text: input.value, origin: null, accountId: import.meta.cloudEnabled && state.cloudMemoryOwner?.() });
     input.value = '';
   };
   $('memory-add').addEventListener('click', addOwnNote);

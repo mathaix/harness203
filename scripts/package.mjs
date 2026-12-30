@@ -1,25 +1,29 @@
-// Builds the extension and packages ./extension into a clean Chrome Web Store ZIP in ./dist.
+// Package a fresh Store build without touching the unpacked extension Chrome is using.
 // Usage: npm run package
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const extDir = path.join(root, 'extension');
+const trial = process.argv.includes('--allow-dirty');
 const distDir = path.join(root, 'dist');
 
 // 0. Package only what is committed, so a release never contains work that was not committed and tested.
 //    Pass --allow-dirty to build a trial package from the folder as it is.
-const shipped = ['src', 'static', 'tools', 'skills', 'build.mjs', 'scripts/package.mjs', 'LICENSE', 'NOTICE', 'package.json', 'package-lock.json'];
+const shipped = ['src', 'static', 'tools', 'skills', 'build.mjs', 'scripts/package.mjs', 'scripts/check-bundle.mjs', 'LICENSE', 'NOTICE', 'package.json', 'package-lock.json'];
 const dirty = execFileSync('git', ['status', '--porcelain', '--', ...shipped], { cwd: root, encoding: 'utf8' }).trim();
-if (dirty && !process.argv.includes('--allow-dirty')) {
+if (dirty && !trial) {
   console.error(`Not packaging: these files have uncommitted changes.\n${dirty}\nCommit them, or run: npm run package -- --allow-dirty`);
   process.exit(1);
 }
 
 // 1. Fresh production build
-execFileSync(process.execPath, [path.join(root, 'build.mjs'), '--store'], { cwd: root, stdio: 'inherit' });
-execFileSync(process.execPath, [path.join(root, 'scripts/check-bundle.mjs')], { cwd: root, stdio: 'inherit' });
+mkdirSync(distDir, { recursive: true });
+const stage = mkdtempSync(path.join(distDir, '.store-'));
+process.on('exit', () => rmSync(stage, { recursive: true, force: true }));
+const extDir = path.join(stage, 'extension');
+mkdirSync(extDir);
+execFileSync(process.execPath, ['build.mjs', '--store', '--package-dir=' + extDir], { cwd: root, stdio: 'inherit' });
 
 // 2. Validate manifest and package requirements before zipping
 const manifestPath = path.join(extDir, 'manifest.json');
@@ -46,7 +50,7 @@ for (const rel of requiredFiles) {
   if (!existsSync(path.join(extDir, rel))) throw new Error(`Manifest references missing file: ${rel}`);
 }
 
-// Verify no disallowed dev files leaked into ./extension
+// Remove development artifacts before checking the exact files that will ship.
 const forbidden = new Set(['.DS_Store', 'Thumbs.db', '.env', 'CHROMEWEBSTORE.md', 'README.md', 'package.json']);
 const walk = (dir) => {
   const files = [];
@@ -68,12 +72,12 @@ const walk = (dir) => {
 const packagedFiles = walk(extDir);
 
 // 3. Create clean ZIP with manifest.json at the archive root
-mkdirSync(distDir, { recursive: true });
-const outName = `harness203-v${manifest.version}.zip`;
+execFileSync(process.execPath, ['scripts/check-bundle.mjs', '--store', extDir], { cwd: root, stdio: 'inherit' });
+const outName = 'harness203-v' + manifest.version + (trial ? '-trial' : '') + '.zip';
 const outPath = path.join(distDir, outName);
-rmSync(outPath, { force: true });
-
-execFileSync('zip', ['-r', '-X', '-q', outPath, '.', '-x', '*.DS_Store', '-x', 'Thumbs.db', '-x', '*.map'], { cwd: extDir, stdio: 'inherit' });
+const archive = path.join(stage, outName);
+execFileSync('zip', ['-X', '-q', archive, ...packagedFiles.sort()], { cwd: extDir, stdio: 'inherit' });
+renameSync(archive, outPath);
 
 const bytes = statSync(outPath).size;
 console.log(`\nPackaged ${packagedFiles.length} files -> dist/${outName} (${(bytes / 1024).toFixed(1)} KB)`);

@@ -17,7 +17,7 @@ export { delimited };
 // Keep one live table per name (t1, t2…) in this chat.
 export function keepTable(table, sourceUrl) {
   const id = `t${++state.tableSeq}`;
-  state.tables.set(id, { table, ...(import.meta.cloudLocal && sourceUrl ? { rowSources: new WeakMap(table.rows.map(row => [row, sourceUrl])) } : {}) });
+  state.tables.set(id, { table, ...(import.meta.cloudEnabled && sourceUrl ? { rowSources: new WeakMap(table.rows.map(row => [row, sourceUrl])) } : {}) });
   return id;
 }
 
@@ -62,7 +62,7 @@ export function appendRows(id, incoming, sourceUrl) {
     if (table.rows.length >= 10000) overflow++;
     else {
       table.rows.push(row);
-      if (import.meta.cloudLocal && sourceUrl) (entry.rowSources ??= new WeakMap()).set(row, sourceUrl);
+      if (import.meta.cloudEnabled && sourceUrl) (entry.rowSources ??= new WeakMap()).set(row, sourceUrl);
     }
   }
   const added = table.rows.length - start;
@@ -308,7 +308,7 @@ export function tableCard(table, id, preview, { most = 4, source = { url: state.
     h('div', { class: 'datahead' }, count, cols),
     scroll,
     h('div', { class: 'data-actions' }, view, copy, csv, send,
-      import.meta.cloudLocal && h('button', { type: 'button', class: 'save-table', text: 'Save table',
+      import.meta.cloudEnabled && h('button', { type: 'button', class: 'save-table', text: 'Save table',
         onclick: () => state.saveTable?.(table, id) })),
     menu, exportArea, status,
   );

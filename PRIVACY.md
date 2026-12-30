@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 27, 2026
+**Last Updated:** December 30, 2026
 
 This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
 
@@ -74,25 +74,29 @@ Your use of any third-party provider, tool server, or destination is governed by
 
 ## 4. Harness203 Cloud (optional sign-in)
 
-Harness203 Cloud is an optional account service run by Claramap. It exists only in builds that include sign-in, at present an invited pilot at staging.harness203.dev. The Chrome Web Store edition does not include it. If you do not sign in, nothing in this section applies to you.
+Harness203 Cloud is an optional account service run by Claramap. The Chrome Web Store edition connects to harness203.dev when you choose to sign in. Development builds may use a separate test service. You can use the extension without a Cloud account.
 
-When you sign in with Google, Google tells Claramap your name, your email address and whether that address is verified. Claramap does not receive your Google password.
+When you sign in with Google, Claramap receives your email address, its verification status and an OAuth login identifier for your Google account. Harness203 Cloud does not ask Google for your name or receive your password.
 
-While you are signed in, the extension sends the following to Claramap, which stores it so your other signed-in browsers and your account page can use it:
+While you are signed in, Claramap stores the following data for use in your other signed-in browsers and on your account page.
 
 - **Chats.** Chats begun while signed in are saved by themselves after the first reply: your questions, the assistant’s replies, tables it built and the addresses and titles of pages it cited. Replies can contain text from pages you visited. “Stop syncing” keeps later turns of a chat on the device.
-- **Saved work.** Documents, tables, memory notes, skills and routines you save.
-- **Model providers and tool servers, only if you turn this on.** Their addresses and model lists, and the API keys, headers and tokens you entered for them. Claramap encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.
+- **Saved work.** Documents, tables and memory notes you save, along with skills, routines and hook descriptions and instructions you share. Hook schedules, scripts, send addresses and approvals stay in the original browser.
+- **Model providers and tool servers.** If you save a connection on the website, Harness203 Cloud receives its address, model list and the API keys, headers or tokens you supply, even with key sync off. Harness203 Cloud encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.
 - **Devices and sessions.** A record of each browser signed in to the account, with sign-in times, and how much storage the account uses.
 - **Runs, only if you turn this on.** History and traces are not uploaded unless you turn on “Saving runs” on your account page. With it on, each new run uploads what you asked, the page’s address and title, the reply, the actions taken, and each step’s tool name, timing, result and summary, with the run’s token counts and the host name of the model service. A second, separate choice also uploads the prompt as sent to the model, what each tool was given and returned (which includes text from pages), error text, what the model said, each reply’s token counts and the questions you were asked. Runs from before you turned a choice on are not uploaded. Turning it off stops new uploads and deletes nothing.
-- **Snaps and files, only if you turn this on.** With “Also save snaps and files harness203 saves” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Claramap can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.
-- **Agent keys, only if you create one.** A key you create on your account page lets whoever holds it read your saved runs, and, if you allow it, send notes into your account, read full run details, search your saved chats, documents, tables, memory notes and skills, or list and download your saved snaps and files. Claramap stores the notes an agent sends and a list of when each key was used.
+- **Snaps and files, only if you turn this on.** With “Also save snaps and files Harness203 saves” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file Harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Claramap can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.
+- **Agent keys, only if you create one.** You can allow an agent to send notes only, read saved runs and notes, or do both. A notes-only key cannot read your account. With additional permission, a reader can see full run details, search chats, documents, tables, memory notes and shared definitions, or list and download saved snaps and files. Harness203 Cloud stores the notes an agent sends and a list of when each key was used. Revoking a key stops future access. An agent may keep copies it already received.
 
-Each browser also has a “Pause sync on this browser” switch in its account menu. While it is on, that browser uploads and downloads nothing. Work waiting to be saved is sent when you turn it off, and runs started, and pictures and files made, while paused are never uploaded. Signing out turns the pause off.
+Use “Pause sync on this browser” in Account to pause uploads and downloads of saved work. The extension can still check your session. When you resume, waiting work syncs. Runs, pictures and files created during the pause stay on this device. Signing out clears the pause.
 
-Before sending, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.
+Before sending run details, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.
 
-Claramap uses this data only to provide the account features above. It is stored with Cloudflare, which processes it for Claramap. Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, skills, routines, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.
+Claramap uses this data only to provide the account features above. Cloudflare stores it for Claramap and may keep request logs, including IP addresses and browser details, for up to seven days.
+
+Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, shared skills, routines and hook descriptions, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.
+
+Deleting an item or your account removes it from the service immediately. Cloudflare may retain recovery copies for up to 30 days. Claramap uses them only for recovery and deletes any restored account that you previously deleted.
 
 ## 5. Chrome Permissions
 

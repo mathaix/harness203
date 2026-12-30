@@ -1,5 +1,6 @@
 import { $, h, icon } from '../dom.js';
 import { inView, onView, showView } from '../views.js';
+import { site } from './target.js';
 import { preview } from './preview.js';
 import { accountUrl, openAccount } from './account-tab.js';
 
@@ -8,9 +9,9 @@ export const manage = () => h('a', {
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
-const synced = 'New chats with their tables and sources, documents, notes, skills and routines you share go to staging.harness203.dev. Harness203 Cloud can read them.';
-const chosen = 'Model keys, including one made by signing in to OpenRouter, and tool server tokens sync only if you turn that on in your Cloud account. Harness203 Cloud can then read them too. Pictures harness203 takes of pages, and files it saves, stay here unless you turn that on.';
-const kept = 'Earlier chats and notes, local history, diagnostics, your ChatGPT subscription sign-in, and tool servers you signed in to stay on this device. To sync an earlier chat, save it yourself. Your model provider still bills you.';
+const synced = 'Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines to ' + new URL(site).host + '. Claramap can read this data.';
+const chosen = 'Model keys (including OpenRouter keys) and tool server tokens stay on this device unless you turn on connection sync. Claramap can read synced credentials. Screenshots and files have a separate opt-in.';
+const kept = 'Earlier chats stay here unless you save them. Run history and traces sync only if you enable Activity. ChatGPT subscription credentials and tool service sign-ins stay on this device.';
 
 function choices(login) {
   const google = button('Continue with Google', login, 'account-primary');
@@ -19,16 +20,17 @@ function choices(login) {
   const benefit = (name, text, about) => h('div', { class: 'account-benefit' }, icon(name),
     h('div', {}, h('strong', { text }), h('p', { text: about })));
   const why = h('div', { class: 'account-benefits' },
-    h('p', { text: 'Keep your research, conversations and automations organized across browsers.' }),
-    benefit('table', 'Save your work', 'Keep chats, tables, screenshots and files in your personal cloud workspace.'),
-    benefit('search', 'Find anything you’ve saved', 'Search conversations, research and the original sources.'),
-    benefit('skill', 'Take your setup with you', 'Sync your models, skills and routines across browsers.'));
+    benefit('table', 'Continue a chat', 'Pick up where you left off in another browser.'),
+    benefit('search', 'Find saved work', 'Search chats, tables and sources.'),
+    benefit('skill', 'Take your setup with you', 'Reuse skills, routines and models.'));
   const more = h('details', {}, h('summary', {}, icon('shield'), 'Control what you share'),
-    h('p', { text: synced }), h('p', { text: chosen }), h('p', { text: kept }));
+    h('p', { text: chosen }), h('p', { text: kept }),
+    h('a', { class: 'link', href: 'privacy.html', target: '_blank', rel: 'noreferrer noopener', text: 'Privacy Policy' }));
   const offer = h('div', { class: 'account-offer' },
     h('button', { id: 'cloud-preview', type: 'button', class: 'link', onclick: preview }, 'Preview your workspace', icon('out', 'small')),
-    h('strong', { text: 'Start your 14-day free trial' }),
-    h('p', { text: 'No credit card required. Model usage is billed separately.' }));
+    h('strong', { text: 'Free during beta.' }),
+    h('p', { text: 'Your model provider may charge for use.' }),
+    h('p', { text: synced }));
   const content = h('div', { class: 'account-options' }, title, why, more, offer, status, google,
     h('p', { class: 'account-return', text: 'Already have an account? Use the same Google address.' }));
   return { content, google, status, title, why, more, offer };
@@ -77,7 +79,7 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
   }
   const pauseBox = h('input', { type: 'checkbox', onchange: () => pause(pauseBox.checked) });
   const pauseRow = h('label', { class: 'switch account-pause' }, pauseBox, h('span', {}, h('b', { text: 'Pause sync on this browser' }),
-    h('small', { text: 'Nothing is sent or fetched until you turn this off. New work waits here.' })));
+    h('small', { text: 'New work stays on this device until you resume sync.' })));
   const filesBox = h('input', { type: 'checkbox', 'aria-describedby': 'account-files-about', onchange: () => {
     filesBox.disabled = true;
     files(filesBox.checked);
@@ -85,8 +87,8 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
   const filesWaiting = h('p', { class: 'account-keys', role: 'status', hidden: true });
   const filesNote = h('p', { class: 'account-keys', role: 'status' });
   const filesRow = h('div', { class: 'account-files', hidden: true }, h('label', { class: 'switch' }, filesBox, h('span', {},
-    h('b', { text: 'Also save snaps and files harness203 saves' }),
-    h('small', { id: 'account-files-about', text: 'A snap is a picture harness203 takes of the page. It can show anything on the screen, such as names, messages or balances, and nothing is blotted out. ' +
+    h('b', { text: 'Also save snaps and files Harness203 saves' }),
+    h('small', { id: 'account-files-about', text: 'A snap is a screenshot of the page. It can show anything on the screen, such as names, messages or balances, and nothing is blotted out. ' +
       'Harness203 Cloud can read what is saved. This is for every browser signed in to this account, from now on. Turning it off discards waiting uploads. Files already in your account stay there.' }))),
     filesNote, button('See saved files', () => { close(); openAccount(false, 'storage'); }, 'link'));
   // The account's choice as the service last gave it. Not offered where the service does not have it.
@@ -132,8 +134,8 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     if (cancelled) close();
     if (!form) return;
     account.classList.toggle('attention', ended);
-    const { google, status, title, why, offer } = form;
-    if (ended) { title.textContent = 'Sign in again'; why.hidden = offer.hidden = true; }
+    const { google, status, title, why } = form;
+    if (ended) { title.textContent = 'Sign in again'; why.hidden = true; }
     google.disabled = busy;
     status.textContent = cancelled ? '' : text;
     google.textContent = code === 'not_invited' ? 'Use another account' : ended ? 'Sign in again' :
@@ -156,9 +158,10 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     deadline.textContent = (trial ? 'Trial ended.' : 'Subscription ended.') + ' You can export saved work in your Cloud account.';
     showStatus(text);
   }
-  function signedIn(email, trial) {
+  function signedIn({ email, trial, beta }, { interactive }) {
     pauseRow.hidden = false;
-    close();
+    // A background reconnect must leave the user's current view alone.
+    if (interactive) close();
     showKeys();
     showFiles(null);
     showFilesNote('');
@@ -170,7 +173,7 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     const who = h('div', { class: 'account-identity' }, h('span', { class: 'account-avatar', 'aria-hidden': 'true', text: (email || 'G').slice(0, 1).toUpperCase() }),
       h('div', {}, h('h2', { text: email || 'Signed in with Google' }), h('div', { class: 'account-sync' }, status, retryButton)));
     const date = trial && new Date(trial.endsAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
-    deadline.textContent = date ? 'Free trial ends ' + date + '.' : '';
+    deadline.textContent = date ? 'Free trial ends ' + date + '.' : beta === true ? 'Free during beta.' : '';
     menu.replaceChildren(heading, who, deadline,
       h('div', { class: 'account-rows' },
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),

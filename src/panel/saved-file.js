@@ -8,7 +8,7 @@ import { state } from './state.js';
 // what the user asked for is already done and does not depend on it. `apart` is for a file that has nothing to
 // do with the open chat, such as a skill.
 export function fileKeeper(apart = false) {
-  const keep = import.meta.cloudLocal ? state.cloudFiles?.(apart) : null;
+  const keep = import.meta.cloudEnabled ? state.cloudFiles?.(apart) : null;
   return file => { keep?.(file); };
 }
 

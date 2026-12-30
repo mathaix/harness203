@@ -23,7 +23,7 @@ Success means a user can complete a page-reading, extraction, restyling, or repe
 - Full transparency and control over every page interaction, external call, and stored record.
 - Zero vendor lock-in, zero account friction, and predictable model costs (including zero-token local replay for recorded routines).
 
-**In-scope surface for this record:** The Chrome Manifest V3 side-panel extension UI—**Chat**, **History**, **Skills**, **Tools**, **Docs**, **Settings**, first-run **Terms & Privacy** consent, and in-page overlays (**Select area** box/prompt, routine recording indicator, and element highlights).
+**In-scope surface for this record:** The Chrome Manifest V3 side-panel extension UI—**Chat**, **History**, **Skills**, **Tools**, **Hooks**, **Docs**, **Settings**, **Account** in Cloud-enabled builds, first-run **Terms & Privacy** consent, and in-page overlays (**Select area** box/prompt, routine recording indicator, and element highlights).
 
 ## Positioning
 
@@ -67,10 +67,11 @@ Harness203 lets people choose their model, extend the assistant with skills and 
 
 ## Brand Commitments
 
+- **Product names.** Use **Harness203** for the free extension and **Harness203 Cloud** for the optional sync service. Use **Cloud** after the first mention. Keep “local” descriptive in phrases like “local model” and “stored locally”. Avoid “Harness203 Local” and “Local” as product or plan names.
 - **Name & meaning:** **Harness203** (`Harness203: Open-Source AI Browser Agent` in Chrome) — derived from HTTP status code `203` (*"what you received was changed on its way to you"*), reflecting its role in reshaping and extracting from live web pages on the user's behalf.
 - **Voice & copy:** Plain-language, direct, honest, and jargon-free. Every action line in chat reads in plain English (e.g., *"Read the page"*, *"Clicked the button 'Buy now'"*), and risks, API-key billing, and experimental limits are stated candidly without hype.
-- **Open-source & privacy identity:** Apache-2.0-licensed open-source software with zero telemetry, no account sign-up, and user-owned keys/data.
-- **Existing identity assets:** Extension icon set (`static/icons/16.png`, `32.png`, `48.png`, `128.png`) and bundled legal pages (`static/terms.html`, `static/privacy.html`).
+- **Open-source & privacy identity:** Harness203 is open source under Apache 2.0 and collects no usage telemetry. It works without an account. Signing in to Harness203 Cloud enables workspace sync. Always describe what syncs and which data needs separate consent.
+- **Existing identity assets:** Chat banner (`static/banner-panel.svg`), extension icon set (`static/icons/16.png`, `32.png`, `48.png`, `128.png`) and bundled legal pages (`static/terms.html`, `static/privacy.html`).
 
 ## Evidence on Hand
 

@@ -22,7 +22,9 @@
   <a href="#inside-the-harness">Inside the harness</a> ·
   <a href="#use-cases">Use cases</a> ·
   <a href="docs/skills.md">Skills</a> ·
+  <a href="docs/guide.md#scheduling">Scheduling</a> ·
   <a href="docs/hooks.md">Hooks</a> ·
+  <a href="docs/guide.md#watch-videos-together">Video Grid</a> ·
   <a href="#harness203-vs-claude-in-chrome">Compare with Claude</a> ·
   <a href="#security-and-privacy">Privacy</a> ·
   <a href="#documentation">Docs</a>
@@ -83,11 +85,19 @@ Harness203 manages permissions, approvals and execution traces, giving you visib
 
 *Illustrations show example inputs and results.* [More things to try on a page →](docs/guide.md#more-things-to-try-on-a-page)
 
+## Scheduling, Hooks and Video Grid
+
+| Feature | What you can do |
+|---|---|
+| [Scheduling](docs/guide.md#scheduling) | Check a page at intervals or at a set time. Choose **Hooks → New hook → On a schedule**. Chrome must be running, but the panel can be closed. |
+| [Hooks](docs/guide.md#suggest-a-skill-on-matching-pages) | Offer a shortcut or run a skill when a page opens, its path changes or another skill succeeds. Review the sites and actions before saving an automatic run. |
+| [Video Grid](docs/guide.md#watch-videos-together) | Paste 2–12 video links in Chat and ask to watch them together. Arrange the players in one tab and choose which ones to hear. |
+
 ## Harness203 vs Claude in Chrome
 
-Harness203 is functionally similar to Claude in Chrome with some important distinctions.
+Harness203 works much like Claude in Chrome. It’s open source, so you can extend it with your own tools and skills. You choose the model, including one you run locally.
 
-*Our editorial ratings out of 10. We weighted all eight features equally.*
+*[How we scored the features](docs/claude-in-chrome.md#how-we-score-browser-features) · Our editorial ratings out of 10. Each of the 11 features counts equally. A zero means we found no documented built-in equivalent in the browser extension.*
 
 <table>
   <tbody>
@@ -154,18 +164,36 @@ Harness203 is functionally similar to Claude in Chrome with some important disti
   </tbody>
   <tbody>
     <tr>
-      <td>Scheduling, hooks &amp; desktop integration</td>
+      <td>Scheduling</td>
+      <td align="center"><strong>9.0</strong></td>
+      <td align="center">8.5</td>
+      <td><a href="docs/guide.md#scheduling">Schedule a page check</a> directly in Harness203. The panel can be closed. Anthropic’s <a href="https://academy.claude.com/tutorials/simplify-your-browsing-experience-with-claude-for-chrome">browser scheduling guide</a> uses Claude Desktop and Chrome together.</td>
+    </tr>
+    <tr>
+      <td>Hooks</td>
+      <td align="center"><strong>9.0</strong></td>
+      <td align="center">0.0</td>
+      <td>Harness203 can <a href="docs/hooks.md">trigger skills</a> on page loads, path changes and successful skill runs with the panel open. Claude in Chrome documents shortcuts, but we found no equivalent browser event triggers.</td>
+    </tr>
+    <tr>
+      <td>Desktop integration</td>
       <td align="center">3.0</td>
       <td align="center"><strong>9.0</strong></td>
-      <td>Harness203 <a href="docs/guide.md#suggest-a-skill-on-matching-pages">suggests skills in Chat</a> on matching pages or <a href="docs/guide.md#run-a-skill-automatically">runs them</a> when a page loads, its path changes or another skill finishes successfully while the panel is open. Scheduled hooks can run while Chrome is open, even with the panel closed. Saved CSS also works with the panel closed. Recorded routines run on demand. Claude offers scheduled tasks and desktop integration.</td>
+      <td>Harness203’s optional <a href="docs/local-model-bridge.md">Mac companion</a> handles ChatGPT sign-in. Claude connects browser tasks to Claude Desktop and <a href="https://code.claude.com/docs/en/chrome">Claude Code</a>.</td>
+    </tr>
+    <tr>
+      <td>Video Grid</td>
+      <td align="center"><strong>9.0</strong></td>
+      <td align="center">0.0</td>
+      <td>Harness203 arranges <a href="docs/guide.md#watch-videos-together">up to 12 videos in one tab</a> with shared playback and audio controls for supported players. We found no built-in video grid in Claude in Chrome.</td>
     </tr>
   </tbody>
   <tbody>
     <tr>
       <td><strong>Overall average</strong></td>
-      <td align="center"><strong>7.9 / 10</strong></td>
-      <td align="center"><strong>7.4 / 10</strong></td>
-      <td>Harness203 leads on extraction, page edits and model choice. Claude leads on setup, scheduling and desktop automation.</td>
+      <td align="center"><strong>8.2 / 10</strong></td>
+      <td align="center"><strong>6.2 / 10</strong></td>
+      <td>Harness203 scores higher on model choice, page editing, hooks and Video Grid. Claude scores higher on setup, multi-tab control and desktop integration.</td>
     </tr>
   </tbody>
 </table>
@@ -255,7 +283,9 @@ Type `chrome://extensions` in Chrome’s address bar. Switch on **Developer mode
 
 On macOS, the Chrome Web Store build includes [ChatGPT subscription support](docs/local-model-bridge.md#connect-chatgpt-on-macos). Sign-in requires the separate Mac companion. To switch models, select the model name in Chat or **Settings → Choose model**.
 
-Choose **Skip for now** to explore Skills and Tools before connecting a model. You don’t need a Harness203 account. Hosted models may use credits.
+The default source build lets you choose **Skip for now** to explore Skills and Tools. In the Store build, connect a model before opening Chat. Hosted models may use credits.
+
+**Harness203 Cloud** is optional and free during beta. Open **Account** to preview your workspace or sign in with Google. Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines. Key sync, saved runs, and file sync have separate controls. [See what syncs](docs/features/extension-sign-in.md).
 
 ### Connect third-party tools and use skills
 
@@ -314,7 +344,8 @@ You choose your model and the tools you connect. The current version of Harness2
 
 | | |
 |---|---|
-| **Use** | [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Security risks](docs/security.md) · [Changelog](CHANGELOG.md) |
+| **Use** | [Setup](docs/setup.md) · [User guide](docs/guide.md) · [Harness203 Cloud](docs/features/extension-sign-in.md) · [Security risks](docs/security.md) · [Changelog](CHANGELOG.md) |
+| **Automate** | [Scheduling](docs/guide.md#scheduling) · [Hooks](docs/hooks.md) · [Routines](docs/guide.md#routines-repeating-a-task) |
 | **Extend** | [Build a skill](docs/skills.md) · [Package a skill](DEVELOPMENT.md#agent-skills) · [Write a browser tool](tools/README.md) · [Connect an MCP server](docs/guide.md#connect-an-app) |
 | **Develop** | [Development](DEVELOPMENT.md) · [Architecture](ARCHITECTURE.md) · [Skill Builder source](skills/skill-builder/SKILL.md) · [Video tool source](tools/video/) |
 | **Contribute** | [Contributing](CONTRIBUTING.md) · [Rules for agents and people](AGENTS.md) · [Code of conduct](CODE_OF_CONDUCT.md) |

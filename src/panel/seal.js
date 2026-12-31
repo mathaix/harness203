@@ -97,6 +97,7 @@ async function eachSecret(items, change) {
 // Chrome local storage accepts JSON and has a 10 MiB quota. Compress the
 // larger histories before encryption, then encode in bounded chunks.
 const content = new Set(['history', 'traces', 'memory', 'feedback', 'routines', 'skills', 'hookRuns', 'agentSkills', 'skillHooks', 'styleHooks']);
+export const contentKeys = [...content];
 const prefix = 'data1:';
 async function pack(name, value) {
   const input = new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -109,13 +110,20 @@ async function pack(name, value) {
 
 async function unpack(name, value) {
   if (!value.startsWith(prefix)) throw new Error('Unknown saved data format.');
+  // A temporary IndexedDB failure must not qualify a record for recovery.
+  await key();
   const raw = atob(value.slice(prefix.length));
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  const body = await decryptBytes('local:' + name, { iv: bytes.subarray(0, 12), body: bytes.subarray(12) });
+  const body = await decryptBytes('local:' + name, { iv: bytes.subarray(0, 12), body: bytes.subarray(12) }).catch(error => {
+    if (error.name === 'OperationError') throw new UnreadableContent(error.toString(), { cause: error });
+    throw error;
+  });
   const input = new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Response(input).json();
 }
+
+export class UnreadableContent extends Error {}
 
 export async function seal(items, { migrate = false } = {}) {
   // A mixed legacy record may still have valid encrypted fields. Keep them

@@ -126,6 +126,80 @@ try {
   await assert.rejects(saved(worker, 'history'), /OperationError/);
   assert.equal((await raw()).history, (await raw()).traces);
   console.log('PASS encrypted storage, migration, restart, concurrent edits and sign-out');
+
+  // Restore real encrypted records into a different disposable profile, without their key.
+  await ctx.close();
+  const other = await mkdtemp(join(tmpdir(), 'h203-no-key-'));
+  try {
+    ctx = await launch(other);
+    worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+    await worker.evaluate(module);
+    await worker.evaluate(async records => {
+      await stores.store.set({ memory: { everywhere: [{ text: 'Readable' }] } });
+      await chrome.storage.local.set(records);
+    }, { routines: first.routines, history: first.history });
+    const url = new URL('/panel.html', worker.url()).href;
+    const ui = await ctx.newPage();
+    ui.setDefaultTimeout(5000);
+    const errors = [];
+    ui.on('pageerror', error => errors.push(error.name));
+    const screen = ui.locator('#storage-recovery');
+    const retry = ui.getByRole('button', { name: 'Try again' });
+    const recover = ui.getByRole('button', { name: 'Set aside and reopen' });
+    const reloadBy = button => Promise.all([ui.waitForEvent('framenavigated'), button.click()]);
+    const archives = () => worker.evaluate(async () => Object.entries(await chrome.storage.local.get(null))
+      .filter(([key]) => key.startsWith('recovery:')).map(([, records]) => records));
+    const original = await raw();
+    const runner = await ctx.newPage();
+    const closed = runner.waitForEvent('close', { timeout: 5000 });
+    await runner.goto(url + '?hook=test', { waitUntil: 'commit' });
+    await closed;
+    assert.deepEqual(await raw(), original);
+    await ui.goto(url);
+    await recover.waitFor();
+    assert.match(await screen.innerText(), /routines/);
+    assert.equal(await ui.locator('#composer').count(), 0);
+    await reloadBy(retry);
+    await recover.waitFor();
+    assert.deepEqual(await raw(), original);
+    assert.deepEqual(await archives(), []);
+    // Another panel repaired a record while this prompt was open.
+    await worker.evaluate(() => stores.store.set({ history: [{ text: 'Recovered elsewhere' }] }));
+    await recover.click();
+    await screen.getByRole('alert').waitFor();
+    assert.match(await screen.getByRole('alert').innerText(), /changed/);
+    assert.deepEqual(await archives(), []);
+    assert.equal((await raw()).routines, first.routines);
+    await reloadBy(retry);
+    await recover.waitFor();
+    assert.doesNotMatch(await screen.innerText(), /history/);
+    await reloadBy(recover);
+    await ui.locator('#terms-view').waitFor();
+    assert.deepEqual(await archives(), [{ routines: first.routines }]);
+    assert.deepEqual(await saved(worker, ['routines', 'history', 'memory']), {
+      routines: [], history: [{ text: 'Recovered elsewhere' }], memory: { everywhere: [{ text: 'Readable' }] },
+    });
+    await ctx.close();
+    ctx = await launch(other);
+    worker = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
+    const reopened = await ctx.newPage();
+    await reopened.goto(url);
+    await reopened.locator('#terms-view').waitFor({ timeout: 5000 });
+    assert.deepEqual(await archives(), [{ routines: first.routines }]);
+    await reopened.close();
+    // A newer format must never trigger the missing-key action.
+    await worker.evaluate(() => chrome.storage.local.set({ routines: 'future-format' }));
+    const future = await ctx.newPage();
+    await future.goto(url);
+    await future.locator('#storage-recovery').waitFor({ timeout: 5000 });
+    assert.equal(await future.getByRole('button', { name: 'Set aside and reopen' }).count(), 0);
+    assert.equal((await raw()).routines, 'future-format');
+    assert.deepEqual(errors, []);
+    console.log('PASS missing profile key, retry, concurrent repair, recovery and restart');
+  } finally {
+    await ctx.close();
+    await rm(other, { recursive: true, force: true });
+  }
 } finally {
   await ctx?.close();
   await rm(profile, { recursive: true, force: true });

@@ -612,6 +612,8 @@ Model-written HTML goes through separate cleaners for [page edits](#sanitizing-e
 
 Web pages cannot read extension storage. Someone with access to the whole Chrome profile may still read the saved content. If the profile key is lost, credentials must be entered again and encrypted local content may be unrecoverable. An unreadable content record raises an error so a read-modify-write cannot silently replace it with an empty list.
 
+If loading the panel fails, [recovery.js](src/panel/recovery.js) offers a retry before Chat or Cloud starts. Scheduled checks close instead. Only an authenticated decryption failure on local content offers **Set aside and reopen**. The panel lists affected categories. On request, the store rechecks the exact ciphertext under its write lock, saves those encrypted originals under a unique `recovery:` key and initializes only those categories in the same write. Changes in another panel stop the operation. These copies occupy local storage until the extension’s data is cleared. Recovery does not restore a lost key or reset credentials, Cloud caches or queued uploads.
+
 The live conversation, attached tabs and tables stay in panel memory. Page edits and element references belong to the current document. History and traces can retain text from a run after it ends.
 
 ## Memory

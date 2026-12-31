@@ -5819,8 +5819,7 @@ async function hookChecks() {
     check('one load offers both skills without a model call', fake.stats.chat === savedCount &&
       (await shortcut.allTextContents()).join() === 'Summarize page,Translate');
     await route('/fixture.html/new');
-    await shortcut.first().waitFor({ state: 'hidden' });
-    check('a path change clears load-only shortcuts', await shortcut.count() === 0);
+    check('a path change clears load-only shortcuts', await until(async () => await shortcut.count() === 0));
     await removeHooks();
     await enable('Summarize page finishes on this site', 'Suggest Translate');
     if (!await editor.isVisible('#chat-view')) await editor.click('#nav-chat');

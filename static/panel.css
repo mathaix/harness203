@@ -1032,6 +1032,14 @@ form.reviewcard textarea { font-family: var(--sans); line-height: 1.45; }
 
 body[data-view='terms'] .nav-rail,
 body[data-view='terms'] .nav-util { visibility: hidden; pointer-events: none; }
+#storage-recovery { width: 100%; max-width: 420px; margin: auto; padding: 24px 20px; font: 14px/1.55 var(--sans); }
+#storage-recovery h1 { margin: 0 0 10px; font: 650 20px/1.25 var(--sans); letter-spacing: -.02em; outline: none; }
+#storage-recovery .icon { color: var(--accent); margin-right: 6px; vertical-align: middle; }
+#storage-recovery p { margin: 0 0 14px; color: var(--muted); text-wrap: pretty; }
+#storage-recovery strong { color: var(--text); }
+#storage-recovery .terms-cta { margin-bottom: 24px; }
+#storage-recovery .link { min-height: 40px; }
+#storage-recovery [role=alert]:empty { display: none; }
 #terms-view { display: flex; flex-direction: column; padding: 14px 14px 28px; }
 .terms-card { margin: auto 0; font-size: 14px; padding: 4px 3px; }
 .terms-card h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font: 700 18.5px/1.2 var(--display); letter-spacing: -0.015em; }

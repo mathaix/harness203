@@ -32,6 +32,8 @@ import { fileKeeper } from './saved-file.js';
 import { slashCommand, wireSlash } from './slash.js';
 import { closeMenus, inView, openDocs, showView, wireNavigation } from './views.js';
 import { runScheduled, scheduledId } from './scheduled-run.js';
+import { stopCheck } from './scheduled-tabs.js';
+import { showRecovery } from './recovery.js';
 import { wireSkillEvents } from './skill-hooks.js';
 import { hookBusy, hookPartsChanged, openHook } from './hook-editor.js';
 import { draftSkillHook } from './hook-chat.js';
@@ -932,7 +934,11 @@ async function start() {
     early = $('input').value;
   };
   for (const type of ['keydown', 'click']) $('composer').addEventListener(type, hold);
-  await loadStore();
+  try { await loadStore(); }
+  catch (error) {
+    if (scheduledId) return stopCheck((await chrome.tabs.getCurrent()).id);
+    return showRecovery(error);
+  }
   await loadBuiltinSkills();
   if (scheduledId) return runScheduled();
   if (import.meta.cloudEnabled) {

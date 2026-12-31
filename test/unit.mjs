@@ -652,7 +652,9 @@ test('resuming a local Cloud chat clears all remaining turn-scoped permissions a
 });
 import { along, move, spring } from '../src/glow.js';
 import { attributeAddresses, cssAddresses, leadsTo } from '../src/content/loads.js';
-import { readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { approvalFingerprint, frameContentRect, isHitTargetAllowed } from '../src/content/dom.js';
 import { browserTools, folderTools, pageTools } from '../src/panel/tools.js';
 import { checkScript, compilePlan, completedTurn, describeRule, hookName, needsModel, onPage } from '../src/panel/hook-plan.js';
@@ -5270,4 +5272,25 @@ test('CI runs every group of browser checks, and the job that protects main wait
   assert.match(ci, /build: \[default, store\]\n        exclude:\n          - group: offline\n            build: store\n/);
   assert.match(ci, /if: matrix.build == 'store'\n        run: npm run build:store/);
   assert.match(ci, /^  test:\n    needs: checks\n    if: always\(\)\n/m);
+});
+
+test('benchmark report shows scored attempts on GitHub and keeps traces in HTML', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'h203-report-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  copyFileSync(new URL('../bench/report.mjs', import.meta.url), join(dir, 'report.mjs'));
+  const row = { task: 'read|page', instruction: 'Read [this](link)', run: 1, seconds: 2, failed: [], tools: 'find click!', answer: 'trace only' };
+  const at = '2026-12-08T02:38:09.950Z';
+  const rows = [{ ...row, pass: true }, { ...row, run: 2, pass: false, failed: ['missing <title>'] }, { ...row, status: 'blocked-site' }, { ...row, status: 'harness-error' }];
+  writeFileSync(join(dir, 'a.json'), JSON.stringify({ model: 'first', at, rows }));
+  writeFileSync(join(dir, 'b.json'), JSON.stringify({ model: 'second<test>', at, rows: [{ ...row, task: 'other', status: 'blocked-site' }] }));
+  execFileSync(process.execPath, ['report.mjs', dir], { cwd: dir });
+  const md = readFileSync(join(dir, 'report.md'), 'utf8');
+  assert.ok(md.includes('| Pass rate | **50%** (1/2) | — |'));
+  assert.ok(md.includes('| [read&#124;page](#task-1) | ✓ 2s · **✗ 2s** · Blocked · Harness error | — |'));
+  assert.ok(md.includes('### Task 1'));
+  assert.ok(md.includes('Read &#91;this&#93;&#40;link&#41;'));
+  assert.ok(md.includes('missing &#60;title&#62;'));
+  assert.ok(md.includes('find → **click (failed)**'));
+  assert.doesNotMatch(md, /trace only|<test>|NaN/);
+  assert.match(readFileSync(join(dir, 'report.html'), 'utf8'), /trace only/);
 });

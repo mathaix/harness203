@@ -677,3 +677,5 @@ Arguments are clipped at 2,000 characters, outputs and replies at 4,000. [Chat](
 ## Build and test
 
 Run `npm run build` before `npm test`. The build generates `extension/` from the source, static assets, skills and tools. The browser suite uses Chromium with a scripted model. [Build instructions](DEVELOPMENT.md#build-from-source) · [Tests](DEVELOPMENT.md#test) · [Benchmark](DEVELOPMENT.md#the-benchmark)
+
+The browser benchmark runs the extension against live sites with a real model. `npm run bench:report` reads the saved runs offline and writes a [Markdown comparison](bench/report.md) and [HTML traces](bench/report.html) from the same scores.

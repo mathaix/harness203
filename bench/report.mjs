@@ -1,13 +1,14 @@
 // Compare the latest benchmark run of each model, side by side: npm run bench:report
-// Prints a table and writes bench/report.html with every trace.
+// Write a Markdown comparison for GitHub and an HTML report with every trace.
 //   npm run bench:report -- <results folder> <output file>   to build from another set of runs
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The results folder can be named, to build a report from another set of runs.
-const dir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(path.dirname(fileURLToPath(import.meta.url)), 'results');
-const outFile = process.argv[3] ? path.resolve(process.argv[3]) : path.join(path.dirname(fileURLToPath(import.meta.url)), 'report.html');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(here, 'results');
+const outFile = process.argv[3] && path.resolve(process.argv[3]);
 const latest = new Map(); // file names start with the time, so sorted order is oldest first
 const taskCount = (r) => new Set((r.rows ?? []).map((x) => x.task)).size;
 for (const f of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
@@ -126,5 +127,106 @@ ${summary}</tbody></table>
 ${tasks.map((t) => `<tr><th><a href="#${esc(t)}">${esc(t)}</a></th>${models.map((m) => taskCell(rowsOf(m, t))).join('')}</tr>`).join('\n')}</tbody></table>
 <p><small>Each mark is one run with its time: ✓ passed, ✗ failed, and – blocked by a site. Below it, model calls and input tokens per run.</small></p>
 ${tasks.map((t) => { const first = models.flatMap((m) => rowsOf(m, t))[0]; return `<h2 id="${esc(t)}">${esc(t)}</h2><p>${esc(first.instruction)}<br><small>${esc(first.url ?? first.site)}</small></p><div class="grid" ${cols}>${models.map((m) => `<div><h4>${esc(short(m))}</h4>${rowsOf(m, t).map(run).join('') || '<p><small>Not run.</small></p>'}</div>`).join('')}</div>`; }).join('\n')}`;
-writeFileSync(outFile, html);
-console.log(`\nWrote ${outFile}`);
+
+// Keep text from runs inside its table cell. Only the HTML report includes page and model output.
+const plain = (s) => String(s).replace(/\s+/g, ' ').replace(/[^a-zA-Z0-9 ._-]/gu, (c) => '&#' + c.codePointAt(0) + ';');
+function attempt(r) {
+  if (r.status?.startsWith('blocked')) return 'Blocked';
+  if (r.status === 'harness-error') return 'Harness error';
+  const time = Number.isFinite(r.seconds) ? ' ' + r.seconds + 's' : '';
+  return r.pass ? '✓' + time : '**✗' + time + '**';
+}
+// Older runs record failure messages, but not the task definition. Label today's
+// rules separately and never use them to recompute a saved result.
+function currentCheck(task) {
+  if (!/^[a-z0-9_-]+$/.test(task)) return '';
+  const file = 'tasks/' + task + '.json';
+  if (!existsSync(path.join(here, file))) return '';
+  const { checks } = JSON.parse(readFileSync(path.join(here, file), 'utf8'));
+  const rules = [];
+  for (const [key, value] of Object.entries(checks ?? {})) {
+    switch (key) {
+      case 'answer_all':
+        rules.push('The answer must match every pattern (case insensitive) — ' + value.map(re => '<code>' + plain(re) + '</code>').join(', ') + '.');
+        break;
+      case 'answer_min_chars': rules.push('The answer must contain at least ' + plain(value) + ' characters.'); break;
+      case 'answer_has_from_page': rules.push('The answer must include every text fragment selected from the page.'); break;
+      case 'table_min_rows': rules.push('The table must contain at least ' + plain(value) + ' rows.'); break;
+      case 'downloads_min': rules.push('Save at least ' + plain(value) + ' files.'); break;
+      case 'video_at': rules.push('The playback position must be within ' + plain(value.within) + ' seconds of ' + Math.floor(value.seconds / 60) + ':' + String(value.seconds % 60).padStart(2, '0') + '.'); break;
+      default: return '[See the current scoring rules](' + file + ')';
+    }
+  }
+  return '[Current check](' + file + ') · ' + rules.join(' ');
+}
+
+function taskDetails(task, title, inRepo) {
+  const entries = models.flatMap(m => rowsOf(m, task).map(r => [m, r]));
+  const lines = ['### ' + title, ''];
+  const prompts = new Set(entries.map(([, r]) => plain(r.instruction ?? task)));
+  for (const prompt of prompts) lines.push('> ' + prompt, '');
+  const sites = [...new Set(entries.map(([, r]) => r.site).filter(Boolean))];
+  const context = [...sites.map(plain), inRepo && currentCheck(task)].filter(Boolean);
+  if (context.length) lines.push(context.join(' · '), '');
+  const label = models.every(m => m.startsWith('claude-')) ? short : String;
+  lines.push('| Model | Run | Result | Time | Model calls | Tokens (in / out) |', '| --- | ---: | --- | ---: | ---: | ---: |');
+  const tools = [];
+  for (const [model, r] of entries) {
+    const status = !runnable([r]).length ? attempt(r) : r.pass ? 'Pass' : '**Fail**';
+    const result = [status, ...r.failed.map(plain)].join(' · ');
+    const time = Number.isFinite(r.seconds) ? r.seconds + 's' : '—';
+    const count = n => Number.isFinite(n) ? n.toLocaleString('en-US') : '—';
+    lines.push('| ' + [plain(label(model)), plain(r.run), result, time, count(r.modelCalls), count(r.input) + ' / ' + count(r.output)].join(' | ') + ' |');
+    if (r.tools) {
+      const sequence = r.tools.split(' ').map(tool => tool.endsWith('!') ? '**' + plain(tool.slice(0, -1)) + ' (failed)**' : plain(tool));
+      tools.push('- ' + plain(label(model)) + ' · Run ' + plain(r.run) + ' · ' + sequence.join(' → '));
+    }
+  }
+  if (tools.length) lines.push('', '<details>', '<summary>Tool calls in order</summary>', '', ...tools, '', '</details>');
+  lines.push('', '[Back to task results](#task-results)');
+  return lines;
+}
+
+function markdown(file) {
+  const row = (label, render) => '| ' + [label, ...models.map(render)].join(' | ') + ' |';
+  const header = (label) => row(label, plain) + '\n' + row('---', () => '---:');
+  const dates = [...new Set(models.map((m) => plain(latest.get(m).at.slice(0, 10))))].sort();
+  const excluded = models.some((m) => runnable(rowsOf(m)).length !== rowsOf(m).length);
+  const lines = [
+    '# Harness203 browser benchmark', '',
+    dates.join(', ') + ' · ' + tasks.length + ' browser tasks · ' + models.reduce((n, m) => n + rowsOf(m).length, 0) + ' attempts', '',
+    header('Metric'),
+    row('Pass rate', (m) => {
+      const { passed, runs } = stats(rowsOf(m));
+      return runs ? '**' + Math.round(100 * passed / runs) + '%** (' + passed + '/' + runs + ')' : '—';
+    }),
+  ];
+  for (const [name, value, show] of METRICS.slice(1)) {
+    const count = value === blockedCount || value === harnessErrorCount;
+    if (count && !excluded) continue;
+    lines.push(row(name, (m) => {
+      const rows = rowsOf(m);
+      return count || runnable(rows).length ? plain(show(value(rows), rows)) : '—';
+    }));
+  }
+  if (excluded) lines.push('', 'Pass rates and averages exclude blocked attempts and harness errors.');
+  lines.push('', '## Task results', '', 'Select a task to see the prompt, results and tool calls. ✓ Passed · **✗ Failed** · — Not run', '', header('Task'));
+  const inRepo = file === path.join(here, 'report.md');
+  const titles = tasks.map((task, i) => /^[a-z0-9_-]+$/.test(task) ? (i + 1) + '. ' + task : 'Task ' + (i + 1));
+  tasks.forEach((task, i) => {
+    const anchor = titles[i].toLowerCase().replace('.', '').replace(' ', '-');
+    lines.push(row('[' + plain(task) + '](#' + anchor + ')', (m) => rowsOf(m, task).map(attempt).join(' · ') || '—'));
+  });
+  if (inRepo) {
+    lines.push('', '[How the benchmark works](../DEVELOPMENT.md#the-benchmark) · Download [report.html](report.html) and open it locally to read the full traces.');
+  }
+  lines.push('', '## Task details');
+  if (inRepo) lines.push('', 'Results and failure messages come from the saved runs. Current checks may have changed since then.');
+  tasks.forEach((task, i) => lines.push('', ...taskDetails(task, titles[i], inRepo)));
+  return lines.join('\n') + '\n';
+}
+
+for (const file of outFile ? [outFile] : [path.join(here, 'report.html'), path.join(here, 'report.md')]) {
+  writeFileSync(file, file.endsWith('.md') ? markdown(file) : html);
+  console.log('\nWrote ' + file);
+}

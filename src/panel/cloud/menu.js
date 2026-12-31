@@ -173,7 +173,8 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     const who = h('div', { class: 'account-identity' }, h('span', { class: 'account-avatar', 'aria-hidden': 'true', text: (email || 'G').slice(0, 1).toUpperCase() }),
       h('div', {}, h('h2', { text: email || 'Signed in with Google' }), h('div', { class: 'account-sync' }, status, retryButton)));
     const date = trial && new Date(trial.endsAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
-    deadline.textContent = date ? 'Free trial ends ' + date + '.' : beta === true ? 'Free during beta.' : '';
+    const trialLabel = import.meta.cloudHosted && !import.meta.storeBuild ? 'Staging trial ends ' : 'Free trial ends ';
+    deadline.textContent = date ? trialLabel + date + '.' : beta === true ? 'Free during beta.' : '';
     menu.replaceChildren(heading, who, deadline,
       h('div', { class: 'account-rows' },
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),

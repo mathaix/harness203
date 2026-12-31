@@ -163,8 +163,13 @@ try {
   assert.ok(await panel.locator('#chat-view').isVisible(), 'interactive sign-in returns to Chat');
   await open();
   await menu.getByText('Synced at').waitFor();
-  if (store) assert.equal(await menu.getByText('Free trial ends').count(), 0);
-  else await menu.getByText('Free trial ends').waitFor();
+  if (store) {
+    await menu.getByText('Free during beta.', { exact: true }).waitFor();
+    assert.equal(await menu.getByText(/(Free|Staging) trial ends/).count(), 0);
+  } else {
+    await menu.getByText(/^Staging trial ends /).waitFor();
+    assert.equal(await menu.getByText('Free during beta.').count(), 0);
+  }
   assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
   const [manage] = await Promise.all([ctx.waitForEvent('page'), button(menu, 'Cloud account').click()]);
   await manage.waitForURL(website + '/account/?signin&from=extension', { timeout: 8000 });

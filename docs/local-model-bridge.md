@@ -54,6 +54,7 @@ You’ll need [Node.js](https://nodejs.org/) 22.19 or newer and Apple’s Comman
 
 1. [Download the Harness203 source ZIP](https://github.com/mathaix/harness203/archive/refs/heads/main.zip) and unzip it.
 2. In the extracted folder, double-click **Install ChatGPT for Chrome.command**. Wait for the message to return to Harness203.
+   If macOS blocks the installer, verify the ZIP came from this repository before choosing **System Settings → Privacy & Security → [Open Anyway](https://support.apple.com/en-us/102445)**.
 3. In Harness203, choose **ChatGPT subscription → Continue with ChatGPT**. Allow Chrome to connect, then sign in with OpenAI.
 
 The installer recognizes the official Store extension. Chrome starts the helper on demand to finish [OpenAI sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and store credentials in Keychain. If you move Node, run the installer again.

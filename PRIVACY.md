@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last Updated:** December 30, 2026
+**Last Updated:** December 31, 2026
 
 This policy covers the Harness203 Chrome extension, website and optional Cloud service from [Clara LLC](https://claramap.com) (“we”).
 
@@ -161,6 +161,7 @@ Clearing local records does not delete downloaded files or copies held by your p
 ### Visiting harness203.dev
 
 - **Hosting and visitor statistics.** Cloudflare serves the site. It receives your IP address, browser details and the pages you request. Its performance beacon on the production site reports the page address, referring page and loading times.
+- **Website analytics.** We use [Google Analytics](https://policies.google.com/technologies/partner-sites) on public pages to understand which pages and guides people use. Google can receive page addresses, referring pages, search terms in URLs, browser and device information, and interactions such as scrolling, outbound clicks and downloads. Analytics cookies help distinguish visits. You can block cookies in your browser. The website tag does not run in the extension or on the account page.
 - **Use-case search.** Filtering happens in your browser. Your search appears in the URL and travels with it if you share or reload the page.
 - **Account access.** Signing in to the Cloud beta uses Google and browser session data. Section 4 describes what the service receives. The public setup guide works without signing in.
 

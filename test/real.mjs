@@ -10,6 +10,7 @@
 // Providers: anthropic, openai, openrouter. The key is read from the file named in
 // HARNESS203_KEY_FILE, or ~/.harness203-key. It is typed into the provider form the way
 // a person would, and is never printed or saved with the results.
+import { saved as readSaved } from './saved.mjs';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -143,7 +144,7 @@ try {
   }
 
   // How much the model was sent and wrote, from the traces the extension keeps.
-  const { traces = [] } = await sw.evaluate(() => chrome.storage.local.get('traces'));
+  const { traces = [] } = await readSaved(sw, 'traces');
   const use = {};
   for (const t of traces) for (const s of t.steps ?? []) for (const [k, v] of Object.entries(s.usage ?? {})) if (typeof v === 'number') use[k] = (use[k] ?? 0) + v;
   console.log(`Tokens: ${Object.entries(use).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(', ') || 'not reported'}`);

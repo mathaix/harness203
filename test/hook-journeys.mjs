@@ -1,6 +1,7 @@
 // Hooks from start to finish, as a person uses them: make one, see it run, change it, turn it
 // off, delete it. hook-edges.mjs holds the races found in review. Run after a build:
 // node test/hook-journeys.mjs
+import { saved as readSaved } from './saved.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -20,7 +21,7 @@ const create = async (ui) => {
   await ui.click('#hook-create');
   await ui.waitForSelector('#hook-home:visible');
 };
-const hooks = (worker) => worker.evaluate(async () => (await chrome.storage.local.get('skillHooks')).skillHooks ?? []);
+const hooks = (worker) => readSaved(worker, 'skillHooks').then(data => data.skillHooks ?? []);
 const alarms = (worker) => worker.evaluate(() => chrome.alarms.getAll());
 const check = (fields) => ({ event: 'schedule', every: 60, action: 'run', name: 'Check it', instructions: 'Check it', ...fields });
 
@@ -353,7 +354,7 @@ const cases = {
       for (const { name } of await chrome.alarms.getAll()) chrome.alarms.create(name, { when: Date.now() });
     });
     await settle(async () => (await runs()).length === 3, 200);
-    const all = await worker.evaluate(async () => (await chrome.storage.local.get('hookRuns')).hookRuns);
+    const all = await readSaved(worker, 'hookRuns').then(data => data.hookRuns);
     assert.deepEqual(Object.values(all).map((list) => list.map((r) => r.outcome)), [['ok'], ['ok'], ['ok']]);
     assert.equal(await worker.evaluate(() => globalThis.most), 1, 'one page open at a time');
     await settle(() => !runners().length);
@@ -432,7 +433,7 @@ const cases = {
       const now = schedule({ ctx: again, site: again.pages()[0] ?? await again.newPage(), worker: next });
       assert.deepEqual((await hooks(next)).map((r) => r.id), rules.map((r) => r.id));
       await now.settle(async () => (await alarms(next)).length === 2);
-      const ran = async () => next.evaluate(async () => (await chrome.storage.local.get('hookRuns')).hookRuns);
+      const ran = async () => readSaved(next, 'hookRuns').then(data => data.hookRuns);
       const [daily, hourly] = rules;
       // Three hours without a check: the hourly one starts soon after Chrome does, by itself.
       await now.settle(async () => (await ran())[hourly.id].length === 2, 250);

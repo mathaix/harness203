@@ -330,7 +330,7 @@ Chat and Settings share a [model picker](src/panel/model-picker.js). When severa
 | [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos) | Chrome launches a local companion for sign-in and Keychain access. Pi streams Responses directly from OpenAI using the selected plan. |
 | Google Gemini | An AI Studio key connects to the native Gemini API. Google Docs and Sheets use separate authorization. |
 
-[`providers.js`](src/panel/providers.js) loads the model list. [`engine.js`](src/panel/engine.js) loads the selected Pi adapter on demand. **Test connection** sends a fixed prompt without page content. Model servers must use HTTPS except on this computer or a local network. Requests that carry a key [refuse redirects](src/panel/destinations.js). [Provider setup →](docs/setup.md#5-connect-a-model)
+[`providers.js`](src/panel/providers.js) loads the model list. [`engine.js`](src/panel/engine.js) loads the selected Pi adapter on demand. **Test connection** sends a fixed prompt without page content. Model servers must use HTTPS except on this computer. Tool servers follow the same rule, including saved connections. Requests that carry a key [refuse redirects](src/panel/destinations.js). [Provider setup →](docs/setup.md#5-connect-a-model)
 
 <details>
 <summary>Sign-in, model discovery and connection failures</summary>
@@ -606,7 +606,13 @@ Model-written HTML goes through separate cleaners for [page edits](#sanitizing-e
 
 ## Storage
 
-[`store.js`](src/panel/store.js) writes to Chrome’s local extension storage. All panels share it. [`seal.js`](src/panel/seal.js) encrypts keys, tokens (the Cloud session’s included), custom headers, and webhook and tool server addresses with AES-256-GCM. The encryption key is in IndexedDB in the same Chrome profile, and scripts cannot export it. This keeps credentials out of the storage files as text. It does not protect them from someone who can use or copy the whole profile. If Chrome clears the encryption key, which is rare and happens when the disk is nearly full, the user enters their credentials again. Other saved data is not encrypted. The [worker](static/background.js) converts credentials saved by earlier versions when the extension updates or Chrome starts. Panels and the worker share one lock for writes, so the conversion cannot restore something just removed. Web pages cannot access this storage.
+[`store.js`](src/panel/store.js) serializes local writes across panels and the worker. [`seal.js`](src/panel/seal.js) uses a non-exportable AES-256-GCM key in the profile’s IndexedDB. It encrypts credentials, the session email, webhook and tool server addresses, custom headers and site permissions. It compresses history, traces, notes, feedback, routines, added skills, saved styles, hook definitions and results before encryption to limit quota overhead. Each content record is bound to its storage name. The worker migrates older records on update and startup. A failed conversion leaves the original in place for retry.
+
+[`cloud/store.js`](src/panel/cloud/store.js) encrypts the local cache per account. A separate Web Lock covers the read, asynchronous crypto and write. The sign-out epoch keeps a suspended panel from restoring cleared data. [`cloud/file-queue.js`](src/panel/cloud/file-queue.js) encrypts file contents and descriptive metadata separately, bound to the account, file ID and consent version. Old caches and waiting files migrate on first access. Identifiers and retry fields stay available for cleanup.
+
+Web pages cannot read extension storage. Someone with access to the whole Chrome profile may still read the saved content. If the profile key is lost, credentials must be entered again and encrypted local content may be unrecoverable. An unreadable content record raises an error so a read-modify-write cannot silently replace it with an empty list.
+
+If loading the panel fails, [recovery.js](src/panel/recovery.js) offers a retry before Chat or Cloud starts. Scheduled checks close instead. Only an authenticated decryption failure on local content offers **Set aside and reopen**. The panel lists affected categories. On request, the store rechecks the exact ciphertext under its write lock, saves those encrypted originals under a unique `recovery:` key and initializes only those categories in the same write. Changes in another panel stop the operation. These copies occupy local storage until the extension’s data is cleared. Recovery does not restore a lost key or reset credentials, Cloud caches or queued uploads.
 
 The live conversation, attached tabs and tables stay in panel memory. Page edits and element references belong to the current document. History and traces can retain text from a run after it ends.
 

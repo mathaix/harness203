@@ -1,6 +1,6 @@
-// The one way into extension storage. Credentials are encrypted on the way in and opened on the
+// The one way into extension storage. Private content and credentials are encrypted on the way in and opened on the
 // way out. ChatGPT credentials live separately in macOS Keychain.
-import { plainItems, seal, unseal } from './seal.js';
+import { contentKeys, plainItems, seal, unseal, UnreadableContent } from './seal.js';
 
 // Encrypting takes a moment, so calls wait their turn: a later one never overtakes an earlier one.
 let last = Promise.resolve();
@@ -28,15 +28,50 @@ export const session = {
 
 // Rewriting a list gives its saved credentials new ciphertext even when they are unchanged.
 export const changedLists = async (key, { oldValue, newValue }) => Promise.all([oldValue, newValue].map(async list =>
-  (await unseal({ [key]: Array.isArray(list) ? list : [] }))[key]));
+  (await unseal({ [key]: list ?? [] }))[key]));
 
 // Encrypt what an earlier version saved as plain text. Runs in the worker, before a panel is open.
 export const sealSaved = () => write(async () => {
   const names = await plainItems(await chrome.storage.local.get(null));
-  if (names.length) await chrome.storage.local.set(await seal(await unseal(await chrome.storage.local.get(names))));
+  // Convert one key at a time so a quota failure leaves the original intact
+  // and does not prevent the remaining items from being protected.
+  let failure;
+  for (const name of names) {
+    try { await chrome.storage.local.set(await seal(await chrome.storage.local.get(name), { migrate: true })); }
+    catch (error) { failure = error; }
+  }
+  if (failure) throw failure;
 });
 
 export const read = async (key, fallback) => (await store.get(key))[key] ?? fallback;
+
+// Offer recovery only for content that failed authenticated decryption.
+// Keep the original ciphertext in this profile, outside the active lists.
+export async function prepareRecovery(error) {
+  if (!(error instanceof UnreadableContent)) return;
+  const records = await inTurn(() => chrome.storage.local.get(contentKeys));
+  const archive = {}, fresh = {};
+  for (const [name, value] of Object.entries(records)) {
+    try { await unseal({ [name]: value }); }
+    catch (err) {
+      if (!(err instanceof UnreadableContent)) throw err;
+      archive[name] = value;
+      fresh[name] = name === 'memory' || name === 'hookRuns' ? {} : [];
+    }
+  }
+  const names = Object.keys(archive);
+  if (!names.length) return;
+  return {
+    names,
+    setAside: () => write(async () => {
+      const current = await chrome.storage.local.get(names);
+      if (names.some(name => current[name] !== archive[name])) return false;
+      // One write, so a quota failure cannot leave just the empty lists.
+      await chrome.storage.local.set({ ['recovery:' + crypto.randomUUID()]: archive, ...await seal(fresh) });
+      return true;
+    }),
+  };
+}
 
 // A list under one key that only grows at the end. The oldest entries make room once it
 // passes `limit` entries or `maxChars` characters. Saves run one at a time, across every

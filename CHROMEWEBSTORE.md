@@ -15,8 +15,8 @@ Track progress in [#92](https://github.com/mathaix/harness203/issues/92).
 - [ ] Confirm the Claramap LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 - [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Compare the [public policy](https://harness203.dev/privacy/) and terms with the bundled copies. Coordinate any necessary updates with the website release.
 - [x] Verified on December 30 that the [public policy](https://harness203.dev/privacy/) covers optional Cloud sign-in with Google and browser sync. Recheck the final release against the live page before certification.
-- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build`, `npm test`, `npm run test:offline`, `npm run test:cloud`, `npm run test:store`, `npm run build:store`, `npm run test:unit`, then `npm run package`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. Check the ZIP contains the production Cloud build and no development manifest key.
-- [ ] Decide on the storage point under [Security review](#security-review-before-release) before certifying the data answers.
+- [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build`, `npm test`, `npm run test:offline`, `npm run test:cloud`, `npm run test:store`, `npm run build:store`, `npm test`, then `npm run package`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. Check the ZIP contains the production Cloud build and no development manifest key.
+- [ ] Verify storage and transport under [Security review](#security-review-before-release) before certifying the data answers.
 - [ ] Upload the package as a draft to obtain the extension ID. Check OpenRouter and hosted integrations using that ID. Track real-account results in [#36](https://github.com/mathaix/harness203/issues/36) and [#39](https://github.com/mathaix/harness203/issues/39). If offering Google Workspace sign-in, bind the client to this ID and rebuild with `HARNESS203_GOOGLE_CLIENT_ID`. Recheck the final package after any change.
 - [ ] In `harness203-website/cloud/wrangler.production.toml`, preserve the website entry and add the exact [Chrome Identity return URL](https://developer.chrome.com/docs/extensions/reference/api/identity#method-getRedirectURL) for the draft listing. The comma-separated value for `HOSTED_REDIRECTS` is `https://harness203.dev/account/,https://<store-id>.chromiumapp.org/`. Replace the placeholder with the actual 32-letter ID. Never use a development ID or wildcard. Update the matching allowlist in the website release policy and its tests. Verify that unrelated redirects are refused. Release the service through the website production workflow.
 - [ ] Before submitting, install with the listing ID and verify sign-in from both clients, cancellation, sync choices, export and sign-out in clean profiles. Check a fresh beta account shows no trial countdown. The automated Store tests stub Google and the service. They cannot prove live access. Confirm reviewers can use Cloud without sharing personal credentials.
@@ -223,15 +223,9 @@ The Store also shows whether the publisher is a trader under EU rules. HARPA dec
 
 ### Security review before release
 
-Chrome storage is restricted to trusted extension contexts. Model servers and tool servers must use HTTPS except on this computer or a local network. Webhooks must use HTTPS except on this computer. Requests that carry a key, and tables sent to a webhook, refuse redirects and leave out cookies.
+Chrome storage is restricted to trusted extension contexts. Model servers, tool servers and webhooks require HTTPS beyond this computer. Check a saved LAN address as well as a newly entered one. Test with synthetic data.
 
-Saved keys, tokens, custom headers, webhook addresses and tool server addresses are encrypted with AES-256-GCM. The encryption key is kept in the same Chrome profile, so this does not protect against someone who can use or copy that profile.
-
-One point needs the publisher’s decision before certifying. **History, traces, notes and other saved content are not encrypted by Harness203.** Google’s [user data guidance](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq) says user data must be stored at rest using strong encryption, and does not limit this to credentials. The privacy policy states what is and is not encrypted.
-
-Plain HTTP on a local network is still unencrypted. Google’s FAQ exempts traffic to a program on the same computer and does not mention local networks.
-
-Keep test traffic on HTTPS or loopback.
+Verify the [storage protections and limits](ARCHITECTURE.md#storage) against [Google’s user data guidance](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). Run `node test/storage.mjs` on the release build. Confirm the published and bundled policies describe the same encryption coverage, including the settings and metadata left readable, before certifying.
 
 ## Private test instructions
 

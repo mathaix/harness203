@@ -92,7 +92,9 @@ and the [privacy policy](../PRIVACY.md#skills).
 - **Encryption of your key has limits.** Harness203 encrypts saved keys, but the
   key that opens them is in the same Chrome profile. Someone using your unlocked
   computer, or software that can read the whole profile, could still get them.
-  Saved history, traces and notes are not encrypted.
+  The same protection and limits apply to saved history, traces, notes,
+  routines, added skills, hooks, saved styles and locally cached Cloud content.
+  Losing the profile key can make local copies unreadable.
 - **Smaller models are easier to steer.** Models you run yourself are likely
   to follow planted instructions more readily than the large hosted ones.
 - **It has not been measured.** How often a model follows planted

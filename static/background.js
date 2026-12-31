@@ -4,7 +4,7 @@ import { styleAllowed } from '../src/panel/grants.js';
 import { wireDelivery } from '../src/panel/hook-delivery-journal.js';
 import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
 import { openScheduledPage, runnerClosed, runnerMoved } from '../src/panel/scheduled-tabs.js';
-import { read, sealSaved } from '../src/panel/store.js';
+import { changedLists, read, sealSaved } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
 // one panel page alive per tab and shows the right one as tabs change, so every tab has an
@@ -55,8 +55,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 // fresh grants, so the notification itself contains no CSS or settings.
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local' || !changes.styleHooks) return;
-  const { oldValue, newValue } = changes.styleHooks;
-  const sites = new Set([oldValue, newValue].filter(Array.isArray).flat().map((rule) => rule?.origin));
+  let lists;
+  try { lists = await changedLists('styleHooks', changes.styleHooks); }
+  catch { return; } // An unreadable change cannot tell us which sites to refresh.
+  const sites = new Set(lists.filter(Array.isArray).flat().map((rule) => rule?.origin));
   for (const tab of await chrome.tabs.query({})) {
     if (tab.url && sites.has(new URL(tab.url).origin)) {
       chrome.tabs.sendMessage(tab.id, { type: 'styles:refresh' }, { frameId: 0 }).catch(() => {});
@@ -75,7 +77,8 @@ chrome.windows.onCreated.addListener(windowOpened);
 chrome.alarms.onAlarm.addListener((alarm) => onHookAlarm(alarm).catch(() => {}));
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (changes.skillHooks) syncAlarms(Date.now(), changes.skillHooks.oldValue ?? []).catch(() => {});
+  if (changes.skillHooks) changedLists('skillHooks', changes.skillHooks)
+    .then(([previous]) => syncAlarms(Date.now(), previous)).catch(() => {});
   if (changes.hookRuns || changes.skillHooks) showBadge().catch(() => {});
 });
 for (const event of [chrome.runtime.onInstalled, chrome.runtime.onStartup]) {

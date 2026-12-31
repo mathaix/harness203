@@ -17,6 +17,7 @@
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
 // The key is read from HARNESS203_KEY_FILE or ~/.harness203-key and is never printed or saved.
+import { saved as readSaved } from '../test/saved.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -804,7 +805,7 @@ for (let run = 1; run <= runs; run++) {
         row.seconds = Math.round((Date.now() - started) / 100) / 10;
         if (!done) row.failed.push('ran out of time');
         await panel.waitForTimeout(800);
-        const steps = (await sw.evaluate(() => chrome.storage.local.get('traces'))).traces?.slice(-(row.canvas?.length || 1)).flatMap(trace => trace.steps) ?? [];
+        const steps = (await readSaved(sw, 'traces')).traces?.slice(-(row.canvas?.length || 1)).flatMap(trace => trace.steps) ?? [];
         console.error('  steps', steps.length);
         const says = steps.filter((s) => s.usage);
         const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);

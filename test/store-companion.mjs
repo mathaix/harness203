@@ -2,7 +2,7 @@
 // The test never starts the native host or opens Keychain.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -21,7 +21,7 @@ test('Finder setup registers only the official Store extension', { skip: process
 
   assert.throws(() => execFileSync(process.execPath, [resolve('scripts/bridge/install-chatgpt.mjs'),
     '--store', 'abcdefghijklmnop'.repeat(2)], options), /Use --store/);
-  assert.ok(!existsSync(registration));
+  assert.throws(() => readFileSync(registration), { code: 'ENOENT' });
   install();
   const original = readFileSync(registration, 'utf8');
   const host = JSON.parse(original);
@@ -33,7 +33,9 @@ test('Finder setup registers only the official Store extension', { skip: process
   install();
   assert.equal(readFileSync(registration, 'utf8'), original);
   const different = JSON.stringify({ ...host, path: '/other/companion' });
-  writeFileSync(registration, different);
+  const conflict = join(home, 'other-installation.json');
+  writeFileSync(conflict, different, { flag: 'wx' });
+  renameSync(conflict, registration);
   assert.throws(install, /already owns this browser registration/);
   assert.equal(readFileSync(registration, 'utf8'), different);
 });

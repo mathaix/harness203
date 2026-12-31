@@ -4428,7 +4428,7 @@ test('the privacy policy says the same in the extension and in the repository', 
   const rows = file('PRIVACY.md').split('\n').filter(line => line.startsWith('| '));
   const cells = line => line.slice(1, -1).split('|').map(cell => cell.trim().replaceAll('**', ''));
   const rendered = [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(row =>
-    [...row[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].map(cell => cell[1].replace(/<[^>]*>/g, '')));
+    [...row[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].map(cell => cell[1].replace('<span>', '').replace('</span>', '')));
   assert.equal(rows.length, 11); // Header, separator and nine comparisons.
   assert.deepEqual(rendered, [rows[0], ...rows.slice(2)].map(cells));
   assert.match(html, /<th scope="col">Harness203 <span>\(free, no sign-in\)<\/span><\/th>/);

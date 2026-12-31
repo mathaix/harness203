@@ -198,7 +198,7 @@ sure it is in front: Chrome draws a tab left behind once a second, and each
 click there takes two seconds.
 
 `npm run test:offline` runs the scripts that have a browser of their own
-(providers, sign-in, integrations, creator research), also side by side.
+(providers, sign-in, integrations, creator research, approval modes and hooks), also side by side.
 
 Run `npm run test:cloud` for staging and `npm run test:store` for production routing.
 Both use disposable builds, fresh Chromium profiles and fake Google and Cloud responses.

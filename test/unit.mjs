@@ -4399,6 +4399,13 @@ test('a schedule refuses the Chrome Web Store, which no extension can read', asy
   await assert.rejects(planBinding(plan, []), /Chrome Web Store/);
 });
 
+test('a rejected key gives a first-time user an action available during setup', async () => {
+  const { explain } = await import('../src/panel/state.js');
+  const message = explain('401 Unauthorized', { name: 'Example' });
+  assert.match(message, /Example did not accept the key.*API key/);
+  assert.doesNotMatch(message, /Settings/);
+});
+
 test('the Store listing, extension and legal notices name the same publisher', () => {
   const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
   assert.equal(JSON.parse(read('package.json')).author, 'Clara LLC');

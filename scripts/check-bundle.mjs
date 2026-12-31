@@ -28,7 +28,7 @@ for (const file of files) {
         if (url === 'https://harness203.dev/api/harnesscloud') production = true;
       }
     }
-    if (/staging\.harness203\.dev|127\.0\.0\.1:8787|Create test account|Developer fixtures/.test(text))
+    if (/staging\.harness203\.dev|127\.0\.0\.1:(?:8787|8790)|Create test account|Developer fixtures/.test(text))
       found.push(file + ': development Cloud target or sign-in controls');
   }
   for (const [pattern, name] of banned) if (pattern.test(text)) found.push(`${file}: ${name}`);

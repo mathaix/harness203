@@ -29,6 +29,7 @@ try {
   await start.locator('#terms-accept').click();
   await start.locator('#settings-view.first-connect').waitFor();
   assert.equal(await start.locator('#nav-chat').isVisible(), false);
+  assert.equal(await start.locator('#doc-skip-setup').evaluate(el => el.hidden), true);
   await start.getByRole('button', { name: 'Model', exact: true }).waitFor();
   assert.ok(await start.locator('#nav-settings').evaluate(el =>
     !!(el.compareDocumentPosition(document.getElementById('nav-account')) & Node.DOCUMENT_POSITION_FOLLOWING)));
@@ -107,6 +108,8 @@ try {
     'activity-consent': { available: true, activity: false },
     'sync-settings': { connections: false },
     'file-consent': { available: true, files: false, changedAt: 1 },
+    devices: { devices: [{ deviceId: 'session-11111', current: true, lastSeen: Date.now() },
+      { deviceId: 'session-22222', label: 'Work laptop', lastSeen: Date.now() }] },
     inventory: { items: [], watermark: 'one' }, changes: { changes: [] }, logout: {},
   };
   await ctx.route(/^https?:/, route => {
@@ -150,7 +153,7 @@ try {
   assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
   await open();
   assert.equal(await panel.locator('.cloud-fixtures').count(), 0);
-  assert.ok(await menu.getByText('Free during beta.').isVisible());
+  assert.ok(await menu.getByText(store ? 'Free during beta.' : 'Staging account for testing.').isVisible());
   assert.ok(await menu.getByText('to ' + new URL(website).host + '. Clara LLC can read').isVisible());
   const opened = ctx.waitForEvent('page', { timeout: 8000 });
   await button(menu, 'Continue with Google').click();
@@ -163,6 +166,16 @@ try {
   if (store) assert.equal(await menu.getByText('Free trial ends').count(), 0);
   else await menu.getByText('Free trial ends').waitFor();
   assert.equal(await panel.locator('#input').inputValue(), 'Draft before sign-in');
+  const [manage] = await Promise.all([ctx.waitForEvent('page'), button(menu, 'Cloud account').click()]);
+  await manage.waitForURL(website + '/account/?signin&from=extension', { timeout: 8000 });
+  await manage.close();
+  await open();
+  await button(menu, 'Devices').click();
+  const connected = panel.getByRole('dialog', { name: 'Connected devices' });
+  await connected.getByText('Work laptop').waitFor();
+  assert.equal(await connected.getByText('session-22222').count(), 0);
+  await button(connected, 'Close').click();
+  await open();
   // Open Account during a paused session's restart, before the service replies.
   const pause = menu.getByLabel('Pause sync on this browser');
   const paused = menu.getByText('Sync is paused on this browser.');
@@ -295,7 +308,10 @@ try {
   await panel.locator('#nav-account.signed-in').waitFor();
   await menu.getByText('Synced at').waitFor({ state: 'attached' });
   await panel.fill('#input', '/snap');
-  const [localSnap] = await Promise.all([panel.waitForEvent('download'), panel.press('#input', 'Enter')]);
+  const [localSnap, uploaded] = await Promise.all([panel.waitForEvent('download'),
+    panel.waitForRequest(r => r.url().startsWith(hosted + '/v1/files/') && r.method() === 'PUT'), panel.press('#input', 'Enter')]);
+  const bytes = uploaded.postDataBuffer();
+  assert.equal(JSON.parse(bytes.subarray(0, bytes.indexOf(10)).toString()).kind, 'snap');
   await open();
   await menu.getByText(/Trial ended/).waitFor();
   await button(menu, 'Sign out').click();

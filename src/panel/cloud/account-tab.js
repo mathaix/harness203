@@ -6,17 +6,17 @@ import { currentTab } from '../tab.js';
 
 import { site } from './target.js';
 
-export const accountUrl = site + '/account/';
+export const accountUrl = site + '/account/?signin';
 
 // `section` names the part of the page to open on, such as 'sync' for "Sync & privacy".
-export async function openAccount(afterSignIn = false, section) {
-  const from = afterSignIn ? await currentTab().catch(() => null) : null;
-  const tab = await chrome.tabs.create({ url: accountUrl + (afterSignIn ? '?signin&from=extension' : section ? '?section=' + section : ''),
+export async function openAccount(section) {
+  const from = await currentTab().catch(() => null);
+  const tab = await chrome.tabs.create({ url: accountUrl + '&from=extension' + (section ? '&section=' + encodeURIComponent(section) : ''),
     ...(from?.id && { openerTabId: from.id, index: from.index + 1 }) });
   if (!from?.id) return;
   const back = (id, change) => {
     // Whatever else the address carries, only our own account page ending in #back counts.
-    if (id !== tab.id || !change.url?.endsWith('#back') || change.url.split(/[?#]/)[0] !== accountUrl) return;
+    if (id !== tab.id || !change.url?.endsWith('#back') || change.url.split(/[?#]/)[0] !== site + '/account/') return;
     chrome.tabs.update(from.id, { active: true }).catch(() => {});
     // The account tab may have been dragged to another window; bring the page's own window forward too.
     chrome.windows.update(from.windowId, { focused: true }).catch(() => {});

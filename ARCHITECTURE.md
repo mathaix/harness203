@@ -204,6 +204,9 @@ Cloud builds put Account alongside model setup after Terms. The workspace previe
 fixed samples in the panel. Chat requires a model. A prompt-free second Google
 check can connect the other client in the same profile within a minute. The
 server verifies the identity independently and does not share a client bearer.
+Cloud account links request this sign-in flow and preserve the requested section.
+The extension passes no email, keys or session data in the link.
+With file sync enabled, /snap sends a snap even though it also saves a PNG to Downloads.
 When a model arrives through sync, an untouched first-connect form gives way
 to Chat. A provider draft stays open. A trial or subscription deadline stops
 new saves. A partial connection list never replaces local settings. An expired

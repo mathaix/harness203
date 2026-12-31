@@ -18,7 +18,7 @@ Your model provider may charge for use.
 
 ## Moving between the extension and website
 
-The extension opens the account page after a fresh sign-in. If the website was
+The extension opens the account page after a fresh sign-in. **Account → Cloud account** also starts website sign-in. If the website was
 first, choose **Account** and **Continue with Google** in the extension. Within
 one minute, a browser hint lets Google verify the same account without another
 chooser when the session and consent allow it. The clients have separate sessions.

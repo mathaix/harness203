@@ -2140,7 +2140,8 @@ async function chatChecks() {
   await panel.click('#nav-history');
   const total = (await history()).length;
   check('history lists every question, newest first', total > 10 && !!(await until(async () => (await panel.locator('#history-list .entry').count()) === total)) && (await panel.locator('#history-list .entry .asked').first().innerText()) === unsafeTracePrompt && (await panel.locator('#history-list .entry .where').first().innerText()) === 'harness203 test page', `total ${total}`);
-  check('history counts questions and pages', (await panel.locator('#history-count').innerText()) === `${total} questions on ${askedOn.size} pages` && askedOn.size >= 5, `${await panel.locator('#history-count').innerText()}; asked on ${[...askedOn].join(' ')}`);
+  const expectedCount = `${total} questions on ${askedOn.size} pages`;
+  check('history counts questions and pages', askedOn.size >= 5 && !!(await until(async () => (await panel.locator('#history-count').innerText()) === expectedCount)), `${await panel.locator('#history-count').innerText()}; asked on ${[...askedOn].join(' ')}`);
   await panel.fill('#history-search', 'renamed');
   check('history can be searched by what was reported', !!(await until(async () => (await panel.locator('#history-list .entry').count()) === 1)) && (await panel.locator('#history-list .entry .asked').innerText()) === 'restyle please');
   check('a declined or failed step is kept in the record', (await history()).some((e) => e.did.includes("Didn't click, because you declined") || e.did.includes("Didn't click")), JSON.stringify((await history()).map((e) => e.did)).slice(0, 300));

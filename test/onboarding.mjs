@@ -1,5 +1,6 @@
 // Exercise a clean profile. Never contact a real model or scan local services.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
@@ -40,6 +41,23 @@ try {
   await panel.goto('chrome-extension://' + new URL(sw.url()).host + '/panel.html?tab=' + tab);
   await panel.waitForSelector('#terms-accept');
   await shot('welcome');
+  const [notice] = await Promise.all([
+    ctx.waitForEvent('page', { timeout: 5000 }),
+    panel.locator('#terms-view a[href="terms.html"]').click(),
+  ]);
+  await notice.waitForURL(new URL('terms.html', panel.url()).href, { timeout: 5000 });
+  await notice.waitForLoadState();
+  // This is the Markdown used to publish the website Terms. Compare the wording,
+  // including the date and attribution, independently of layout and link targets.
+  const terms = (await readFile(new URL('../TERMS.md', import.meta.url), 'utf8')).split('\n').filter(line => line && line !== '---')
+    .map(line => line.replace(/^(?:#{1,2}|-|\d+\.) /, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*`]/g, ''));
+  const blocks = await notice.locator('.legal-doc :is(h1,h2,small,p,li):visible').allInnerTexts();
+  const rendered = blocks.map(text => text.replace(/\s+/g, ' ').trim().replace(/^Harness203 · /, '').replaceAll('’', "'"));
+  assert.deepEqual(rendered, terms);
+  await notice.close();
+  await panel.bringToFront();
+  console.log('PASS first-run Terms match TERMS.md in order');
+
   await panel.press('#terms-accept', 'Enter');
   await panel.waitForSelector('#router-login');
   assert.ok(await panel.isVisible('#provider-options input:checked:focus'));
@@ -202,7 +220,8 @@ try {
     // Text changed after Enter is still being written, so it must wait for another Enter.
     if (after) await slow.locator('#input').pressSequentially(after);
     await slow.evaluate(() => window.ready());
-    if (sends) await slow.getByText('Hello from the fake model.').waitFor();
+    // History may already contain the same reply from the two earlier prompts.
+    if (sends) await slow.locator('#messages .msg.assistant').getByText('Hello from the fake model.', { exact: true }).waitFor();
     else await slow.waitForTimeout(1000);
     await slow.waitForSelector('body:not(.busy)');
     assert.equal(fake.stats.chat - before, sends, how + after);

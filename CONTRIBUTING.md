@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for wanting to improve Harness203. It is developed by Claramap LLC and open to contributions.
+Thank you for wanting to improve Harness203. It is developed by Clara LLC and open to contributions.
 
 ## Before you start
 
@@ -51,7 +51,7 @@ Harness203 is under the [Apache License 2.0](LICENSE). By contributing, you agre
 
 ## Name and logo
 
-The Harness203 name and logo are trademarks of Claramap LLC and are not covered by the licence. Contributing does not give a right to use them. See [TRADEMARKS.md](TRADEMARKS.md).
+The Harness203 name and logo are trademarks of Clara LLC and are not covered by the licence. Contributing does not give a right to use them. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Tools and skills of your own
 

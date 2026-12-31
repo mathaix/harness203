@@ -349,7 +349,7 @@ async function snap() {
     // A page our script cannot run in, such as a PDF, has nothing selected and can still be photographed.
     const { place } = await page({ type: 'areaSelect:place' }).catch(() => ({}));
     const { summary } = await saveScreenshot(() => captureTab(tab, place), hostOf(tab.url),
-      ({ name, blob }) => keep({ kind: 'download', name, blob, url: tab.url, title: tab.title }));
+      ({ name, blob }) => keep({ kind: 'snap', name, blob, url: tab.url, title: tab.title }));
     addNote(`${summary} in Downloads/harness203/screenshots.${place?.cut ? ' Only the part that was on the screen is in it.' : ''}`);
   } catch (e) {
     addNote(String(e?.message || e), 'error');
@@ -555,7 +555,8 @@ function renderEmpty(about) {
         { id: 'empty' },
         icon('logo', 'logo-hero'),
         h('h2', { text: 'Connect a model to start' }),
-        h('p', { text: 'Choose a provider or connect a model on this computer. You can explore Skills and Tools before you connect.' }),
+        h('p', { text: import.meta.cloudEnabled ? 'Choose a provider or connect a model on this computer.' :
+          'Choose a provider or connect a model on this computer. You can explore Skills and Tools before you connect.' }),
         h('button', { type: 'button', class: 'setup', text: 'Connect a model', onclick: () => openSettings(true) }),
         firstTime(),
       ),

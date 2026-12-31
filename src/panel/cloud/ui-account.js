@@ -24,16 +24,17 @@ export function wireAccount(cloud) {
     if (cloud.session !== current || cloud.dialog.open) return;
     const rows = devices.map(device => {
       const { deviceId, lastSeen } = device;
-      const revoke = () => cloud.confirm(`Revoke ${deviceId}?`, [
+      const name = device.label || (device.current ? 'This browser' : 'Sign-in ' + deviceId.slice(-6));
+      const revoke = () => cloud.confirm(`Revoke ${name}?`, [
         h('p', { text: 'This blocks future requests. It cannot erase copies the device already received.' }),
       ], 'Revoke access', async () => {
         if (cloud.session !== current) return;
         await current.client.revoke(deviceId);
-        if (cloud.session === current) cloud.notice.textContent = `Revoked access for ${deviceId}.`;
+        if (cloud.session === current) cloud.notice.textContent = `Revoked access for ${name}.`;
       });
       return h('div', { class: 'cloud-device' },
-        h('div', {}, h('strong', { text: deviceId }),
-          h('div', { class: 'hint', text: device.current ? 'This browser' : 'Last seen · ' + cloud.recent(lastSeen) })),
+        h('div', {}, h('strong', { text: name }),
+          h('div', { class: 'hint', text: device.current ? (device.label ? 'This browser' : 'Current session') : 'Last seen · ' + cloud.recent(lastSeen) })),
         !device.current && button('Revoke', revoke));
     });
     cloud.dialog.setAttribute('aria-label', 'Connected devices');

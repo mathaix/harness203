@@ -4399,6 +4399,23 @@ test('a schedule refuses the Chrome Web Store, which no extension can read', asy
   await assert.rejects(planBinding(plan, []), /Chrome Web Store/);
 });
 
+test('a rejected key gives a first-time user an action available during setup', async () => {
+  const { explain } = await import('../src/panel/state.js');
+  const message = explain('401 Unauthorized', { name: 'Example' });
+  assert.match(message, /Example did not accept the key.*API key/);
+  assert.doesNotMatch(message, /Settings/);
+});
+
+test('the Store listing, extension and legal notices name the same publisher', () => {
+  const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+  assert.equal(JSON.parse(read('package.json')).author, 'Clara LLC');
+  assert.match(read('CHROMEWEBSTORE.md'), /\| Publisher \| Clara LLC \|/);
+  for (const name of ['LICENSE', 'NOTICE', 'TRADEMARKS.md', 'TERMS.md', 'PRIVACY.md',
+    'static/terms.html', 'static/privacy.html', 'src/panel/cloud/menu.js']) {
+    assert.ok(read(name).includes('Clara LLC'), name);
+  }
+});
+
 test('the privacy policy says the same in the extension and in the repository', () => {
   // The policy written as the page writes it.
   const asPage = (line) => line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -4407,13 +4424,28 @@ test('the privacy policy says the same in the extension and in the repository', 
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
   const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
   assert.deepEqual(policy.sort(), page.sort());
+  const html = file('static/privacy.html');
+  const rows = file('PRIVACY.md').split('\n').filter(line => line.startsWith('| '));
+  const cells = line => line.slice(1, -1).split('|').map(cell => cell.trim().replaceAll('**', ''));
+  const rendered = [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(row =>
+    [...row[1].matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].map(cell => cell[1].replace('<span>', '').replace('</span>', '')));
+  assert.equal(rows.length, 11); // Header, separator and nine comparisons.
+  assert.deepEqual(rendered, [rows[0], ...rows.slice(2)].map(cells));
+  assert.match(html, /<th scope="col">Harness203 <span>\(free, no sign-in\)<\/span><\/th>/);
+  assert.match(html, /<th scope="col">Harness203 Cloud <span>\(optional sign-in\)<\/span><\/th>/);
+  assert.equal(html.match(/<th scope="row">/g).length, 9);
   const cloud = file('PRIVACY.md').split('## 4. Harness203 Cloud')[1].split('## 5.')[0];
   for (const paragraph of cloud.split('\n\n').slice(1).filter(p => p && !p.startsWith('- '))) {
-    assert.ok(file('static/privacy.html').includes('<p>' + asPage(paragraph) + '</p>'), paragraph);
+    if (paragraph.startsWith('### ')) {
+      assert.ok(html.includes('>' + asPage(paragraph.slice(4)) + '</h3>'), paragraph);
+    } else {
+      const content = asPage(paragraph).replace(/\[(.+?)\]\((https:\/\/[^)]+)\)/g, '<a href="$2">$1</a>');
+      assert.ok(html.includes('<p>' + content + '</p>'), paragraph);
+    }
   }
   for (const name of ['PRIVACY.md', 'docs/security.md', 'CHROMEWEBSTORE.md']) {
     assert.match(file(name), /OAuth (?:login )?identifier/, name);
-    assert.doesNotMatch(file(name), /Google profile details|Google name|Google tells Claramap your name/i, name);
+    assert.doesNotMatch(file(name), /Google profile details|Google name|Google tells [^.\n]+ your name/i, name);
   }
   const manifest = JSON.parse(file('extension/manifest.json'));
   const listing = file('CHROMEWEBSTORE.md');

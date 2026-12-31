@@ -11,9 +11,12 @@ const browser = 'Google/Chrome';
 const support = join(homedir(), 'Library/Application Support');
 const hosts = join(support, browser, 'NativeMessagingHosts');
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== '--store-id' || !/^[a-p]{32}$/.test(args[1])))
-  throw new Error('Use --store-id followed by the 32-letter ID from Harness203.');
-const storeId = args[1];
+// The production Web Store listing is stable across Chrome profiles.
+// Keep --store-id for testing a Store package loaded from a local folder.
+const official = args.length === 1 && args[0] === '--store';
+if (!official && args.length && (args.length !== 2 || args[0] !== '--store-id' || !/^[a-p]{32}$/.test(args[1])))
+  throw new Error('Use --store for the Chrome Web Store or --store-id with a 32-letter ID for a test build.');
+const storeId = official ? 'hpheplhncejknajfdemooicnoafnligl' : args[1];
 const name = storeId ? 'com.claramap.harness203.store' : 'com.claramap.harness203';
 const registration = join(hosts, name + '.json');
 const id = storeId ?? createHash('sha256').update(realpathSync(fileURLToPath(new URL('../../extension', import.meta.url)))).digest('hex').slice(0, 32)

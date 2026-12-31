@@ -2,13 +2,29 @@
 
 **Last Updated:** December 30, 2026
 
-This policy covers the Harness203 Chrome extension from [Claramap LLC](https://claramap.com) (“Claramap”, “we”).
+This policy covers the Harness203 Chrome extension, website and optional Cloud service from [Clara LLC](https://claramap.com) (“we”).
+
+## Two ways to use Harness203
+
+Harness203 is free and works without signing in. Harness203 Cloud adds optional sync across browsers. Section 4 explains what changes when you sign in.
+
+| | Harness203 (free, no sign-in) | Harness203 Cloud (optional sign-in) |
+| --- | --- | --- |
+| **What Harness203 receives** | Nothing through the extension. Only what you send us yourself, such as a support message. | Your email address and an OAuth login identifier, and what section 4 lists. |
+| **Chats, tables, documents and notes** | Stay in Chrome on your device. | Saved in Cloud, unless you pause sync or stop syncing a chat. |
+| **Model keys and tool connections** | Stay on your device. | Key sync starts off. Connections you save on the website are stored in Cloud even with sync off. |
+| **History and traces of runs** | Stay on your device. | Saved in Cloud only if you choose it. “Saving runs” starts off. |
+| **Snaps and saved files** | Stay on your device. | Saved in Cloud only if you choose it. “Also save snaps and files” starts off. |
+| **Who can see what you save** | Only you, on your device. | Your work is private to your account. The service can read it to provide Cloud features. Agents you authorize can read the data you allow. |
+| **Pages you work on** | Sent to the model provider you chose, never to Harness203. | The same. Chats saved to your account can contain text from those pages. |
+| **Records of your requests** | Harness203 holds none. | Cloud uses a keyed hash of your network address to limit sign-in and agent requests. Cloudflare can keep your IP address and browser details for up to seven days. |
+| **Deleting** | Remove it in the extension, or uninstall. | Delete items or the whole account on your account page. Recovery copies can remain for up to 30 days. |
 
 ## 1. Your browser. Your model. Your choice.
 
 Harness203 is an open-source AI browser assistant that runs in Chrome. You choose your model provider, the tools you connect and the pages you share.
 
-Model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. Unless you sign in to Harness203 Cloud, the extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Claramap. We then receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device. Signing in is optional and changes this: section 4 says what Claramap then receives and stores.
+Model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. Unless you sign in to Harness203 Cloud, the extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Harness203. We then receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device. Signing in is optional and changes this: section 4 says what Harness203 Cloud then receives and stores.
 
 Vision is on by default. A supported model can request a screenshot of the visible tab, including private information on screen. You can turn off vision, history, memory and traces in Settings. Connected tools, websites and image previews can still use the network when you run a local model.
 
@@ -16,10 +32,10 @@ Harness203 uses and transfers user data only to provide the features you request
 
 ### Data categories
 
-The Chrome Web Store groups user data into categories. This is how Harness203 handles each one. It is kept on your device or sent to the services you set up and the sites involved in your task.
+The Chrome Web Store groups user data into categories. This is how Harness203 handles each one. It is kept on your device or sent to the services you set up and the sites involved in your task. If you sign in to Cloud, section 4 also applies.
 
 - **Personally identifiable information.** Names, contact details and account names can appear in pages, messages and tool results. ChatGPT sign-in returns an account identifier, which Chrome stores.
-- **Authentication information.** API keys, headers and sign-in tokens you provide. They are saved on your device and sent to the address set up for that service. A request that carries one stops if the address redirects somewhere else. So does a table sent to a webhook.
+- **Authentication information.** API keys, headers and sign-in tokens you provide. They are saved on your device and sent to the address set up for that service. If you enable key sync, Harness203 Cloud also receives the credentials described in section 4. A request that carries one stops if the address redirects somewhere else. So does a table sent to a webhook.
 - **Personal communications.** Emails, messages and comments, when you use Harness203 on a page or connected service that contains them.
 - **Web history.** The address, title and time of pages you use Harness203 on, or that an automatic skill runs on, saved in History or traces. It does not keep a list of your other browsing.
 - **User activity.** Clicks, selections and typing while you record a routine, and redacted console and network details, including cookie names and protections, after you start /watch. Neither is recorded at other times.
@@ -41,11 +57,17 @@ Harness203 keeps the following data in Chrome's extension storage (`chrome.stora
 
 ChatGPT subscription access on macOS uses a separately installed companion. It receives a one-time sign-in code on this Mac and manages tokens in macOS Keychain. The panel sends prompts and tool results directly to OpenAI. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation. Removing the extension alone leaves the companion and Keychain entries on the Mac.
 
-Harness203 uses AES-256 to encrypt saved credentials, site permissions, history, traces, notes, feedback, routines, added skills, styles, hooks and hook results. It also encrypts the local Cloud cache and files waiting to upload. Some settings, connection details and record identifiers remain readable in storage. The key stays in your Chrome profile. Someone with access to the whole profile may still read your data. Losing the key can make local copies unreadable. If you choose to set unreadable items aside at startup, the extension keeps their encrypted originals in this profile until you clear the extension’s data. The live conversation and table cards stay in panel memory. Starting a new chat or closing the panel clears them. Saved history, traces, notes and routines remain until removed or replaced. The page keeps its undo steps in memory until you undo the changes or reload the page.
+Harness203 uses AES-256 to encrypt saved credentials, site permissions, history, traces, notes, feedback, routines, added skills, styles, hooks and hook results. It also encrypts the local Cloud cache and files waiting to upload. Some settings, connection details and record identifiers remain readable in storage.
+
+The key stays in your Chrome profile. Someone with access to the whole profile may still read your data. Losing the key can make local copies unreadable. If you choose to set unreadable items aside at startup, the extension keeps their encrypted originals in this profile until you clear the extension’s data.
+
+The live conversation and table cards stay in panel memory. Starting a new chat or closing the panel clears them. Saved history, traces, notes and routines remain until removed or replaced. The page keeps its undo steps in memory until you undo the changes or reload the page.
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
 
-When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network. Model servers, tool servers and webhooks must use HTTPS unless they run on this computer. This includes servers on other devices on your local network.
+When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network.
+
+Model servers, tool servers and webhooks must use HTTPS unless they run on this computer. This includes servers on other devices on your local network.
 
 - **Model providers** such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.
 - **Browser search.** When you allow a `browser_search` request, once or ahead of time, Chrome sends your search terms to Google, Bing or YouTube in a temporary tab using your usual cookies and sign-in. Your model receives result links and short excerpts.
@@ -74,29 +96,42 @@ Your use of any third-party provider, tool server, or destination is governed by
 
 ## 4. Harness203 Cloud (optional sign-in)
 
-Harness203 Cloud is an optional account service run by Claramap. The Chrome Web Store edition connects to harness203.dev when you choose to sign in. Development builds may use a separate test service. You can use the extension without a Cloud account.
+Clara LLC runs Harness203 Cloud. It is free during beta. You can sign in at [harness203.dev/account](https://harness203.dev/account/). The Chrome Web Store edition connects to harness203.dev when you choose to sign in. Development builds may use a separate test service. If you do not sign in, nothing in this section applies to you.
 
-When you sign in with Google, Claramap receives your email address, its verification status and an OAuth login identifier for your Google account. Harness203 Cloud does not ask Google for your name or receive your password.
+### What your sign-in provider tells Harness203 Cloud
 
-While you are signed in, Claramap stores the following data for use in your other signed-in browsers and on your account page.
+You sign in through a sign-in provider, at present Google. The provider tells Harness203 Cloud your email address, whether that address is verified, and an OAuth login identifier for your account with them. Harness203 Cloud does not ask the provider for your name, and does not receive your password or access to anything else in that account.
+
+### Sent while you are signed in
+
+The extension sends the following to Harness203 Cloud, which stores it so your other signed-in browsers and your account page can use it:
 
 - **Chats.** Chats begun while signed in are saved by themselves after the first reply: your questions, the assistant’s replies, tables it built and the addresses and titles of pages it cited. Replies can contain text from pages you visited. “Stop syncing” keeps later turns of a chat on the device.
 - **Saved work.** Documents, tables and memory notes you save, along with skills, routines and hook descriptions and instructions you share. Hook schedules, scripts, send addresses and approvals stay in the original browser.
-- **Model providers and tool servers.** If you save a connection on the website, Harness203 Cloud receives its address, model list and the API keys, headers or tokens you supply, even with key sync off. Harness203 Cloud encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.
 - **Devices and sessions.** A record of each browser signed in to the account, with sign-in times, and how much storage the account uses.
+
+### Sent only if you choose it
+
+Each of these is off until you turn it on or do it yourself:
+
+- **Model providers and tool servers.** If you save a connection on the website, Harness203 Cloud receives its address, model list and the API keys, headers or tokens you supply, even with key sync off. Harness203 Cloud encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.
 - **Runs, only if you turn this on.** History and traces are not uploaded unless you turn on “Saving runs” on your account page. With it on, each new run uploads what you asked, the page’s address and title, the reply, the actions taken, and each step’s tool name, timing, result and summary, with the run’s token counts and the host name of the model service. A second, separate choice also uploads the prompt as sent to the model, what each tool was given and returned (which includes text from pages), error text, what the model said, each reply’s token counts and the questions you were asked. Runs from before you turned a choice on are not uploaded. Turning it off stops new uploads and deletes nothing.
-- **Snaps and files, only if you turn this on.** With “Also save snaps and files Harness203 saves” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file Harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Claramap can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.
-- **Agent keys, only if you create one.** You can allow an agent to send notes only, read saved runs and notes, or do both. A notes-only key cannot read your account. With additional permission, a reader can see full run details, search chats, documents, tables, memory notes and shared definitions, or list and download saved snaps and files. Harness203 Cloud stores the notes an agent sends and a list of when each key was used. Revoking a key stops future access. An agent may keep copies it already received.
+- **Snaps and files, only if you turn this on.** With “Also save snaps and files” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Harness203 Cloud can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.
+- **Agent keys, only if you create one.** You can allow an agent to send notes only, read saved runs and notes, or do both. A notes-only key cannot read your account. With additional permission, a reader can see full run details, search chats, documents, tables, memory notes and shared definitions, or list and download saved snaps and files. Harness203 Cloud stores the notes an agent sends and a list of when each key was used.
 
 Use “Pause sync on this browser” in Account to pause uploads and downloads of saved work. The extension can still check your session. When you resume, waiting work syncs. Runs, pictures and files created during the pause stay on this device. Signing out clears the pause.
 
 Before sending run details, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.
 
-Claramap uses this data only to provide the account features above. Cloudflare stores it for Claramap and may keep request logs, including IP addresses and browser details, for up to seven days.
+### Where it is kept, and deleting it
+
+What you save is private to your account. If you give an external agent a key with read access, the agent can retrieve the data you allow. Revoking the key stops future access. The agent may keep copies it already received.
+
+Harness203 Cloud uses your data only to provide the account features above and does not sell it. Harness203 Cloud is the service that stores it, so it is technically able to read it, as the items above say where it matters. It is stored with Cloudflare, which processes it for Harness203 Cloud. When your browser or the extension contacts the service, Cloudflare can also keep a record of the request, including your IP address and browser details, for up to seven days.
 
 Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, shared skills, routines and hook descriptions, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.
 
-Deleting an item or your account removes it from the service immediately. Cloudflare may retain recovery copies for up to 30 days. Claramap uses them only for recovery and deletes any restored account that you previously deleted.
+Deleting removes the item, or the account, from the service at once. Cloudflare keeps recovery copies of stored data for up to 30 days so that a fault can be undone, and what you deleted can remain in those copies until they expire. Harness203 Cloud uses them only to recover from a fault. If a recovery ever brings back an account that was deleted, Harness203 Cloud deletes it again.
 
 ## 5. Chrome Permissions
 
@@ -122,6 +157,14 @@ You can manage local data. Section 4 covers data held by Harness203 Cloud if you
 - Uninstall Harness203 from Chrome to remove all data stored in `chrome.storage.local`.
 
 Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.
+
+### Visiting harness203.dev
+
+- **Hosting and visitor statistics.** Cloudflare serves the site. It receives your IP address, browser details and the pages you request. Its performance beacon on the production site reports the page address, referring page and loading times.
+- **Use-case search.** Filtering happens in your browser. Your search appears in the URL and travels with it if you share or reload the page.
+- **Account access.** Signing in to the Cloud beta uses Google and browser session data. Section 4 describes what the service receives. The public setup guide works without signing in.
+
+<a id="6-changes-and-contact"></a>
 
 ## 7. Changes and Contact
 

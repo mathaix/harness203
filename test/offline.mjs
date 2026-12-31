@@ -4,6 +4,9 @@ import { runAll } from './parallel.mjs';
 
 // The slowest first, so that the last one to start is a short one.
 const scripts = {
+  'hook-edges': 'hook approvals, timing and failure cases',
+  'hook-journeys': 'create, schedule and remove hooks',
+  'hook-lifecycle': 'hook navigation and reloads',
   'creator-demo': 'creator research, export and reuse',
   modes: 'approval modes and long chats',
   integrations: 'integration setup and OAuth',

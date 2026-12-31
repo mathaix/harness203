@@ -9,8 +9,8 @@ export const manage = () => h('a', {
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
-const synced = 'Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines to ' + new URL(site).host + '. Claramap can read this data.';
-const chosen = 'Model keys (including OpenRouter keys) and tool server tokens stay on this device unless you turn on connection sync. Claramap can read synced credentials. Screenshots and files have a separate opt-in.';
+const synced = 'Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines to ' + new URL(site).host + '. Clara LLC can read this data.';
+const chosen = 'Model keys (including OpenRouter keys) and tool server tokens stay on this device unless you turn on connection sync. Clara LLC can read synced credentials. Screenshots and files have a separate opt-in.';
 const kept = 'Earlier chats stay here unless you save them. Run history and traces sync only if you enable Activity. ChatGPT subscription credentials and tool service sign-ins stay on this device.';
 
 function choices(login) {
@@ -28,7 +28,7 @@ function choices(login) {
     h('a', { class: 'link', href: 'privacy.html', target: '_blank', rel: 'noreferrer noopener', text: 'Privacy Policy' }));
   const offer = h('div', { class: 'account-offer' },
     h('button', { id: 'cloud-preview', type: 'button', class: 'link', onclick: preview }, 'Preview your workspace', icon('out', 'small')),
-    h('strong', { text: 'Free during beta.' }),
+    h('strong', { text: import.meta.storeBuild ? 'Free during beta.' : 'Staging account for testing.' }),
     h('p', { text: 'Your model provider may charge for use.' }),
     h('p', { text: synced }));
   const content = h('div', { class: 'account-options' }, title, why, more, offer, status, google,
@@ -71,7 +71,7 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     return note;
   });
   const keysOff = h('p', { class: 'account-keys', hidden: true }, 'Model keys and tool servers are not synced. ',
-    button('Change this in your account', () => { close(); openAccount(false, 'sync'); }, 'link'));
+    button('Change this in your account', () => { close(); openAccount('sync'); }, 'link'));
   // true or false as the last round found it. Nothing is claimed either way until one has.
   function showKeys(on) {
     for (const note of also) note.hidden = on !== true;
@@ -90,7 +90,7 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     h('b', { text: 'Also save snaps and files Harness203 saves' }),
     h('small', { id: 'account-files-about', text: 'A snap is a screenshot of the page. It can show anything on the screen, such as names, messages or balances, and nothing is blotted out. ' +
       'Harness203 Cloud can read what is saved. This is for every browser signed in to this account, from now on. Turning it off discards waiting uploads. Files already in your account stay there.' }))),
-    filesNote, button('See saved files', () => { close(); openAccount(false, 'storage'); }, 'link'));
+    filesNote, button('See saved files', () => { close(); openAccount('storage'); }, 'link'));
   // The account's choice as the service last gave it. Not offered where the service does not have it.
   function showFiles(answer) {
     filesRow.hidden = !answer?.available;
@@ -173,7 +173,8 @@ export function accountMenu({ signOut, devices, retry, pause, files, showWaiting
     const who = h('div', { class: 'account-identity' }, h('span', { class: 'account-avatar', 'aria-hidden': 'true', text: (email || 'G').slice(0, 1).toUpperCase() }),
       h('div', {}, h('h2', { text: email || 'Signed in with Google' }), h('div', { class: 'account-sync' }, status, retryButton)));
     const date = trial && new Date(trial.endsAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
-    deadline.textContent = date ? 'Free trial ends ' + date + '.' : beta === true ? 'Free during beta.' : '';
+    const trialLabel = import.meta.cloudHosted && !import.meta.storeBuild ? 'Staging trial ends ' : 'Free trial ends ';
+    deadline.textContent = date ? trialLabel + date + '.' : beta === true ? 'Free during beta.' : '';
     menu.replaceChildren(heading, who, deadline,
       h('div', { class: 'account-rows' },
         actionRow('tab', 'Cloud account', 'Set up models and tools, and see everything saved. Opens a tab.', () => openAccount()),

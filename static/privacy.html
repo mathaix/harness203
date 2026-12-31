@@ -1,149 +1,253 @@
 <!doctype html>
+<!-- Offline copy of harness203.dev/privacy/ with local assets and Terms. -->
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark light" />
-    <title>Privacy Policy — Harness203</title>
-    <link rel="stylesheet" href="panel.css" />
-    <style>
-      body { display: block; height: auto; min-height: 100%; padding: 32px 20px 64px; }
-      .legal-doc { max-width: 720px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; box-shadow: var(--shadow-sm); }
-      .legal-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
-      .legal-head img { width: 32px; height: 32px; border-radius: 8px; }
-      .legal-head h1 { margin: 0; font: 700 22px/1.2 var(--display); }
-      .legal-head small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
-      .legal-doc h2 { margin: 22px 0 8px; font: 700 15px/1.3 var(--display); color: var(--text); }
-      .legal-doc p, .legal-doc li { color: var(--muted); line-height: 1.65; }
-      .legal-doc p { margin: 0 0 10px; }
-      .legal-doc ul { margin: 0 0 12px; padding-left: 20px; }
-      .legal-doc li { margin-bottom: 5px; }
-      .legal-doc b, .legal-doc strong { color: var(--text); }
-      .legal-doc a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-      .legal-foot { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
-    </style>
-  </head>
-  <body>
-    <main class="legal-doc">
-      <div class="legal-head">
-        <img src="icons/128.png" alt="" width="32" height="32" />
-        <div>
-          <h1>Privacy Policy</h1>
-          <small>Harness203 · Last Updated: December 30, 2026</small>
-        </div>
-      </div>
+<head>
+  <meta name="referrer" content="no-referrer">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Harness203</title>
+  <link rel="icon" href="icons/128.png">
+  <link rel="stylesheet" href="privacy.css">
+  <script src="privacy.js" defer></script>
+</head>
+<body class="guide" id="top">
+<header class="header wrap">
+  <a class="brand" href="https://harness203.dev/"><img src="icons/128.png" alt="">Harness203</a>
+  <nav aria-label="Main navigation">
+    <a href="https://harness203.dev/cases/">Use cases</a>
+    <a href="https://harness203.dev/cloud/">Cloud</a>
+    <a href="https://harness203.dev/pricing/">Pricing</a>
+    <a href="https://harness203.dev/#docs">Docs</a>
+    <a href="https://github.com/mathaix/harness203">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+  <div class="header-actions"><a class="button outline small" id="sign-in" href="https://harness203.dev/account/?signin">Sign in</a> <a class="button outline small" href="https://harness203.dev/docs/setup/">Set up Harness203 <span aria-hidden="true">→</span></a></div>
+</header>
+<main class="wrap reading-layout">
+  <aside>
+    <details class="contents" open>
+      <summary>Jump to a section</summary>
+      <nav aria-label="Page sections">
+        <a href="#two-ways-to-use-harness203">Two ways to use Harness203</a>
+        <a href="#1-your-browser-your-model-your-choice">1. Your browser. Your model. Your choice.</a>
+        <a href="#2-information-stored-locally-on-your-device">2. Information Stored Locally on Your Device</a>
+        <a href="#3-data-sent-directly-to-third-party-services-you-choose">3. Data Sent Directly to Third-Party Services You Choose</a>
+        <a href="#4-harness203-cloud-optional-sign-in">4. Harness203 Cloud (optional sign-in)</a>
+        <a href="#5-chrome-permissions">5. Chrome Permissions</a>
+        <a href="#6-your-controls-and-data-deletion">6. Your Controls and Data Deletion</a>
+        <a href="#7-changes-and-contact">7. Changes and Contact</a>
+      </nav>
+    </details>
+  </aside>
+  <article class="prose">
+<h1>Privacy Policy</h1>
+<p><strong>Last Updated:</strong> December 30, 2026</p>
+<p>This policy covers the Harness203 Chrome extension, website and optional Cloud service from <a href="https://claramap.com">Clara LLC</a> (“we”).</p>
+<h2 id="two-ways-to-use-harness203">Two ways to use Harness203</h2>
+<p>Harness203 is free and works without signing in. Harness203 Cloud adds optional sync across browsers. Section 4 explains what changes when you sign in.</p>
+<table class="privacy-comparison" aria-labelledby="two-ways-to-use-harness203">
+<thead>
+<tr>
+<td></td>
+<th scope="col">Harness203 <span>(free, no sign-in)</span></th>
+<th scope="col">Harness203 Cloud <span>(optional sign-in)</span></th>
+</tr>
+</thead>
+<tbody><tr>
+<th scope="row">What Harness203 receives</th>
+<td>Nothing through the extension. Only what you send us yourself, such as a support message.</td>
+<td>Your email address and an OAuth login identifier, and what section 4 lists.</td>
+</tr>
+<tr>
+<th scope="row">Chats, tables, documents and notes</th>
+<td>Stay in Chrome on your device.</td>
+<td>Saved in Cloud, unless you pause sync or stop syncing a chat.</td>
+</tr>
+<tr>
+<th scope="row">Model keys and tool connections</th>
+<td>Stay on your device.</td>
+<td>Key sync starts off. Connections you save on the website are stored in Cloud even with sync off.</td>
+</tr>
+<tr>
+<th scope="row">History and traces of runs</th>
+<td>Stay on your device.</td>
+<td>Saved in Cloud only if you choose it. “Saving runs” starts off.</td>
+</tr>
+<tr>
+<th scope="row">Snaps and saved files</th>
+<td>Stay on your device.</td>
+<td>Saved in Cloud only if you choose it. “Also save snaps and files” starts off.</td>
+</tr>
+<tr>
+<th scope="row">Who can see what you save</th>
+<td>Only you, on your device.</td>
+<td>Your work is private to your account. The service can read it to provide Cloud features. Agents you authorize can read the data you allow.</td>
+</tr>
+<tr>
+<th scope="row">Pages you work on</th>
+<td>Sent to the model provider you chose, never to Harness203.</td>
+<td>The same. Chats saved to your account can contain text from those pages.</td>
+</tr>
+<tr>
+<th scope="row">Records of your requests</th>
+<td>Harness203 holds none.</td>
+<td>Cloud uses a keyed hash of your network address to limit sign-in and agent requests. Cloudflare can keep your IP address and browser details for up to seven days.</td>
+</tr>
+<tr>
+<th scope="row">Deleting</th>
+<td>Remove it in the extension, or uninstall.</td>
+<td>Delete items or the whole account on your account page. Recovery copies can remain for up to 30 days.</td>
+</tr>
+</tbody></table>
+<h2 id="1-your-browser-your-model-your-choice">1. Your browser. Your model. Your choice.</h2>
+<p>Harness203 is an open-source AI browser assistant that runs in Chrome. You choose your model provider, the tools you connect and the pages you share.</p>
+<p>Model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. Unless you sign in to Harness203 Cloud, the extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Harness203. We then receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device. Signing in is optional and changes this: section 4 says what Harness203 Cloud then receives and stores.</p>
+<p>Vision is on by default. A supported model can request a screenshot of the visible tab, including private information on screen. You can turn off vision, history, memory and traces in Settings. Connected tools, websites and image previews can still use the network when you run a local model.</p>
+<p>Harness203 uses and transfers user data only to provide the features you request, in accordance with the Chrome Web Store User Data Policy, including its Limited Use requirements. We do not sell user data or use it for advertising or credit decisions.</p>
+<h3 id="data-categories">Data categories</h3>
+<p>The Chrome Web Store groups user data into categories. This is how Harness203 handles each one. It is kept on your device or sent to the services you set up and the sites involved in your task. If you sign in to Cloud, section 4 also applies.</p>
+<ul>
+<li><strong>Personally identifiable information.</strong> Names, contact details and account names can appear in pages, messages and tool results. ChatGPT sign-in returns an account identifier, which Chrome stores.</li>
+<li><strong>Authentication information.</strong> API keys, headers and sign-in tokens you provide. They are saved on your device and sent to the address set up for that service. If you enable key sync, Harness203 Cloud also receives the credentials described in section 4. A request that carries one stops if the address redirects somewhere else. So does a table sent to a webhook.</li>
+<li><strong>Personal communications.</strong> Emails, messages and comments, when you use Harness203 on a page or connected service that contains them.</li>
+<li><strong>Web history.</strong> The address, title and time of pages you use Harness203 on, or that an automatic skill runs on, saved in History or traces. It does not keep a list of your other browsing.</li>
+<li><strong>User activity.</strong> Clicks, selections and typing while you record a routine, and redacted console and network details, including cookie names and protections, after you start /watch. Neither is recorded at other times.</li>
+<li><strong>Website content.</strong> Text, tables, links, form fields, images and screenshots from pages you work with, and from matching pages if you turn on an automatic skill run.</li>
+<li><strong>Location, health and financial information.</strong> Harness203 does not ask for these or use Chrome’s location permission. They are included when they appear on a page, in a form field or in your message. Services you contact can see your IP address.</li>
+</ul>
+<h2 id="2-information-stored-locally-on-your-device">2. Information Stored Locally on Your Device</h2>
+<p>Harness203 keeps the following data in Chrome&#39;s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
+<ul>
+<li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists and API keys you paste or authorize through OpenRouter. Removing a provider deletes the local copy. To revoke a key, delete it with the provider too.</li>
+<li><strong>Tool servers &amp; destinations:</strong> Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.</li>
+<li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
+<li><strong>Memory, routines &amp; skills:</strong> Notes you save, including ones the model suggests, recorded routines, and added <code>SKILL.md</code> files.</li>
+<li><strong>Saved styles</strong> include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.</li>
+<li><strong>Hooks</strong> store the selected event, site, path, action, skill names, your prompt, the steps built from it and a fingerprint of the approved configuration. Each hook keeps up to ten results, including the most recent successful delivery for its current schedule. Results include the time, outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text. A hook on a schedule also keeps the address of the page it opens, and with each result a short message and value taken from that page, up to 200 of the rows it collected there, and a fingerprint of its answer. A hook that sends data also keeps up to 20 delivery records, plus up to 100 that were never confirmed: the time, whether it arrived, a random ID and a fingerprint of the data. They do not hold the data.</li>
+<li><strong>History and traces.</strong> Chrome can keep up to 500 history entries and 50 traces, subject to size limits. They may include page addresses, titles, prompts, answers, actions, tool inputs and results, including those from automatic skill runs. These can contain sensitive page content. Review exports before sharing.</li>
+<li><strong>Feedback.</strong> Chrome can store up to 200 feedback notes, subject to size limits, even when trace recording is off. Notes can include the site origin and a reference to the chat’s trace. Trace exports can include these notes. Clearing traces also deletes the notes.</li>
+</ul>
+<p>ChatGPT subscription access on macOS uses a separately installed companion. It receives a one-time sign-in code on this Mac and manages tokens in macOS Keychain. The panel sends prompts and tool results directly to OpenAI. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation. Removing the extension alone leaves the companion and Keychain entries on the Mac.</p>
+<p>Harness203 uses AES-256 to encrypt saved credentials, site permissions, history, traces, notes, feedback, routines, added skills, styles, hooks and hook results. It also encrypts the local Cloud cache and files waiting to upload. Some settings, connection details and record identifiers remain readable in storage.</p>
+<p>The key stays in your Chrome profile. Someone with access to the whole profile may still read your data. Losing the key can make local copies unreadable. If you choose to set unreadable items aside at startup, the extension keeps their encrypted originals in this profile until you clear the extension’s data.</p>
+<p>The live conversation and table cards stay in panel memory. Starting a new chat or closing the panel clears them. Saved history, traces, notes and routines remain until removed or replaced. The page keeps its undo steps in memory until you undo the changes or reload the page.</p>
+<h2 id="3-data-sent-directly-to-third-party-services-you-choose">3. Data Sent Directly to Third-Party Services You Choose</h2>
+<p>When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network.</p>
+<p>Model servers, tool servers and webhooks must use HTTPS unless they run on this computer. This includes servers on other devices on your local network.</p>
+<ul>
+<li><strong>Model providers</strong> such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.</li>
+<li><strong>Browser search.</strong> When you allow a <code>browser_search</code> request, once or ahead of time, Chrome sends your search terms to Google, Bing or YouTube in a temporary tab using your usual cookies and sign-in. Your model receives result links and short excerpts.</li>
+<li><strong>Visual Explainer.</strong> The player uses local files you choose for images, video and narration. Record captures the presentation and any attached narration file, without the desktop, microphone or other tabs. Device voice preview uses an installed local voice. Research and the script remain subject to the chat and model choices above.</li>
+<li><strong>Video Grid.</strong> When you approve a grid or replace a video, Chrome loads the selected embeds from YouTube, TikTok or Instagram. Those services can receive your IP address, playback activity and any cookies Chrome allows. For approved YouTube embeds in that tab, Harness203 sends its app name and extension ID in the Referer header. The grid does not report playback to your model.</li>
+<li><strong>Describing a hook in Chat</strong> sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.</li>
+<li><strong>Hooks that run by themselves</strong> act without asking again, because creating the hook is your approval. They can read, click, type, open pages and save files on the site you made them for and on sites you name in the prompt. They can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. <strong>Test on this page</strong> does the same when you press it, and can take several requests to your model while it builds the hook. Turn off or delete the hook in Hooks to stop future runs.</li>
+<li><strong>Hooks on a schedule</strong> run with the panel closed while Chrome is open. At the times you choose, the extension opens the page you chose in a background tab, with your own sign-in to that site, and sends your prompt, skill instructions, page text and up to five earlier results to your selected model.</li>
+<li><strong>Tool servers</strong> receive connection requests and arguments for allowed calls, which can include page content. Saved connections can reconnect when the panel opens. Sign-in may register a client, open the service’s sign-in page and exchange or refresh tokens. Disconnect removes local credentials. You can also revoke access with the service.</li>
+<li><strong>Direct Notion connections</strong> use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.</li>
+<li><strong>Google Docs and Sheets.</strong> Builds configured for Google sign-in request read and edit access separately for each app you connect. Chrome manages sign-in tokens. Harness203 stores manually pasted tokens locally. Content read in chat goes to your chosen model provider.</li>
+<li><strong>Google Sheets export</strong> sends the spreadsheet ID and range when you compare. Appending sends the previewed rows and, for an empty sheet, column headings.</li>
+<li><strong>Webhook destinations</strong> receive table rows and, in batch mode, the source page address and title when you choose to send the table. If you choose a destination for a hook and save it, the skill can automatically send data there, including information from the page and earlier results. Batch delivery includes the page address, title, hook name, event and time. Test on this page previews the data. Send this once delivers that preview.</li>
+</ul>
+<p>When you record a routine, the extension captures clicks, selections and field entries. It masks recognized password and payment fields. When you finish, your model can receive the steps, starting address and title to draft the routine. Review the steps for sensitive values.</p>
+<p>When you navigate, fill in forms or load external resources, the sites involved receive the corresponding requests. A file upload uses Chrome’s file picker so you choose the file.</p>
+<h3 id="skills">Skills</h3>
+<p>Skills give your model instructions for a task. You can approve a skill for one use, for a chat or persistently. That approval can also allow calls to its named servers during the turn.</p>
+<ul>
+<li><strong>Find creators.</strong> The connected search services (Tavily, Firecrawl or both) receive search queries and public links. Firecrawl also receives a fixed description of the task. As cards appear, the panel requests public previews from Instagram, TikTok, YouTube and their image hosts. Those services can see your IP address and requested previews. Requests omit cookies and referrers. Pictures stay in memory and you can cancel loading.</li>
+</ul>
+<p>Your use of any third-party provider, tool server, or destination is governed by that service&#39;s own privacy policy and terms of service.</p>
+<h2 id="4-harness203-cloud-optional-sign-in">4. Harness203 Cloud (optional sign-in)</h2>
+<p>Clara LLC runs Harness203 Cloud. It is free during beta. You can sign in at <a href="https://harness203.dev/account/">harness203.dev/account</a>. The Chrome Web Store edition connects to harness203.dev when you choose to sign in. Development builds may use a separate test service. If you do not sign in, nothing in this section applies to you.</p>
+<h3 id="what-your-sign-in-provider-tells-harness203-cloud">What your sign-in provider tells Harness203 Cloud</h3>
+<p>You sign in through a sign-in provider, at present Google. The provider tells Harness203 Cloud your email address, whether that address is verified, and an OAuth login identifier for your account with them. Harness203 Cloud does not ask the provider for your name, and does not receive your password or access to anything else in that account.</p>
+<h3 id="sent-while-you-are-signed-in">Sent while you are signed in</h3>
+<p>The extension sends the following to Harness203 Cloud, which stores it so your other signed-in browsers and your account page can use it:</p>
+<ul>
+<li><strong>Chats.</strong> Chats begun while signed in are saved by themselves after the first reply: your questions, the assistant’s replies, tables it built and the addresses and titles of pages it cited. Replies can contain text from pages you visited. “Stop syncing” keeps later turns of a chat on the device.</li>
+<li><strong>Saved work.</strong> Documents, tables and memory notes you save, along with skills, routines and hook descriptions and instructions you share. Hook schedules, scripts, send addresses and approvals stay in the original browser.</li>
+<li><strong>Devices and sessions.</strong> A record of each browser signed in to the account, with sign-in times, and how much storage the account uses.</li>
+</ul>
+<h3 id="sent-only-if-you-choose-it">Sent only if you choose it</h3>
+<p>Each of these is off until you turn it on or do it yourself:</p>
+<ul>
+<li><strong>Model providers and tool servers.</strong> If you save a connection on the website, Harness203 Cloud receives its address, model list and the API keys, headers or tokens you supply, even with key sync off. Harness203 Cloud encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.</li>
+<li><strong>Runs, only if you turn this on.</strong> History and traces are not uploaded unless you turn on “Saving runs” on your account page. With it on, each new run uploads what you asked, the page’s address and title, the reply, the actions taken, and each step’s tool name, timing, result and summary, with the run’s token counts and the host name of the model service. A second, separate choice also uploads the prompt as sent to the model, what each tool was given and returned (which includes text from pages), error text, what the model said, each reply’s token counts and the questions you were asked. Runs from before you turned a choice on are not uploaded. Turning it off stops new uploads and deletes nothing.</li>
+<li><strong>Snaps and files, only if you turn this on.</strong> With “Also save snaps and files” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Harness203 Cloud can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.</li>
+<li><strong>Agent keys, only if you create one.</strong> You can allow an agent to send notes only, read saved runs and notes, or do both. A notes-only key cannot read your account. With additional permission, a reader can see full run details, search chats, documents, tables, memory notes and shared definitions, or list and download saved snaps and files. Harness203 Cloud stores the notes an agent sends and a list of when each key was used.</li>
+</ul>
+<p>Use “Pause sync on this browser” in Account to pause uploads and downloads of saved work. The extension can still check your session. When you resume, waiting work syncs. Runs, pictures and files created during the pause stay on this device. Signing out clears the pause.</p>
+<p>Before sending run details, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.</p>
+<h3 id="where-it-is-kept-and-deleting-it">Where it is kept, and deleting it</h3>
+<p>What you save is private to your account. If you give an external agent a key with read access, the agent can retrieve the data you allow. Revoking the key stops future access. The agent may keep copies it already received.</p>
+<p>Harness203 Cloud uses your data only to provide the account features above and does not sell it. Harness203 Cloud is the service that stores it, so it is technically able to read it, as the items above say where it matters. It is stored with Cloudflare, which processes it for Harness203 Cloud. When your browser or the extension contacts the service, Cloudflare can also keep a record of the request, including your IP address and browser details, for up to seven days.</p>
+<p>Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, shared skills, routines and hook descriptions, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.</p>
+<p>Deleting removes the item, or the account, from the service at once. Cloudflare keeps recovery copies of stored data for up to 30 days so that a fault can be undone, and what you deleted can remain in those copies until they expire. Harness203 Cloud uses them only to recover from a fault. If a recovery ever brings back an account that was deleted, Harness203 Cloud deletes it again.</p>
+<h2 id="5-chrome-permissions">5. Chrome Permissions</h2>
+<p>Harness203 uses these browser permissions:</p>
+<ul>
+<li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
+<li><code>storage</code> — saves your local settings, keys, hooks, routines, skills, memory, history, and traces on your device.</li>
+<li><code>alarms</code> — starts the hooks you put on a schedule, at the times you chose.</li>
+<li><code>nativeMessaging</code> — the Web Store edition requests this optional permission when you choose to sign in with a ChatGPT subscription. It lets Chrome start the Mac companion for sign-in and Keychain access. The unpacked ChatGPT build requests it at install. Other providers do not need it.</li>
+<li><code>identity</code> — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.</li>
+<li><code>scripting</code> and <code>&lt;all_urls&gt;</code> let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page. Runs on a page visit need the panel open. Runs on a schedule do not.</li>
+<li><code>debugger</code> is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval, which Full access gives for the chat. Hooks cannot read them. Network logs omit request and response bodies, cookie values and authorization headers. If you run <code>/security-check</code> while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.</li>
+<li><code>declarativeNetRequestWithHostAccess</code> lets Video Grid identify Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer header to the app name and extension ID only for the YouTube videos you select in that grid tab. The rule is removed when you leave the grid or remove its last YouTube video.</li>
+<li><code>downloads</code> saves pictures from a page, or a screenshot of its visible part, after you approve each save or choose not to be asked. A hook you created saves them without asking again. Typing <code>/snap</code> or pressing Snap in Select area saves a screenshot without a further question. The panel requests a page’s pictures from their hosts without sending cookies or referrers. The extension also uses this permission to learn when a picture it saved has finished, and does not look at your other downloads. A saved screenshot is not sent to your model. It stays on your computer unless you turned on “Also save snaps and files harness203 saves” in section 4.</li>
+</ul>
+<h2 id="6-your-controls-and-data-deletion">6. Your Controls and Data Deletion</h2>
+<p>You can manage local data. Section 4 covers data held by Harness203 Cloud if you signed in.</p>
+<ul>
+<li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in <strong>Settings</strong>.</li>
+<li>Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
+<li>Clear a hook’s activity in Hooks. Deleting the hook also deletes it.</li>
+<li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>
+</ul>
+<p>Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.</p>
+<h3 id="visiting-harness203dev">Visiting harness203.dev</h3>
+<ul>
+<li><strong>Hosting and visitor statistics.</strong> Cloudflare serves the site. It receives your IP address, browser details and the pages you request. Its performance beacon on the production site reports the page address, referring page and loading times.</li>
+<li><strong>Use-case search.</strong> Filtering happens in your browser. Your search appears in the URL and travels with it if you share or reload the page.</li>
+<li><strong>Account access.</strong> Signing in to the Cloud beta uses Google and browser session data. Section 4 describes what the service receives. The public setup guide works without signing in.</li>
+</ul>
+<span id="6-changes-and-contact"></span>
+<h2 id="7-changes-and-contact">7. Changes and Contact</h2>
+<p>We may introduce further optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.</p>
+<p>We publish updates in the project repository. Contact us via <a href="https://github.com/mathaix/harness203/issues">GitHub Issues</a> or by email at <a href="mailto:mmathew@claramap.com">mmathew@claramap.com</a>.</p>
+<hr>
+<p><em>Structure and standard privacy disclosures adapted from the <a href="https://github.com/basecamp/policies">Basecamp open-source policies</a> under the <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0 International (CC BY 4.0)</a> license.</em></p>
 
-      <p>This policy covers the Harness203 Chrome extension from <a href="https://claramap.com" target="_blank" rel="noreferrer noopener">Claramap LLC</a> (“Claramap”, “we”).</p>
-
-      <h2>1. Your browser. Your model. Your choice.</h2>
-      <p>Harness203 is an open-source AI browser assistant that runs in Chrome. You choose your model provider, the tools you connect and the pages you share.</p>
-      <p>Model requests go directly to your chosen provider or local model. OpenRouter passes them on to the company that runs the model. Unless you sign in to Harness203 Cloud, the extension has no built-in connection that sends your browsing data, API keys or usage telemetry to Claramap. We then receive data only if you send it to us, such as in a support message, or if you connect Harness203 to an address we run. Chrome stores your settings, history and traces on your device. Signing in is optional and changes this: section 4 says what Claramap then receives and stores.</p>
-      <p>Vision is on by default. A supported model can request a screenshot of the visible tab, including private information on screen. You can turn off vision, history, memory and traces in Settings. Connected tools, websites and image previews can still use the network when you run a local model.</p>
-      <p>Harness203 uses and transfers user data only to provide the features you request, in accordance with the Chrome Web Store User Data Policy, including its Limited Use requirements. We do not sell user data or use it for advertising or credit decisions.</p>
-
-      <h3>Data categories</h3>
-      <p>The Chrome Web Store groups user data into categories. This is how Harness203 handles each one. It is kept on your device or sent to the services you set up and the sites involved in your task.</p>
-      <ul>
-        <li><strong>Personally identifiable information.</strong> Names, contact details and account names can appear in pages, messages and tool results. ChatGPT sign-in returns an account identifier, which Chrome stores.</li>
-        <li><strong>Authentication information.</strong> API keys, headers and sign-in tokens you provide. They are saved on your device and sent to the address set up for that service. A request that carries one stops if the address redirects somewhere else. So does a table sent to a webhook.</li>
-        <li><strong>Personal communications.</strong> Emails, messages and comments, when you use Harness203 on a page or connected service that contains them.</li>
-        <li><strong>Web history.</strong> The address, title and time of pages you use Harness203 on, or that an automatic skill runs on, saved in History or traces. It does not keep a list of your other browsing.</li>
-        <li><strong>User activity.</strong> Clicks, selections and typing while you record a routine, and redacted console and network details, including cookie names and protections, after you start /watch. Neither is recorded at other times.</li>
-        <li><strong>Website content.</strong> Text, tables, links, form fields, images and screenshots from pages you work with, and from matching pages if you turn on an automatic skill run.</li>
-        <li><strong>Location, health and financial information.</strong> Harness203 does not ask for these or use Chrome’s location permission. They are included when they appear on a page, in a form field or in your message. Services you contact can see your IP address.</li>
-      </ul>
-
-      <h2>2. Information Stored Locally on Your Device</h2>
-      <p>Harness203 keeps the following data in Chrome’s extension storage (<code>chrome.storage.local</code>), configured to trusted extension contexts so web pages cannot read it:</p>
-      <ul>
-        <li><strong>Providers &amp; API keys:</strong> Provider addresses, model lists and API keys you paste or authorize through OpenRouter. Removing a provider deletes the local copy. To revoke a key, delete it with the provider too.</li>
-        <li><strong>Tool servers &amp; destinations:</strong> Server addresses, API keys, headers, OAuth client IDs, access and refresh tokens, and configured webhook destinations.</li>
-        <li><strong>Settings &amp; preferences:</strong> Approval rules, trusted sites/skills, appearance, and feature toggles.</li>
-        <li><strong>Memory, routines &amp; skills:</strong> Notes you save, including ones the model suggests, recorded routines, and added <code>SKILL.md</code> files.</li>
-        <li><strong>Saved styles</strong> include the name, site, path and CSS you chose. Matching pages can see the applied CSS even when the panel is closed.</li>
-        <li><strong>Hooks</strong> store the selected event, site, path, action, skill names, your prompt, the steps built from it and a fingerprint of the approved configuration. Each hook keeps up to ten results, including the most recent successful delivery for its current schedule. Results include the time, outcome, a general reason, and the seconds, requests and tokens used. These results hold no page address, title or text. A hook on a schedule also keeps the address of the page it opens, and with each result a short message and value taken from that page, up to 200 of the rows it collected there, and a fingerprint of its answer. A hook that sends data also keeps up to 20 delivery records, plus up to 100 that were never confirmed: the time, whether it arrived, a random ID and a fingerprint of the data. They do not hold the data.</li>
-        <li><strong>History and traces.</strong> Chrome can keep up to 500 history entries and 50 traces, subject to size limits. They may include page addresses, titles, prompts, answers, actions, tool inputs and results, including those from automatic skill runs. These can contain sensitive page content. Review exports before sharing.</li>
-        <li><strong>Feedback.</strong> Chrome can store up to 200 feedback notes, subject to size limits, even when trace recording is off. Notes can include the site origin and a reference to the chat’s trace. Trace exports can include these notes. Clearing traces also deletes the notes.</li>
-      </ul>
-      <p>ChatGPT subscription access on macOS uses a separately installed companion. It receives a one-time sign-in code on this Mac and manages tokens in macOS Keychain. The panel sends prompts and tool results directly to OpenAI. Chrome stores the account registration, model list and a lookup ID. Sign out before uninstalling to remove the Keychain entry and request revocation. Removing the extension alone leaves the companion and Keychain entries on the Mac.</p>
-      <p>Harness203 uses AES-256 to encrypt saved credentials, site permissions, history, traces, notes, feedback, routines, added skills, styles, hooks and hook results. It also encrypts the local Cloud cache and files waiting to upload. Some settings, connection details and record identifiers remain readable in storage. The key stays in your Chrome profile. Someone with access to the whole profile may still read your data. Losing the key can make local copies unreadable. If you choose to set unreadable items aside at startup, the extension keeps their encrypted originals in this profile until you clear the extension’s data. The live conversation and table cards stay in panel memory. Starting a new chat or closing the panel clears them. Saved history, traces, notes and routines remain until removed or replaced. The page keeps its undo steps in memory until you undo the changes or reload the page.</p>
-
-      <h2>3. Data Sent Directly to Third-Party Services You Choose</h2>
-      <p>When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network. Model servers, tool servers and webhooks must use HTTPS unless they run on this computer. This includes servers on other devices on your local network.</p>
-      <ul>
-        <li><strong>Model providers</strong> such as Anthropic, OpenAI, Google Gemini and OpenRouter receive your messages, page titles and addresses, enabled memory, selected text and tool results. These can include content from attached tabs, connected services and, when vision is enabled and used, a screenshot of the visible tab. Pages can contain names, locations, private messages, health or financial information. A model that supports images can request a screenshot on its own. Vision is on by default. Use only pages you are comfortable sharing with your provider.</li>
-        <li><strong>Browser search.</strong> When you allow a <code>browser_search</code> request, once or ahead of time, Chrome sends your search terms to Google, Bing or YouTube in a temporary tab using your usual cookies and sign-in. Your model receives result links and short excerpts.</li>
-        <li><strong>Visual Explainer.</strong> The player uses local files you choose for images, video and narration. Record captures the presentation and any attached narration file, without the desktop, microphone or other tabs. Device voice preview uses an installed local voice. Research and the script remain subject to the chat and model choices above.</li>
-        <li><strong>Video Grid.</strong> When you approve a grid or replace a video, Chrome loads the selected embeds from YouTube, TikTok or Instagram. Those services can receive your IP address, playback activity and any cookies Chrome allows. For approved YouTube embeds in that tab, Harness203 sends its app name and extension ID in the Referer header. The grid does not report playback to your model.</li>
-        <li><strong>Describing a hook in Chat</strong> sends your request, the site origin, enabled skill names and their eligibility for automatic runs to your selected model. Showing a saved shortcut stays local.</li>
-        <li><strong>Hooks that run by themselves</strong> act without asking again, because creating the hook is your approval. They can read, click, type, open pages and save files on the site you made them for and on sites you name in the prompt. They can send your prompt, skill instructions and page text to your selected model on matching page loads, path changes or successful skill completions while the tab’s panel is open. <strong>Test on this page</strong> does the same when you press it, and can take several requests to your model while it builds the hook. Turn off or delete the hook in Hooks to stop future runs.</li>
-        <li><strong>Hooks on a schedule</strong> run with the panel closed while Chrome is open. At the times you choose, the extension opens the page you chose in a background tab, with your own sign-in to that site, and sends your prompt, skill instructions, page text and up to five earlier results to your selected model.</li>
-        <li><strong>Tool servers</strong> receive connection requests and arguments for allowed calls, which can include page content. Saved connections can reconnect when the panel opens. Sign-in may register a client, open the service’s sign-in page and exchange or refresh tokens. Disconnect removes local credentials. You can also revoke access with the service.</li>
-        <li><strong>Direct Notion connections</strong> use the token you supply to verify access with Notion. Title searches, page IDs and approved note text go to the Notion API. Page content read in chat goes to your chosen model provider.</li>
-        <li><strong>Google Docs and Sheets.</strong> Builds configured for Google sign-in request read and edit access separately for each app you connect. Chrome manages sign-in tokens. Harness203 stores manually pasted tokens locally. Content read in chat goes to your chosen model provider.</li>
-        <li><strong>Google Sheets export</strong> sends the spreadsheet ID and range when you compare. Appending sends the previewed rows and, for an empty sheet, column headings.</li>
-        <li><strong>Webhook destinations</strong> receive table rows and, in batch mode, the source page address and title when you choose to send the table. If you choose a destination for a hook and save it, the skill can automatically send data there, including information from the page and earlier results. Batch delivery includes the page address, title, hook name, event and time. Test on this page previews the data. Send this once delivers that preview.</li>
-      </ul>
-      <p>When you record a routine, the extension captures clicks, selections and field entries. It masks recognized password and payment fields. When you finish, your model can receive the steps, starting address and title to draft the routine. Review the steps for sensitive values.</p>
-      <p>When you navigate, fill in forms or load external resources, the sites involved receive the corresponding requests. A file upload uses Chrome’s file picker so you choose the file.</p>
-      <h3>Skills</h3>
-      <p>Skills give your model instructions for a task. You can approve a skill for one use, for a chat or persistently. That approval can also allow calls to its named servers during the turn.</p>
-      <ul>
-        <li><strong>Find creators.</strong> The connected search services (Tavily, Firecrawl or both) receive search queries and public links. Firecrawl also receives a fixed description of the task. As cards appear, the panel requests public previews from Instagram, TikTok, YouTube and their image hosts. Those services can see your IP address and requested previews. Requests omit cookies and referrers. Pictures stay in memory and you can cancel loading.</li>
-      </ul>
-      <p>Your use of any third-party provider, tool server, or destination is governed by that service’s own privacy policy and terms of service.</p>
-
-      <h2>4. Harness203 Cloud (optional sign-in)</h2>
-      <p>Harness203 Cloud is an optional account service run by Claramap. The Chrome Web Store edition connects to harness203.dev when you choose to sign in. Development builds may use a separate test service. You can use the extension without a Cloud account.</p>
-      <p>When you sign in with Google, Claramap receives your email address, its verification status and an OAuth login identifier for your Google account. Harness203 Cloud does not ask Google for your name or receive your password.</p>
-      <p>While you are signed in, Claramap stores the following data for use in your other signed-in browsers and on your account page.</p>
-      <ul>
-        <li><strong>Chats.</strong> Chats begun while signed in are saved by themselves after the first reply: your questions, the assistant’s replies, tables it built and the addresses and titles of pages it cited. Replies can contain text from pages you visited. “Stop syncing” keeps later turns of a chat on the device.</li>
-        <li><strong>Saved work.</strong> Documents, tables and memory notes you save, along with skills, routines and hook descriptions and instructions you share. Hook schedules, scripts, send addresses and approvals stay in the original browser.</li>
-        <li><strong>Model providers and tool servers.</strong> If you save a connection on the website, Harness203 Cloud receives its address, model list and the API keys, headers or tokens you supply, even with key sync off. Harness203 Cloud encrypts these in storage but holds the key, so the service can read them. They are sent to your other signed-in browsers, and keys you add in a browser are saved to the account, only if you turn on key sync on your account page. It is off by default, and turning it off again deletes nothing already saved. ChatGPT subscription credentials, tool connections made through a service’s own sign-in window, and your approval choices stay on the device.</li>
-        <li><strong>Devices and sessions.</strong> A record of each browser signed in to the account, with sign-in times, and how much storage the account uses.</li>
-        <li><strong>Runs, only if you turn this on.</strong> History and traces are not uploaded unless you turn on “Saving runs” on your account page. With it on, each new run uploads what you asked, the page’s address and title, the reply, the actions taken, and each step’s tool name, timing, result and summary, with the run’s token counts and the host name of the model service. A second, separate choice also uploads the prompt as sent to the model, what each tool was given and returned (which includes text from pages), error text, what the model said, each reply’s token counts and the questions you were asked. Runs from before you turned a choice on are not uploaded. Turning it off stops new uploads and deletes nothing.</li>
-        <li><strong>Snaps and files, only if you turn this on.</strong> With “Also save snaps and files Harness203 saves” on, every picture the assistant takes of a page, and every picture, table (CSV), skill or routine file Harness203 saves to your Downloads folder, is uploaded with its name, the time, and the page’s title and address without its query. A picture shows whatever was on the screen, which can include names, messages or balances, and nothing in it is blotted out. Claramap can read these files. Other downloads in Chrome are never uploaded, nor are your exports of History and Traces. It is off by default, applies to every browser signed in to the account, and turning it off stops new uploads and deletes nothing.</li>
-        <li><strong>Agent keys, only if you create one.</strong> You can allow an agent to send notes only, read saved runs and notes, or do both. A notes-only key cannot read your account. With additional permission, a reader can see full run details, search chats, documents, tables, memory notes and shared definitions, or list and download saved snaps and files. Harness203 Cloud stores the notes an agent sends and a list of when each key was used. Revoking a key stops future access. An agent may keep copies it already received.</li>
-      </ul>
-      <p>Use “Pause sync on this browser” in Account to pause uploads and downloads of saved work. The extension can still check your session. When you resume, waiting work syncs. Runs, pictures and files created during the pause stay on this device. Signing out clears the pause.</p>
-      <p>Before sending run details, the extension removes saved keys, text that looks like a key or token, and the query part of links. This is a filter, not a guarantee: other private text on a page is sent as it was read, and pictures are not filtered at all.</p>
-      <p>Claramap uses this data only to provide the account features above. Cloudflare stores it for Claramap and may keep request logs, including IP addresses and browser details, for up to seven days.</p>
-      <p>Signing out stops further uploads from that browser and leaves what is stored in place. From your account page you can delete saved chats, tables, documents, memory notes, shared skills, routines and hook descriptions, runs, snaps, files and notes sent by agents, download a copy of your saved work, and delete the whole account. A table that is part of a chat is deleted with that chat. The download leaves out full run details and notes sent by agents, and lists your snaps and files without the files themselves, which you can download one at a time.</p>
-      <p>Deleting an item or your account removes it from the service immediately. Cloudflare may retain recovery copies for up to 30 days. Claramap uses them only for recovery and deletes any restored account that you previously deleted.</p>
-
-      <h2>5. Chrome Permissions</h2>
-      <ul>
-        <li><code>sidePanel</code> — displays the assistant beside your active tab.</li>
-        <li><code>storage</code> — saves your local settings, keys, hooks, routines, skills, memory, history, and traces on your device.</li>
-        <li><code>alarms</code> — starts the hooks you put on a schedule, at the times you chose.</li>
-        <li><code>nativeMessaging</code> — the Web Store edition requests this optional permission when you choose to sign in with a ChatGPT subscription. It lets Chrome start the Mac companion for sign-in and Keychain access. The unpacked ChatGPT build requests it at install. Other providers do not need it.</li>
-        <li><code>identity</code> — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.</li>
-        <li><code>scripting</code> and <code>&lt;all_urls&gt;</code> let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page. Runs on a page visit need the panel open. Runs on a schedule do not.</li>
-        <li><code>debugger</code> is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval, which Full access gives for the chat. Hooks cannot read them. Network logs omit request and response bodies, cookie values and authorization headers. If you run <code>/security-check</code> while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.</li>
-        <li><code>declarativeNetRequestWithHostAccess</code> lets Video Grid identify Harness203 to YouTube so embedded videos can play. A temporary rule sets the Referer header to the app name and extension ID only for the YouTube videos you select in that grid tab. The rule is removed when you leave the grid or remove its last YouTube video.</li>
-        <li><code>downloads</code> saves pictures from a page, or a screenshot of its visible part, after you approve each save or choose not to be asked. A hook you created saves them without asking again. Typing <code>/snap</code> or pressing Snap in Select area saves a screenshot without a further question. The panel requests a page’s pictures from their hosts without sending cookies or referrers. The extension also uses this permission to learn when a picture it saved has finished, and does not look at your other downloads. A saved screenshot is not sent to your model. It stays on your computer unless you turned on “Also save snaps and files harness203 saves” in section 4.</li>
-      </ul>
-
-      <h2>6. Your Controls and Data Deletion</h2>
-      <p>You stay in full control of local data. Section 4 covers data held by Harness203 Cloud if you signed in.</p>
-      <ul>
-        <li>Switch off <strong>History</strong>, <strong>Memory</strong>, <strong>Traces</strong>, or <strong>Seeing the page (<code>/look</code>)</strong> at any time in <strong>Settings</strong>.</li>
-        <li>Clear a hook’s activity in Hooks. Deleting the hook also deletes it.</li>
-        <li>Delete individual notes, hooks, routines, skills, or history entries, or clear all History and Traces in the extension.</li>
-        <li>Uninstall Harness203 from Chrome to remove all data stored in <code>chrome.storage.local</code>.</li>
-      </ul>
-
-      <p>Clearing local records does not delete downloaded files or copies held by your providers or connected services. Each service sets its own retention and model training policies.</p>
-
-      <h2>7. Changes and Contact</h2>
-      <p>We may introduce further optional services that process additional data. Before those services begin processing your data, we will update this policy, explain what information they use, why and who receives it, and obtain your consent where required.</p>
-      <p>We publish updates in the project repository. Contact us via <a href="https://github.com/mathaix/harness203/issues" target="_blank" rel="noreferrer noopener">GitHub Issues</a> or by email at <a href="mailto:mmathew@claramap.com">mmathew@claramap.com</a>.</p>
-
-      <div class="legal-foot">
-        Also see: <a href="terms.html">Terms of Service</a> ·
-        Structure adapted from the <a href="https://github.com/basecamp/policies" target="_blank" rel="noreferrer noopener">Basecamp open-source policies</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer noopener">CC BY 4.0</a>).
-      </div>
-    </main>
-  </body>
+    <p class="source-links"><a href="https://harness203.dev/docs/guide/">User guide</a> · <a href="https://harness203.dev/#faq">Common questions</a> · <a href="https://harness203.dev/cases/">Prompts to try</a></p>
+  </article>
+</main>
+<footer class="footer wrap">
+  <div>
+    <a class="brand" href="https://harness203.dev/"><img src="icons/128.png" alt="">Harness203</a>
+    <p>An open-source browser assistant by <a href="https://claramap.com">Clara LLC</a>.</p>
+    <p><a href="#top">Privacy policy</a> · <a href="terms.html">Terms</a></p>
+  </div>
+  <div>
+    <h4>Explore</h4>
+    <a href="https://harness203.dev/cloud/">Harness203 Cloud</a>
+    <a href="https://harness203.dev/pricing/">Plans and pricing</a>
+    <a href="https://harness203.dev/cases/">See all 31 topics</a>
+    <a href="https://harness203.dev/cases/#audiences">Use cases by role</a>
+    <a href="https://harness203.dev/#compare">Compare with Claude</a>
+    <a href="https://www.youtube.com/@harness203">YouTube</a>
+  </div>
+  <div>
+    <h4>Help</h4>
+    <a href="https://harness203.dev/docs/setup/">Set up Harness203</a>
+    <a href="https://harness203.dev/docs/guide/">User guide</a>
+    <a href="https://harness203.dev/docs/cloud/">Cloud guides</a>
+    <a href="https://harness203.dev/#faq">Common questions</a>
+    <a href="https://harness203.dev/docs/security/">Security risks</a>
+  </div>
+  <div>
+    <h4>For developers</h4>
+    <a href="https://harness203.dev/docs/development/">Developer guide</a>
+    <a href="https://harness203.dev/architecture/">Architecture</a>
+    <a href="https://github.com/mathaix/harness203">GitHub</a>
+  </div>
+</footer>
+</body>
 </html>

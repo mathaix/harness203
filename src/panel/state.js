@@ -119,7 +119,7 @@ export function explain(message, profile = current()) {
   // A provider's refusal arrives as a number and some code. Say what it means first.
   const who = profile?.name || 'The provider';
   const means = {
-    401: `${who} did not accept the key. Check the key in Settings, under Providers.`,
+    401: `${who} did not accept the key. Check that you copied the entire API key for this provider and try again.`,
     402: `${who} says this account has no credit left. Add credit with ${who}, then try again.`,
     429: `${who} is asking to slow down, or this account has reached its limit. Wait a moment, then try again.`,
   }[message.match(/^\s*(\d{3})\b/)?.[1]];

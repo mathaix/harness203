@@ -354,7 +354,7 @@ You choose your model and the tools you connect. The current version of Harness2
 ## Credits and licence
 
 Developed by [@mathaix](https://github.com/mathaix) of
-[Claramap LLC](https://claramap.com), on [Pi](https://github.com/earendil-works/pi).
+[Clara LLC](https://claramap.com), on [Pi](https://github.com/earendil-works/pi).
 [LinkedIn](https://www.linkedin.com/in/mathewma/) ·
 [mmathew@claramap.com](mailto:mmathew@claramap.com)
 
@@ -362,7 +362,7 @@ Open source under the [Apache License 2.0](LICENSE).
 
 - **Provided "as is",** with no warranty. The authors are not liable for loss
   or damage from using it. See [TERMS.md](TERMS.md).
-- **The name and logo are trademarks of Claramap LLC.** A changed version needs its own name and logo. See [TRADEMARKS.md](TRADEMARKS.md).
+- **The name and logo are trademarks of Clara LLC.** A changed version needs its own name and logo. See [TRADEMARKS.md](TRADEMARKS.md).
 - Keep the licence and the [NOTICE](NOTICE) file for **attribution**.
 
 The name is a nod to HTTP status code 203 and the idea of transforming a page on its way to you.

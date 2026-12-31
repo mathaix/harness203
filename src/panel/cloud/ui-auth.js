@@ -116,7 +116,7 @@ export function wireAuth(cloud) {
       const base = mode === 'google' || mode === 'resume' ? hosted : undefined;
       try {
         // Only the local test account has an address and password. Google sign-in asks for neither.
-        const credentials = mode === 'login' || mode === 'register' ? accountLogin(email.value, password.value) : null;
+        const credentials = !import.meta.cloudHosted && (mode === 'login' || mode === 'register') ? accountLogin(email.value, password.value) : null;
         const fixture = token?.value.trim();
         if (password) password.value = token.value = '';
         const derived = await credentials;
@@ -144,7 +144,7 @@ export function wireAuth(cloud) {
           trial: base ? me.trial : null };
         // A resumed session is already saved. Only a fresh sign-in, or one saved before accounts were recorded, is written.
         if (base && (saved?.accountId !== me.accountId || saved.email !== me.email)) await saveSession(held.token, me.expiresAt, me.accountId, me.email);
-        if (derived) {
+        if (!import.meta.cloudHosted && derived) {
           current.wrapper = await derived.forAccount(me.accountId);
           const snapshot = await client.vault();
           await store.rememberVault(previous => checkVersion(snapshot, previous));
@@ -169,7 +169,7 @@ export function wireAuth(cloud) {
         else $('nav-account').hidden = true;
         // Someone who has just signed in sees their Cloud account next: what is saved and where to set things up.
         // A panel picking its session back up does not. The page has the way back.
-        if (base && mode === 'google' && !websiteFirst) openAccount(true).catch(() => {});
+        if (base && mode === 'google' && !websiteFirst) openAccount().catch(() => {});
         state.saveTable = (table, id) => cloud.attempt(() => cloud.library.preview(current, table, state.tables.get(id)?.rowSources));
         document.body.classList.add('cloud-connected');
         if (base) keepSignedIn(current, me.expiresAt, saved?.renewedAt);
@@ -183,9 +183,9 @@ export function wireAuth(cloud) {
         cloud.notice.textContent = cloud.destination();
         if (cloud.syncPaused()) cloud.showPaused();
         cloud.actions.replaceChildren(button('New document', () => cloud.notes.editor(current)),
-          ...(base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...cloud.controls, handleAccessError }))]),
+          ...(import.meta.cloudHosted || base ? [] : [button(derived ? 'Connections' : 'Test vault', () => vaultDialog(current, { ...cloud.controls, handleAccessError }))]),
           // Simulated usage belongs to the local test service.
-          ...(base ? [] : [button('Test usage', () => cloud.attempt(() => usageDialog(current, { ...cloud.controls, handleAccessError })))]),
+          ...(import.meta.cloudHosted || base ? [] : [button('Test usage', () => cloud.attempt(() => usageDialog(current, { ...cloud.controls, handleAccessError })))]),
           button('Share skill, routine or hook', () => cloud.attempt(() => cloud.definitions.choose(current))),
           button('Refresh saved work', cloud.sync),
           ...(base ? [] : [button('Devices', () => cloud.attempt(cloud.devices)), button('Sign out', () => cloud.attempt(cloud.signOut))]));

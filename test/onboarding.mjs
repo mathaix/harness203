@@ -220,7 +220,8 @@ try {
     // Text changed after Enter is still being written, so it must wait for another Enter.
     if (after) await slow.locator('#input').pressSequentially(after);
     await slow.evaluate(() => window.ready());
-    if (sends) await slow.getByText('Hello from the fake model.').waitFor();
+    // History may already contain the same reply from the two earlier prompts.
+    if (sends) await slow.locator('#messages .msg.assistant').getByText('Hello from the fake model.', { exact: true }).waitFor();
     else await slow.waitForTimeout(1000);
     await slow.waitForSelector('body:not(.busy)');
     assert.equal(fake.stats.chat - before, sends, how + after);

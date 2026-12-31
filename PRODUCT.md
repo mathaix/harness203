@@ -67,6 +67,7 @@ Harness203 lets people choose their model, extend the assistant with skills and 
 
 ## Brand Commitments
 
+- **Publisher.** Use **Clara LLC** for the company in legal notices, the Store listing and account disclosures. Keep existing claramap.com contact addresses.
 - **Product names.** Use **Harness203** for the free extension and **Harness203 Cloud** for the optional sync service. Use **Cloud** after the first mention. Keep “local” descriptive in phrases like “local model” and “stored locally”. Avoid “Harness203 Local” and “Local” as product or plan names.
 - **Name & meaning:** **Harness203** (`Harness203: Open-Source AI Browser Agent` in Chrome) — derived from HTTP status code `203` (*"what you received was changed on its way to you"*), reflecting its role in reshaping and extracting from live web pages on the user's behalf.
 - **Voice & copy:** Plain-language, direct, honest, and jargon-free. Every action line in chat reads in plain English (e.g., *"Read the page"*, *"Clicked the button 'Buy now'"*), and risks, API-key billing, and experimental limits are stated candidly without hype.

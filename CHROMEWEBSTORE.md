@@ -12,7 +12,7 @@ Track progress in [#92](https://github.com/mathaix/harness203/issues/92).
 
 ## Before submitting
 
-- [ ] Confirm the Claramap LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+- [ ] Confirm the Clara LLC publisher account, contact email, two-step verification and intended regions in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 - [ ] Review the [data disclosures](#privacy-practices) and security notes below. Publish [PRIVACY.md](PRIVACY.md) on main and check the public link while signed out. The public and bundled policy must describe the same build. Compare the [public policy](https://harness203.dev/privacy/) and terms with the bundled copies. Coordinate any necessary updates with the website release.
 - [x] Verified on December 30 that the [public policy](https://harness203.dev/privacy/) covers optional Cloud sign-in with Google and browser sync. Recheck the final release against the live page before certification.
 - [ ] Confirm the version is available for this listing. From a clean checkout of the approved commit, run `npm ci`, `npm run build`, `npm test`, `npm run test:offline`, `npm run test:cloud`, `npm run test:store`, `npm run build:store`, `npm test`, then `npm run package`. Inspect the ZIP contents, including LICENSE and NOTICE. Upload only `dist/harness203-v0.2.1.zip` from the clean build. Confirm nativeMessaging appears only under optional_permissions. Keep trial ZIPs and store artwork out of the submission package. Check the ZIP contains the production Cloud build and no development manifest key.
@@ -33,7 +33,7 @@ Track progress in [#92](https://github.com/mathaix/harness203/issues/92).
 | Primary category | Tools |
 | Language | English |
 | Proposed distribution | Public · All regions |
-| Publisher | Claramap LLC |
+| Publisher | Clara LLC |
 | Contact | mmathew@claramap.com |
 | Promo video | https://www.youtube.com/watch?v=ce9dpxxgzt8 |
 | Homepage | https://harness203.dev |
@@ -112,7 +112,7 @@ Hooks that use your model send it the matching pages you open while the panel is
 
 Searches you approve go to Google, Bing or YouTube. Optional tools receive permitted requests only after you connect them. If you use creator search, the panel may load public previews from social sites.
 
-Harness203 Cloud is optional and free during beta. Sign in with Google to sync new chats, tables, sources, documents, notes and shared skills and routines across browsers. Claramap can read synced data. Model keys and tool credentials, run history and traces, and screenshots and files each require separate opt-in.
+Harness203 Cloud is optional and free during beta. Sign in with Google to sync new chats, tables, sources, documents, notes and shared skills and routines across browsers. Clara LLC can read synced data. Model keys and tool credentials, run history and traces, and screenshots and files each require separate opt-in.
 
 Chrome stores API keys, settings, hooks, history and traces locally. You can turn off vision, history, memory and tracing in Settings. The optional Mac companion stores ChatGPT tokens in Keychain. The current version of Harness203 collects no usage telemetry.
 
@@ -193,8 +193,8 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 
 | Dashboard category | HARPA | Claude | Harness203 | What the build does | Where to check |
 | --- | --- | --- | --- | --- | --- |
-| Personally identifiable information | Yes | Yes | **Yes** | Cloud sign-in sends Claramap the Google email address, verification status and OAuth login identifier. Page content may include contact details. ChatGPT sign-in stores an account identifier. | `chatgpt-auth.js` |
-| Authentication information | No | No | **Yes** | Stores provider and service credentials. Cloud receives a sign-in code. If connection sync is enabled, Claramap also receives and can decrypt model keys and eligible tool credentials. | `providers-ui.js`, `mcp-auth.js` |
+| Personally identifiable information | Yes | Yes | **Yes** | Cloud sign-in sends Clara LLC the Google email address, verification status and OAuth login identifier. Page content may include contact details. ChatGPT sign-in stores an account identifier. | `chatgpt-auth.js` |
+| Authentication information | No | No | **Yes** | Stores provider and service credentials. Cloud receives a sign-in code. If connection sync is enabled, Clara LLC also receives and can decrypt model keys and eligible tool credentials. | `providers-ui.js`, `mcp-auth.js` |
 | Personal communications | Yes | Yes | **Yes** | Reads mail or messages when the user works on such a page or connects such a tool. The website offers Gmail examples. | `tab.js`, `mcp.js` |
 | Web history | Yes | Yes | **Yes** | Synced sources can include page URLs. Saves the address, title and time of pages the user asks about or a hook runs on, and the address a scheduled hook opens. Keeps no list of other browsing. | `history.js`, `traces.js` |
 | User activity | No | Yes | **Yes** | Cloud stores runs with consent. Records clicks and typing during routine recording, and redacted console and network details, including cookie names, after /watch. | `recorder.js`, `cdp.js`, `security-log.js` |
@@ -205,7 +205,7 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 
 **Uncertain: the three incidental categories.** The public pages we read do not say whether data that merely appears in page text belongs under its own category or only under Website content. HARPA and Claude also read arbitrary pages and leave out health and financial. The draft keeps all three because the [privacy policy](PRIVACY.md) says such information can be sent, and Google can remove an item whose answers contradict its policy. Check the wording beside each box in the dashboard before deciding.
 
-**Harness203 Cloud** — Review the [sync controls](docs/features/extension-sign-in.md#what-syncs) and [privacy policy](PRIVACY.md#4-harness203-cloud-optional-sign-in). Account sign-in uses Google. Claramap stores synced data with Cloudflare, including device and session records. Review the [Store disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) against both the signed-out and signed-in flows before certification.
+**Harness203 Cloud** — Review the [sync controls](docs/features/extension-sign-in.md#what-syncs) and [privacy policy](PRIVACY.md#4-harness203-cloud-optional-sign-in). Account sign-in uses Google. Clara LLC stores synced data with Cloudflare, including device and session records. Review the [Store disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/disclosure-requirements) against both the signed-out and signed-in flows before certification.
 
 **ChatGPT data flow** — The Mac companion handles one temporary callback and local Keychain operations. The panel exchanges the code, checks identity and uses tokens for OpenAI requests. Chrome keeps account and client identifiers, a lookup ID and the model list. Sign out before uninstalling to remove the Keychain session and request revocation. The companion is a separate local install.
 
@@ -213,13 +213,13 @@ This follows the layout of the [HARPA AI](https://chromewebstore.google.com/deta
 
 | Declaration | What supports it | What the code cannot show |
 | --- | --- | --- |
-| Not sold to third parties | Cloud sync starts only after sign-in. The policy limits Claramap’s use to providing requested features. | Claramap’s own dealings, including anything users send to support. Confirm the service and its processors follow the policy. |
+| Not sold to third parties | Cloud sync starts only after sign-in. The policy limits Clara LLC’s use to providing requested features. | The publisher’s own dealings, including anything users send to support. Confirm the service and its processors follow the policy. |
 | Not used or transferred for unrelated purposes | Requests go to the chosen model, tools and destinations the user connects, search engines for searches the user approves, sites the user works on, and hosts of pictures the user saves or previews. Cloud syncs saved work after sign-in. Uploading run history and traces requires separate consent. | What providers do under their own terms, including model training. The policy says each service sets its own rules. |
-| Not used for creditworthiness or lending | No feature does this, and the policy rules it out. | Claramap’s own dealings. |
+| Not used for creditworthiness or lending | No feature does this, and the policy rules it out. | The publisher’s own dealings. |
 
 OpenRouter requests also carry the name and address of the Pi library (`pi`, `https://pi.dev`) as the app. This is not user data, but it credits usage to Pi, not Harness203.
 
-The Store also shows whether the publisher is a trader under EU rules. HARPA declares trader and Claude non-trader. Claramap must choose its own answer.
+The Store also shows whether the publisher is a trader under EU rules. HARPA declares trader and Claude non-trader. Clara LLC must choose its own answer.
 
 ### Security review before release
 
@@ -252,7 +252,7 @@ The supplied key covers model use. No separate subscription, connected tools, fi
 Include this alongside the private instructions. Never share a personal ChatGPT login or passkey.
 
 ```text
-On macOS, select ChatGPT subscription in Connect a model. Follow “Install the Mac companion” for this extension’s ID. Return to the panel and select Continue with ChatGPT. Declining Chrome’s request leaves the other providers available. Allowing it lets Chrome start the companion. With an eligible test account, complete sign-in on OpenAI’s site, select a model and ask a question. Check Settings → ChatGPT subscription → Sign out before removing the companion.
+On macOS, select ChatGPT subscription in Connect a model. Follow “Install the Mac companion” and open “Install ChatGPT for Chrome.command” once. Return to the panel and select Continue with ChatGPT. Declining Chrome’s request leaves the other providers available. Allowing it lets Chrome start the companion. With an eligible test account, complete sign-in on OpenAI’s site, select a model and ask a question. Check Settings → ChatGPT subscription → Sign out before removing the companion.
 ```
 
 [OpenAI callback requirements](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) · [Optional permissions](https://developer.chrome.com/docs/extensions/reference/api/permissions)

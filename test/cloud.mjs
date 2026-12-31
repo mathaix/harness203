@@ -151,7 +151,7 @@ try {
   await open();
   assert.equal(await panel.locator('.cloud-fixtures').count(), 0);
   assert.ok(await menu.getByText('Free during beta.').isVisible());
-  assert.ok(await menu.getByText('to ' + new URL(website).host + '. Claramap can read').isVisible());
+  assert.ok(await menu.getByText('to ' + new URL(website).host + '. Clara LLC can read').isVisible());
   const opened = ctx.waitForEvent('page', { timeout: 8000 });
   await button(menu, 'Continue with Google').click();
   const account = await opened;

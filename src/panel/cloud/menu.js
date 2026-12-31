@@ -9,8 +9,8 @@ export const manage = () => h('a', {
 });
 
 const button = (text, onclick, cls = 'ghost') => h('button', { type: 'button', class: cls, text, onclick });
-const synced = 'Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines to ' + new URL(site).host + '. Claramap can read this data.';
-const chosen = 'Model keys (including OpenRouter keys) and tool server tokens stay on this device unless you turn on connection sync. Claramap can read synced credentials. Screenshots and files have a separate opt-in.';
+const synced = 'Signing in syncs new chats, tables, sources, documents, notes and shared skills and routines to ' + new URL(site).host + '. Clara LLC can read this data.';
+const chosen = 'Model keys (including OpenRouter keys) and tool server tokens stay on this device unless you turn on connection sync. Clara LLC can read synced credentials. Screenshots and files have a separate opt-in.';
 const kept = 'Earlier chats stay here unless you save them. Run history and traces sync only if you enable Activity. ChatGPT subscription credentials and tool service sign-ins stay on this device.';
 
 function choices(login) {

@@ -1,6 +1,6 @@
 # Security
 
-Harness203 lets an AI model read web pages and act in your browser, so security reports matter to us. Harness203 is developed by Claramap LLC.
+Harness203 lets an AI model read web pages and act in your browser, so security reports matter to us. Harness203 is developed by Clara LLC.
 
 ## Reporting a problem
 

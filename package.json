@@ -24,7 +24,7 @@
     "watch": "node build.mjs --watch"
   },
   "keywords": [],
-  "author": "Claramap LLC",
+  "author": "Clara LLC",
   "license": "Apache-2.0",
   "type": "module",
   "private": true,

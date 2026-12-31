@@ -48,24 +48,22 @@ page. If the sign-in expires, close that window and start again from the panel.
 
 ### Install for the Chrome Web Store
 
-This one-time setup is for Google Chrome on macOS. You need [Node.js](https://nodejs.org/) 22.19 or newer and Apple’s Command Line Tools for Xcode. Only the ChatGPT subscription option needs this helper.
+Only **ChatGPT subscription** on Mac needs this helper. Skip it if you use an API key or a local model.
 
-1. Open `chrome://extensions`. Enable Developer mode to see extension IDs. Copy the 32-letter ID of **Harness203: Open-Source AI Browser Agent** installed from the Store. Use only the ID from your own installation. You can turn Developer mode off again.
-2. Get the [Harness203 source](https://github.com/mathaix/harness203) from **Code → Download ZIP** and unzip it. Open Terminal in the extracted project folder. No extension build or npm install is needed.
-3. Replace `YOUR_EXTENSION_ID` with the ID you copied and run this command.
+You’ll need [Node.js](https://nodejs.org/) 22.19 or newer and Apple’s Command Line Tools for Xcode.
 
-   ```sh
-   node scripts/bridge/install-chatgpt.mjs --store-id YOUR_EXTENSION_ID
-   ```
+1. [Download the Harness203 source ZIP](https://github.com/mathaix/harness203/archive/refs/heads/main.zip) and unzip it.
+2. In the extracted folder, double-click **Install ChatGPT for Chrome.command**. Wait for the message to return to Harness203.
+3. In Harness203, choose **ChatGPT subscription → Continue with ChatGPT**. Allow Chrome to connect, then sign in with OpenAI.
 
-4. Return to **ChatGPT subscription → Continue with ChatGPT**. Allow Chrome to communicate with the companion. Sign in on OpenAI’s page. Declining leaves all other providers available.
+The installer recognizes the official Store extension. Chrome starts the helper on demand to finish [OpenAI sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) and store credentials in Keychain. If you move Node, run the installer again.
 
-OpenAI’s [sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) requires a temporary callback on this Mac. The companion receives that code and manages tokens in Keychain. Chrome starts it on demand. No background server needs to stay running.
+### Remove the Store companion
 
-If you move Node, repeat the install. To uninstall, **sign out in Harness203 first**, quit Chrome, then remove only these items from your user Library, replacing the ID below with your own.
+Sign out of ChatGPT in Harness203 first, then quit Chrome. In Finder, choose **Go → Go to Folder** and remove only these two items.
 
 - `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.claramap.harness203.store.json`
-- `~/Library/Application Support/Harness203/YOUR_EXTENSION_ID/`
+- `~/Library/Application Support/Harness203/hpheplhncejknajfdemooicnoafnligl/`
 
 ### Install once for an unpacked build
 
@@ -107,6 +105,7 @@ and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-sou
 |---|---|
 | `npm run build` then `node test/onboarding.mjs` | The built panel discovers simulated local models, tests without page content, starts a chat and respects Stop, decline and approval. |
 | `npm run build -- --store` or `npm run build -- --chatgpt`, then `node test/chatgpt-plan.mjs` | On macOS, Chrome starts a test companion, stores simulated credentials in Keychain, streams a Pi turn, checks approval, restarts, reuses the session in two tabs and signs out without switching billing. |
+| `node --test test/store-companion.mjs` | On macOS, the Store installer registers the official extension in a temporary home folder and leaves other registrations alone. |
 | `node test/chatgpt-callback.mjs` | A real loopback listener accepts one matching callback, handles denial, refuses an account mismatch and closes on cancellation. |
 | `node test/codex-app-server.mjs` | An installed Codex CLI streams a turn from a simulated Responses endpoint and interrupts a second one. Uses temporary empty home directories and stdio. |
 

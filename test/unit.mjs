@@ -4424,9 +4424,13 @@ test('the privacy policy says the same in the extension and in the repository', 
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`(.+?)`/g, '<code>$1</code>');
   const file = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
   const page = [...file('static/privacy.html').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
-  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) => asPage(l.slice(2)));
+  const policy = file('PRIVACY.md').split('\n').filter((l) => l.startsWith('- ')).map((l) =>
+    asPage(l.slice(2)).replace(/\[([^\]]+)\]\((https:\/\/[^)]+)\)/g, '<a href="$2">$1</a>'));
   assert.deepEqual(policy.sort(), page.sort());
   const html = file('static/privacy.html');
+  const updated = file('PRIVACY.md').split('\n').find(line => line.startsWith('**Last Updated:**'));
+  assert.ok(updated && html.includes('<p>' + asPage(updated) + '</p>'));
+  assert.ok(html.includes('The website tag does not run in the extension or on the account page.'));
   const rows = file('PRIVACY.md').split('\n').filter(line => line.startsWith('| '));
   const cells = line => line.slice(1, -1).split('|').map(cell => cell.trim().replaceAll('**', ''));
   const rendered = [...html.matchAll(/<tr>(.*?)<\/tr>/gs)].map(row =>

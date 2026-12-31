@@ -834,10 +834,14 @@ async function chatChecks() {
   );
   // Chrome can open a website from a blank tab without scripting that tab.
   await bindingSite.goto('about:blank');
-  const openedFromBlank = await askBindingClick(`roam far from ${fake.origin}`);
+  const blankPrompt = `roam far from ${fake.origin}`;
+  const openedFromBlank = await askBindingClick(blankPrompt);
   await bindingPanel.click('.approval .allow');
   check('opening a site from a blank tab still asks and navigates the pinned tab',
     !!(await openedFromBlank()) && bindingSite.url().endsWith('/fixture.html?far=1'));
+  // The panel can become idle before its encrypted history write finishes.
+  check('the blank-tab question is saved before its panel closes',
+    !!(await until(async () => (await history()).some(entry => entry.asked === blankPrompt))));
   await bindingPanel.close();
   await bindingSite.close();
 

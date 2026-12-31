@@ -121,7 +121,11 @@ export async function seal(items, { migrate = false } = {}) {
   // A mixed legacy record may still have valid encrypted fields. Keep them
   // byte for byte, even when the old key cannot be read.
   const out = await eachSecret(items, value => migrate && isSealed(value) ? value : sealValue(value));
-  for (const name of Object.keys(out)) if (content.has(name)) out[name] = await pack(name, out[name]);
+  for (const name of Object.keys(out)) {
+    if (!content.has(name)) continue;
+    if (out[name] === undefined) delete out[name];
+    else out[name] = await pack(name, out[name]);
+  }
   return out;
 }
 

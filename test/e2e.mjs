@@ -965,7 +965,8 @@ async function chatChecks() {
   await panel.click('#routines');
   check('with no routines yet, the menu offers to record one', (await panel.locator('#routines-menu button[data-routine]').count()) === 0 && (await panel.locator('#routines-menu .record').isVisible()) && !/\bnull\b/.test(await panel.locator('#routines-menu').innerText()), await panel.locator('#routines-menu').innerText());
   await panel.click('#routines-menu .record');
-  await ours(site).wait('.rec');
+  // The page starts recording before the panel receives its reply.
+  await Promise.all([ours(site).wait('.rec'), panel.locator('#recbar').waitFor({ state: 'visible' })]);
   check('recording shows in the panel and on the page', (await panel.locator('#recbar').isVisible()) && (await ours(site).text('.rec')).includes('Recording your steps'));
   await site.bringToFront();
   await site.click('#q');

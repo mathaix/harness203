@@ -40,6 +40,22 @@ try {
   const first = await raw();
   for (const name of keys) assert.match(first[name], /^data1:/);
   assert.deepEqual(await saved(worker, keys), legacy);
+  // A damaged style change must not leave an unhandled rejection in the worker.
+  const errors = await worker.evaluate(async () => {
+    const errors = [];
+    const capture = event => errors.push(event.reason.message);
+    self.addEventListener('unhandledrejection', capture);
+    try {
+      chrome.storage.onChanged.dispatch({ styleHooks: { newValue: 'unreadable' } }, 'local');
+      await chrome.storage.local.get('styleHooks');
+      return errors;
+    } finally {
+      self.removeEventListener('unhandledrejection', capture);
+    }
+  });
+  assert.deepEqual(errors, []);
+  await worker.evaluate(() => stores.store.set({ history: undefined }));
+  assert.equal((await raw()).history, first.history, 'an undefined patch must preserve saved history');
   await worker.evaluate(items => stores.store.set(items), legacy);
   for (const [key, value] of Object.entries(await raw())) assert.notEqual(value, first[key]);
   await worker.evaluate(async () => {

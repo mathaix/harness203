@@ -55,8 +55,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 // fresh grants, so the notification itself contains no CSS or settings.
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local' || !changes.styleHooks) return;
-  const [oldValue, newValue] = await changedLists('styleHooks', changes.styleHooks);
-  const sites = new Set([oldValue, newValue].filter(Array.isArray).flat().map((rule) => rule?.origin));
+  let lists;
+  try { lists = await changedLists('styleHooks', changes.styleHooks); }
+  catch { return; } // An unreadable change cannot tell us which sites to refresh.
+  const sites = new Set(lists.filter(Array.isArray).flat().map((rule) => rule?.origin));
   for (const tab of await chrome.tabs.query({})) {
     if (tab.url && sites.has(new URL(tab.url).origin)) {
       chrome.tabs.sendMessage(tab.id, { type: 'styles:refresh' }, { frameId: 0 }).catch(() => {});

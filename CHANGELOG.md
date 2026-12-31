@@ -8,7 +8,7 @@ The Store build adds optional Harness203 Cloud. The default build from source st
 
 #### What changes on first use
 
-Review the terms, then connect a model to open Chat. You can use your own API key or a local model without a Harness203 account. On macOS, the [optional companion](docs/local-model-bridge.md#install-for-the-chrome-web-store) also supports a ChatGPT subscription. Chrome asks for native messaging access only when you choose that sign-in method.
+Review the terms, then connect a model to open Chat. You can use your own API key or a local model without a Harness203 account. On macOS, the [optional companion](docs/local-model-bridge.md#install-for-the-chrome-web-store) also supports a ChatGPT subscription. Installing it needs Node.js only: paste the guide’s prompt into a coding agent or run two lines in Terminal. Chrome asks for native messaging access only when you choose that sign-in method.
 
 #### Harness203 Cloud
 

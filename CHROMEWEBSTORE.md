@@ -20,7 +20,7 @@ Track progress in [#92](https://github.com/mathaix/harness203/issues/92).
 - [ ] Upload the package as a draft to obtain the extension ID. Check OpenRouter and hosted integrations using that ID. Track real-account results in [#36](https://github.com/mathaix/harness203/issues/36) and [#39](https://github.com/mathaix/harness203/issues/39). If offering Google Workspace sign-in, bind the client to this ID and rebuild with `HARNESS203_GOOGLE_CLIENT_ID`. Recheck the final package after any change.
 - [ ] In `harness203-website/cloud/wrangler.production.toml`, preserve the website entry and add the exact [Chrome Identity return URL](https://developer.chrome.com/docs/extensions/reference/api/identity#method-getRedirectURL) for the draft listing. The comma-separated value for `HOSTED_REDIRECTS` is `https://harness203.dev/account/,https://<store-id>.chromiumapp.org/`. Replace the placeholder with the actual 32-letter ID. Never use a development ID or wildcard. Update the matching allowlist in the website release policy and its tests. Verify that unrelated redirects are refused. Release the service through the website production workflow.
 - [ ] Before submitting, install with the listing ID and verify sign-in from both clients, cancellation, sync choices, export and sign-out in clean profiles. Check a fresh beta account shows no trial countdown. The automated Store tests stub Google and the service. They cannot prove live access. Confirm reviewers can use Cloud without sharing personal credentials.
-- [ ] Publish the [companion setup guide](docs/local-model-bridge.md#install-for-the-chrome-web-store) and Store installer source before review. Use the draft ID to test on a clean Mac. Check permission denial, grant, sign-in, a tool call, restart and sign-out. Verify the provider stays hidden on other platforms.
+- [ ] Publish the [companion setup guide](docs/local-model-bridge.md#install-for-the-chrome-web-store) before review. Push the release tag so the [companion workflow](.github/workflows/companion.yml) attaches `harness203-companion-macos.tar.gz` to it, and check the guide names that tag. Run the guide’s install on a clean Mac with Node.js and no Command Line Tools. Check permission denial, grant, sign-in, a tool call, restart and sign-out. Verify the provider stays hidden on other platforms.
 - [ ] Run the [reviewer walkthrough](#private-test-instructions) with a dedicated, capped test key in a fresh profile. Provide the key privately in the dashboard. Keep it valid during review and revoke it afterwards.
 - [ ] Compare the selected gallery with the release build and confirm rights to displayed content. Check support links, certification and distribution. Select deferred publishing if you want to choose the launch date after approval.
 
@@ -100,7 +100,7 @@ Get started
 
 Open Harness203 from Chrome’s extensions menu and connect a model. Ask about the current page or use + Tabs to attach another one.
 
-No Harness203 account or subscription is required. Hosted models and connected services may charge for use. On macOS, an eligible ChatGPT subscription works with a separate companion that requires Node.js and Apple’s Command Line Tools. Usage counts toward your plan.
+No Harness203 account or subscription is required. Hosted models and connected services may charge for use. On macOS, an eligible ChatGPT subscription works with a separate companion that requires Node.js. Usage counts toward your plan.
 
 Permissions and privacy
 
@@ -252,7 +252,7 @@ The supplied key covers model use. No separate subscription, connected tools, fi
 Include this alongside the private instructions. Never share a personal ChatGPT login or passkey.
 
 ```text
-On macOS, select ChatGPT subscription in Connect a model. Follow “Install the Mac companion” for this extension’s ID. Return to the panel and select Continue with ChatGPT. Declining Chrome’s request leaves the other providers available. Allowing it lets Chrome start the companion. With an eligible test account, complete sign-in on OpenAI’s site, select a model and ask a question. Check Settings → ChatGPT subscription → Sign out before removing the companion.
+On macOS, select ChatGPT subscription in Connect a model. Follow “Install for the Chrome Web Store” in the companion guide. It needs Node.js and no extension ID. Return to the panel and select Continue with ChatGPT. Declining Chrome’s request leaves the other providers available. Allowing it lets Chrome start the companion. With an eligible test account, complete sign-in on OpenAI’s site, select a model and ask a question. Check Settings → ChatGPT subscription → Sign out before removing the companion.
 ```
 
 [OpenAI callback requirements](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) · [Optional permissions](https://developer.chrome.com/docs/extensions/reference/api/permissions)

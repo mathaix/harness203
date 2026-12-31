@@ -123,7 +123,7 @@ Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https:/
 
 ### Use a ChatGPT subscription on Mac
 
-The Chrome Web Store build includes **ChatGPT subscription** on macOS. [Install the Mac companion](local-model-bridge.md#install-for-the-chrome-web-store), choose **Continue with ChatGPT** and allow Chrome to connect. Eligible subscribers can sign in once across tabs. For an unpacked installation, use the [development setup](local-model-bridge.md#install-once-for-an-unpacked-build). The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
+The Chrome Web Store build includes **ChatGPT subscription** on macOS. [Install the Mac companion](local-model-bridge.md#install-for-the-chrome-web-store) (it needs Node.js only), choose **Continue with ChatGPT** and allow Chrome to connect. Eligible subscribers can sign in once across tabs. For an unpacked installation, use the [development setup](local-model-bridge.md#install-once-for-an-unpacked-build). The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
 
 <img src="images/chatgpt-subscription.png" width="285" alt="Connect a model with ChatGPT subscription selected and the Continue with ChatGPT button.">
 

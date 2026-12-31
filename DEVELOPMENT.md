@@ -344,6 +344,9 @@ a companion and permission denial on Mac. On macOS, `node test/chatgpt-plan.mjs`
 tests the approved path using a disposable copy with access pre-granted.
 Confirm Chrome’s actual permission dialog with the release ID before submitting.
 The Store companion and unpacked companion have separate registrations.
+A version tag runs the [companion workflow](.github/workflows/companion.yml). It builds the Keychain helper for both Mac chip types and attaches
+`harness203-companion-macos.tar.gz` to that tag’s release, so Store users need no compiler. On macOS, `node test/companion-prebuilt.mjs`
+checks that the installer uses a helper shipped beside it and registers the Store ID.
 
 For the [ChatGPT subscription on macOS](docs/local-model-bridge.md#connect-chatgpt-on-macos),
 run `npm run build -- --chatgpt` then `node test/chatgpt-plan.mjs`. The test

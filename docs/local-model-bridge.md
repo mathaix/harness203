@@ -18,54 +18,56 @@ base URL. Tool calling depends on the model and its server configuration.
 A local server can route requests to a cloud model. Check the selected model
 before sharing page content.
 
-## Why keep Pi in charge?
-
-The [Codex app server](https://developers.openai.com/codex/app-server/) accepts
-threads and turns. In an isolated test with CLI 0.177.4, it offered eight tool
-entries including command execution and web search, even with a read-only
-sandbox. The test executed none. Forwarding browser content to that second
-agent would put those decisions outside `grants.js`.
-
-Harness203 uses Pi’s Responses adapter for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
-Pi’s Codex adapter targets a different backend. Harness203 registers under its own
-name and keeps browser actions on the existing path through `grants.js`.
-
 ## Connect ChatGPT on macOS
 
-Install the companion for your [Chrome Web Store](#install-for-the-chrome-web-store) or [unpacked](#install-once-for-an-unpacked-build) installation first. Choose **Settings → Add a provider → ChatGPT subscription → Continue with ChatGPT**.
-Sign in and approve plan access with OpenAI. Eligible accounts
-can use their [ChatGPT allowance](https://chatgpt.com/settings/usage).
-The **OpenAI** option takes a separate API key and uses API billing.
+Use this to pay for chats with a ChatGPT subscription instead of an API key. It needs Google Chrome on a Mac and a small helper, the companion, installed once.
 
-Your ChatGPT connection works across panels and Chrome restarts. **Edit** opens **Manage usage** and **Reconnect with ChatGPT**. Choose
-**Sign out** in Settings to remove the credentials from Keychain and request
-revocation. If revocation fails, disconnect the app in ChatGPT Settings.
-**Remove** then forgets the local account registration and model list.
+1. [Install the companion](#install-for-the-chrome-web-store).
+2. In Harness203, choose **Settings → Add a provider → ChatGPT subscription → Continue with ChatGPT**.
+3. Allow Chrome to talk to the companion, then sign in on OpenAI’s page and approve plan access.
 
-If OpenAI asks for a passkey, use the device that holds it. To try another
-method, cancel the system passkey prompt and check the options on OpenAI’s
-page. If the sign-in expires, close that window and start again from the panel.
+Chats then use your [ChatGPT allowance](https://chatgpt.com/settings/usage). The sign-in lasts across panels and Chrome restarts. The **OpenAI** option is different: it takes an API key and bills your API account.
+
+| If you want to | Do this |
+|---|---|
+| Check usage or sign in again | **Settings → Edit** beside **ChatGPT subscription** |
+| Sign out | **Sign out** in Settings. This removes the sign-in from Keychain and asks OpenAI to revoke it |
+| Finish after a failed revoke | Disconnect the app in ChatGPT’s own settings, then choose **Remove** |
+| Use a passkey | Use the device that holds it, or cancel the system prompt to see OpenAI’s other options |
+| Recover from an expired sign-in | Close that window and start again from the panel |
 
 ### Install for the Chrome Web Store
 
-This one-time setup is for Google Chrome on macOS. You need [Node.js](https://nodejs.org/) 22.19 or newer and Apple’s Command Line Tools for Xcode. Only the ChatGPT subscription option needs this helper.
+You need a Mac, Google Chrome and [Node.js](https://nodejs.org/) 22.19 or newer. Nothing else.
 
-1. Open `chrome://extensions`. Enable Developer mode to see extension IDs. Copy the 32-letter ID of **Harness203: Open-Source AI Browser Agent** installed from the Store. Use only the ID from your own installation. You can turn Developer mode off again.
-2. Get the [Harness203 source](https://github.com/mathaix/harness203) from **Code → Download ZIP** and unzip it. Open Terminal in the extracted project folder. No extension build or npm install is needed.
-3. Replace `YOUR_EXTENSION_ID` with the ID you copied and run this command.
+**With a coding agent.** Paste this into an agent that can run commands on your Mac, such as Claude Code or Codex. Read each command before you approve it.
 
-   ```sh
-   node scripts/bridge/install-chatgpt.mjs --store-id YOUR_EXTENSION_ID
-   ```
+```text
+Install the Harness203 ChatGPT companion on this Mac.
+1. Check that this is macOS and that `node --version` is 22.19 or newer. If not, stop and tell me what to install.
+2. In a new temporary folder run: curl -fsSL https://github.com/mathaix/harness203/releases/download/v0.2.1/harness203-companion-macos.tar.gz | tar -xz
+3. In that folder run: node harness203-companion/install-chatgpt.mjs --store
+4. Check that "~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.claramap.harness203.store.json" exists, then delete the temporary folder.
+Change nothing else, and tell me what you did.
+```
 
-4. Return to **ChatGPT subscription → Continue with ChatGPT**. Allow Chrome to communicate with the companion. Sign in on OpenAI’s page. Declining leaves all other providers available.
+**By hand.** Open Terminal and run these two lines.
 
-OpenAI’s [sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) requires a temporary callback on this Mac. The companion receives that code and manages tokens in Keychain. Chrome starts it on demand. No background server needs to stay running.
+```sh
+cd "$(mktemp -d)" && curl -fsSL https://github.com/mathaix/harness203/releases/download/v0.2.1/harness203-companion-macos.tar.gz | tar -xz
+node harness203-companion/install-chatgpt.mjs --store
+```
 
-If you move Node, repeat the install. To uninstall, **sign out in Harness203 first**, quit Chrome, then remove only these items from your user Library, replacing the ID below with your own.
+When it prints “Installed the Harness203 companion”, go back to Harness203 and choose **Continue with ChatGPT**. Saying no to Chrome’s question leaves every other provider working.
+
+**If you move or upgrade Node,** run the install again.
+
+**To uninstall,** sign out in Harness203 first, quit Chrome, then delete these two items from your user Library:
 
 - `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.claramap.harness203.store.json`
-- `~/Library/Application Support/Harness203/YOUR_EXTENSION_ID/`
+- `~/Library/Application Support/Harness203/hpheplhncejknajfdemooicnoafnligl/`
+
+The download holds the companion’s source and its Keychain helper, built from [keychain.swift](../scripts/bridge/keychain.swift) by this repository’s release workflow. OpenAI’s [sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) needs a temporary callback on this Mac. The companion receives it and keeps the sign-in in Keychain. Chrome starts it only when needed, so nothing runs in the background.
 
 ### Install once for an unpacked build
 
@@ -100,6 +102,18 @@ Pi sends text and browser tool results directly to OpenAI. The companion never
 receives page content or prompts. A plan error never selects an API key.
 See [session handling](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
 and [plan limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+
+## Why keep Pi in charge?
+
+The [Codex app server](https://developers.openai.com/codex/app-server/) accepts
+threads and turns. In an isolated test with CLI 0.177.4, it offered eight tool
+entries including command execution and web search, even with a read-only
+sandbox. The test executed none. Forwarding browser content to that second
+agent would put those decisions outside `grants.js`.
+
+Harness203 uses Pi’s Responses adapter for [direct inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference).
+Pi’s Codex adapter targets a different backend. Harness203 registers under its own
+name and keeps browser actions on the existing path through `grants.js`.
 
 ## Reproduce the offline checks
 

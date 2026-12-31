@@ -1,0 +1,39 @@
+name: Companion
+
+# A version tag publishes the Mac companion with its Keychain helper already built,
+# so installing it needs neither a compiler nor the whole source.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # attaches one file to this tag's release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the helper for both Mac chip types
+        run: |
+          mkdir harness203-companion
+          cd scripts/bridge
+          swiftc -O keychain.swift -target arm64-apple-macos12 -o /tmp/keychain-arm64
+          swiftc -O keychain.swift -target x86_64-apple-macos12 -o /tmp/keychain-x86_64
+          lipo -create /tmp/keychain-arm64 /tmp/keychain-x86_64 -output ../../harness203-companion/keychain
+          cp chatgpt.mjs chatgpt-callback.mjs install-chatgpt.mjs keychain.swift ../../harness203-companion/
+          cd ../..
+          codesign --force --sign - harness203-companion/keychain
+          tar -czf harness203-companion-macos.tar.gz harness203-companion
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG" harness203-companion-macos.tar.gz --clobber ||
+            gh release create "$TAG" harness203-companion-macos.tar.gz --title "$TAG" --verify-tag --notes "Harness203 $TAG"

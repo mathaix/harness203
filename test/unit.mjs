@@ -4416,6 +4416,18 @@ test('the Store listing, extension and legal notices name the same publisher', (
   }
 });
 
+test('the offline Terms match every block of TERMS.md in order', () => {
+  const file = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
+  // This is the Markdown used to publish the website Terms. Compare the wording,
+  // including the date and attribution, independently of layout and link targets.
+  const terms = file('TERMS.md').split('\n').filter(line => line && line !== '---')
+    .map(line => line.replace(/^(?:#{1,2}|-|\d+\.) /, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*`]/g, ''));
+  const blocks = file('static/terms.html').matchAll(/<(h1|h2|small|p|li)\b[^>]*>(.*?)<\/\1>/gs);
+  const rendered = [...blocks].map(([, , html]) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/^Harness203 · /, '').replaceAll('’', "'"));
+  assert.deepEqual(rendered, terms);
+});
+
 test('the privacy policy says the same in the extension and in the repository', () => {
   // The policy written as the page writes it.
   const asPage = (line) => line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')

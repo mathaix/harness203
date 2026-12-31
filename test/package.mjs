@@ -46,6 +46,7 @@ try {
   const entries = new Set(unzip('-Z1', zip).trim().split('\n'));
   assert.ok(!entries.has(basename(stale) + '/old.js'));
   for (const file of ['manifest.json', 'LICENSE', 'NOTICE', 'privacy.html', 'terms.html']) assert.ok(entries.has(file), file);
+  assert.equal(unzip('-p', zip, 'terms.html'), readFileSync('static/terms.html', 'utf8'), 'ZIP must ship the reviewed Terms');
   const built = JSON.parse(unzip('-p', zip, 'manifest.json'));
   assert.equal(built.version, version);
   assert.equal(built.key, undefined);

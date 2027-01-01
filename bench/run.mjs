@@ -12,7 +12,7 @@
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard?, playlist? },
 // explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
@@ -103,6 +103,15 @@ export function failures(checks, seen) {
   }
   if (checks.view_links?.youtubeIds) {
     const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+    if (checks.view_links.appendId) {
+      const added = [...expected, 'https://www.youtube.com/embed/' + checks.view_links.appendId];
+      const [before, edit, undo] = seen.canvas ?? [];
+      if (before?.players?.join() !== expected.join() || edit?.players?.join() !== added.join() ||
+          undo?.players?.join() !== expected.join() || edit.audio !== 'signal' || edit.lines !== 1 ||
+          before.audio !== '0' || undo.audio !== '0' || undo.lines ||
+          !seen.approvals.some(a => a.includes(checks.view_links.appendId) && a.includes('When a video starts or resumes') &&
+            a.includes('center it') && a.includes('fade its sound in over 2 s'))) bad.push('expected one media and signal patch followed by undo');
+    }
     const { copies, delaySeconds } = checks.view_links;
     const matches = frames => copies
       ? expected.length === 1 && frames.length === copies && frames.every(url => url === expected[0]) &&
@@ -111,6 +120,11 @@ export function failures(checks, seen) {
       : matchesViews(expected.length, expected, frames);
     if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+    if (checks.view_links.playlist && (seen.grids[0]?.join() !== expected.join() ||
+        seen.playlist?.button !== 'Play playlist' || seen.playlist.audio !== 'follow' ||
+        !seen.approvals.some(a => a.includes('Each ending starts the next video') && a.includes('Center the latest video to start playing.')))) {
+      bad.push('expected an ordered playlist with a playback spotlight and Follow center');
     }
     const mix = checks.view_links.mix;
     if (mix) {
@@ -505,6 +519,23 @@ if (args.includes('--self-check')) {
   assert(!checkPresentation(presentation) && checkPresentation({ ...presentation, amounts: [] }) &&
     checkPresentation({ ...presentation, evidence: false }) && checkPresentation(null), 'the opening chart needs prices and evidence');
   const grid = tasksById['youtube-video-grid'].checks.view_links;
+  const queue = tasksById['youtube-grid-playlist'].checks.view_links;
+  const clips = queue.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+  const media = tasksById['youtube-canvas-media'].checks.view_links;
+  const checkMedia = (players, audio = 'signal', lines = 1) => {
+    const original = { players: clips, audio: '0', lines: 0 };
+    return failures({ view_links: media }, { grids: [clips], views: [], attachedNavs: [],
+      canvas: [original, { players, audio, lines }, original],
+      approvals: [media.appendId + ' When a video starts or resumes, center it and fade its sound in over 2 s.'] }).length;
+  };
+  const expanded = [...clips, 'https://www.youtube.com/embed/' + media.appendId];
+  assert(!checkMedia(expanded) && checkMedia(clips) && checkMedia(expanded, '0') && checkMedia(expanded, 'signal', 0),
+    'media edits must add the right video, line and signal audio before undo');
+  const checkQueue = (frames, audio = 'follow', button = 'Play playlist', spotlight = true) =>
+    failures({ view_links: queue }, { grids: [frames], views: [], attachedNavs: [], playlist: { audio, button },
+      approvals: ['Each ending starts the next video. ' + (spotlight ? 'Center the latest video to start playing.' : '')] }).length;
+  assert(!checkQueue(clips) && checkQueue(clips.toReversed()) && checkQueue(clips, '0') && checkQueue(clips, 'follow', 'Play all') &&
+    checkQueue(clips, 'follow', 'Play playlist', false), 'playlists need link order, end events, a spotlight and following audio');
   const embeds = grid.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
@@ -816,7 +847,7 @@ for (let run = 1; run <= runs; run++) {
         else await panel.press('#input', 'Enter');
         await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
         row.asked = 0;
-        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas);
+        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas, viewTask.appendId);
         let done = false;
         for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
           if (Math.floor((Date.now() - started) / 20000) !== (globalThis.__t ?? -1)) { globalThis.__t = Math.floor((Date.now() - started) / 20000); console.error('  t+' + Math.round((Date.now() - started) / 1000), 'asked', row.asked); }
@@ -836,7 +867,9 @@ for (let run = 1; run <= runs; run++) {
             } else if (isSearch && (!viewTask?.channelQuery || await approval.locator('.ask').innerText() !== `Search YouTube channels for “${viewTask.channelQuery}”?`)) {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push('declined unexpected browser search');
-            } else if (proposed.length && (!viewTask || !matchesViews(viewTask.count, links, proposed))) {
+            } else if (proposed.length && (viewTask?.appendId && row.canvas?.length
+              ? row.canvas.length !== 1 || !matchesViews(1, ['https://www.youtube.com/watch?v=' + viewTask.appendId], proposed)
+              : !viewTask || !matchesViews(viewTask.count, links, proposed))) {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push('declined unexpected view destinations');
             } else if (text.includes('This looks like it spends money') || (await approval.getAttribute('data-risk').catch(() => null)) === 'pay') {
@@ -921,6 +954,10 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
+        if (viewTask?.playlist && newGrids().length === 1) {
+          const [grid] = newGrids();
+          row.playlist = { button: await grid.innerText('#play'), audio: await grid.inputValue('#audio') };
+        }
         if (viewTask?.mix && newGrids().length === 1) {
           row.channelLevels = await newGrids()[0].locator('#channels input').evaluateAll(inputs => inputs.map(i => Number(i.value)));
         }

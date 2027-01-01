@@ -173,14 +173,29 @@ You can close Chat while videos play. Each video runs to its own end. Closing or
 
 For more control, choose **Video Workspace** in Chat and describe a sequence. You can also ask in plain language. If your model requires a fixed tool list, choose the skill before sending your message. The approval shows the drawing labels and full card contents under **Grid content**. Try one of these prompts with your links.
 
+- “Play these three interviews one at a time in order. When one ends, start the next. Put the current interview in the center with its sound.”
+- “Play all four cameras together. Every 15 seconds, move the next playing camera to the center and switch the sound to it.”
 - “Start in a grid. After five seconds, take three seconds to form a ring around the second video. Draw an arrow from the second video to the third and label it Detail.”
 - “Arrange eight videos in two concentric circles of four. Turn the inner circle clockwise every 15 seconds and the outer circle counterclockwise every 30 seconds. Keep the players upright and loop.”
 - “Put a scorecard in the center that says Amber 12 vs Jade 9. Orbit these two YouTube videos around it clockwise. After six seconds of playback, crossfade from the first to the second over three seconds.”
 - “Put the videos in a spiral. Slowly expand and contract it every ten seconds. Add a card showing these weekly counts as bars, 12, 20, 15 and 28.”
 
-**Pause motion** holds a scene while videos continue. **Replay motion** restarts a finished sequence. Motion starts when the grid opens. Playback waits for you. If you prefer reduced motion, the scene waits at its first frame until you press **Resume motion**.
+**Play playlist** starts the first available YouTube or TikTok video. The next starts when the current video ends. The playlist stops after the last one. **Pause all** stops automatic advances. Press **Play playlist** again to resume, or to restart after the last video. If a player blocks a start, press play inside it. After replacing a link, press **Play playlist** to resume automatic advances. Instagram posts use their own controls.
 
-You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show a snapshot. To update a score, ask the same chat to replace the card with the new values. The grid does not poll websites or wait for a video to end before changing positions. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
+A **spotlight** can put the latest video to start or resume at the center of a ring. It can also rotate through playing videos on a timer that pauses when all videos stop. Ask the same chat to change the interval or turn off the spotlight. You can undo the change without reloading the players.
+
+You can change the lineup from the same chat. Try “Replace video 2 with this link, remove video 3 and add this other camera.” Use the numbers you see before the edit. Chat shows the new links for approval. The other players stay in place and keep their playback positions. Undo can bring back a removed player, which loads paused. A lineup change cancels pending starts.
+
+You can also combine several effects in one prompt.
+
+- “Play these four interviews in order. Each time one starts, bring it to the center, fade in its sound over two seconds, and connect it to the previous speaker.”
+- “Every 15 seconds, center the next playing camera and crossfade the sound for three seconds. Highlight whichever title I click.”
+
+Crossfades require YouTube videos. YouTube and TikTok report playback events. Instagram uses its own controls. Choose **Follow signals** in the audio menu to resume automatic sound changes after selecting a different source.
+
+**Pause motion** holds timed animation while playback and spotlight changes continue. **Replay motion** restarts a finished sequence. Motion starts when the grid opens. Playback waits for you. If you prefer reduced motion, the scene waits at its first frame until you press **Resume motion**.
+
+You can add up to four text, bar chart or table cards to a grid of two to twelve videos. Cards show a snapshot. To update a score, ask the same chat to replace the card with the new values. The grid does not poll websites. Lines, arrows, outlines and labels appear behind tiles, so leave room for them. Groups can overlap. Ask for **Follow center** to switch sound when the central video changes in a single ring of YouTube or TikTok videos. Select a title to take over the sound yourself.
 
 When Chat suggests **Show 6 YouTube time-lapses in one tab**, choose it to see six cities in one grid. The shared volume slider adjusts all YouTube players. Chat asks before sending the search and again before opening the selected videos, if it finds suitable results.
 

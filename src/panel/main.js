@@ -284,7 +284,7 @@ export async function submit(text, selections = state.selections, routine = null
         if (made) addNote('Shortened the earlier chat to make room.');
         tracePhase(trace, { kind: 'model', label: 'Model is thinking' });
       }
-      if (!routine && !picked && !signal.aborted) prepareVideoScene(text);
+      if (!routine && !picked && !signal.aborted) context += prepareVideoScene(text);
       if (!signal.aborted) {
         if (import.meta.cloudEnabled && !routine) context += cloud?.takeContext() ?? '';
         await promptChat(agent, context, told, memory);

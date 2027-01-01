@@ -1,5 +1,5 @@
 {
   "sdk": 1, "name": "canvas_undo", "label": "Undo canvas edit", "applies": "videoScene",
-  "description": "Undo the latest canvas patch in this chat's current Video Grid without rewinding videos.",
+  "description": "Undo the latest canvas patch in this chat's current Video Grid without rewinding retained players. Removed videos reload paused.",
   "parameters": {}, "required": []
 }

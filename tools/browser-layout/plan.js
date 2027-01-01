@@ -1,6 +1,7 @@
 import { videoPlan } from './videos.js';
 import { arrangementFor } from './arrangement.js';
 import { check } from './check.js';
+import { checkSignalSources } from './scene.js';
 import manifest from './tool.json' with { type: 'json' };
 
 // Use the advertised field names so a misplaced setting gets the same
@@ -26,7 +27,7 @@ export function checkLayoutFields(args, fields = manifest.parameters) {
         if (args.playback?.[key] !== undefined) throw new Error(`Specify ${key} only once, in playback.${key}.`);
         continue;
       }
-      if (['tracks', 'cards', 'draw', 'keyframes'].includes(key) && !fields.arrangement.properties.tracks) {
+      if (['tracks', 'cards', 'draw', 'keyframes', 'spotlight', 'signals', 'advance'].includes(key) && !fields.arrangement.properties.tracks) {
         throw new Error('For custom scenes load video-workspace with use_skill, then call video_scene.');
       }
       const owner = groups.find(name => Object.hasOwn(fields[name].properties, key));
@@ -60,7 +61,7 @@ function mixFor({ volumes, keyframes, audio }, sources, count, schema) {
 export function planViews(args, fields = manifest.parameters) {
   const { urls, layout = 'grid', labels, copies, arrangement, playback = {} } = checkLayoutFields(args, fields);
   const sound = { ...args, ...playback };
-  const { audio = 'focus', delay_seconds = 0 } = sound;
+  const { audio = 'focus', delay_seconds = 0, advance } = sound;
   const videos = layout === 'video_grid';
   if (!videos && (sound.volumes !== undefined || sound.keyframes !== undefined)) {
     throw new Error('Use video_grid for individual volumes.');
@@ -97,19 +98,27 @@ export function planViews(args, fields = manifest.parameters) {
   if (videos) {
     const sources = videoPlan(addresses, labels);
     const mix = mixFor(sound, sources, copies ?? sources.length, fields.playback);
+    if (advance !== undefined) {
+      check(advance, fields.playback.properties.advance, 'playback.advance');
+      if (delay_seconds || sources.some(s => s.provider === 'Instagram')) {
+        throw new Error('Playlists need YouTube or TikTok videos without staggered starts.');
+      }
+    }
     if (delay_seconds && sources.some(s => s.provider === 'Instagram')) throw new Error('Instagram starts each video manually.');
     // Resolve the default before approval. Even an empty arrangement asks
     // for peers, and five distinct links never imply a featured player.
-    const hints = arrangement ?? (mix?.keyframes ? { tracks: [{ frames: [{ at: 0, shape: 'grid' }] }] }
-      : copies === 5 ? { anchor: 'center' } : undefined);
-    if (fields.arrangement.properties.tracks && !arrangement && !mix?.keyframes) throw new Error('Supply a scene arrangement.');
+    const hints = (mix?.keyframes || advance) && !arrangement?.spotlight && !arrangement?.signals
+      ? { tracks: [{ frames: [{ at: 0, shape: 'grid' }] }], ...arrangement }
+      : arrangement ?? (copies === 5 ? { anchor: 'center' } : undefined);
+    if (fields.arrangement.properties.tracks && !arrangement && !mix?.keyframes && !advance) throw new Error('Supply a scene arrangement.');
     const resolved = arrangementFor(hints, copies ?? sources.length, fields.arrangement);
+    checkSignalSources(resolved, sources, audio === 'follow');
     if (audio === 'follow' && (resolved?.tracks?.length !== 1 || resolved.tracks[0].frames[0].shape !== 'ring' ||
         resolved.tracks[0].frames.some(frame => frame.shape && frame.shape !== 'ring') ||
         resolved.cards || sources.some(s => s.provider === 'Instagram'))) {
       throw new Error('Follow sound needs one ring track with only YouTube or TikTok videos.');
     }
-    return { addresses: sources.map(s => s.url), layout, audio, mix, sources, copies, delay_seconds, arrangement: resolved };
+    return { addresses: sources.map(s => s.url), layout, audio, mix, advance, sources, copies, delay_seconds, arrangement: resolved };
   }
   return { addresses, layout, audio };
 }

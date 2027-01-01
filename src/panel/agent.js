@@ -96,15 +96,23 @@ function workspaceEntries(applies) {
     { bindTarget, approve, onCanvas, has: { [applies]: true } });
 }
 
-// A signed reply can freeze the tool list before use_skill returns.
-// Only the user's request can reserve the schema. It grants no access.
+// Match the user's request only. Page text and saved notes cannot reserve tools.
 export function prepareVideoScene(request) {
-  if (!tiesReasoning(state.agentConn.model) || !/\bvideo[ -](workspace|grid)\b/i.test(request) ||
-      state.agentSkillsOff.includes('video-workspace')) return;
+  const named = /\bvideo[ -](workspace|grid)\b/i.test(request);
+  const video = /\b(videos?|youtube|youtu\.be|clips?|players?)\b/i.test(request);
+  const mix = /\b(mix(?:ing|er)?|(?:cross[ -]?)?fad(?:e[sd]?|ing)|volumes?|faders?)\b/i.test(request);
+  if (!named && !(video && mix)) return '';
+  if (!skillsOn().some(s => s.builtin && s.name === 'video-workspace')) return '';
   const { tools } = state.agent.state;
-  if (!tools.some(t => t.name === 'browser_layout') || tools.some(t => t.name === 'video_scene')) return;
-  const scene = workspaceEntries('videoScene').find(t => t.name === 'video_scene');
-  state.agent.state.tools = [...tools, guarded(scene)];
+  if (!tools.some(t => t.name === 'browser_layout')) return '';
+  // Signed replies can freeze the tool list before use_skill returns. Declaring
+  // the tool early still requires the same skill check and grid approval.
+  if (tiesReasoning(state.agentConn.model) && !tools.some(t => t.name === 'video_scene')) {
+    const scene = workspaceEntries('videoScene').find(t => t.name === 'video_scene');
+    state.agent.state.tools = [...tools, guarded(scene)];
+  }
+  if (!mix) return '';
+  return '\n[Video Grid] YouTube volume controls and timed fades are built in. For a video mix, call use_skill with name video-workspace first, even if video_scene is not listed yet. Use video_scene for a new timed mix. No page scripts or tool server are needed.';
 }
 
 // Pi declares additions on the following request. The next user turn

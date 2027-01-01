@@ -7,6 +7,9 @@ import test from 'node:test';
 import { matchesSearch, resultLink, searchPlan } from '../tools/browser-search/search.js';
 import { patchLayout } from '../src/video-grid/patch.js';
 import { fadeClock } from '../src/video-grid/fades.js';
+import { playlist } from '../src/video-grid/playlist.js';
+import { mediaEdit, reindex, reverseMedia, describeMedia } from '../src/video-grid/media.js';
+import { spotlight, bindSignals } from '../src/video-grid/spotlight.js';
 import { stagger } from '../src/video-grid/stagger.js';
 import { videoSource } from '../tools/browser-layout/videos.js';
 import { planViews, tiles } from '../tools/browser-layout/plan.js';
@@ -934,11 +937,17 @@ test('Video Workspace composition examples compile with the real scene planner',
     return planViews({ layout: 'video_grid', urls: urls.slice(0, fragment.playback.audio === 'follow' ? 3 : 2),
       ...fragment }, sceneManifest.parameters);
   });
-  assert.deepEqual(plans.map(p => p.audio), ['mix', 'follow', 'mute']);
+  assert.deepEqual(plans.map(p => p.audio), ['mix', 'follow', 'follow', 'mute']);
   assert.deepEqual(plans[0].mix.keyframes.at(-1).volumes, [0, 100]);
-  const sample = sceneTimeline(1200, 800, [1, 1, 1], plans[1].arrangement);
+  assert.equal(plans[1].advance, 'ended');
+  assert.equal(plans[1].arrangement.spotlight.when, 'playing');
+  const sample = sceneTimeline(1200, 800, [1, 1, 1], plans[2].arrangement);
   assert.deepEqual([0, 14, 15, 30, 45].map(t => sample(t).findIndex(box => box.primary)), [0, 0, 1, 2, 0]);
-  assert.equal(plans[2].arrangement.draw[0].to, plans[2].sources.length + 1);
+  assert.equal(plans[3].arrangement.draw[0].to, plans[3].sources.length + 1);
+  const combined = JSON.parse(skill.body.match(/^  `(\{"playback":.*"signals":.*\})`$/m)[1]);
+  const interview = planViews({ layout: 'video_grid', urls, ...combined }, sceneManifest.parameters);
+  assert.equal(interview.advance, 'ended');
+  assert.deepEqual(interview.arrangement.signals.map(r => r.actions), [['center', 'connect', 'audio'], ['highlight']]);
 });
 
 test('canvas patches keep unrelated settings and reject invalid references and new sources', () => {
@@ -968,6 +977,166 @@ test('canvas patches keep unrelated settings and reject invalid references and n
   }
   assert.throws(() => patchLayout(ring, { shape: 'grid' }, 5, true), /Follow audio/);
   assert.throws(() => patchLayout(undefined, { shape: 'ring' }, 2), /three/);
+});
+
+test('scene signals are closed, approved, and revalidated after live edits', () => {
+  const urls = ['https://youtu.be/testVideo01', 'https://www.tiktok.com/@sky/video/1234567890123456789', 'https://youtu.be/testVideo03'];
+  const args = { layout: 'video_grid', urls, playback: { advance: 'ended' } };
+  const plan = changes => planViews({ ...args, ...changes }, sceneManifest.parameters);
+  const queue = plan({ urls: urls.slice(0, 2) });
+  assert.equal(plan({ arrangement: { cinema: true } }).arrangement.cinema, true);
+  assert.equal(queue.arrangement.tracks[0].frames[0].shape, 'grid');
+  assert.match(describePlan(queue).playback, /Play playlist.*in order.*Sound follows the playlist/);
+  assert.throws(() => planViews(args), /video_scene/);
+  assert.throws(() => plan({ playback: { advance: 'click' } }));
+  assert.throws(() => plan({ urls: urls.slice(0, 1), copies: 3, playback: { advance: 'ended', delay_seconds: 1 } }));
+  assert.throws(() => plan({ urls: [urls[0], 'https://www.instagram.com/p/abcdef/'] }), /YouTube or TikTok/);
+  const arrangement = { spotlight: { when: 'playing' } };
+  const ring = plan({ arrangement, playback: { audio: 'follow', advance: 'ended' } });
+  arrangement.spotlight.when = 'off';
+  assert.match(describePlan(ring).detail, /Center the latest video.*Play playlist.*Sound follows the center/);
+  const timed = patchLayout(ring.arrangement, { spotlight: { when: 'interval', seconds: 12 } }, 3, true);
+  assert.match(describePlan({ ...ring, arrangement: timed }).geometry, /every 12 s of playback/);
+  assert.equal(patchLayout(timed, { spotlight: { when: 'off' } }, 3).spotlight, undefined);
+  assert.equal(ring.arrangement.spotlight.when, 'playing');
+  for (const spotlight of [{ when: 'playing', seconds: 3 }, { when: 'interval' }, { when: 'interval', seconds: 1 },
+    { when: 'interval', seconds: 3601 }, { when: 'hover' }, { when: 'playing', url: urls[1] }]) {
+    assert.throws(() => plan({ arrangement: { spotlight } }));
+    assert.throws(() => patchLayout(timed, { spotlight }, 3));
+  }
+  assert.throws(() => patchLayout(timed, { shape: 'grid' }, 3), /spotlight/);
+  assert.throws(() => patchLayout(timed, { tracks: [{ frames: [{ at: 0, shape: 'ring' }, { at: 2, primary: 3 }] }] }, 3), /primary/);
+});
+
+test('playlist advances only for the active player after confirmed playback, then stops', () => {
+  const calls = [], selected = [];
+  const tiles = ['error', 'ready', 'manual', 'ready'].map((state, i) =>
+    ({ state, player: { send: state === 'manual' ? undefined : action => calls.push([i, action]) } }));
+  const queue = playlist(tiles, i => selected.push(i));
+  function send(i, state) {
+    tiles[i].state = state;
+    queue.changed(i);
+  }
+  send(1, 'playing');
+  send(1, 'ended');
+  assert.deepEqual(calls, []);
+  queue.play();
+  send(1, 'blocked');
+  send(1, 'ended');
+  queue.play();
+  send(1, 'playing');
+  send(3, 'ended');
+  queue.pause();
+  send(1, 'ended');
+  assert.deepEqual(calls, [[1, 'play'], [1, 'play']]);
+  queue.play();
+  send(1, 'playing');
+  send(1, 'buffering');
+  send(1, 'ended');
+  send(1, 'ended');
+  send(3, 'playing');
+  send(3, 'ended');
+  assert.deepEqual(selected, [1, 1, 1, 3]);
+  assert.equal(calls.length, 4);
+  queue.play();
+  assert.deepEqual(calls.at(-1), [1, 'play']);
+});
+
+test('interval spotlight counts playback time, skips stopped videos and retires on edit', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const tick = ms => { now += ms; t.mock.timers.tick(ms); };
+  const controller = new AbortController(), seen = [];
+  const update = spotlight({ when: 'interval', seconds: 2 }, 0, i => seen.push(i), controller.signal);
+  const tiles = ['playing', 'buffering', 'playing'].map(state => ({ state }));
+  tick(5000);
+  update(tiles);
+  tick(1250);
+  update([]);
+  // Pause all returns before all providers have acknowledged it.
+  tiles[0].state = 'paused';
+  update(tiles, 0);
+  tick(20000);
+  tiles[0].state = 'playing';
+  update(tiles, 0);
+  tick(749);
+  assert.deepEqual(seen, []);
+  update(tiles, 1);
+  tick(1);
+  tick(2000);
+  controller.abort();
+  tick(2000);
+  assert.deepEqual(seen, [2, 0]);
+});
+
+test('media edits bind original slots, validate direct links, and remap card and video references', () => {
+  const url = i => 'https://youtu.be/testVideo0' + i;
+  const sources = [1, 2, 3].map(i => videoSource(url(i)));
+  const ops = [{ op: 'remove', tile: 1 }, { op: 'replace', tile: 3, url: url(4) + '?t=3', label: 'Four' },
+    { op: 'add', url: 'https://www.instagram.com/reel/newClip/' }];
+  const edit = mediaEdit(sources, ops);
+  assert.deepEqual(edit.slots, [1, 2, -1]);
+  assert.equal(edit.sources[0], sources[1]);
+  const preview = describeMedia(sources, edit);
+  assert.deepEqual(preview.addresses, ['https://www.youtube.com/watch?v=testVideo04', 'https://www.instagram.com/reel/newClip/']);
+  assert.match(preview.preview.join(' '), /Remove video 1.*Replace video 3.*Four.*Add video 3/);
+  const undo = reverseMedia(sources, edit);
+  assert.deepEqual(undo.slots, [-1, 0, 1]);
+  assert.deepEqual(describeMedia(edit.sources, undo).addresses, [sources[0].url, sources[2].url]);
+  const layout = { tracks: [{ frames: [{ at: 0, shape: 'ring', primary: 2 }] }], layers: [1, 2, 4, 3],
+    cards: [{ title: 'Data', text: 'Value' }], draw: [{ kind: 'line', from: 2, to: 4 }, { kind: 'rectangle', from: 1 }] };
+  const smaller = mediaEdit(sources, [ops[0]]);
+  const mapped = reindex(layout, 3, smaller, {});
+  assert.deepEqual(mapped.draw, [{ kind: 'line', from: 1, to: 3 }]);
+  assert.deepEqual(mapped.layers, [1, 3, 2]);
+  assert.equal(mapped.tracks[0].frames[0].primary, 1);
+  assert.equal(layout.draw.length, 2);
+  assert.deepEqual(patchLayout(mapped, { media: [ops[0]] }, 2), mapped);
+  for (const bad of [[ops[0], ops[0]], [{ op: 'remove', tile: 4 }], [{ op: 'add', url: url(2) }],
+    [{ op: 'replace', tile: 2, url: 'https://example.org/video' }], [{ op: 'remove', tile: 1, url: url(1) }],
+    [{ op: 'add', url: 'https://me@youtube.com/watch?v=testVideo09' }], [{ op: 'add', tile: 1, url: url(4) }],
+    [{ op: 'remove', tile: 1 }, { op: 'remove', tile: 2 }]]) assert.throws(() => mediaEdit(sources, bad));
+  assert.throws(() => patchLayout(layout, { media: [{ op: 'add', url: url(4), script: 'x' }] }, 4));
+});
+
+test('signal grammar previews every action, rejects conflicts, and works at open and patch time', () => {
+  const urls = [1, 2, 3].map(i => 'https://youtu.be/testVideo0' + i);
+  const plan = (signals, links = urls) => planViews({ urls: links, layout: 'video_grid', arrangement: { signals } }, sceneManifest.parameters);
+  const rules = [{ when: 'playing', actions: ['center', 'connect', 'audio'], fade_seconds: 2 },
+    { when: 'select', actions: ['highlight'] }];
+  const scene = plan(rules);
+  const preview = describePlan(scene).detail;
+  assert.match(preview, /center it.*draw a line.*fade its sound in over 2 s.*select a title.*highlight/);
+  assert.deepEqual(scene.arrangement, patchLayout(undefined, { signals: rules }, 3));
+  assert.equal(patchLayout(scene.arrangement, { signals: [] }, 3).signals, undefined);
+  assert.throws(() => plan(rules, [...urls, 'https://www.tiktok.com/@test/video/1234567890123456789']), /YouTube/);
+  for (const bad of [[...rules, rules[0]], [{ when: 'interval', actions: ['audio'] }],
+    [{ when: 'select', actions: ['center'], fade_seconds: 1 }], [{ when: 'playing', actions: ['fetch'] }],
+    [{ when: 'playing', actions: ['play'] }], [{ when: 'interval', seconds: 3, actions: ['audio'], fade_seconds: 4 }]]) {
+    assert.throws(() => plan(bad));
+    assert.throws(() => patchLayout(undefined, { signals: bad }, 3));
+  }
+});
+
+test('end signals require playback and skip unavailable players without commanding a start', () => {
+  const events = [], controller = new AbortController();
+  const bindings = bindSignals({ signals: [{ when: 'ended', actions: ['center', 'connect'] },
+    { when: 'select', actions: ['highlight'] }] }, 0, (rule, to, from) => events.push([rule.when, to, from]), controller.signal);
+  const tiles = ['ready', 'error', 'manual', 'ready'].map(state => ({ state, player: state === 'manual' ? {} : { send: assert.fail } }));
+  function send(state) { tiles[0].state = state; bindings.playback(tiles, 0); }
+  send('ended');
+  send('playing');
+  bindings.playback([]);
+  send('ended');
+  assert.deepEqual(events, []);
+  send('playing');
+  send('ended');
+  send('ended');
+  bindings.select(2);
+  controller.abort();
+  bindings.select(3);
+  assert.deepEqual(events, [['ended', 3, 0], ['select', 2, 0]]);
 });
 
 test('Video Grid mix validates and snapshots one level per video and previews every transition', () => {
@@ -1142,7 +1311,8 @@ test('approval covers every declared arrangement field, including explicit zero 
   const examples = {
     anchor: 'left', primary: 2, weights: [5, 2, 1], rows: [1, 2], gap: 0, aspect_ratio: '4:3', cinema: false,
     connectors: true, orbit_seconds: 10, overlap: 0, layers: [2, 3, 1],
-    tracks: [{ frames: [{ at: 0, shape: 'spiral' }] }],
+    tracks: [{ frames: [{ at: 0, shape: 'ring' }] }], spotlight: { when: 'playing' },
+    signals: [{ when: 'playing', actions: ['center', 'highlight'] }],
     draw: [{ kind: 'arrow', from: 2, to: 1, label: 'Detail' }], cards: [{ title: 'Facts', text: 'Shown before approval' }],
   };
   for (const tool of [layoutManifest, sceneManifest]) {

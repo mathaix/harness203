@@ -138,15 +138,30 @@ A track owns one group of numbered tiles. Together the tracks cover every tile e
 - [Diagrams](src/video-grid/diagram.js) use fixed SVG primitives behind the players. [Cards](src/video-grid/card.js) are local snapshots of text, bar values or table cells. They are numbered after the videos and share the same geometry without entering the player list. These elements use plain text and cannot execute model markup or fetch resources.
 - [Sound](src/video-grid/audio.js) follows the center only with explicit `playback.audio` set to `follow` on one YouTube or TikTok ring track. The center changes at the midpoint of the eased transition. Selecting a different audio source overrides it. Muting persists through transitions.
 
+#### Playback signals
+
+Video Workspace separates playback order from reactions to playback. The existing player adapters check the sender window and origin before reporting a state. No rule can supply a URL, send arbitrary player commands or run code.
+
+- `playback.advance: "ended"` turns Play all into **Play playlist**. Only that button arms [the playlist](src/video-grid/playlist.js). It starts one available player in link order and requires a playing event from that player before its ending can advance the queue. It skips unavailable slots and stops at the end. Pause all, replacement and page exit disarm it. Instagram cannot report an ending. Staggered starts and playlists are mutually exclusive. Focus follows the playlist unless the user chooses another source. Mute and manual channel settings persist.
+- `arrangement.spotlight` controls the primary video of one ring. [The spotlight](src/video-grid/spotlight.js) responds to the most recent playing event or cycles through playing videos in link order every 2–3600 seconds of active playback. An interval freezes when all players stop. The renderer samples the existing motion clock with a new center, keeping frames, cards and diagrams in place. Timed primary changes cannot compete for the center. Follow center can route sound independently of the playlist.
+
+- `arrangement.signals` binds a playing event, a finish, a title selection or an interval to one or more actions. A finish targets the next available video after the player that ended. Each action has one driver. A center action needs one ring. A highlight outlines the chosen player. A connecting line follows the previous and current targets. [Audio routing](src/video-grid/routing.js) uses an independent gain per player and reuses the fade clock for YouTube crossfades. Master mute, channel levels and manual selection still apply.
+
+Canvas patches can replace or turn off signals and the spotlight. Changing the layout retires its timer. Undo reinstates the previous rule with a fresh clock. The playlist follows link order. Edits never arm it.
+
 #### Editing the open canvas
 
-A grid returns a new, random channel name to the opening panel, separate from the one-time transfer ID. Only the latest grid in that chat is addressable. [The panel](src/panel/canvas.js) keeps the channel in memory and releases it on New chat, opening another grid or receiving the grid’s close notice. Closing a grid refreshes the idle agent’s tools immediately. A busy agent keeps its current tool list until the turn ends. The explainer has no edit channel. No tool accepts a channel name, a tab ID or a URL to edit.
+A grid returns a new, random channel name to the opening panel, separate from the one-time transfer ID. Only the latest grid in that chat is addressable. [The panel](src/panel/canvas.js) keeps the channel in memory and releases it on New chat, opening another grid or receiving the grid’s close notice. Closing a grid refreshes the idle agent’s tools immediately. A busy agent keeps its current tool list until the turn ends. The explainer has no edit channel. Canvas tools cannot target a grid by channel name, tab ID or URL.
 
 The three canvas tools use Video Workspace. On follow-up turns with an open grid, the panel declares the schemas up front for models that bind the tool list to signed reasoning. The enabled built-in still needs to load and match its fingerprint on each turn. Hooks cannot use these tools.
 
-- `canvas_inspect` returns the board size, tile numbers, provider types, bounds and YouTube faders. All measurements come from the layout containers.
-- `canvas_patch` sends only the requested fields. [The compiler](src/video-grid/patch.js) validates the patch, combines it with the active layout and checks the resulting grid or scene. Shapes replace geometry. Lists replace the corresponding list. A patch cannot load a new player, start playback or change the master volume.
-- `canvas_undo` restores the previous composition and any faders or Cinema state changed by that edit. [The grid](src/video-grid/canvas.js) keeps up to 20 edits in memory. Replacing a player clears pending approval and undo history.
+- `canvas_inspect` returns the board size, tile numbers, provider types, bounds, signal rules and YouTube faders. All measurements come from the layout containers.
+- `canvas_patch` sends only the requested fields. [The compiler](src/video-grid/patch.js) validates the patch, combines it with the active layout and checks the resulting grid or scene. Shapes replace geometry. Lists replace the corresponding list. Only an explicit media edit can load new players. A patch cannot start playback or change the master volume.
+- `canvas_undo` restores the previous composition and any faders or Cinema state changed by that edit. [The grid](src/video-grid/canvas.js) keeps up to 20 edits in memory. Manual replacement in a tile clears pending approval and undo history.
+
+[Media edits](src/video-grid/media.js) refer to original video numbers. Add appends, replace keeps a channel and remove closes a slot. Retained cards, drawing endpoints and channels follow surviving slots. Explicit new layout fields refer to the final order. The grid validates each new direct link with the same parser used when opening, returns the canonical destinations to the panel for the existing tool approval, then updates the tab-scoped YouTube identity rule before loading any iframe. Undo uses the same approval path for restored destinations. The model receives geometry and provider names, never the private source list.
+
+[Tile reconciliation](src/video-grid/tiles.js) removes outgoing frames and inserts new ones around the retained frames without detaching them. Removed players lose playback state. Restored links reopen paused. A media edit disarms the playlist and cancels pending stagger timers. Source changes preserve the timed mixer channel for each surviving video. A shape or track list can be supplied to redistribute videos across multiple groups.
 
 #### Arranging by hand
 
@@ -154,7 +169,7 @@ The three canvas tools use Video Workspace. On follow-up turns with an open grid
 
 A preset keeps the featured video where the new layout has a lead, along with spacing, cards and drawings. Players are never reloaded. They glide to their new places over a third of a second unless reduced motion is on, and a measurement taken meanwhile reports where they come to rest. [The slider](src/video-grid/transport.js) is a view of the motion clock. It covers one pass of the scene with a tick at each keyframe and each stop of an orbit. Scrubbing and speed move tiles only. They send no command to a player. Cinema keeps the toolbar in place while the panel is open.
 
-A request to keep the current Cinema setting adds nothing to the preview or undo history. For edits and undo the grid holds the proposed change and returns a preview and single-use ticket. Chat submits the ticket through the existing tool approval flow. A second proposal, changed faders or a Cinema change invalidates that preview. Committing a layout retires the old observer and motion clock, then positions the original player elements. Visual motion restarts with the new layout. Playback, stagger timers and timed audio continue independently.
+A request to keep the current Cinema setting adds nothing to the preview or undo history. For edits and undo the grid holds the proposed change and returns a preview and single-use ticket. Chat submits the ticket through the existing tool approval flow. A second proposal, manual changes to audio selection, mute, faders or Cinema invalidates that preview. Committing a layout retires the old observer and motion clock, then positions the original player elements. Visual motion restarts with the new layout. Playback, stagger timers and timed audio continue independently.
 
 #### Audio mixer
 

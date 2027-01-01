@@ -13,7 +13,7 @@ export function arrangementFor(input, count, schema) {
     throw new Error('List every tile number once, back to front.');
   }
   if (schema.properties.tracks) {
-    if (!result.tracks && !result.cards && !result.draw) throw new Error('Supply tracks, cards or drawings for a scene.');
+    if (!result.tracks && !result.cards && !result.draw && !result.spotlight && !result.signals) throw new Error('Supply tracks, cards, drawings or playback signals for a scene.');
     return { ...result, ...sceneFor(result, count) };
   }
   if (orbit_seconds !== undefined || connectors || overlap !== undefined || layers) {

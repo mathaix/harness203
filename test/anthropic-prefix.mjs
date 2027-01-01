@@ -82,7 +82,7 @@ try {
     const blocks = (said.includes('Video Grid without the skill') ? [
       call('video_scene', { urls: ['https://youtu.be/testVideo01'], copies: 2,
         arrangement: { tracks: [{ frames: [{ at: 0 }] }] } }),
-    ] : said.includes('Use Video Workspace') ? [
+    ] : said.includes('Use Video Workspace') || said.includes('Mix two nature videos') ? [
       call('use_skill', { name: 'video-workspace' }),
       call('video_scene', { urls: ['https://youtu.be/testVideo01'], copies: 2,
         playback: { audio: 'mix', volumes: [100, 0], keyframes: [{ at: 6, volumes: [0, 100] }] } }),
@@ -149,23 +149,35 @@ try {
   assert.match(bare(requests.at(-1).messages.at(-1)), /Canvas [0-9]+×[0-9]+/);
   console.log('ok - an open canvas can be inspected without changing the tools during signed reasoning');
   await ctx.pages().find(p => p.url().includes('video-grid.html')).close();
+  await setNotes([{ id: 'n2', text: 'Crossfade two videos in Video Grid.', at: 2 }]);
   await ask('Just say hello.', 7);
+  assert.match(bare(requests.at(-1).messages.at(-1)), /Crossfade two videos/);
+  await setNotes([]);
   assert.doesNotMatch(names(requests.at(-1)), /canvas_|video_scene/);
-  const sceneStart = requests.length;
-  const scene = ask('Use Video Workspace to crossfade two videos.', 8);
-  await ui.waitForSelector('.approval .allow');
-  await ui.click('.approval .allow');
-  if (names(requests[sceneStart]).includes('video_scene')) {
-    await ui.waitForSelector('.approval .view-plan');
+  async function openScene(text, n) {
+    const start = requests.length;
+    const scene = ask(text, n);
     await ui.click('.approval .allow');
+    if (names(requests[start]).includes('video_scene')) {
+      await ui.waitForSelector('.approval .view-plan');
+      await ui.click('.approval .allow');
+    }
+    await scene;
+    assert.match(names(requests[start]), /video_scene/, 'the first signed request needs the scene tool');
+    assert.doesNotMatch(names(requests[start]), /canvas_/);
+    assert.equal(new Set(requests.slice(start).map(b => bare(b.tools))).size, 1);
+    assert.match(bare(requests.at(-1).messages.at(-1)), /Opened one Video Grid/);
+    return requests[start];
   }
-  await scene;
-  assert.match(names(requests[sceneStart]), /video_scene/);
-  assert.doesNotMatch(names(requests[sceneStart]), /canvas_/);
-  assert.equal(new Set(requests.slice(sceneStart).map(b => bare(b.tools))).size, 1);
-  assert.match(bare(requests.at(-1).messages.at(-1)), /Opened one Video Grid/);
+  const mix = await openScene('Mix two nature videos side by side. Fade between the players over six seconds.', 8);
+  assert.match(bare(mix.messages.at(-1)), /call use_skill with name video-workspace first/);
+  console.log('ok - a plain video mixing request can load the skill and open a scene after both approvals');
+  await ctx.pages().find(p => p.url().includes('video-grid.html')).close();
+  await ask('Just say hello.', 9);
+  assert.doesNotMatch(names(requests.at(-1)), /video_scene/);
+  await openScene('Use Video Workspace to crossfade two videos.', 10);
   console.log('ok - a named workspace can open a scene with signed reasoning after skill and grid approval');
-  await ask('Try Video Grid without the skill.', 9);
+  await ask('Try Video Grid without the skill.', 11);
   assert.match(bare(requests.at(-1).messages.at(-1)), /Load the built-in video-workspace skill first/);
   assert.equal(ctx.pages().filter(p => p.url().includes('video-grid.html')).length, 1);
   console.log('ok - predeclaring the scene tool does not grant it or carry approval across turns');

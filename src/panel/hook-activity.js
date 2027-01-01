@@ -13,6 +13,7 @@ const PER_MINUTE = 5;
 const REASONS = {
   model: 'The model did not answer. Check the connection in Settings.',
   long: 'It ran out of model replies before it had an answer. Test the hook to build it a script, or ask for less.',
+  style: 'The style failed to apply. Check the CSS for resource links or imports.',
   work: 'It could not finish on this page. Test the hook to see more.',
   repaired: 'A step no longer worked, so your model did the job this time. Test the hook to repair its script.',
   you: 'You stopped it.',

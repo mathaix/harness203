@@ -83,6 +83,7 @@ try {
   await site.waitForTimeout(100);
   await route('/start');
   await route('/ready');
+  await ui.getByText('Hook read the fixture.', { exact: true }).waitFor();
   await quiet();
   assert.equal(fake.stats.chat, 2, 'one summary reads the page and then answers');
   assert.equal(await ui.getByText('Hook read the fixture.', { exact: true }).count(), 1);

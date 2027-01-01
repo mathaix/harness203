@@ -68,17 +68,26 @@ function pageScope({ action, page, every, at, days }, pageUrl) {
   return { origin: url.origin, path: '/', page: url.href, ...checkSchedule({ every, at, days }) };
 }
 
-export function compilePlan({ origin, path, event, source, action, skills, tool, css, name, instructions, script, page, every, at, days }, pageUrl, catalog) {
+// A named skill can learn steps on a visit. Keep scheduled reports, deliveries
+// and skill chains on their existing paths: they have other completion conditions.
+export const visitSkill = rule => rule.action === 'run' && rule.skills?.length === 1 &&
+  ['both', 'page:load', 'page:navigate'].includes(rule.event) && !rule.destination && !rule.tool;
+
+export function compilePlan({ origin, path, event, destination, source, action, skills, tool, css, name, instructions, script, page, every, at, days }, pageUrl, catalog) {
   const scope = isScheduled({ event }) ? pageScope({ action, page, every, at, days }, pageUrl) : siteScope({ origin, path }, pageUrl);
   if (typeof event !== 'string' || !Object.hasOwn(triggers, event)) throw new Error('Use a page load, path change, completed skill or schedule.');
   const available = name => catalog.find(s => s.name === name);
   if (event === 'skill:complete' ? !available(source) : !!source) throw new Error('Choose an enabled skill as the trigger.');
   if (action === 'style') {
-    if (event !== 'both' || skills?.length) throw new Error('Styles apply on both loads and path changes.');
+    if (event !== 'both' || skills?.length || script !== undefined) throw new Error('Styles apply on both loads and path changes.');
     checkStyleCss(css);
     return { ...scope, event, action, css };
   }
-  if (script !== undefined && (!instructions || skills?.length || checkScript(JSON.parse(script)) !== script)) throw new Error('A script belongs to a prompt.');
+  if (script !== undefined) {
+    const prompt = instructions && !skills?.length && !tool && action === 'run';
+    if ((!prompt && !visitSkill({ action, skills, event, destination, tool })) || checkScript(JSON.parse(script)) !== script)
+      throw new Error('Only a tested prompt or page skill can have a script.');
+  }
   if (tool) {
     if (!Object.hasOwn(calls, tool) || action !== 'run' || css || instructions || skills?.length) throw new Error('Call one tool by itself, such as Snap.');
     return { ...scope, event, source: source || '', action, skills: [], tool };
@@ -98,7 +107,7 @@ export function compilePlan({ origin, path, event, source, action, skills, tool,
   if (action === 'run' && (skills.length !== 1 || !available(skills[0]).automatic || skills[0] === source)) {
     throw new Error('Choose one different page-reading or styling skill to run automatically.');
   }
-  return { ...scope, event, source: source || '', action, skills: [...skills], ...(instructions ? { instructions } : {}) };
+  return { ...scope, event, source: source || '', action, skills: [...skills], ...(instructions ? { instructions } : {}), ...(script ? { script } : {}) };
 }
 
 export const suggests = rule => rule.version === 1 ? rule.event === 'suggest' : rule.action === 'suggest';

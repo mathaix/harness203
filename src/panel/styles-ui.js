@@ -97,8 +97,8 @@ function editStyle(rule, draft, afterSave) {
     dialog.close();
     update(rule, null);
   };
-  $('style-info').textContent = rule && !rule.enabled ? 'This hook is paused. Press Resume after saving to apply it.' :
-    'Chrome applies this style on every visit, even with the panel closed.';
+  $('style-info').textContent = draft?.info ?? (rule && !rule.enabled ? 'This hook is paused. Press Resume after saving to apply it.' :
+    'Chrome applies this style on every visit, even with the panel closed.');
   const defaultName = sources.length === 1 ? titleOf(sources[0]) + ' style' : 'Style for ' + new URL(origin).hostname;
   $('style-name').value = rule?.name ?? defaultName;
   // Scope a combined style to the narrowest contributing section.
@@ -136,6 +136,14 @@ function editStyle(rule, draft, afterSave) {
   };
   dialog.showModal();
   $('style-name').select();
+}
+
+// Convert only the visible CSS, with its own review and independent site grant.
+export function reviewSkillStyle({ origin, path }, { css, info }, source, close) {
+  editStyle(null, { origin, path, css, info, rules: source ? [source] : [] }, () => {
+    close();
+    sayHookSaved('style');
+  });
 }
 
 // A look compiled from a request in Chat. It can name another site.

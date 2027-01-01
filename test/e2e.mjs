@@ -73,10 +73,11 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
 }
 // What a hook's conversation is offered: the built-in tools, and nothing that belongs to the chat.
-const hookTools = ({ tools }) => {
+const hookTools = ({ tools }, building = false) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
+    ['ask_user', 'run_script'].every(n => names.includes(n) === building) &&
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -5675,7 +5676,7 @@ async function hookChecks() {
     check('a test runs the skill with the added words and only the hook tools, and answers in the editor',
       (await editor.innerText('#hook-result')).includes('Hook highlighted the heading.') && (await editor.innerText('#hook-result')).includes('2 requests to the model') &&
       tried.includes('Only the first one.') && fake.stats.chat === calls && await sheets() === 1 &&
-      hookTools(fake.stats.lastChat));
+      hookTools(fake.stats.lastChat, true));
     check('a test saves nothing, writes nothing in Chat and does not use up the limit', !(await getHooks()).length && !Object.keys(await activity()).length &&
       await editor.locator('#messages > *').count() === chatWas &&
       !(await sw.evaluate(async () => (await chrome.storage.local.get('hookStarts')).hookStarts ?? [])).length);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { PIXEL_SVG } from '../src/pixel-filter.js';
 import { stylePrint } from '../src/panel/grants.js';
 import { runCases, schedule, SETTLED, start } from './hook-app.mjs';
 
@@ -26,6 +27,105 @@ const settleFrames = async (site, count) => {
 const GREEN = 'position:fixed;inset:0;background:rgb(12,200,90);z-index:9';
 
 const cases = {
+  async 'a marker query cannot turn rejected CSS into a successful hook'(app) {
+    const { panel, save, site, runOnLoad } = app;
+    const { runs, settle } = schedule(app);
+    const steps = [
+      ['insert_css', { css: 'img {filter:url(#unapproved)}' }],
+      ['edit', { op: 'set_attribute', target: 'body', name: 'data-test-theme', value: 'on' }],
+      ['query', { selector: '[data-test-theme=on]' }],
+    ];
+    await save({ agentSkills: [{ name: 'bad-style', description: 'Broken theme', servers: [], body: 'Steps ' + JSON.stringify(steps) }] });
+    const ui = await panel();
+    await runOnLoad(ui, { name: 'bad-style' });
+    await site.reload();
+    await settle(async () => (await runs()).length === 1);
+    const [run] = await runs();
+    assert.deepEqual([run.outcome, run.reason], ['failed', 'style']);
+    assert.equal(await site.locator(css).count(), 0);
+  },
+
+  async 'replay a named page skill only after testing and saving its exact steps'(app) {
+    const { panel, site, fake, save, worker } = app;
+    const { runs, settle } = schedule(app);
+    const script = { goal: 'Tidy the heading', steps: [{ tool: 'insert_css', args: { css: 'h1 { color: navy }' } }] };
+    const skill = { name: 'tidy-news', description: 'Tidy headings', servers: [],
+      body: 'Steps ' + JSON.stringify([['run_script', script]]) };
+    await save({ agentSkills: [skill] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', skill.name);
+    await ui.click('#hook-test');
+    await ui.getByText('Built and tested.').waitFor();
+    assert.equal((await readSaved(worker, 'skillHooks')).skillHooks?.length ?? 0, 0);
+    await ui.fill('#hook-do', 'Only on Friday');
+    assert.equal(await ui.isVisible('#hook-script'), false);
+    await ui.fill('#hook-do', '');
+    await ui.selectOption('#hook-skill', 'summarize-page');
+    assert.equal(await ui.isVisible('#hook-script'), false);
+    await ui.selectOption('#hook-skill', skill.name);
+    await ui.waitForSelector('#hook-script');
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const before = fake.stats.chat;
+    await ui.click('#nav-chat');
+    await site.reload();
+    await settle(async () => (await runs()).length === 1);
+    const [run] = await runs();
+    assert.deepEqual([run.outcome, run.requests, fake.stats.chat], ['ok', 0, before]);
+    assert.equal(await site.locator(css).count(), 1);
+    await save({ agentSkills: [{ ...skill, body: 'Do something else' }] });
+    await site.waitForTimeout(200);
+    await site.reload();
+    await site.waitForTimeout(SETTLED);
+    assert.equal(await site.locator(css).count(), 0);
+    assert.equal(fake.stats.chat, before);
+  },
+
+  async 'replay a named style with its local filter, with no marker, panel or model'(app) {
+    const { site, fake, save, panel, page, ctx } = app;
+    const { settle } = schedule(app);
+    const html = PIXEL_SVG.replace('pixelate3', 'nyt-photo-snap3').replaceAll('\n', '');
+    const style = 'body:has([data-block-times=on]) {color:navy}\n[data-block-times=on] {background:#f8f4df}\n' +
+      '[data-block-times=on]:has(#nyt-photo-snap3) :is(article,figure) img:not(:hover){filter:url(#nyt-photo-snap3)!important}';
+    const skill = { name: 'block-times', description: 'Block theme', servers: [],
+      body: ['Only inside main', '```html', html, '```', '```css', style, '```'].join('\n') };
+    await save({ agentSkills: [skill] });
+    await ctx.route('**/news', r => r.fulfill({ contentType: 'text/html', body: '<main><article><img alt="photo"></article></main>' }));
+    await site.goto(fake.origin + '/news');
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', skill.name);
+    await ui.click('#hook-use-style');
+    assert.doesNotMatch(await ui.inputValue('#style-css'), /url\(|data-block-times/);
+    await ui.click('#style-save');
+    await ui.waitForSelector('#style-editor', { state: 'hidden' });
+    await ui.close();
+    const applied = () => site.evaluate(() => {
+      const id = document.querySelector('filter')?.id;
+      return document.querySelectorAll('filter').length === 1 && id.startsWith('h203-') &&
+        getComputedStyle(document.querySelector('main')).backgroundColor === 'rgb(248, 244, 223)' &&
+        getComputedStyle(document.querySelector('img')).filter.includes('#' + id);
+    });
+    for (let i = 0; i < 2; i++) {
+      await site.reload();
+      await settle(applied, 12);
+      assert.equal(await site.locator(css).count(), 1);
+    }
+    await site.evaluate(() => document.querySelector('main').replaceWith(document.querySelector('main').cloneNode(true)));
+    assert.ok(await applied());
+    await page({ type: 'peek', on: true });
+    assert.equal(await site.locator('filter').count(), 0);
+    await page({ type: 'peek', on: false });
+    assert.ok(await applied());
+    await page({ type: 'reset' });
+    assert.equal(await site.locator('filter').count(), 0);
+    assert.equal(await site.locator(css).count(), 0);
+    assert.equal(fake.stats.chat, 0);
+  },
+
   async 'a typed prompt takes a screenshot, buys and carries on where that led, all without a question'(app) {
     const { fake, site, url, panel, describe } = app;
     const { runs, settle } = schedule(app);

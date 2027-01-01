@@ -4415,6 +4415,12 @@ test('a skill hook matches only its selected visits, and creating it is the only
   const draft = { goal: 'The most liked articles', steps: [{ tool: 'extract', args: { rows: 'article' } }], show: { table: 't1', limit: 3 } };
   const script = checkScript(draft);
   assert.equal(compilePlan({ ...asked, script }, origin + '/', []).script, script);
+  const namedScript = { origin, path: '/', event: 'both', action: 'run', skills: ['news'], script };
+  const catalogForScript = [{ name: 'news', automatic: true }];
+  assert.equal(compilePlan(namedScript, origin + '/', catalogForScript).script, script);
+  for (const bad of [{ action: 'suggest' }, { destination: 'server' }, { script: '{}' }, { tool: 'save_screenshot' },
+    { event: 'schedule', page: origin + '/', every: 60 }])
+    assert.throws(() => compilePlan({ ...namedScript, ...bad }, origin + '/', catalogForScript));
   assert.equal(needsModel({ ...asked, script }), false);
   assert.ok(needsModel(asked) && needsModel({ ...asked, script, destination: 'd' }) && needsModel({ ...asked, script: checkScript({ ...draft, finish: 'Summarize them' }) }));
   for (const bad of [{ goal: '' }, { steps: [] }, { steps: Array(21).fill(draft.steps[0]) }, { steps: [{ tool: 'click', args: { target: 'e12' } }] }, { steps: [{ tool: 'extract', args: { rows: 'e12' } }] }, { steps: [{ tool: 'click', args: [] }] }, { show: { table: 'x' } }, { goal: 'x', steps: [{ tool: 'type', args: { text: 'x'.repeat(8000) } }] }])
@@ -5714,4 +5720,20 @@ test('browser benchmark checks the edited page, product destination and exportab
   assert.ok(score(nav, product, { url, end, navs: [] }).length);
   assert.ok(score(nav, { ...product, variant: 'Black, new' }, { url, end, navs: [end] }).length);
   assert.ok(score({ export_rows: 2 }, before, { table: [] }).length);
+});
+
+test('skill styles require a single resource-free sheet or the exact built-in photo effect', async () => {
+  const { styleFromSkill } = await import('../src/panel/skill-style.js');
+  const { PIXEL_SVG, PIXEL_FILTER } = await import('../src/pixel-filter.js');
+  const sheet = css => ['```css', css, '```'].join('\n');
+  const simple = sheet('main { background: navy }');
+  assert.equal(styleFromSkill(simple).css, 'main { background: navy }');
+  assert.equal(styleFromSkill(simple + '\n' + simple), undefined);
+  const photo = ['Inside main', '```html', PIXEL_SVG, '```',
+    sheet('body:has([data-theme=on]){color:navy} [data-theme=on]:has(#pixelate3) img{filter:url(#pixelate3)}')].join('\n');
+  assert.equal(styleFromSkill(photo).css, 'body:has(main article){color:navy} main:has(article) img{filter:' + PIXEL_FILTER + '}');
+  for (const unsafe of [photo.replace('feTile', 'feImage'), photo.replace('scale="2"', 'scale="7"'),
+    photo.replace('url(#pixelate3)', 'url(#other)'), photo.replace('color:navy', 'background:url(https://other.test/a)'),
+    sheet('main{filter:url(#other)}'), sheet('@import "remote.css";'), sheet('[data-theme=on]{display:none}')])
+    assert.equal(styleFromSkill(unsafe), undefined);
 });

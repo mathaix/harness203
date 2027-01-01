@@ -3139,6 +3139,23 @@ async function mediaChecks() {
     check('undoing the append removes signal bindings and retires the unused YouTube ID',
       await stage.locator('iframe').count() === 3 && await stage.locator('.highlighted, main line').count() === 0 &&
       !liveFrames[1].isDetached() && newClip.isDetached() && !(await rules()).some(r => r.condition.regexFilter.includes('testVideo04')));
+    await canvasTurn('canvas_patch', { signals: change.signals }, null, 'allow', stage);
+    await stage.waitForSelector('#play:enabled');
+    await stage.click('#mute');
+    await emitPlay(liveFrames[1]);
+    const routed = stage.locator('article').nth(1);
+    check('a signal selects the second channel before manual replacement', await until(async () =>
+      await routed.locator('.listen').getAttribute('aria-pressed') === 'true' &&
+      await stage.locator('.listen[aria-pressed=true]').count() === 1 && await stage.inputValue('#audio') === 'signal'));
+    await routed.locator('.replace').press('Enter');
+    await routed.locator('.editor input').fill('https://instagram.com/reel/TestInsta04/');
+    await routed.locator('.editor input').press('Enter');
+    await routed.locator('.editor input').waitFor({ state: 'detached' });
+    check('replacing the signal target leaves other players muted', await stage.innerText('#mute') === 'Unmute' &&
+      await stage.locator('.listen[aria-pressed=true]').count() === 0);
+    await stage.click('#mute');
+    check('unmute after replacing the signal target restores one controllable channel',
+      await stage.inputValue('#audio') === 'signal' && await stage.locator('.listen[aria-pressed=true]').count() === 1);
     await stage.close();
     await context.unroute(social);
 

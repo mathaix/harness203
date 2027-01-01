@@ -11,13 +11,16 @@ export function routing(menu, tiles, refresh) {
     fade?.stop();
     fade = undefined;
   }
+  // An Instagram embed has independent audio. Never route a managed
+  // channel to it, even when a manual edit keeps the same slot number.
+  const playable = index => tiles[index]?.player.send ? index : tiles.findIndex(t => t.player.send);
   function bind(rules, manual) {
     const enabled = !!rules?.some(r => r.actions.includes('audio'));
     if (enabled === active) return;
     active = enabled;
     if (active) {
       previous = menu.value;
-      target = /^\d+$/.test(previous) ? +previous : Math.max(0, tiles.findIndex(t => t.player.send));
+      target = playable(+previous);
       gains = one(target);
       menu.append(option);
       if (!manual) menu.value = 'signal';
@@ -29,7 +32,7 @@ export function routing(menu, tiles, refresh) {
     refresh();
   }
   function route(index, seconds) {
-    if (!active || index === target) return;
+    if (!active || index === target || !tiles[index]?.player.send) return;
     target = index;
     stop();
     const volumes = one(index);
@@ -47,12 +50,18 @@ export function routing(menu, tiles, refresh) {
   function remap(slots) {
     if (!active) return;
     stop();
-    const lost = !slots.includes(target) && menu.value === 'signal';
-    target = Math.max(0, slots.indexOf(target));
-    if (/^\d+$/.test(previous)) previous = String(Math.max(0, slots.indexOf(+previous)));
+    const index = slots.indexOf(target);
+    const lost = !tiles[index]?.player.send && menu.value === 'signal';
+    target = playable(index);
+    if (/^\d+$/.test(previous)) previous = String(playable(slots.indexOf(+previous)));
     gains = one(target);
     return lost;
   }
-  return { bind, route, remap, gain: i => gains[i], configure: () => { if (active) menu.append(option); },
+  function replaced(index) {
+    // Leave an unrelated handoff alone unless the new player cannot fade.
+    if (!active || (tiles[index].youtube && target >= 0)) return;
+    return remap(tiles.map((_, i) => i));
+  }
+  return { bind, route, remap, replaced, gain: i => gains[i], configure: () => { if (active) menu.append(option); },
     playing: value => fade?.playing(value), stop };
 }

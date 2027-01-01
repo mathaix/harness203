@@ -1,14 +1,19 @@
 import { checkStyleCss } from '../style-hooks.js';
 import { PIXEL_FILTER, PIXEL_SVG } from '../pixel-filter.js';
 
-// A proposal for the style editor, never a grant. Only copy a single CSS block.
-// Do not run Markdown, insert skill HTML, or infer arbitrary instructions.
-export function styleFromSkill(body) {
-  const blocks = [...body.matchAll(/^`{3}(css|html)[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gim)];
+// Only optimize complete, declarative themes. A CSS example embedded in a
+// larger task must not swallow a condition, a report or another action.
+const simple = /^(?:(?:apply|use|insert_css)(?: this| the)?(?: css| style| stylesheet)?|(?:only )?(?:on|inside) main(?: use this)?)?[:.]?$/i;
+
+// With prose, only a test can decide whether the sheet is the entire task.
+// The model can refer to it by name without copying it back token by token.
+export function styleFromSkill(body, forTest = false) {
+  const fence = /^`{3}(css|html)[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gim;
+  const blocks = [...body.matchAll(fence)];
+  if (!forTest && !simple.test(body.replace(fence, ' ').replace(/\s+/g, ' ').trim())) return;
   const styles = blocks.filter(b => b[1].toLowerCase() === 'css');
   if (styles.length !== 1 || blocks.length > 2) return;
   let css = styles[0][2].trim();
-  let info = 'Only this CSS will run on visits, even with the panel closed. No model or other skill steps.';
   const html = blocks.find(b => b[1].toLowerCase() === 'html')?.[2];
   if (html) {
     // Recognize the bundled three-pixel effect. A different SVG must never be
@@ -24,8 +29,23 @@ export function styleFromSkill(body) {
       .replaceAll('body:has(' + marker[1] + ')', 'body:has(main article)')
       .replaceAll(marker[1], 'main:has(article)')
       .replaceAll('url(#' + id + ')', PIXEL_FILTER);
-    info = 'Applies to pages with articles in main, even with the panel closed. Uses the built-in photo filter. No model, marker or other skill steps.';
   } else if (/\[data-[\w-]+=on\]/.test(css)) return;
   try { checkStyleCss(css); } catch { return; }
-  return { css, info };
+  return { css };
+}
+
+// A tested one-step style is also a complete local plan. Never promote a
+// subset of a script, or expand a load-only trigger to path changes.
+export function localStyle(rule, skill) {
+  if (rule.version !== 3 || rule.event !== 'both' || rule.action !== 'run' || rule.tool ||
+      rule.destination !== undefined || rule.source || skill?.builtin || (rule.skills.length && !skill)) return;
+  if (rule.script) {
+    const { steps, finish, show } = JSON.parse(rule.script);
+    if (finish || show || steps.length !== 1 || steps[0].tool !== 'insert_css') return;
+    const { css } = steps[0].args;
+    try { checkStyleCss(css); } catch { return; }
+    return css;
+  }
+  if (skill && rule.instructions) return;
+  return styleFromSkill(skill?.body ?? rule.instructions ?? '')?.css;
 }

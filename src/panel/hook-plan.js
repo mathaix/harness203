@@ -115,7 +115,7 @@ export const namesOf = rule => rule.version === 1 ? [rule.skill] : rule.skills;
 // Its own prompt, rather than a skill the person may have added a line to.
 export const isOwn = rule => !!rule.instructions && !rule.skills?.length;
 // A script that leaves nothing to judge runs without a model, until one of its steps breaks.
-export const needsModel = rule => !rule.tool && !(rule.script && !rule.destination && !JSON.parse(rule.script).finish);
+export const needsModel = rule => !rule.localStyle && !rule.tool && !(rule.script && !rule.destination && !JSON.parse(rule.script).finish);
 export const titleOf = rule => rule.tool ? calls[rule.tool] : isOwn(rule) ? rule.name : namesOf(rule).map(skillTitle).join(' and ');
 
 // The same rule in the list, where the site is already shown.
@@ -124,7 +124,7 @@ export function describeRule(rule) {
   const when = isScheduled(rule) ? scheduleText(rule) + ' · ' + clip(new URL(rule.page).pathname + new URL(rule.page).hash, 60) : rule.source ? 'After ' + skillTitle(rule.source) + ' finishes' :
     'When ' + triggers[rule.event === 'suggest' ? 'both' : rule.event].replace(/^./, c => c.toLowerCase());
   return { title: (isOwn(rule) || rule.tool ? '' : run ? 'Run ' : 'Show a button for ') + titleOf(rule),
-    detail: when + (rule.tool ? ' · Saves to Downloads' : !needsModel(rule) ? ' · Runs its script' : run ? ' · Uses your model' : ' · Runs when you press it') };
+    detail: when + (rule.localStyle ? ' · Runs locally with the panel closed' : rule.tool ? ' · Saves to Downloads' : !needsModel(rule) ? ' · Runs its script' : run ? ' · Uses your model' : ' · Runs when you press it') };
 }
 
 // A skill finishes at the end of its turn. A mention, blocked load, failed

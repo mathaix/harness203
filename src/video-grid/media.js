@@ -24,7 +24,7 @@ export function mediaEdit(sources, operations) {
   const next = kept.map(e => e.source);
   const same = (a, b) => a.provider === b.provider && a.id === b.id;
   for (const { source } of kept) {
-    if (!sources.includes(source) && (sources.some(s => same(s, source)) || next.some(s => s !== source && same(s, source)))) {
+    if (!sources.includes(source) && next.some(s => s !== source && same(s, source))) {
       throw new Error('Choose a different video for each added or replaced player.');
     }
   }

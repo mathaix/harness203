@@ -48,7 +48,7 @@ const cases = {
   async 'replay a named page skill only after testing and saving its exact steps'(app) {
     const { panel, site, fake, save, worker } = app;
     const { runs, settle } = schedule(app);
-    const script = { goal: 'Tidy the heading', steps: [{ tool: 'insert_css', args: { css: 'h1 { color: navy }' } }] };
+    const script = { goal: 'Tidy the heading', steps: [{ tool: 'read_text' }, { tool: 'insert_css', args: { css: 'h1 { color: navy }' } }] };
     const skill = { name: 'tidy-news', description: 'Tidy headings', servers: [],
       body: 'Steps ' + JSON.stringify([['run_script', script]]) };
     await save({ agentSkills: [skill] });
@@ -83,6 +83,36 @@ const cases = {
     assert.equal(fake.stats.chat, before);
   },
 
+  async 'a test can resolve a theme in prose once and save only the exact tested CSS'(app) {
+    const { fake, panel, save, site, worker } = app;
+    const step = { tool: 'insert_css', args: { css: '$skill_css' } };
+    const sheet = 'body { background: rgb(10, 20, 30) !important }';
+    const skill = { name: 'dark-theme', description: 'Theme', servers: [],
+      body: ['Apply my color scheme.', '```css', sheet, '```', 'Steps ' + JSON.stringify([['run_script', { goal: 'Dark theme', steps: [step] }]])].join('\n') };
+    await save({ agentSkills: [skill] });
+    const ui = await panel();
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', skill.name);
+    assert.match(await ui.innerText('#hook-facts'), /Uses your model/);
+    await ui.click('#hook-test');
+    await ui.getByText('Built and tested.').waitFor();
+    assert.match(await ui.innerText('#hook-facts'), /Runs locally/);
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const { skillHooks: [hook] } = await readSaved(worker, 'skillHooks');
+    assert.equal(hook.localStyle, sheet);
+    assert.equal(JSON.parse(hook.script).steps[0].args.css, sheet);
+    await ui.close();
+    const requests = fake.stats.chat;
+    assert.ok(requests > 0);
+    await site.reload();
+    await site.waitForFunction(() => getComputedStyle(document.body).backgroundColor === 'rgb(10, 20, 30)');
+    assert.equal(fake.stats.chat, requests);
+    await save({ skillHooks: [{ ...hook, localStyle: 'body { color: red }' }] });
+    await site.waitForSelector(css, { state: 'detached' });
+  },
+
   async 'replay a named style with its local filter, with no marker, panel or model'(app) {
     const { site, fake, save, panel, page, ctx } = app;
     const { settle } = schedule(app);
@@ -98,17 +128,42 @@ const cases = {
     await ui.click('#nav-hooks');
     await ui.click('#new-hook');
     await ui.selectOption('#hook-skill', skill.name);
-    await ui.click('#hook-use-style');
-    assert.doesNotMatch(await ui.inputValue('#style-css'), /url\(|data-block-times/);
-    await ui.click('#style-save');
-    await ui.waitForSelector('#style-editor', { state: 'hidden' });
-    await ui.close();
+    assert.match(await ui.innerText('#hook-facts'), /Runs locally/);
+    assert.doesNotMatch(await ui.textContent('#hook-script'), /url\(|data-block-times/);
+    assert.equal(await ui.isVisible('#hook-can'), false);
+    await ui.uncheck('#hook-navigate');
+    assert.match(await ui.innerText('#hook-facts'), /Uses your model/);
+    await ui.check('#hook-navigate');
+    await ui.fill('#hook-do', 'Also summarize the article');
+    assert.match(await ui.innerText('#hook-facts'), /Uses your model/);
+    await ui.fill('#hook-do', '');
+    await ui.click('#hook-test');
+    await ui.getByText('Applied locally.', { exact: false }).waitFor();
     const applied = () => site.evaluate(() => {
       const id = document.querySelector('filter')?.id;
       return document.querySelectorAll('filter').length === 1 && id.startsWith('h203-') &&
         getComputedStyle(document.querySelector('main')).backgroundColor === 'rgb(248, 244, 223)' &&
         getComputedStyle(document.querySelector('img')).filter.includes('#' + id);
     });
+    assert.ok(await applied());
+    assert.equal((await readSaved(app.worker, 'skillHooks')).skillHooks?.length ?? 0, 0);
+    await ui.click('#hook-cancel');
+    await site.waitForSelector('filter', { state: 'detached' });
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', skill.name);
+    await ui.click('#hook-test');
+    await ui.getByText('Applied locally.', { exact: false }).waitFor();
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const { skillHooks, styleHooks } = await readSaved(app.worker, ['skillHooks', 'styleHooks']);
+    assert.equal(skillHooks.length, 1);
+    assert.deepEqual(skillHooks[0].capabilities, []);
+    assert.ok(skillHooks[0].localStyle);
+    assert.equal(styleHooks?.length ?? 0, 0);
+    await site.reload();
+    await site.waitForTimeout(SETTLED);
+    assert.ok(await applied());
+    await ui.close();
     for (let i = 0; i < 2; i++) {
       await site.reload();
       await settle(applied, 12);
@@ -148,6 +203,14 @@ const cases = {
     await page({ type: 'reset' });
     assert.equal(await site.locator('filter').count(), 0);
     assert.equal(await site.locator(css).count(), 0);
+    await site.reload();
+    await settle(applied, 12);
+    await save({ agentSkillsOff: [skill.name] });
+    await site.waitForSelector('filter', { state: 'detached' });
+    await save({ agentSkillsOff: [] });
+    await settle(applied, 12);
+    await save({ agentSkills: [{ ...skill, body: skill.body + ' Also summarize.' }] });
+    await site.waitForSelector('filter', { state: 'detached' });
     assert.equal(fake.stats.chat, 0);
   },
 

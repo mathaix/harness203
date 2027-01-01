@@ -1,10 +1,10 @@
 // The worker never needs a model, provider settings or an open side panel.
 import { forgetGrid } from '../src/video-grid/identity.js';
-import { styleAllowed } from '../src/panel/grants.js';
+import { styleAllowed, localStyleAllowed } from '../src/panel/grants.js';
 import { wireDelivery } from '../src/panel/hook-delivery-journal.js';
 import { onHookAlarm, showBadge, syncAlarms, windowOpened } from '../src/panel/schedule.js';
 import { openScheduledPage, runnerClosed, runnerMoved } from '../src/panel/scheduled-tabs.js';
-import { changedLists, read, sealSaved } from '../src/panel/store.js';
+import { changedLists, read, sealSaved, store } from '../src/panel/store.js';
 
 // Each tab gets a side panel of its own, pinned to that tab by its address. Chrome keeps
 // one panel page alive per tab and shows the right one as tabs change, so every tab has an
@@ -25,8 +25,11 @@ chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch((
 // Only the top document can request its own styles. Never accept a site or
 // tab ID supplied in the message, or return the user's list of other sites.
 async function stylesFor(sender, path) {
-  const rules = await read('styleHooks', []);
-  if (!Array.isArray(rules) || !rules.some((rule) => rule?.origin === sender.origin)) return [];
+  const { styleHooks = [], skillHooks = [] } = await store.get(['styleHooks', 'skillHooks']);
+  const rules = styleHooks.filter(r => r?.origin === sender.origin);
+  const local = skillHooks.filter(r => r?.localStyle && r.origin === sender.origin);
+  if (!rules.length && !local.length) return [];
+  const data = local.length && await store.get(['agentSkills', 'agentSkillsOff', 'settings']);
   // The page can see a new route before Chrome updates tabs.get. Give
   // Chrome time to catch up without trusting the requested path alone.
   for (const delay of [0, 30, 120, 350]) {
@@ -38,6 +41,9 @@ async function stylesFor(sender, path) {
     const styles = new Map();
     for (const rule of rules) {
       if (await styleAllowed(rule, tab.url)) styles.set(rule.id, { revision: rule.sha256, css: rule.css, path: rule.path });
+    }
+    for (const rule of local) {
+      if (await localStyleAllowed(rule, tab.url, data)) styles.set(rule.id, { revision: rule.sha256, css: rule.localStyle, path: rule.path });
     }
     return [...styles.values()];
   }
@@ -54,11 +60,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 // Notify open documents on both the old and new sites. Each one requests
 // fresh grants, so the notification itself contains no CSS or settings.
 chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area !== 'local' || !changes.styleHooks) return;
-  let lists;
-  try { lists = await changedLists('styleHooks', changes.styleHooks); }
-  catch { return; } // An unreadable change cannot tell us which sites to refresh.
-  const sites = new Set(lists.filter(Array.isArray).flat().map((rule) => rule?.origin));
+  if (area !== 'local') return;
+  const sites = new Set();
+  try {
+    if (changes.styleHooks) {
+      const lists = await changedLists('styleHooks', changes.styleHooks);
+      for (const rule of lists.filter(Array.isArray).flat()) sites.add(rule?.origin);
+    }
+    if (changes.skillHooks || changes.agentSkills || changes.agentSkillsOff || changes.settings) {
+      const lists = changes.skillHooks ? await changedLists('skillHooks', changes.skillHooks) : [await read('skillHooks', [])];
+      for (const rule of lists.filter(Array.isArray).flat()) if (rule?.localStyle) sites.add(rule.origin);
+    }
+  } catch { return; } // An unreadable change cannot tell us which sites to refresh.
+  if (!sites.size) return;
   for (const tab of await chrome.tabs.query({})) {
     if (tab.url && sites.has(new URL(tab.url).origin)) {
       chrome.tabs.sendMessage(tab.id, { type: 'styles:refresh' }, { frameId: 0 }).catch(() => {});

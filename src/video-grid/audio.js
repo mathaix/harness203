@@ -58,6 +58,7 @@ export function gridAudio(audio, tiles, sources, nameOf, program, advance) {
   }
 
   function configure(replaced, selected = replaced !== undefined ? mix.value : initial) {
+    if (replaced !== undefined && router.replaced(replaced)) muted = true;
     const shared = tiles.filter(t => t.player.send);
     mix.replaceChildren(h('option', { value: 'mix', text: 'Mix audio' }));
     if (audio === 'follow') mix.append(h('option', { value: 'follow', text: 'Follow center' }));

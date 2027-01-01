@@ -16,6 +16,7 @@ import { replyError } from './model-stream.js';
 import { callPageTool, page } from './tab.js';
 import { tameTabText } from './tame.js';
 import { folderTools } from './tools.js';
+import { styleFromSkill } from './skill-style.js';
 import { checkStyleCss } from '../style-hooks.js';
 
 const REPLIES = 20;
@@ -177,7 +178,14 @@ export async function runHook(context) {
     const { url, title } = at && hookSite(rule, at.url) ? at : { url: expected.url, title: context.title };
     body = hookPayload(rule, skill, event, url, title ?? '', data);
   } } }));
+  const theme = building && rule.event === 'both' && styleFromSkill(skill.body, true);
   if (building) tools.push(...folderTools(TOOLS, { hookScript: { async runScript(draft) {
+    // Expand the reference before validation, testing and review. It never
+    // survives in saved steps or resolves against a different skill later.
+    const step = draft.steps?.[0];
+    if (theme && draft.steps?.length === 1 && step?.tool === 'insert_css' && step.args?.css === '$skill_css') {
+      draft = { ...draft, steps: [{ tool: 'insert_css', args: { css: theme.css } }] };
+    }
     const script = checkScript(draft);
     out.script = null; // only one that runs to its end is kept
     const { shown, said } = await runScript(JSON.parse(script));
@@ -192,7 +200,7 @@ export async function runHook(context) {
   let stop, failedTool, failedSend;
   try {
     const agent = createAgent({ conn: getConn(), tools, done: () => !!out.report || !!out.reason || out.requests >= most, systemPrompt:
-      (building ? builder : runner)({ most, scheduled: !!earlier, sends: !!rule.destination, where: rule.page ?? rule.origin + rule.path, sites: hookSites(rule) }) });
+      (building ? builder : runner)({ most, scheduled: !!earlier, sends: !!rule.destination, where: rule.page ?? rule.origin + rule.path, sites: hookSites(rule), theme: !!theme }) });
     agent.subscribe((ev) => {
       onEvent(ev);
       if (ev.type === 'tool_execution_end') {

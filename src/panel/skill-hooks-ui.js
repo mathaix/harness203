@@ -86,8 +86,8 @@ export async function renderSkillHooks() {
       description.detail += ' · Can send to ' + (hookDestination(rule.destination)?.name ?? 'destination');
     }
     const row = hookRow(rule, { ...description, on: rule.enabled, good: on && last?.outcome === 'ok',
-      status: !rule.enabled ? 'Paused' : !on ? 'Needs a look: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) ? 'the skill changed' : 'the skill or model changed') :
-        running ? 'Running now' : suggests(rule) ? 'On' : lastText(last),
+      status: !rule.enabled ? 'Paused' : !on ? 'Needs a look: ' + (rule.destination ? 'review skill, model and destination' : suggests(rule) || rule.localStyle ? 'the skill changed' : 'the skill or model changed') :
+        running ? 'Running now' : suggests(rule) || rule.localStyle ? 'On' : lastText(last),
       news, results: list.filter((entry) => entry.said), isNew: fresh.has(news?.run),
       link: running ? h('button', { type: 'button', class: 'link', text: 'Stop', 'aria-label': 'Stop ' + description.title,
         onclick: () => attempt(() => here ? state.runController?.abort() : stopCheck(checks.get(rule.id))) }) : on && isScheduled(rule) ? h('button', { type: 'button', class: 'link', text: 'Check now', onclick: () => openRun(rule) }) : answer && h('button', { type: 'button', class: 'link', text: 'View result', onclick: () => {

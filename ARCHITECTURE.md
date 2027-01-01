@@ -435,7 +435,9 @@ The security report is read-only. The dispatcher checks the current turn at each
 
 The worker and content script share a [CSS resource check](src/content/css-resources.js) built on `@csstools/css-tokenizer`. It reads source tokens before Chrome can discard rules such as imports. For attributes, the CSS check covers inline styles and SVG presentation attributes that can reference resources. Each step of an SVG animation is checked separately, both as CSS and as a plain address. The content script also checks rules and declarations Chrome parsed off the page. Within an image set, every quoted string at any depth is checked as a potential address. Literal resource functions have a dedicated reader. Only reviewed gradient, color and type functions can be nested. The check rejects other functions before applying the style, including functions defined by the page. Automatic styles reject resource addresses even on the current site.
 
-A named skill with a single CSS block can supply a draft to the saved style editor. The user reviews the CSS and site scope independently. The [converter](src/panel/skill-style.js) recognizes the [bundled photo filter](src/pixel-filter.js) and replaces the main-container marker with a CSS selector. A parsed filter declaration can request this effect. The content script installs its own SVG with a fresh ID and journals it with the stylesheet. No HTML from the skill is persisted as a style, and the normal resource checks still apply.
+For a visit hook covering loads and path changes, the [editor](src/panel/hook-editor.js) recognizes a self-contained CSS theme or a tested script consisting solely of one fixed stylesheet. For a skill containing prose, the builder can reference the sheet during a test. The runner expands that reference before validation and execution. A multi-step script, a final model instruction or delivery keeps the regular runner. The [converter](src/panel/skill-style.js) recognizes the [bundled photo filter](src/pixel-filter.js) and replaces the main-container marker with a CSS selector. The content script installs its own SVG with a fresh ID and journals it with the stylesheet. No HTML from the skill is persisted as a style.
+
+A local theme stays in its original skill hook. Saving binds the exact CSS, site, path, trigger and source to a revision with no tool grants. The worker rechecks the active skill and grant before returning the matching sheet through the saved-style path. The panel skips these hooks, so a style never falls back to the model. A paused or changed rule, disabled skill or changed skill removes the sheet from open pages. Existing rules retain their original execution mode until explicitly saved.
 
 ### Undo and peek
 
@@ -608,7 +610,7 @@ Stop, a declined action or a stale target ends replay without a model handoff.
 
 | Grant | Boundary |
 |---|---|
-| Automatic skill hook | A SHA-256 fingerprint binds the event, origin, path, action, trigger and target skill content, provider, endpoint, model, enabled state, optional delivery configuration and hook identity. Each run has a separate, restricted tool list. |
+| Automatic skill hook | A SHA-256 fingerprint binds the event, origin, path, action, trigger and target skill content, provider, endpoint, model, enabled state, optional delivery configuration and hook identity. Each run has a separate, restricted tool list. Local themes bind the CSS in place of a model and have an empty tool list. |
 | Saved style | A SHA-256 fingerprint covers the ID, name, version, type, events, exact origin, path, CSS and enabled state. Saved CSS cannot include imports or resource addresses. |
 | Trusted site | Covers ordinary clicks and typing on that origin. A cross-origin frame uses its own site. |
 | Auto | The saved `autoApprove` setting. Covers ordinary clicks and typing, browser searches, and saving pictures and screenshots. |

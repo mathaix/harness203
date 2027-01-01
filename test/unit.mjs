@@ -1086,6 +1086,11 @@ test('media edits bind original slots, validate direct links, and remap card and
   assert.deepEqual(describeMedia(edit.sources, undo).addresses, [sources[0].url, sources[2].url]);
   const layout = { tracks: [{ frames: [{ at: 0, shape: 'ring', primary: 2 }] }], layers: [1, 2, 4, 3],
     cards: [{ title: 'Data', text: 'Value' }], draw: [{ kind: 'line', from: 2, to: 4 }, { kind: 'rectangle', from: 1 }] };
+  const move = { op: 'replace', tile: 1, url: url(2) };
+  assert.deepEqual(mediaEdit(sources, [move, { op: 'replace', tile: 2, url: url(1) }]).sources.map(s => s.id), [sources[1].id, sources[0].id, sources[2].id]);
+  assert.deepEqual(mediaEdit(sources, [move, { op: 'remove', tile: 2 }]).sources.map(s => s.id), sources.slice(1).map(s => s.id));
+  assert.throws(() => mediaEdit(sources, [move]), /different video/);
+  assert.throws(() => mediaEdit(sources, [ops[1], { op: 'add', url: url(4) }]), /different video/);
   const smaller = mediaEdit(sources, [ops[0]]);
   const mapped = reindex(layout, 3, smaller, {});
   assert.deepEqual(mapped.draw, [{ kind: 'line', from: 1, to: 3 }]);
@@ -5736,4 +5741,30 @@ test('skill styles require a single resource-free sheet or the exact built-in ph
     photo.replace('url(#pixelate3)', 'url(#other)'), photo.replace('color:navy', 'background:url(https://other.test/a)'),
     sheet('main{filter:url(#other)}'), sheet('@import "remote.css";'), sheet('[data-theme=on]{display:none}')])
     assert.equal(styleFromSkill(unsafe), undefined);
+});
+
+test('only a whole visit style can run locally and its grant covers the skill, CSS and scope', async () => {
+  const { localStyle } = await import('../src/panel/skill-style.js');
+  const css = 'article { color: navy }';
+  const body = ['```css', css, '```'].join('\n');
+  const skill = { name: 'calm', body, servers: [] };
+  const plan = { version: 3, origin: 'https://a.example', path: '/news', event: 'both', action: 'run', source: '', skills: ['calm'], capabilities: [] };
+  assert.equal(localStyle(plan, skill), css);
+  assert.equal(localStyle({ ...plan, skills: [], instructions: body }), css);
+  assert.equal(localStyle(plan, { ...skill, body: body + '\nAlso summarize the article.' }), undefined);
+  const step = { tool: 'insert_css', args: { css } };
+  const script = (fields = {}) => JSON.stringify({ goal: 'Restyle', steps: [step], ...fields });
+  for (const change of [{ action: 'suggest' }, { event: 'page:load' }, { event: 'page:navigate' }, { event: 'schedule' },
+    { event: 'skill:complete' }, { destination: '' }, { source: 'other' }, { instructions: 'Check the date first.' },
+    { script: script({ finish: 'Explain.' }) }, { script: script({ show: { table: 't1' } }) },
+    { script: script({ steps: [step, { tool: 'read_text' }] }) }, { script: script({ steps: [{ tool: 'insert_css', args: { css: '@import "remote.css";' } }] }) }])
+    assert.equal(localStyle({ ...plan, ...change }, skill), undefined);
+  const grant = { ...plan, localStyle: css };
+  const print = await planBinding(grant, [skill]);
+  assert.ok(print);
+  assert.notEqual(await planBinding({ ...grant, origin: 'https://b.example' }, [skill]), print);
+  assert.notEqual(await planBinding({ ...grant, path: '/' }, [skill]), print);
+  assert.equal(await planBinding({ ...grant, localStyle: 'body{color:red}' }, [skill]), null);
+  assert.equal(await planBinding({ ...grant, capabilities: ['automation-v2'] }, [skill]), null);
+  assert.equal(await planBinding(grant, [{ ...skill, body: body + '\nOnly on Friday.' }]), null);
 });

@@ -114,6 +114,31 @@ const cases = {
       await settle(applied, 12);
       assert.equal(await site.locator(css).count(), 1);
     }
+    // The computed filter URL alone also passes for a non-rendering SVG in
+    // the document head. Sample actual pixels on both sides of hover.
+    const photo = site.locator('img');
+    await photo.evaluate(async img => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 90;
+      canvas.height = 45;
+      const pen = canvas.getContext('2d');
+      for (let x = 0; x < canvas.width; x++) {
+        pen.fillStyle = ['red', 'lime', 'blue'][x % 3];
+        pen.fillRect(x, 0, 1, canvas.height);
+      }
+      img.src = canvas.toDataURL();
+      await img.decode();
+    });
+    const pixels = async () => site.evaluate(async bytes => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      pen.drawImage(bitmap, 0, 0);
+      return [...pen.getImageData(9, 12, 3, 1).data];
+    }, [...await photo.screenshot()]);
+    assert.deepEqual(await pixels(), [0,255,0,255, 0,255,0,255, 0,255,0,255]);
+    await photo.hover();
+    assert.deepEqual(await pixels(), [255,0,0,255, 0,255,0,255, 0,0,255,255]);
+    await site.mouse.move(0, 0);
     await site.evaluate(() => document.querySelector('main').replaceWith(document.querySelector('main').cloneNode(true)));
     assert.ok(await applied());
     await page({ type: 'peek', on: true });

@@ -202,7 +202,9 @@ export function recordStyle(css, revision, path, hook) {
           if (attachFilter(style.sheet, id)) {
             svg = clean(PIXEL_SVG).querySelector('svg');
             svg.querySelector('filter').id = id;
-            root.append(svg);
+            // Chrome resolves the URL in a hidden head but renders no effect.
+            // Keep the zero-sized definitions outside the page's content.
+            document.documentElement.append(svg);
           }
         } catch (error) {
           undo();

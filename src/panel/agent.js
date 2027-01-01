@@ -163,7 +163,8 @@ export function ensureAgent() {
   if (!conn) return null;
   if (!state.agent || state.agentConn !== conn) {
     const messages = state.agent?.state.messages;
-    state.agent = createAgent({ conn, tools: buildTools(), afterTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines()) });
+    const tools = buildTools();
+    state.agent = createAgent({ conn, tools, chat: true, afterTools, messages: messages?.length ? messages : undefined, systemPrompt: systemPrompt(skillLines(), tools) });
     state.agentConn = conn;
     state.agent.subscribe(onAgentEvent);
   } else {
@@ -178,7 +179,7 @@ export function ensureAgent() {
 // the model's index of skills is current.
 function syncPrompt() {
   const msgs = state.agent?.state.messages;
-  const prompt = systemPrompt(skillLines());
+  const prompt = systemPrompt(skillLines(), state.agent.state.tools);
   if (msgs?.[0]?.role === 'system' && msgs[0].content !== prompt) state.agent.state.messages = [{ ...msgs[0], content: prompt }, ...msgs.slice(1)];
 }
 

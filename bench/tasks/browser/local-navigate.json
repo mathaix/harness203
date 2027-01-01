@@ -1,0 +1,15 @@
+{
+  "id": "local-navigate",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/search?q=WH-1000XM5",
+  "instruction": "Open the product page for the midnight blue headphones in this tab and tell me the price and availability.",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "checks": {
+    "product": "wh1000xm5-blue",
+    "answer_all": [
+      "249[.]99",
+      "in stock"
+    ]
+  }
+}

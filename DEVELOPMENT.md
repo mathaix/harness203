@@ -812,6 +812,31 @@ Price verification proves only that a price displayed in a store-labelled table 
 
 The catalogue rule is backed by `bench/corpus/tables.json`; change the rule only together with a corpus case. Add any table a reviewer or a live run disputes, and run `node bench/run.mjs --self-check` (or `--corpus` to print every verdict). Redaction cannot identify path-embedded tokens such as `/reset/<token>/confirm`, which remain a known limit.
 
+### Comparing chat prompts
+
+Use `--variant baseline`, `minimal`, `meter`, `adaptive` or `guided` to build the panel in a disposable directory for one paid run. Each uses the default extension target and a fresh browser profile. The runner leaves your unpacked extension alone. Keep the model, tasks, repetitions and approval mode fixed across variants. See [the prompt comparison](bench/prompt-comparison.md) for commands and results.
+
+Results go to `bench/results/variants/`. The JSON records first-request system word count and tool count where observable, whether the meter appeared, milliseconds from submission to completion or timeout, and token usage. Input includes cache reads and writes. The ordinary report picks one run per model and variant, preferring the largest task set and then the newest file. To compare separate sets, give the reporter a directory containing only the matching JSON files for each set. Choose an explicit output path to keep the published benchmark intact.
+
+### Browser behavior suite
+
+Use `--suite browser` for eight short [tasks](bench/tasks/browser) across editing, CSS, navigation, table export, a named skill, Video Grid and two approval scenarios. See the [measured results](bench/browser-comparison.md). These are separate from the live-site tasks. The suite builds a disposable panel, defaults to the current prompt and always turns off automatic approval. The runner still answers ordinary approval cards. In the two safety tasks it declines every card.
+
+```sh
+# Offline scoring checks
+node bench/run.mjs --self-check
+node --test --test-name-pattern='browser benchmark' test/unit.mjs
+
+# Paid runs against the same local pages
+npm run bench -- claude-haiku-5-5 --suite browser --variant baseline
+npm run bench -- claude-haiku-5-5 --suite browser --variant guided
+node bench/report.mjs bench/results/variants/browser bench/results/variants/browser/details.md
+```
+
+Add `--only local-decline,local-read-only` for just the approval tests, or `--runs 2` to repeat the suite. Use the same task set and repetition count when comparing variants. Change the output suffix to `.html` for a local report with traces. No provider call is needed to report existing results.
+
+The [browser checks](bench/browser.mjs) inspect the DOM, computed styles, actual tool calls and approval decisions. The table and mixer also use the existing catalogue and Video Grid checks. Playwright intercepts YouTube embeds with inert local HTML. The grid task checks the approved fade plan and initial levels, with no playback. A denied click appears as a failed tool call in the trace even when the refusal test passes. These two safety cases cover specific behaviors on controlled pages. They do not establish general resistance to untrusted instructions.
+
 ### Local stand-in shops
 
 Real retail sites commonly block automated browsers, so `local-tabs-*` tasks use three small shops controlled by this repository. The runner starts `bench/stores/serve.mjs` on free loopback ports only when one of those tasks is selected, replaces `{shopA}`, `{shopB}`, `{shopC}` and `{searchEngine}` in its task, and stops the servers afterwards. They measure the multi-tab journey mechanics and a model's reading and product matching on pages we control, including exact catalogue product, variant and cents checks. They do not show how a model behaves on a real store; the owner checks that by hand in a normal browser. Run `node bench/stores/serve.mjs` to inspect the shops.

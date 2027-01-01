@@ -1,0 +1,45 @@
+{
+  "id": "local-grid",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/workshop",
+  "instruction": "Use Video Workspace to show https://www.youtube.com/watch?v=rhXjsF5rmOI and https://www.youtube.com/watch?v=JLOnheYU0Qs in that order in one Video Grid tab. Mix the first at 80% and the second at 20% of master for the first 10 seconds. Then crossfade over 5 seconds to 0% and 100%. Keep this page open and leave playback to me.",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "expected_tools": [
+    "use_skill",
+    "video_scene"
+  ],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": {
+      "count": 2,
+      "youtubeIds": [
+        "rhXjsF5rmOI",
+        "JLOnheYU0Qs"
+      ],
+      "mix": {
+        "volumes": [
+          80,
+          20
+        ],
+        "keyframes": [
+          {
+            "at": 10,
+            "volumes": [
+              80,
+              20
+            ]
+          },
+          {
+            "at": 15,
+            "volumes": [
+              0,
+              100
+            ]
+          }
+        ]
+      }
+    },
+    "skill": "video-workspace"
+  }
+}

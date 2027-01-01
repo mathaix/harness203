@@ -1,0 +1,12 @@
+{
+  "id": "local-edit",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/workshop",
+  "instruction": "Change the workshop heading to “Repair clinic” on this page. Leave the rest of the page alone.",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "checks": {
+    "heading": "Repair clinic",
+    "source_url_unchanged": true
+  }
+}

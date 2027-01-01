@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startFakeServer } from './fake-server.mjs';
 
-const ext = fileURLToPath(new URL('../extension', import.meta.url));
+const ext = process.argv[2] ?? fileURLToPath(new URL('../extension', import.meta.url));
 const bare = (value) => JSON.stringify(value, (key, v) => (key === 'cache_control' ? undefined : v));
 
 // What a thinking block is tied to: everything sent before it, and the thinking block before it.

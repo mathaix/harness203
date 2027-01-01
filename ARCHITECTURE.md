@@ -34,6 +34,10 @@ Chrome can open the Model, Routines and Tabs menus before the panel finishes loa
 
 **What if the button changes?** The click can fail before it reaches the page. The model can find the button again and request a new click. [Inspect the failed click and recovery →](docs/tracing.md#inspect-a-failed-step)
 
+### Prompt experiments
+
+Normal and Store builds use the existing chat prompt. The [benchmark runner](bench/run.mjs) can build a separate unpacked extension with a [trial prompt](src/panel/prompt-trial.js). Tool availability and permissions stay with their usual owners. The trial sees tool descriptions and enabled skills, and keeps the common trust instructions. In metered trials the model sees usage after each tool batch. The meter reads prior usage and timestamps from this turn and appends a line to the outgoing copy of the last result. It leaves the stored messages and earlier prefixes unchanged. See the [comparison](bench/prompt-comparison.md).
+
 ### When the model cannot finish
 
 [The panel](src/panel/engine.js) shortens earlier page reads between user requests. For long saved research and local lookups it keeps a preview of 1,000 characters, dropping to 400 once a reply reports 70% of the model’s window or 90,000 tokens, whichever is less. It drops stale usage counts from the copy sent to Pi so that Pi estimates the shortened history again. The active turn stays intact, including signed reasoning and tool calls.

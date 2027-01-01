@@ -15,7 +15,8 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
   const r = JSON.parse(readFileSync(path.join(dir, f), 'utf8'));
   // The newest run of a model, unless it covers fewer distinct tasks than one already seen:
   // trying one task does not replace a full run, but a newer full run with fewer repetitions does.
-  if (!latest.has(r.model) || taskCount(r) >= taskCount(latest.get(r.model))) latest.set(r.model, r);
+  const label = r.variant ? r.model + ' · ' + r.variant : r.model;
+  if (!latest.has(label) || taskCount(r) >= taskCount(latest.get(label))) latest.set(label, r);
 }
 const models = [...latest.keys()];
 const rowsOf = (m, t) => latest.get(m).rows.filter((r) => !t || r.task === t);

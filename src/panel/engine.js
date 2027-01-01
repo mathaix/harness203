@@ -2,6 +2,7 @@
 // and Pi's agent loop (pi-agent-core) for chat with tools.
 import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options';
 import { replyError, watchedStream } from './model-stream.js';
+import { SHORT, adaptiveGuidance, metered, tabGuidance } from './prompt-trial.js';
 import { compatibleFetch } from './model-compat.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import { APPLE, appleReply } from './apple-model.js';
@@ -230,9 +231,16 @@ const SYSTEM_PROMPT = `${BASE_PROMPT}\n\n${TRUST}`;
 
 // The system prompt with the index of switched-on skills, one "- name: description" line each.
 // Only the index is here; a skill's instructions are loaded with use_skill when needed.
-export function systemPrompt(skillLines = []) {
-  if (!skillLines.length) return SYSTEM_PROMPT;
-  return `${BASE_PROMPT}
+export function systemPrompt(skillLines = [], tools = [], trial = import.meta.benchPrompt ?? 'baseline') {
+  let base = BASE_PROMPT;
+  // This compile-time guard lets esbuild drop trial text from ordinary builds.
+  if (import.meta.benchPrompt !== 'baseline') {
+    if (trial === 'adaptive') return [SHORT, adaptiveGuidance(tools, skillLines), TRUST].filter(Boolean).join('\n\n');
+    if (trial === 'guided') base = SHORT + tabGuidance(tools);
+    if (trial === 'minimal' || trial === 'meter') base = SHORT;
+  }
+  if (!skillLines.length) return base + '\n\n' + TRUST;
+  return `${base}
 
 Skills
 - A skill is a set of instructions for one kind of task, installed by the user. Before you start a task that matches a skill below, call use_skill with its name, then follow the instructions it returns.
@@ -353,7 +361,9 @@ export const chatTokens = (messages, model) =>
 // The prompt and tools now in force, as the one message a conversation starts with.
 export const baseline = (messages) => [getCurrentSystemMessage(messages)].filter(Boolean);
 
-export function createAgent({ conn, tools, messages, afterTools, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
+export function createAgent({ conn, tools, messages, afterTools, chat = false, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
+  const meter = chat && (import.meta.benchPrompt === 'meter' || import.meta.benchPrompt === 'adaptive');
+  const price = meter && listPrice(new URL(conn.model.baseUrl).host, conn.model.id);
   return new Agent({
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
     // Never change a tool prefix already bound to this turn's signed reasoning.
@@ -362,7 +372,10 @@ export function createAgent({ conn, tools, messages, afterTools, singleTurn = fa
         m.role === 'assistant' && m.content.some(c => c.type === 'thinking'))) return;
       return afterTools(turn);
     }),
-    transformContext: async all => contextForModel(all, conn.model),
+    transformContext: async all => {
+      const messages = contextForModel(all, conn.model);
+      return import.meta.benchPrompt !== 'baseline' && meter ? metered(messages, price) : messages;
+    },
     streamFn: (model, context, options) => {
       if (clampMaxTokensToContext(model, context, model.maxTokens) < 512)
         throw new Error('This chat is too long for the model to answer. Copy any results you need, then start a new chat.');

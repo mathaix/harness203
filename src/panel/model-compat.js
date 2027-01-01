@@ -96,7 +96,7 @@ async function remember(id, rule) {
 export function compatibleFetch(profile, send) {
   const { api } = profile;
   let key;
-  return async (input, init) => {
+  return async (input, init, onBody) => {
     if (!known.has(api) || init?.method !== 'POST' || typeof init.body !== 'string') return send(input, init);
     const id = await (key ??= scope(profile).catch(() => undefined));
     const saved = id && await read(memory, [])
@@ -109,6 +109,7 @@ export function compatibleFetch(profile, send) {
     const cached = saved && apply(api, saved, data);
     const post = body => {
       init.signal?.throwIfAborted();
+      onBody?.(body);
       return send(input, { ...init, body });
     };
     const sent = cached ? JSON.stringify(data) : init.body;
@@ -122,10 +123,15 @@ export function compatibleFetch(profile, send) {
     // The endpoint may now prefer the original format. Undo a rejected
     // cached change without sending the same request twice.
     const restore = cached && saved === 'topLevel' && unsupported.has(error?.code) && error.param === 'tools';
-    if (cached) await remember(id, null);
     if (!restore && (!rule || !apply(api, rule, rejected))) return first;
     const next = restore ? init.body : JSON.stringify(rejected);
     if (next === sent) return first;
+    // A different rejected field says nothing about a working cached format.
+    const reversed = (saved === 'tokenLimit' && rule === 'completionLimit') ||
+      (saved === 'completionLimit' && rule === 'tokenLimit') ||
+      (saved === 'omitStrict' && rule === 'explicitStrict') ||
+      (saved === 'explicitStrict' && rule === 'omitStrict');
+    if (restore || (cached && reversed)) await remember(id, null);
     const retry = await post(next);
     if (retry.ok && !cached) await remember(id, rule);
     return retry;

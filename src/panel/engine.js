@@ -27,16 +27,24 @@ async function geminiFetch(input, init, send) {
   if (!url.startsWith(GEMINI.baseUrl + '/models/')) throw new Error('Unexpected Gemini endpoint.');
   const response = await send(input, { ...init, credentials: 'omit', redirect: 'error' });
   if (response.status === 400) throw new Error('Gemini rejected this request. Check your key and try a model that supports tools.');
-  if (!response.ok) throw new Error(geminiError(response.status));
+  if (!response.ok) {
+    // Give Pi the HTTP status and retry hints without exposing the provider body.
+    const headers = new Headers();
+    for (const name of ['retry-after', 'retry-after-ms', 'x-should-retry']) {
+      if (response.headers.has(name)) headers.set(name, response.headers.get(name));
+    }
+    throw Object.assign(new Error(geminiError(response.status)), { status: response.status, headers });
+  }
   return response;
 }
 
 const google = googleGenerativeAIApi();
 
-// Every request made with a user's key goes through one fetch, whichever adapter sends it.
+// Pi defaults to zero retries. Let its abortable backoff handle transient
+// failures before streaming. Explicit 400 corrections stay in compatibleFetch.
 const withFetch = (adapter, fetch) => ({
-  stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: 0, fetch }),
-  streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: 0, fetch }),
+  stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
+  streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
 });
 
 export const APIS = {

@@ -13,13 +13,18 @@ try {
   const sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
   const models = ['future-' + crypto.randomUUID(), 'another-' + crypto.randomUUID()];
   const requests = [];
-  let reject = true;
+  let reject = true, error;
+  let expectedTool;
   await ctx.route(/^https?:/, route => {
     const req = route.request();
     if (req.url() === 'https://example.test/') return route.fulfill({ contentType: 'text/html', body: '<title>Test</title>Read this' });
     if (req.url() !== 'https://api.openai.com/v1/responses') return route.abort();
     const payload = req.postDataJSON();
     const n = requests.push(payload);
+    if (error && payload.tools) {
+      expectedTool = payload.tools[0].name;
+      return route.fulfill({ status: 400, json: { error } });
+    }
     if (!reject && payload.tools) return route.fulfill({ status: 400, json: { error: {
       code: 'unsupported_parameter', param: 'tools',
     } } });
@@ -80,6 +85,33 @@ try {
   const again = await ask(models[0]);
   assert.equal(again.length, 2);
   assert.ok(again[0].tools.length);
+  const cached = () => sw.evaluate(async () => (await chrome.storage.local.get('modelCompatibility')).modelCompatibility);
+  async function expectRejection(reason, attempts) {
+    error = { ...reason, message: 'private provider text' };
+    const previous = requests.length;
+    await page.reload();
+    await page.fill('#input', 'Reject this request');
+    await page.press('#input', 'Enter');
+    await page.locator('#messages .error').first().waitFor();
+    await page.waitForSelector('body:not(.busy)');
+    assert.equal(requests.length - previous, attempts);
+    error = undefined;
+    const text = await page.innerText('#messages');
+    assert.doesNotMatch(text, /private provider text/);
+    return text;
+  }
+  assert.match(await expectRejection({ code: 'context_length_exceeded' }, 1), /conversation is too long/);
+  assert.deepEqual(await cached(), cache, 'unrelated errors leave the rule and its expiry intact');
+  // Both a cached and a freshly moved tool group can be rejected.
+  const invalid = { code: 'invalid_function_parameters', param: 'tools[0].parameters' };
+  for (const reset of [false, true]) {
+    if (reset) await sw.evaluate(() => chrome.storage.local.remove('modelCompatibility'));
+    const text = await expectRejection(invalid, reset ? 2 : 1);
+    assert.ok(text.includes('“' + expectedTool + '”'), 'name the tool on the wire');
+    if (!reset) assert.deepEqual(await cached(), cache);
+    await page.reload();
+    assert.equal((await ask(models[0])).length, reset ? 3 : 2);
+  }
   reject = false;
   const changed = await ask(models[0]);
   assert.equal(changed.length, 3);

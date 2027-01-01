@@ -57,6 +57,7 @@ try {
         assert.equal(req.headers().authorization, 'Bearer test-only-2');
         assert.ok(payload.max_completion_tokens > 0 && !payload.max_tokens, 'Use the format learned during setup');
         chats++;
+        if (chats === 1) return route.fulfill({ status: 503, headers: { 'retry-after-ms': '1' }, json: { error: { message: 'temporary outage' } } });
       }
       const chunk = (delta, finish_reason) => 'data: ' + JSON.stringify({
         id: 'test', object: 'chat.completion.chunk', created: 1, model: 'openrouter/auto',
@@ -156,7 +157,7 @@ try {
   await panel.press('#input', 'Enter');
   await panel.getByText('Connected to Auto', { exact: true }).first().waitFor();
   await panel.waitForSelector('#clear:enabled');
-  assert.equal(chats, 1);
+  assert.equal(chats, 2, 'retry a transient failure with the learned format');
   await panel.click('#nav-settings');
   await panel.click('[aria-label="Remove OpenRouter"]');
   await panel.waitForSelector('#providers-list:empty', { state: 'attached' });
@@ -224,7 +225,7 @@ try {
   await panel.waitForSelector('#providers-list .sub:text("vendor/model-431")');
   assert.equal(await panel.locator('.choose-model:focus').count(), 1);
   assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('providers')).providers[0].models.length), 436);
-  assert.equal(chats, 1);
+  assert.equal(chats, 2, 'retry a transient failure with the learned format');
   assert.equal(unexpected, 0);
   console.log('OpenRouter sign-in, cancellation, recovery, reconnect and Auto passed offline.');
 } finally {

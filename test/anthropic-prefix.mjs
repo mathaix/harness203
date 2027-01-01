@@ -64,8 +64,13 @@ try {
   const refused = [];
   let answers = 0;
   let step = 0;
+  let timedOut;
   await ui.route('https://api.anthropic.com/v1/messages*', (r) => {
     const body = r.request().postDataJSON();
+    if (!timedOut) {
+      timedOut = body;
+      return r.fulfill({ status: 408, headers: { 'retry-after-ms': '1' }, json: { error: { message: 'temporary timeout' } } });
+    }
     requests.push(body);
     const bad = mismatch(body);
     if (bad) {
@@ -108,6 +113,7 @@ try {
 
   // Nothing is read here, so no earlier look is trimmed before the next question.
   await ask('Just say hello.', 1);
+  assert.deepEqual(bare(requests[0].messages), bare(timedOut.messages), 'retry the same turn after a transient 408');
   const first = names(requests[0]);
   // A video on the page brings its own tools.
   await site.evaluate(() => { const v = document.createElement('video'); v.style.cssText = 'display:block;width:400px;height:300px'; document.body.prepend(v); });

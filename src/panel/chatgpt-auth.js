@@ -224,7 +224,9 @@ export async function request(slot, input, init, send = fetch) {
   if (!apiKey) return new Response('Reconnect ChatGPT in Settings or check your Mac keychain.', { status: 401 });
   const headers = new Headers(init.headers);
   headers.set('Authorization', 'Bearer ' + apiKey);
-  const res = await send(url, { ...init, ...safe, headers });
+  // The transport may have moved a tool group before the final response.
+  let bodySent = init.body;
+  const res = await send(url, { ...init, ...safe, headers }, body => { bodySent = body; });
   if (res.ok) return res;
-  return new Response(await planError(res, init.body), { status: res.status });
+  return new Response(await planError(res, bodySent), { status: res.status });
 }

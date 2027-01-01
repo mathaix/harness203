@@ -26,6 +26,7 @@ try {
   let catalog = 400, pageCount = 0, calls = 0, leaked = false, unexpected = false;
   let hasImage = false, hasRead = false, hasTools = false;
   const held = Promise.withResolvers();
+  let probes = 0;
   await ctx.route(/^https?:/, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -52,6 +53,12 @@ try {
       return route.abort();
     }
     const payload = req.postDataJSON();
+    if (payload.tools?.[0]?.functionDeclarations?.[0]?.name === 'check_connection') {
+      probes++;
+      assert.equal(payload.tools[0].functionDeclarations.length, 1);
+      assert.doesNotMatch(JSON.stringify(payload), /Original heading|fixture.html/);
+      return route.fulfill({ contentType: 'text/event-stream', body: answer({ text: 'ready' }) });
+    }
     const parts = payload.contents.flatMap(c => c.parts);
     hasTools ||= payload.tools?.[0]?.functionDeclarations?.some(t => t.name === 'read_text');
     hasRead ||= parts.some(p => p.functionResponse?.name === 'read_text' && JSON.stringify(p).includes('Original heading'));
@@ -95,6 +102,8 @@ try {
   assert.equal(await panel.inputValue('#provider-models input:checked'), 'gemini-3-flash-preview');
   await panel.click('#provider-form button[type=submit]');
   await panel.waitForSelector('#providers-list .provider-mark.gemini');
+  await panel.waitForSelector('#provider-ready.ok');
+  assert.equal(probes, 1);
   assert.equal(calls, 0);
   await panel.click('#provider-go-chat');
   await panel.click('#model');

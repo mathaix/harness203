@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read before editing. Keep under 16,000 characters. Link to longer rules below.
+Read before editing. Keep under 16,000 characters.
 
 ## What this is
 
@@ -13,7 +13,7 @@ harness203 is a Manifest V3 Chrome extension. Its chat panel sends requests dire
 | Command | What it does |
 |---|---|
 | `npm run setup` | Once per checkout: installs packages, downloads the test browser and builds |
-| `npm run build` | Builds `extension/` from `src/`, `static/` and `tools/`. Run it before the browser tests |
+| `npm run build` | Builds `extension/` before browser tests |
 | `npm run devtools:local` | [Check Cloud onboarding and Account](DEVELOPMENT.md#check-a-panel-change-with-chrome-devtools) in isolated Chrome. Add `-- --watch` for repeat edits or `-- --pointer` for real clicks |
 | `npm run test:unit` | Checks that need no browser. Under a second |
 | `npm test` | Unit checks, then browser checks (fake model). About 2 minutes. No build |
@@ -104,7 +104,7 @@ Breaking one of these is a security bug even if every test passes.
 
 **A skill.** Follow [DEVELOPMENT.md](DEVELOPMENT.md) for `skills/<name>/SKILL.md` and fingerprinted files. Use `panel-spec.js` and `skill-panel.js` for cards. Only bundled skills can declare live controls via `control-spec.js` and `control-strip.js`. Keep rendering in the panel and permissions in `grants.js`. Only explicitly imported helpers execute. No skill can grant itself anything.
 
-**A model provider.** Only `src/panel/engine.js` and `src/panel/providers.js` change.
+**Models.** Keep Pi in `engine.js`. Apple prompts go only to the separate Apple host, never the ChatGPT companion.
 
 ## Conventions
 

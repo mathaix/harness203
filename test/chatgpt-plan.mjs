@@ -1,3 +1,4 @@
+import { planStream } from './plan-stream.mjs';
 // Build with --chatgpt or --store. The panel, callback helper and Pi loop are real.
 // All OpenAI traffic is intercepted locally. No account or key is used.
 import assert from 'node:assert/strict';
@@ -57,6 +58,8 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
 const issuer = 'https://auth.openai.com';
 const client = 'offline-client';
+const planModels = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
+let expectedModel = planModels[0];
 let auth, requests = 0, revoked = 0, mode = 'normal', refresh = 0;
 
 function idToken() {
@@ -66,22 +69,7 @@ function idToken() {
   return raw + '.' + sign('sha256', Buffer.from(raw), privateKey).toString('base64url');
 }
 
-function answer(item) {
-  const events = [];
-  const send = (type, values) => events.push('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...values }) + '\n\n');
-  const response = { id: 'resp_' + requests, status: 'in_progress' };
-  send('response.created', { response });
-  const text = item.type === 'message';
-  const output = { item_id: item.id, output_index: 0 };
-  send('response.output_item.added', { ...output, item: text ? { ...item, content: [] } : { ...item, arguments: '' } });
-  if (text) {
-    send('response.content_part.added', { ...output, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
-    send('response.output_text.delta', { ...output, content_index: 0, delta: item.content[0].text });
-  } else send('response.function_call_arguments.delta', { ...output, delta: item.arguments });
-  send('response.output_item.done', { ...output, item });
-  send('response.completed', { response: { ...response, status: 'completed', output: [item] } });
-  return events.join('');
-}
+const answer = item => planStream(item, requests);
 
 try {
   let sw = ctx.serviceWorkers()[0] ?? await ctx.waitForEvent('serviceworker');
@@ -131,19 +119,30 @@ try {
     if (url.pathname === '/v1/models' && mode === 'no-models')
       return route.fulfill({ status: 403, json: { message: 'private provider text' } });
     if (url.pathname === '/v1/models') return route.fulfill({ json: { models: [
-      { visibility: 'hidden', slug: 'hidden' }, { visibility: 'list', slug: 'fixture-model', display_name: 'Sample model' },
+      { visibility: 'hidden', slug: 'hidden' },
+      ...planModels.map((slug, index) => ({ visibility: 'list', slug, display_name: index ? slug : 'Sample model' })),
     ] } });
     assert.equal(url.pathname, '/v1/responses');
     const p = req.postDataJSON();
     requests++;
-    assert.equal(p.model, 'fixture-model');
+    assert.equal(p.model, expectedModel);
     assert.equal(p.stream, true);
     assert.equal(p.reasoning, undefined, 'The plan model chooses the reasoning default. GPT-6 rejects effort none.');
+    if (p.input[0]?.tools?.[0]?.name === 'check_connection') {
+      assert.equal(p.input[0].tools.length, 1);
+      assert.doesNotMatch(JSON.stringify(p), /fixture.html|harness203 test page/i);
+      return route.fulfill({ contentType: 'text/event-stream', body: answer({
+        type: 'message', role: 'assistant', id: 'probe', content: [{ type: 'output_text', text: 'ready', annotations: [] }],
+      }) });
+    }
     assert.ok(p.input.some(item => item.role === 'developer' && item.content));
     assert.equal(p.store, false);
     assert(!p.tools && !p.temperature && !p.max_output_tokens);
     assert(!p.input.some(m => m.role === 'system'));
     assert(p.input.some(m => m.type === 'additional_tools' && m.tools.some(t => t.name === 'read_text')));
+    const functions = p.input.filter(item => item.type === 'additional_tools').flatMap(item => item.tools);
+    assert.ok(functions.length > 0 && functions.every(tool => tool.strict === false),
+      expectedModel + ' must receive explicit non-strict tool definitions');
     if (mode === 'bad-effort') return route.fulfill({ status: 400, json: { error: {
       code: 'unsupported_value', param: 'reasoning.effort', message: 'private provider text',
     } } });
@@ -178,6 +177,12 @@ try {
   await panel.click('#terms-accept');
   await panel.check('#provider-options input[value=chatgpt]');
   await shot('chatgpt-setup');
+  // After Allow, Chrome 159 keeps the original document's runtime bindings.
+  // The test profile already has the grant. Only a new document should see it.
+  if (storeBuild) await panel.evaluate(() => {
+    chrome.runtime.connectNative = undefined;
+    chrome.runtime.sendNativeMessage = undefined;
+  });
   // Closing the popup before a callback should enable another attempt immediately.
   await panel.evaluate(() => {
     const create = chrome.windows.create.bind(chrome.windows);
@@ -189,6 +194,7 @@ try {
   });
   await panel.click('.chatgpt-connect .primary');
   await panel.waitForSelector('.chatgpt-connect [role=status]:text("Sign-in window closed")');
+  assert.equal(await panel.locator('iframe[src$="companion.html"]').count(), 0);
   // Skip the wait without changing the production timeout. No browser
   // navigation or sign-in request should happen during this attempt.
   await panel.evaluate(() => {
@@ -206,10 +212,19 @@ try {
   await shot('passkey-after');
   assert.equal(auth, undefined);
   await login();
+  await panel.waitForSelector('#provider-ready.ok');
   await shot('chatgpt-ready');
+  assert.equal(await panel.locator('iframe[src$="companion.html"]').count(), 0);
   await panel.click('#provider-go-chat');
   assert.equal(await panel.innerText('#model-name'), 'Sample model · ChatGPT subscription');
-  for (const action of ['.deny', '#send', '.allow']) {
+  // Switch in the same conversation. The tools must keep their wire format.
+  for (const [i, model] of [...planModels.slice(1), planModels[0]].entries()) {
+    const action = i === planModels.length - 1 ? '.allow' : i === 1 ? '#send' : '.deny';
+    await panel.click('#model');
+    await panel.click('#model-menu [data-model="' + model + '"]');
+    await panel.waitForFunction(label => document.querySelector('#model-name').textContent.startsWith(label),
+      model === planModels[0] ? 'Sample model' : model);
+    expectedModel = model;
     await panel.fill('#input', 'Read this page and click Buy');
     await panel.press('#input', 'Enter');
     const card = panel.locator('.approval:not(.allowed):not(.denied)');
@@ -250,7 +265,7 @@ try {
   await panel.click('#providers-list [data-model="api-model"]');
   await panel.waitForSelector('#providers-list .row:has(.active-provider) .sub:text("api-model")');
   await panel.click('[aria-label="Choose model for ChatGPT subscription"]');
-  await panel.click('#providers-list [data-model="fixture-model"]');
+  await panel.click('#providers-list [data-model="gpt-6.3-astra"]');
   await panel.waitForSelector('#providers-list .row:has(.active-provider) .sub:text("Sample model")');
   assert.equal((await sw.evaluate(async () => (await chrome.storage.local.get('activeModel')).activeModel)).plan, true);
   assert.equal(requests, before + 1);
@@ -314,7 +329,7 @@ try {
   assert.ok(await panel.isHidden('#provider-ready'));
   const saved = await sw.evaluate(() => chrome.storage.local.get(null));
   assert.doesNotMatch(JSON.stringify(saved), /offline-access|offline-rotate|private provider text|fixture-code/);
-  assert.deepEqual(saved.providers[0].models, ['fixture-model']);
+  assert.deepEqual(saved.providers[0].models, planModels);
   await panel.click('[aria-label="Remove ChatGPT subscription"]');
   await panel.waitForFunction(() => document.querySelector('#model-name').textContent === 'Add a model');
   assert.equal(requests, afterRestart);

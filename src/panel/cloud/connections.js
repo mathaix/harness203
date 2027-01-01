@@ -1,15 +1,18 @@
 // Keeps this browser's model providers and tool servers, secrets included, in step with the signed-in Google
 // account, whether they were set up here, on another browser or on the account page. This file alone decides
 // which account a synced connection belongs to, for every open panel.
-// Never sent: a ChatGPT subscription (its credentials belong to chatgpt-auth.js) and tool servers signed in
+// Never sent: Chrome’s on-device model, a ChatGPT subscription (its credentials belong to chatgpt-auth.js) and tool servers signed in
 // through OAuth (their tokens belong to mcp-auth.js). Those stay on this device.
+import { APPLE } from '../apple-model.js';
+import { CHROME } from '../chrome-model.js';
 import { store } from '../store.js';
 import { endsSession } from './client.js';
 
+const localOnly = p => p.auth === 'chatgpt' || [CHROME, APPLE].some(model => p.api === model.api || p.baseUrl === model.baseUrl);
 const text = value => typeof value === 'string' && value.length <= 4000;
 // The account's copy is checked field by field before any of it is used here.
 function cleanProvider(p) {
-  if (!p || !text(p.id) || !text(p.name) || !text(p.api) || !text(p.baseUrl) || p.auth === 'chatgpt' ||
+  if (!p || !text(p.id) || !text(p.name) || !text(p.api) || !text(p.baseUrl) || localOnly(p) ||
       !Array.isArray(p.models) || p.models.length > 500 || !p.models.every(text)) return null;
   return { id: p.id, name: p.name, api: p.api, baseUrl: p.baseUrl, apiKey: text(p.apiKey) ? p.apiKey : '',
     ...(text(p.auth) && { auth: p.auth }), models: p.models };
@@ -116,7 +119,7 @@ export const syncConnections = (client, account) => locked(async () => {
   const saved = await read(), marker = saved.cloudConnections;
   if (marker?.account !== account) return false;
   const allProviders = saved.providers ?? [], allServers = saved.servers ?? [];
-  const rawP = allProviders.filter(p => p.auth !== 'chatgpt'), rawS = allServers.filter(s => !s.oauth);
+  const rawP = allProviders.filter(p => !localOnly(p)), rawS = allServers.filter(s => !s.oauth);
   const localP = rawP.map(cleanProvider).filter(Boolean), localS = rawS.map(cleanServer).filter(Boolean);
   const remote = await client.connections();
   // A summary or malformed record is not a deletion. Refuse the entire
@@ -145,7 +148,7 @@ export const syncConnections = (client, account) => locked(async () => {
   // Settings may have changed while the network was busy. Then leave the lists alone; the next sync merges again.
   const now = await read();
   if (differs([now.providers ?? [], now.servers ?? []], [allProviders, allServers])) return true;
-  if (differs(providers, localP)) patch.providers = [...allProviders.filter(p => p.auth === 'chatgpt'), ...applyLocal(providers, rawP, cleanProvider)];
+  if (differs(providers, localP)) patch.providers = [...allProviders.filter(localOnly), ...applyLocal(providers, rawP, cleanProvider)];
   if (differs(servers, localS)) patch.servers = [...allServers.filter(s => s.oauth), ...applyServers(servers, rawS)];
   await store.set(patch);
   return true;

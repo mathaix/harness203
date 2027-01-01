@@ -4,7 +4,12 @@ import Foundation
 import Security
 import CryptoKit
 
+#if STORE_COMPANION
+// Chrome keeps stdin open until the host replies. The legacy helper reads to EOF.
+let input = nativeRequest()
+#else
 let input = FileHandle.standardInput.readDataToEndOfFile()
+#endif
 guard input.count <= 65536,
       let request = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
       let slot = request["slot"] as? String, UUID(uuidString: slot) != nil else { exit(1) }
@@ -15,7 +20,11 @@ var query: [String: Any] = [
     kSecAttrAccount as String: account
 ]
 func reply(_ data: Data) {
+    #if STORE_COMPANION
+    nativeReply(data)
+    #else
     FileHandle.standardOutput.write(data)
+    #endif
 }
 switch request["op"] as? String {
 case "put":

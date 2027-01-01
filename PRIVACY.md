@@ -65,7 +65,7 @@ The live conversation and table cards stay in panel memory. Starting a new chat 
 
 ## 3. Data Sent Directly to Third-Party Services You Choose
 
-When you use a hosted model, the provider processes the information below. With a local model, model requests go to your local endpoint. Connected services, website actions and image requests can still use the network.
+When you use a hosted model, the provider processes the information below. Gemini Nano runs in Chrome. Apple Intelligence runs through a separate helper on your Mac. If you choose a model server, requests go to its configured address. Connected services, website actions and image requests can still use the network.
 
 Model servers, tool servers and webhooks must use HTTPS unless they run on this computer. This includes servers on other devices on your local network.
 
@@ -140,7 +140,7 @@ Harness203 uses these browser permissions:
 - `sidePanel` — displays the assistant beside your active tab.
 - `storage` — saves your local settings, keys, hooks, routines, skills, memory, history, and traces on your device.
 - `alarms` — starts the hooks you put on a schedule, at the times you chose.
-- `nativeMessaging` — the Web Store edition requests this optional permission when you choose to sign in with a ChatGPT subscription. It lets Chrome start the Mac companion for sign-in and Keychain access. The unpacked ChatGPT build requests it at install. Other providers do not need it.
+- `nativeMessaging` — the Web Store edition requests this optional permission when you choose ChatGPT subscription or Apple Intelligence on Mac. The ChatGPT companion handles sign-in and Keychain access. A separate Apple helper sends prompts, page context and tool results to the model on this Mac. It has no role in sign-in. The unpacked ChatGPT build requests it at install. Other providers do not need it.
 - `identity` — opens a service’s sign-in window and receives its OAuth callback, or requests access through Chrome for Google Docs and Sheets.
 - `scripting` and `<all_urls>` let the extension work on websites you choose, including attached tabs and embedded frames. A page script loads on matching pages. It supports reading, selecting, editing and recording tasks, and applies the styles and hooks you saved. Simply visiting a page does not add it to History or send it to a model, unless you turned on an automatic skill run for that page. Runs on a page visit need the panel open. Runs on a schedule do not.
 - `debugger` is required at installation for two features that start off disabled. Real mouse and keyboard input works on sites you enable. When you start /watch for a tab, the extension temporarily records redacted console messages and network metadata. Sharing these details with your model requires approval, which Full access gives for the chat. Hooks cannot read them. Network logs omit request and response bodies, cookie values and authorization headers. If you run `/security-check` while watching, it also reads the page’s forms and scripts on your device. After you approve, your model receives header and cookie settings, cookie names, page, form and script addresses, library versions and the line numbers of risky code. It does not receive cookie values or the scripts themselves.

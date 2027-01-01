@@ -117,7 +117,11 @@ const copyStatic = () => {
   // A public key fixes this development build's ID (kjjfokpplagbnmopbgldninbodnhcodi) wherever it is loaded from, so the account
   // service can register its sign-in return address. It is not a secret. The Store build never carries it.
   if (development) manifest.key = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+guXxDn6USzBuyA9ElMZIoz2scIeHVlWQ/SrPyMMjUvAdXXmsa3HZlG9YGxNAb29XIYz8Ku+wxFrTZGCjgjQQgDe+vgwZYLqQeVErC8QH9lmjWJuQpbj8HDxOQRtFXAeVGglXc1orwCifpkdYdtR5S/2pxml76uSnPiYFeo3U4KzQRjMpWHWyJMiCkRCzW4n3eenV7MhKKyvOf1E2p1RJs5syOp7nG2FNposlVBWIz18Yijpm70u4rgsU+bCfwZuwdFnbIIfYPfClyFbyVclAr10lBmio+lnb2k493Y5rnxCQIzuxUJbCV5ZZHqIxlIg2f39E6978MvfRDSujIjPswIDAQAB';
-  if (storeBuild) manifest.optional_permissions = ['nativeMessaging'];
+  if (storeBuild) {
+    manifest.optional_permissions = ['nativeMessaging'];
+    // A script-free extension document gets fresh APIs after a permission grant.
+    writeFileSync(built('companion.html'), '<!doctype html><meta charset="utf-8"><title>Harness203 Mac companion</title>');
+  }
   else if (chatGPT) manifest.permissions.push('nativeMessaging');
   manifest.permissions = [...new Set([...manifest.permissions, ...manifests.map((m) => m.permission).filter(Boolean)])];
   writeFileSync(built('manifest.json'), JSON.stringify(manifest, null, 2));
@@ -203,6 +207,9 @@ if (testCloud) {
   if (storeBuild) {
     run('scripts/check-bundle.mjs', '--store', output);
     run('test/onboarding.mjs', output);
+    run('test/model-compat.mjs', output);
+    run('test/chrome-model.mjs', output);
+    run('test/apple-model.mjs', output);
   }
   run('test/cloud.mjs', output, storeBuild ? '--store' : '--staging');
 } else {

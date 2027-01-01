@@ -173,9 +173,26 @@ async function access(slot) {
   });
 }
 
+// Resolve an error position against our outgoing request only. Connected
+// servers use a double underscore and can include user-chosen names.
+function rejectedTool(param, body) {
+  const match = /^(?:input\[(\d+)\]\.)?tools\[(\d+)\](?:\.|$)/.exec(param);
+  if (!match || typeof body !== 'string') return '';
+  try {
+    const payload = JSON.parse(body);
+    const item = match[1] === undefined ? payload : payload.input?.[match[1]];
+    if (match[1] !== undefined && item?.type !== 'additional_tools') return '';
+    const tool = item?.tools?.[match[2]];
+    if (tool?.type !== 'function' || typeof tool.name !== 'string') return '';
+    if (tool.name.includes('__')) return 'a connected tool';
+    if (/^[a-z][a-z0-9_]{0,63}$/.test(tool.name)) return 'the “' + tool.name + '” tool';
+  } catch { /* Fall back to a generic message for an unrecognized request. */ }
+  return '';
+}
+
 // An API message can echo a prompt, an argument or a credential. Use only
 // known error categories and field names to select text for the UI and trace.
-async function planError(res) {
+export async function planError(res, bodySent) {
   if (res.status === 429) return 'ChatGPT subscription limit reached. Check usage in ChatGPT or try later.';
   if ([401, 403].includes(res.status)) return 'Reconnect your ChatGPT subscription in Settings or check workspace access.';
   if (res.status >= 500) return 'ChatGPT is temporarily unavailable. Try again later.';
@@ -189,8 +206,10 @@ async function planError(res) {
     return 'This ChatGPT model rejected the reasoning effort. Choose another model or reload the updated extension.';
   if (param === 'model' || error?.code === 'model_not_found')
     return 'This model is unavailable on your ChatGPT subscription. Reconnect to refresh the list or select another model.';
-  if (/^(?:tools?|input\[\d+\]\.tools)(?:\[|\.|$)/.test(param) || error?.code === 'invalid_function_parameters' || /tool schema|invalid schema for function/i.test(detail))
-    return 'ChatGPT rejected a tool definition. Check the connected tools or try a different model.';
+  if (/^(?:tools?|input\[\d+\]\.tools)(?:\[|\.|$)/.test(param) || error?.code === 'invalid_function_parameters' || /tool schema|invalid schema for function/i.test(detail)) {
+    const tool = rejectedTool(param, bodySent);
+    return 'ChatGPT rejected ' + (tool || 'a tool definition') + '. Try a different model.';
+  }
   if (param === 'input' || param.startsWith('input['))
     return 'ChatGPT rejected a conversation item. Start a new chat and try again.';
   return 'ChatGPT rejected the request. Try a new chat or select a different model.';
@@ -198,14 +217,14 @@ async function planError(res) {
 
 // Replace Pi's non-secret placeholder only on this single fixed endpoint.
 // Error bodies are untrusted and must never end up in a trace.
-export async function request(slot, input, init) {
+export async function request(slot, input, init, send = fetch) {
   const url = input instanceof Request ? input.url : String(input);
   if (url !== resource + '/responses' || init?.method !== 'POST') throw invalid();
   const apiKey = await access(slot).catch(() => null);
   if (!apiKey) return new Response('Reconnect ChatGPT in Settings or check your Mac keychain.', { status: 401 });
   const headers = new Headers(init.headers);
   headers.set('Authorization', 'Bearer ' + apiKey);
-  const res = await fetch(url, { ...init, ...safe, headers });
+  const res = await send(url, { ...init, ...safe, headers });
   if (res.ok) return res;
-  return new Response(await planError(res), { status: res.status });
+  return new Response(await planError(res, init.body), { status: res.status });
 }

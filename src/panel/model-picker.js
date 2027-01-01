@@ -1,9 +1,12 @@
 // Search saved catalogs locally. The same choices work in Settings and Chat.
 import { composing, h, icon, plural } from './dom.js';
 import { OPENROUTER, modelHint, modelLabel, readsPictures } from './providers.js';
+import { APPLE } from './apple-model.js';
+import { CHROME } from './chrome-model.js';
+import { latestModels } from './model-releases.js';
 
 export const SEARCH_FROM = 9;
-export const labelFor = (p, m) => p.auth === 'chatgpt' && p.labels?.[m] || modelLabel(m);
+export const labelFor = (p, m) => p.api === APPLE.api ? APPLE.label : p.api === CHROME.api ? CHROME.label : p.auth === 'chatgpt' && p.labels?.[m] || modelLabel(m);
 
 const normalize = (s) => s.toLowerCase().replace(/[\s._:/-]+/g, ' ').trim();
 
@@ -29,6 +32,7 @@ export function publisherFilter(provider, redraw) {
 }
 
 export function modelPicker(providers, current, mark, choose, chat) {
+  providers = providers.map(p => ({ ...p, models: latestModels(p.models) }));
   const total = providers.reduce((n, p) => n + p.models.length, 0);
   const root = h('div', { class: 'model-picker' });
   const list = h('div', { class: 'model-results' });

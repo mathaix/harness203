@@ -1,3 +1,5 @@
+import { h } from '../lib.js';
+
 // Chrome connects only to the registered companion for this extension ID.
 const host = import.meta.storeBuild ? 'com.claramap.harness203.store' : 'com.claramap.harness203';
 // Only locally written messages may be shown in the panel. Never display
@@ -11,9 +13,30 @@ export class CompanionError extends SignInError {
   }
 }
 
+// Chrome can grant nativeMessaging without adding its methods to an already
+// open panel. A fresh extension document sees the grant. Keep it inside the
+// panel, with no scripts, page messages or access from websites.
+export async function withRuntime(run) {
+  const ready = runtime => runtime?.connectNative && runtime.sendNativeMessage;
+  if (ready(chrome.runtime)) return run(chrome.runtime);
+  if (!import.meta.storeBuild) throw new CompanionError();
+  const frame = h('iframe', { hidden: true, src: chrome.runtime.getURL('companion.html') });
+  try {
+    await new Promise((resolve, reject) => {
+      frame.onload = resolve;
+      frame.onerror = () => reject(new CompanionError());
+      document.body.append(frame);
+    });
+    const runtime = frame.contentWindow?.chrome?.runtime;
+    if (runtime?.id !== chrome.runtime.id || !ready(runtime)) throw new CompanionError();
+    return await run(runtime);
+  } finally {
+    frame.remove();
+  }
+}
+
 export async function keychain(op, slot, session) {
-  if (!chrome.runtime.sendNativeMessage) throw new CompanionError();
-  const reply = await chrome.runtime.sendNativeMessage(host, { op, slot, session })
+  const reply = await withRuntime(runtime => runtime.sendNativeMessage(host, { op, slot, session }))
     .catch(() => { throw new CompanionError(); });
   if (!reply || reply.error || !('value' in reply)) throw new CompanionError();
   return reply.value;
@@ -23,9 +46,13 @@ export async function keychain(op, slot, session) {
 // port cancels its listener, including when Chrome unloads the panel.
 export function receiveCode({ state, clientId, signal }, open) {
   signal.throwIfAborted();
-  if (!chrome.runtime.connectNative) throw new CompanionError();
+  return withRuntime(runtime => listen(runtime, state, clientId, signal, open));
+}
+
+function listen(runtime, state, clientId, signal, open) {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const port = chrome.runtime.connectNative(host);
+    const port = runtime.connectNative(host);
     let redirect, popup, done = false;
     const finish = (error, result) => {
       if (done) return;
@@ -43,7 +70,11 @@ export function receiveCode({ state, clientId, signal }, open) {
     const cancel = () => finish(signal.reason);
     signal.addEventListener('abort', cancel, { once: true });
     port.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
+      const reason = runtime.lastError?.message;
+      if (import.meta.storeBuild && reason === 'Access to the specified native messaging host is forbidden.' &&
+          chrome.runtime.id !== 'hpheplhncejknajfdemooicnoafnligl') {
+        return finish(new SignInError('The Mac companion blocked this extension ID. Open the Chrome Web Store version of Harness203 and try again.'));
+      }
       finish(new CompanionError());
     });
     port.onMessage.addListener(message => {

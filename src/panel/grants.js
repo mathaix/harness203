@@ -14,7 +14,7 @@ import { hostOf, siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
 import { checkStyleCss, matchesStyle, stylePath } from '../style-hooks.js';
 
-// Chrome owns this grant. Request it synchronously during the sign-in click.
+// Chrome owns this grant. Request it synchronously on the user’s Mac provider setup click.
 export function requestCompanionAccess() {
   return chrome.permissions.request({ permissions: ['nativeMessaging'] });
 }

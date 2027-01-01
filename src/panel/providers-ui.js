@@ -1,12 +1,16 @@
 // Choosing a model, and the providers they come from.
 import { composing, $, h, icon, plural, uid } from './dom.js';
+import { APPLE, checkApple } from './apple-model.js';
+import { requestCompanionAccess } from './grants.js';
+import { CHROME, availability, nanoStatus, prepareChromeModel } from './chrome-model.js';
 import { APIS, testProfile } from './engine.js';
 import { disconnect } from './chatgpt-auth.js';
 import { planForm, usageLink } from './chatgpt-ui.js';
 import { checkModelUrl } from './destinations.js';
 import { CHATGPT, LOCAL_SERVERS, OPENROUTER, PROVIDER_PRESETS, connectOpenRouter, listModels, localServerFor, modelHint, modelLabel, pickStart, resolveActive } from './providers.js';
 import { SEARCH_FROM, labelFor, matchingModels, modelPicker, publisherFilter } from './model-picker.js';
-import { explain, state } from './state.js';
+import { latestModels } from './model-releases.js';
+import { explain, modelProfile, state } from './state.js';
 import { store } from './store.js';
 import { hostOf } from './urls.js';
 import { closeMenus, inView, onView, showView, wireMenu } from './views.js';
@@ -17,11 +21,13 @@ const presetFor = (provider) => PROVIDER_PRESETS.find((p) => p.baseUrl && p.base
 function providerMark(provider) {
   const match = presetFor(provider);
   if (!match) return icon('plug', 'provider-mark');
+  if (match === APPLE) return icon('laptop', 'provider-mark');
+  if (match === CHROME) return icon('tab', 'provider-mark');
   return h('span', { class: 'provider-mark ' + (match === CHATGPT ? 'openai' : match.key), 'aria-hidden': 'true' });
 }
 
 function providerOption(p) {
-  const method = { chatgpt: 'Sign in', openrouter: 'Sign in or key', ollama: 'Ollama & more', custom: 'API URL' }[p.key] ?? 'API key';
+  const method = { apple: 'Built into macOS', chrome: 'Built into Chrome', chatgpt: 'Sign in', openrouter: 'Sign in or key', custom: 'Local or hosted' }[p.key] ?? 'API key';
   return h('label', { class: 'provider-option' },
     providerMark(p),
     h('span', { text: p.label }),
@@ -33,11 +39,12 @@ function providerOption(p) {
 // Docs points into the same form. No second account editor or key input.
 function providerGuide(p) {
   const hint = {
+    apple: 'On this Mac with the Apple helper',
+    chrome: 'Built into Chrome',
     chatgpt: 'Sign in with OpenAI',
     openrouter: 'Sign in or paste a key',
     gemini: 'Google AI Studio key',
-    ollama: LOCAL_SERVERS.map((s) => s.name).join(', '),
-    custom: 'Server address and optional key',
+    custom: 'Ollama, LM Studio, llama.cpp or a custom URL',
   }[p.key] ?? 'Provider API key';
   const setup = () => {
     openSettings(true);
@@ -53,7 +60,7 @@ function providerGuide(p) {
       'aria-label': 'Get a key for ' + p.label, text: 'Get key' }));
 }
 
-const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...(p.auth === 'chatgpt' && { plan: true }) });
+const activeChoice = (p, modelId) => ({ providerId: p.id, modelId, ...((p.api === CHROME.api || p.api === APPLE.api) && { builtin: true }), ...(p.auth === 'chatgpt' && { plan: true }) });
 
 export function renderModel() {
   const cur = resolveActive(state.providers, state.active);
@@ -75,6 +82,8 @@ export function renderModel() {
 
 function chooseModel(p, id) {
   closeMenus();
+  checking?.abort();
+  $('provider-ready').hidden = true;
   store.set({ activeModel: activeChoice(p, id) });
 }
 
@@ -100,7 +109,7 @@ function populateModelMenu() {
 function providerSummary(p, cur) {
   if (p.auth === 'chatgpt' && !p.slot) return 'Reconnect to use your ChatGPT subscription.';
   if (!p.models.length) return 'No models yet. Press Edit to get its list.';
-  return cur?.provider.id === p.id ? labelFor(p, cur.modelId) : plural(p.models.length, 'model');
+  return cur?.provider.id === p.id ? labelFor(p, cur.modelId) : plural(latestModels(p.models).length, 'model');
 }
 
 function closePicker() {
@@ -199,10 +208,11 @@ const pfield = (name) => pf().elements[name];
 function renderDraftModels(event) {
   const list = $('provider-models');
   const search = $('model-filter');
-  search.hidden = draft.models.length < SEARCH_FROM;
+  const models = latestModels(draft.models);
+  search.hidden = models.length < SEARCH_FROM;
   if (search.hidden) search.value = '';
   const filter = search.value.trim().toLowerCase();
-  const provider = { models: draft.models, name: pfield('name').value, baseUrl: pfield('baseUrl').value.trim(), api: pfield('api').value };
+  const provider = { models, name: pfield('name').value, baseUrl: pfield('baseUrl').value.trim(), api: pfield('api').value };
   let publisher = pf().querySelector('.publisher');
   if (!event) {
     publisher?.remove();
@@ -248,15 +258,46 @@ function showManualFields(show) {
   pf().querySelector('[type=submit]').hidden = $('provider-try').hidden = !show;
 }
 
+// Only test the selected model when adding a provider. Chat can start
+// immediately, even if the check is slow or the model refuses tools.
+let checking;
+function checkSavedModel(provider, modelId, pending) {
+  const notice = $('provider-ready');
+  const text = $('provider-ready-text');
+  const label = labelFor(provider, modelId);
+  const controller = new AbortController();
+  checking = controller;
+  $('settings-view').addEventListener('viewleave', () => controller.abort(), { once: true, signal: controller.signal });
+  notice.classList.remove('ok');
+  text.textContent = `Checking ${label}…`;
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+  const check = pending ?? testProfile(modelProfile(provider, modelId), signal);
+  check.then(() => {
+    if (controller.signal.aborted) return;
+    ready(provider, modelId);
+  }, () => {
+    if (!controller.signal.aborted) text.textContent = `${label} saved. Couldn’t verify tool support. Try a chat or choose another model.`;
+  }).finally(() => controller.abort());
+}
+
+function ready(p, start) {
+  $('provider-ready').classList.add('ok');
+  $('provider-ready-text').textContent = `Ready with ${labelFor(p, start)}.`;
+  if (p.auth === 'chatgpt') $('provider-ready-text').append(' Requests use your ChatGPT subscription. ', usageLink());
+}
+
 async function saveProvider(p, start, activate) {
   const editing = !!pf().dataset.id;
   const providers = editing ? state.providers.map((x) => x.id === p.id ? p : x) : [...state.providers, p];
   const patch = { providers };
   if (!editing || activate) patch.activeModel = activeChoice(p, start);
   await store.set(patch);
+  const checked = draft.checked;
+  const pending = checked?.model === start && checked.turn === draft.asking && checked.id === p.id
+    ? checked.pending : null;
   closeProviderForm();
-  $('provider-ready-text').textContent = `Ready with ${labelFor(p, start)}.`;
-  if (p.auth === 'chatgpt') $('provider-ready-text').append(' Requests use your ChatGPT subscription. ', usageLink());
+  if (!editing && inView('settings')) checkSavedModel(p, start, pending);
+  else ready(p, start);
   $('provider-ready').hidden = false;
   if (p.auth === 'chatgpt') {
     $('settings-view').scrollTop = 0;
@@ -284,7 +325,7 @@ async function loginRouter() {
   try {
     const provider = await connectOpenRouter(request.signal);
     if (request.signal.aborted || !inView('settings')) return;
-    const start = provider.models.includes(draft.start) ? draft.start : provider.models[0];
+    const start = provider.models.includes(draft.start) ? draft.start : latestModels(provider.models)[0];
     await saveProvider({ ...provider, id: pf().dataset.id || uid() }, start, true);
   } catch {
     if (request.signal.aborted) return;
@@ -303,21 +344,104 @@ function initialModels(p) {
   return [...(p?.models ?? [])];
 }
 
+function appleSetup(help) {
+  showManualFields(false);
+  const status = h('div', { role: 'status', text: 'Requires Apple silicon, macOS 26 and the Harness203 Apple helper. Prompts run on this Mac.' });
+  const action = h('button', { type: 'button', class: 'primary', text: 'Use Apple Intelligence' });
+  const controller = new AbortController();
+  const { signal } = controller;
+  pendingLogin = controller;
+  $('settings-view').addEventListener('viewleave', () => {
+    if (pendingLogin === controller) closeProviderForm();
+  }, { once: true, signal });
+  help.append(h('div', { class: 'chrome-setup' }, status, action));
+  action.onclick = async () => {
+    action.disabled = true;
+    status.textContent = 'Checking Apple Intelligence…';
+    try {
+      const allowed = await requestCompanionAccess().catch(() => false);
+      if (signal.aborted) return;
+      if (!allowed) throw Error('Allow Chrome to connect to the Apple helper to use this model.');
+      await checkApple(signal);
+      if (!signal.aborted) await saveBuiltinProvider(APPLE);
+    } catch (error) {
+      if (signal.aborted) return;
+      status.textContent = error.message;
+      action.disabled = false;
+    }
+  };
+}
+
+function chromeSetup(help) {
+  showManualFields(false);
+  const status = h('div', { role: 'status', text: 'Checking Chrome…' });
+  const action = h('button', { type: 'button', class: 'primary', hidden: true });
+  const controller = new AbortController();
+  const { signal } = controller;
+  pendingLogin = controller;
+  $('settings-view').addEventListener('viewleave', () => {
+    if (pendingLogin === controller) closeProviderForm();
+  }, { once: true, signal });
+  help.append(h('div', { class: 'chrome-setup' }, status, action));
+  async function check() {
+    action.hidden = true;
+    const statusCode = await availability();
+    if (signal.aborted) return;
+    if (statusCode === 'available') {
+      status.textContent = 'Run Gemini Nano in Chrome on this device. No API key needed.';
+      action.textContent = 'Use Gemini Nano';
+    } else if (statusCode === 'downloadable' || statusCode === 'downloading') {
+      status.textContent = statusCode === 'downloading' ? 'Chrome is downloading Gemini Nano.' : 'Chrome needs to download Gemini Nano before it can run on this device.';
+      action.textContent = statusCode === 'downloadable' ? 'Download Gemini Nano' : 'Continue download';
+    } else {
+      status.textContent = nanoStatus(statusCode);
+      action.textContent = 'Check again';
+    }
+    action.hidden = false;
+    action.onclick = async () => {
+      if (signal.aborted) return;
+      if (!['available', 'downloadable', 'downloading'].includes(statusCode)) return check();
+      action.disabled = true;
+      try {
+        if (statusCode !== 'available') {
+          status.textContent = 'Preparing Gemini Nano…';
+          await prepareChromeModel(signal, percent => { status.textContent = `Downloading Gemini Nano… ${percent}%`; });
+        }
+        if (signal.aborted) return;
+        await saveBuiltinProvider(CHROME);
+      } catch {
+        if (signal.aborted) return;
+        status.textContent = 'Chrome couldn’t prepare Gemini Nano. Check your connection and available disk space.';
+        action.textContent = 'Check again';
+        action.onclick = check;
+        action.disabled = false;
+      }
+    };
+  }
+  void check();
+}
+
+async function saveBuiltinProvider({ name, api, baseUrl, models }) {
+  const existing = state.providers.find(p => p.api === api);
+  if (existing) pf().dataset.id = existing.id;
+  await saveProvider({ id: existing?.id ?? draft.providerId, name, api, baseUrl, models, sees: [] }, models[0], true);
+}
+
 function fillProviderForm(p, preset) {
   const source = presetFor(p);
   const fixed = source?.fixedEndpoint;
   draft.signedIn = p.auth === 'openrouter' && p.baseUrl === OPENROUTER.baseUrl;
   const local = localServerFor(p);
-  draft.local = !!local;
+  draft.compatible = !!local || (!source && p.api === 'openai-completions');
   draft.localName = local?.name;
-  $('local-choice').hidden = !local || !preset;
-  if (local) $('local-server').value = local.baseUrl;
+  $('local-choice').hidden = !draft.compatible || !preset;
+  $('local-server').value = local?.baseUrl ?? '';
   const help = $('provider-help');
   help.replaceChildren();
   if (local) {
     help.textContent = 'Start the server and load a model that supports tools. Cloud models can still send data off this device.';
   } else if (preset && p.key === 'custom') {
-    help.textContent = 'Enter the API address from your provider. Questions and page content go to that address.';
+    help.textContent = 'Choose a local server or enter its API URL. Questions and page content go to that address.';
   } else if (source?.keyUrl && source !== OPENROUTER && (preset || fixed)) {
     help.append(h('a', { href: source.keyUrl, target: '_blank', rel: 'noopener noreferrer', text: source.keyLabel ?? 'Get an ' + source.name + ' API key' }),
       '. Chrome stores it locally. ', source.keyNote ?? 'API usage is billed separately from a chat subscription.');
@@ -350,7 +474,7 @@ function fillProviderForm(p, preset) {
   advanced.open = custom;
   advanced.querySelector('summary').textContent = custom ? 'Endpoint settings' : 'Advanced';
   const address = pfield('baseUrl').closest('label');
-  if (draft.local) pf().insertBefore(address, $('key-row'));
+  if (draft.compatible) pf().insertBefore(address, $('key-row'));
   else advanced.insertBefore(address, pfield('api').closest('label'));
   // Show the server address before asking for credentials on a custom connection.
   pf().insertBefore(advanced, custom ? $('key-row') : pf().querySelector('.actions'));
@@ -365,6 +489,8 @@ function fillProviderForm(p, preset) {
   draft.picked = !!inUse;
   renderDraftModels();
   $('provider-test').textContent = '';
+  if (import.meta.storeBuild && source === APPLE) return appleSetup(help);
+  if (source === CHROME) return chromeSetup(help);
   if (!import.meta.chatGPT && p.auth === 'chatgpt') {
     showManualFields(false);
     help.textContent = 'Open the build with ChatGPT support to manage this account.';
@@ -382,7 +508,8 @@ function fillProviderForm(p, preset) {
       $('settings-view').addEventListener('viewleave', stopLogin, { once: true, signal: controller.signal });
       return controller;
     }, async provider => {
-      const start = provider.models.includes(state.active?.modelId) ? state.active.modelId : provider.models[0];
+      const reconnecting = provider.id === state.active?.providerId && provider.models.includes(state.active.modelId);
+      const start = reconnecting ? state.active.modelId : latestModels(provider.models)[0];
       if (preset) {
         const count = state.providers.filter(item => item.auth === 'chatgpt').length;
         if (count) provider.name += ' ' + (count + 1);
@@ -400,6 +527,9 @@ function fillProviderForm(p, preset) {
 }
 
 function openProviderForm(existing, first = false) {
+  checking?.abort();
+  draft.providerId = existing?.id ?? uid();
+  draft.checked = null;
   closePicker();
   draft.edited = false;
   $('settings-view').classList.toggle('first-connect', first);
@@ -411,12 +541,12 @@ function openProviderForm(existing, first = false) {
   pf().hidden = false;
   $('add-provider').hidden = true;
   $('provider-ready').hidden = true;
-  const initial = state.providers.length ? PROVIDER_PRESETS[0] : OPENROUTER;
+  const initial = state.providers.length ? PROVIDER_PRESETS.find(p => p.key === 'anthropic') : OPENROUTER;
   pfield('preset').value = initial.key;
   fillProviderForm(existing ?? initial, !existing);
   if (first) {
-    $('settings-view').scrollTop = 0;
     $('provider-options').querySelector(':checked')?.focus({ preventScroll: true });
+    $('settings-view').scrollTop = 0;
     return;
   }
   if (existing?.auth === 'chatgpt') return $('provider-help').querySelector('.primary')?.focus();
@@ -424,6 +554,7 @@ function openProviderForm(existing, first = false) {
 }
 
 function closeProviderForm() {
+  draft.checked = null;
   stopLogin();
   $('provider-help').replaceChildren();
   draft.asking++;
@@ -441,11 +572,11 @@ function readProviderForm() {
     return { ...saved, models: [...draft.models], sees: draft.sees };
   }
   const v = (name) => pfield(name).value.trim();
-  return { id: pf().dataset.id || uid(), name: v('name') || hostOf(v('baseUrl')) || 'Provider', api: v('api'), baseUrl: v('baseUrl'), apiKey: v('apiKey'), models: [...draft.models], ...(draft.sees ? { sees: [...draft.sees] } : {}) };
+  return { id: draft.providerId, name: v('name') || hostOf(v('baseUrl')) || 'Provider', api: v('api'), baseUrl: v('baseUrl'), apiKey: v('apiKey'), models: [...draft.models], ...(draft.sees ? { sees: [...draft.sees] } : {}) };
 }
 
 // The model the form will start on: the chosen one, as long as the provider still has it.
-const draftStart = () => (draft.models.includes(draft.start) ? draft.start : draft.models[0] ?? '');
+const draftStart = () => (draft.models.includes(draft.start) ? draft.start : latestModels(draft.models)[0] ?? '');
 
 // Ask the provider for every model it offers. Runs by itself when the key or
 // address is entered, so nobody has to press a button or know a model's name.
@@ -480,9 +611,9 @@ async function fetchCatalog(turn) {
       renderDraftModels();
     }
     const server = localServerFor(p);
-    if ((draft.local || server) && /^401\b/.test(e.message)) {
+    if ((draft.compatible || server) && /^401\b/.test(e.message)) {
       modelsStatus(p.apiKey ? 'The server rejected the API key. Check the key above and try again.' : 'Enter the server’s API key above and try again.', 'bad');
-    } else if ((draft.local || server) && /^403\b/.test(e.message)) {
+    } else if ((draft.compatible || server) && /^403\b/.test(e.message)) {
       if (server?.key !== 'ollama') return modelsStatus('Check the server’s access settings. If it requires an API key, enter it above.', 'bad');
       modelsStatus('Quit Ollama, restart it with this command and try again.', 'bad');
       const command = $('ollama-command');
@@ -492,7 +623,7 @@ async function fetchCatalog(turn) {
     return;
   }
   if (turn !== draft.asking) return; // the form has moved on since this was asked
-  if (!found.length) return modelsStatus(draft.local ? 'Load a model in ' + p.name + ', then try again.' : 'No models returned. Check access and refresh.', 'bad');
+  if (!found.length) return modelsStatus(localServerFor(p) ? 'Load a model in ' + p.name + ', then try again.' : 'No models returned. Check access and refresh.', 'bad');
   draft.models = found;
   draft.sees = sees ?? null;
   if (!draft.picked || !draft.models.includes(draft.start)) {
@@ -500,7 +631,7 @@ async function fetchCatalog(turn) {
     draft.picked = false;
   }
   if (draft.start && !draft.models.includes(draft.start)) draft.models.unshift(draft.start);
-  const n = draft.models.length;
+  const n = latestModels(draft.models).length;
   modelsStatus(`Found ${plural(n, 'model')}.`, 'ok');
   renderDraftModels();
 }
@@ -562,20 +693,21 @@ export function wireProviders() {
     if (show) pfield('apiKey').focus();
   });
   $('add-provider').addEventListener('click', () => openProviderForm(null));
-  const choices = [OPENROUTER, ...PROVIDER_PRESETS.filter((p) => p !== OPENROUTER)];
+  const choices = PROVIDER_PRESETS;
   $('provider-options').replaceChildren(...choices.map(providerOption));
   $('doc-providers').replaceChildren(...choices.map(providerGuide));
   $('local-server').replaceChildren(
+    h('option', { value: '', text: 'Custom URL' }),
     ...LOCAL_SERVERS.map(({ name, baseUrl }) => h('option', { value: baseUrl, text: name })),
-    h('option', { value: '', text: 'Other address', disabled: true }),
   );
   $('local-server').addEventListener('change', () => {
     const choice = LOCAL_SERVERS.find((server) => server.baseUrl === $('local-server').value);
-    fillProviderForm({ ...PROVIDER_PRESETS.find((p) => p.key === 'ollama'), ...choice }, true);
-    loadModelList();
+    fillProviderForm({ ...PROVIDER_PRESETS.find((p) => p.key === 'custom'), ...choice }, true);
+    if (choice) loadModelList();
   });
   $('provider-models').addEventListener('change', (e) => {
     draft.start = e.target.value;
+    $('provider-test').textContent = '';
     draft.picked = true;
     if ($('model-filter').value || pf().querySelector('.publisher')?.value) {
       $('model-filter').value = '';
@@ -604,7 +736,7 @@ export function wireProviders() {
   };
   for (const name of ['baseUrl', 'api']) {
     pfield(name).addEventListener('input', () => {
-      if (draft.local) {
+      if (draft.compatible) {
         // Keep a user-supplied name, but never carry a key to another server.
         const server = localServerFor({ api: pfield('api').value, baseUrl: pfield('baseUrl').value });
         $('local-server').value = server?.baseUrl ?? '';
@@ -679,15 +811,17 @@ export function wireProviders() {
     }
     const btn = $('provider-try');
     btn.disabled = true;
-    const profile = { name: p.name, api: p.api, baseUrl: p.baseUrl, apiKey: p.apiKey, modelId: draftStart() };
+    const profile = modelProfile(p, draftStart());
+    const pending = testProfile(profile, AbortSignal.timeout(30000));
+    draft.checked = { model: profile.modelId, turn, id: p.id, pending };
     out.textContent = `Calling ${modelLabel(profile.modelId)}…`;
     try {
-      const reply = await testProfile(profile);
-      if (turn !== draft.asking) return;
-      out.textContent = `It answered: ${reply}`;
+      const reply = await pending;
+      if (turn !== draft.asking || draftStart() !== profile.modelId) return;
+      out.textContent = reply ? `It answered: ${reply}` : 'The model accepted the test tool.';
       out.classList.add('ok');
     } catch (err) {
-      if (turn !== draft.asking) return;
+      if (turn !== draft.asking || draftStart() !== profile.modelId) return;
       out.textContent = explain(String(err?.message || err), profile);
       out.classList.add('bad');
     } finally {

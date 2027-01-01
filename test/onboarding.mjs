@@ -69,16 +69,33 @@ try {
     if (mac) {
       await panel.evaluate(() => {
         window.requests = [];
-        chrome.permissions.request = async request => { window.requests.push(request); return false; };
+        chrome.permissions.request = request => new Promise(resolve => {
+          window.requests.push(request);
+          window.denyCompanion = () => resolve(false);
+        });
       });
+      await panel.setViewportSize({ width: 360, height: 540 });
       await option.check();
       assert.deepEqual(await panel.evaluate(() => window.requests), []);
       assert.match(await panel.getByText('Install the Mac companion').getAttribute('href'), /#install-for-the-chrome-web-store$/);
       await panel.click('.chatgpt-connect .primary');
+      const status = panel.locator('.chatgpt-connect [role=status]');
+      const readable = () => status.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight;
+      });
+      assert.match(await status.innerText(), /Waiting for Chrome/);
+      assert.ok(await readable(), 'permission progress is visible on a short panel');
+      assert.equal(await panel.locator('iframe[src$="companion.html"]').count(), 0);
+      await panel.evaluate(() => window.denyCompanion());
       await panel.waitForSelector('.chatgpt-connect [role=status]:text("Chrome needs permission")');
+      assert.ok(await readable(), 'the permission error is visible without scrolling');
+      assert.ok(await panel.isEnabled('.chatgpt-connect .primary'));
+      assert.equal(await panel.locator('iframe[src$="companion.html"]').count(), 0);
       assert.deepEqual(await panel.evaluate(() => window.requests), [{ permissions: ['nativeMessaging'] }]);
       assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('chatgptHost')).chatgptHost), undefined);
       await panel.check('#provider-options input[value=openrouter]');
+      await panel.setViewportSize({ width: 360, height: 760 });
     }
   }
   await panel.waitForFunction(() => getComputedStyle(document.querySelector('.provider-mark.openrouter')).maskImage !== 'none');
@@ -128,12 +145,15 @@ try {
   assert.equal(await panel.locator('#provider-models input').count(), 0);
   assert.ok(requests.length && requests.every((url) => url === 'https://api.openai.com/v1/models'));
   requests.length = 0;
-  await panel.check('#provider-options [value=ollama]');
+  await panel.check('#provider-options [value=custom]');
   assert.equal(await panel.inputValue('#key-row input'), '');
   assert.deepEqual(requests, []);
+  assert.equal(await panel.inputValue('#provider-form [name=baseUrl]'), '');
+  assert.equal(await panel.locator('#provider-options [value=ollama]').count(), 0);
+  await shot('compatible');
+  await panel.selectOption('#local-server', { label: 'Ollama' });
   await panel.click('#provider-advanced summary');
   await panel.fill('#provider-form [name=name]', 'Office');
-  await panel.click('#models-find');
   await panel.waitForSelector('#ollama-command');
   assert.ok((await panel.innerText('#ollama-command')).includes(new URL(sw.url()).host));
   assert.equal(await panel.inputValue('#provider-form [name=name]'), 'Office');
@@ -158,6 +178,7 @@ try {
   await panel.click('#provider-try');
   await panel.waitForSelector('#provider-test.ok');
   assert.equal(fake.stats.chat, 1);
+  assert.deepEqual(fake.stats.lastChat.tools.map(t => t.function.name), ['check_connection']);
   assert.doesNotMatch(JSON.stringify(fake.stats.lastChat.messages), /fixture.html|harness203 test page/);
   await panel.click('#provider-form button[type=submit]');
   await panel.waitForSelector('#provider-go-chat');
@@ -319,7 +340,7 @@ try {
   await reopened.close();
   await sw.evaluate(() => chrome.storage.local.remove(['servers', 'destinations', 'mcpAuth:s']));
   await panel.click('#add-provider');
-  await panel.check('#provider-options [value=ollama]');
+  await panel.check('#provider-options [value=custom]');
   const llama = 'http://127.0.0.1:8080/v1/models';
   await panel.route(llama, (route) => route.fulfill({ status: 401 }), { times: 1 });
   await panel.selectOption('#local-server', { label: 'llama.cpp' });

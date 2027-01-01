@@ -306,9 +306,12 @@ async function chatChecks() {
     return manifest.permissions.includes('nativeMessaging') ||
       (manifest.optional_permissions?.includes('nativeMessaging') === true && navigator.userAgentData?.platform === 'macOS');
   });
-  const providerCount = planEnabled ? 7 : 6;
+  const appleEnabled = await panel.evaluate(() => chrome.runtime.getManifest().optional_permissions?.includes('nativeMessaging') === true && navigator.userAgentData?.platform === 'macOS');
+  const providerCount = 6 + Number(planEnabled) + Number(appleEnabled);
   check(`"First time? Read this" opens Getting started with all ${providerCount} provider shortcuts and four key links`, !!(await until(async () =>
     (await panel.locator('#docs-view').isVisible()) && (await panel.locator('#doc-providers button .provider-mark').count()) === providerCount &&
+    (await panel.locator('#doc-providers [aria-label="Set up Apple Intelligence"]').count()) === Number(appleEnabled) &&
+    (await panel.locator('#doc-providers [aria-label="Set up Gemini Nano"]').count()) === 1 &&
     (await panel.locator('#doc-providers [aria-label="Set up ChatGPT subscription"]').count()) === Number(planEnabled) &&
     (await panel.locator('#doc-providers a[href^="https://"]').count()) === 4)));
   await panel.click('#doc-add-provider');
@@ -1749,11 +1752,15 @@ async function chatChecks() {
   check(`the provider picker shows all ${providerCount} options with packaged icons`, await panel.evaluate(async count => {
     const options = [...document.querySelectorAll('#provider-options label')];
     const keys = options.map(option => option.querySelector('input').value);
-    if (options.length !== count || new Set(keys).size !== count || keys.includes('chatgpt') !== (count === 7)) return false;
+    if (options.length !== count || new Set(keys).size !== count || !keys.includes('chrome') || keys.includes('chatgpt') !== (count >= 7) || keys.includes('apple') !== (count === 8) || keys.includes('ollama')) return false;
     const results = await Promise.all(options.map(async (option) => {
       const mark = option.querySelector('.provider-mark');
       if (!mark?.getBoundingClientRect().width) return false;
-      if (option.querySelector('input').value === 'custom') return !!mark.querySelector('use[href="#i-plug"]');
+      const key = option.querySelector('input').value;
+      if (['custom', 'chrome', 'apple'].includes(key)) {
+        const symbol = key === 'apple' ? '#i-laptop' : key === 'chrome' ? '#i-tab' : '#i-plug';
+        return mark.querySelector('use')?.getAttribute('href') === symbol && document.querySelector(symbol) && symbol;
+      }
       const url = getComputedStyle(mark).maskImage.match(/^url\("([^"]+)"\)$/)?.[1];
       if (!url?.startsWith(chrome.runtime.getURL('icons/providers/'))) return false;
       const image = new Image();
@@ -1763,7 +1770,7 @@ async function chatChecks() {
     }));
     // The OpenAI API key and the ChatGPT subscription share the OpenAI mark.
     const sharedMark = count === 6 || results[keys.indexOf('chatgpt')] === results[keys.indexOf('openai')];
-    return results.every(Boolean) && new Set(results).size === 6 && sharedMark;
+    return results.every(Boolean) && new Set(results).size === count - Number(keys.includes('chatgpt')) && sharedMark;
   }, providerCount));
   await panel.press('#provider-options [value="anthropic"]', 'ArrowDown');
   check('keyboard navigation selects OpenAI and updates the key field', await panel.isChecked('#provider-options [value="openai"]') && (await panel.getAttribute('#key-row input', 'placeholder')).includes('OpenAI'));

@@ -23,7 +23,8 @@ try {
     assert.ok(await panel.evaluate(() => document.querySelector('#settings-view').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth));
     if (process.env.HARNESS203_SHOTS) await panel.screenshot({ path: resolve(process.env.HARNESS203_SHOTS, name + '.png'), animations: 'disabled' });
   };
-  let exchanged = 0, chats = 0, unexpected = 0, catalogDown = false;
+  let rejected = 0;
+  let probes = 0, exchanged = 0, chats = 0, unexpected = 0, catalogDown = false;
   await ctx.route(/^https:/, async (route) => {
     const req = route.request();
     if (req.url() === 'https://openrouter.ai/api/v1/auth/keys' && req.method() === 'POST') {
@@ -40,9 +41,23 @@ try {
       return route.fulfill(catalogDown ? { status: 503 } : { json: { data: [{ id: 'vendor/one' }, { id: 'openrouter/auto' }] } });
     }
     if (req.url() === 'https://openrouter.ai/api/v1/chat/completions' && req.method() === 'POST') {
-      assert.ok(req.headers().authorization === 'Bearer test-only-2');
-      assert.equal(req.postDataJSON().model, 'openrouter/auto');
-      chats++;
+      const payload = req.postDataJSON();
+      assert.equal(payload.model, 'openrouter/auto');
+      if (payload.tools?.[0]?.function?.name === 'check_connection') {
+        assert.equal(req.headers().authorization, 'Bearer test-only-' + exchanged);
+        assert.equal(payload.tools.length, 1);
+        assert.deepEqual(payload.messages.map(m => m.role), ['user']);
+        if (exchanged === 1 && payload.max_tokens) {
+          rejected++;
+          return route.fulfill({ status: 400, json: { error: { code: 'unsupported_parameter', param: 'max_tokens' } } });
+        }
+        if (exchanged === 1) assert.ok(payload.max_completion_tokens > 0);
+        probes++;
+      } else {
+        assert.equal(req.headers().authorization, 'Bearer test-only-2');
+        assert.ok(payload.max_completion_tokens > 0 && !payload.max_tokens, 'Use the format learned during setup');
+        chats++;
+      }
       const chunk = (delta, finish_reason) => 'data: ' + JSON.stringify({
         id: 'test', object: 'chat.completion.chunk', created: 1, model: 'openrouter/auto',
         choices: [{ index: 0, delta, finish_reason }],
@@ -103,6 +118,9 @@ try {
   await login('ok');
   await panel.waitForSelector('#providers-list .provider');
   await panel.waitForSelector('#provider-ready');
+  await panel.waitForSelector('#provider-ready.ok');
+  assert.equal(rejected, 1);
+  assert.equal(probes, 1);
   await shot('router-saved');
   const checkSaved = async (models) => {
     const saved = await sw.evaluate(async (count) => {
@@ -175,14 +193,19 @@ try {
   await sw.evaluate(async () => {
     const { providers } = await chrome.storage.local.get('providers');
     providers[0].models.push(...Array.from({ length: 432 }, (_, i) => 'vendor/model-' + i), 'openai/gpt-test');
+    providers[0].models.push('vendor/gpt-6.1-astra', 'vendor/gpt-6.2-astra');
     providers.push({ id: 'plan', auth: 'chatgpt', slot: 'test', name: 'ChatGPT plan', api: 'openai-responses',
-      baseUrl: 'https://api.openai.com/v1', models: ['test-id'], labels: { 'test-id': 'GPT Test' } });
+      baseUrl: 'https://api.openai.com/v1', models: ['test-id', 'gpt-6.2-astra', 'gpt-6.3-astra'], labels: { 'test-id': 'GPT Test' } });
     await chrome.storage.local.set({ providers });
   });
   await panel.waitForSelector('[aria-label="Edit ChatGPT subscription"]', { state: 'attached' });
   await panel.click('#model');
-  assert.equal(await panel.locator('#model-menu [data-model]').count(), 2);
+  assert.equal(await panel.locator('#model-menu [data-model]').count(), 3);
   assert.ok(await panel.isVisible('#model-menu [data-model="test-id"]'));
+  await panel.fill('#model-search', 'astra');
+  assert.deepEqual(await panel.locator('#model-menu [data-model]').allTextContents(), ['vendor/gpt-6.2-astra', 'gpt-6.3-astra']);
+  await panel.fill('#model-search', '6.1 astra');
+  assert.equal(await panel.locator('#model-menu [data-model]').count(), 0);
   await panel.fill('#model-search', 'chatgpt gpt-test');
   assert.deepEqual(await panel.locator('#model-menu [data-model]').allTextContents(), ['GPT Test']);
   await panel.fill('#model-search', '');
@@ -194,11 +217,13 @@ try {
   await panel.click('#nav-settings');
   await panel.click('[aria-label="Choose model for OpenRouter"]');
   await panel.selectOption('#providers-list .publisher', 'vendor');
+  await panel.fill('#providers-list input[type=search]', 'astra');
+  assert.deepEqual(await panel.locator('#providers-list [data-model]').allTextContents(), ['vendor/gpt-6.2-astra']);
   await panel.fill('#providers-list input[type=search]', 'model 431');
   await panel.press('#providers-list input[type=search]', 'Enter');
   await panel.waitForSelector('#providers-list .sub:text("vendor/model-431")');
   assert.equal(await panel.locator('.choose-model:focus').count(), 1);
-  assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('providers')).providers[0].models.length), 434);
+  assert.equal(await sw.evaluate(async () => (await chrome.storage.local.get('providers')).providers[0].models.length), 436);
   assert.equal(chats, 1);
   assert.equal(unexpected, 0);
   console.log('OpenRouter sign-in, cancellation, recovery, reconnect and Auto passed offline.');

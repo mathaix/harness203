@@ -347,6 +347,91 @@ test('a trace uploads its token counts and model host as numbers and a name, wha
   assert.equal((await traceMutation({ ...run, steps: [] })).usage, undefined);
 });
 
+test('a provider rejection corrects only the named format once, independently of model names', async () => {
+  const { compatibleFetch } = await import('../src/panel/model-compat.js');
+  const tool = { type: 'function', name: 'read_text', parameters: { type: 'object', properties: {} } };
+  const chat = 'openai-completions', plan = 'openai-responses';
+  const group = tools => ({ type: 'additional_tools', tools });
+  for (const [api, param, before, after, code = 'unsupported_parameter'] of [
+    [chat, 'max_tokens', { max_tokens: 100 }, { max_completion_tokens: 100 }],
+    [chat, 'max_completion_tokens', { max_completion_tokens: 90 }, { max_tokens: 90 }],
+    [chat, 'reasoning_effort', { reasoning_effort: 'none' }, {}],
+    [plan, 'reasoning.effort', { reasoning: { effort: 'none', summary: 'auto' } }, { reasoning: { summary: 'auto' } }, 'unsupported_value'],
+    [plan, 'input[0].tools[0].parameters', { input: [group([tool])] }, { input: [group([{ ...tool, strict: false }])] }, 'invalid_function_parameters'],
+    [plan, 'input[0].tools[0].strict', { input: [group([{ ...tool, strict: false }])] }, { input: [group([tool])] }],
+    [chat, 'tools[0].function.strict', { tools: [{ type: 'function', function: { ...tool, strict: false } }] },
+      { tools: [{ type: 'function', function: tool }] }],
+    ['anthropic-messages', 'temperature', { temperature: 0, max_tokens: 30 }, { max_tokens: 30 }],
+    ['google-generative-ai', 'generationConfig.temperature', { generationConfig: { temperature: 0.1, maxOutputTokens: 42 } },
+      { generationConfig: { maxOutputTokens: 42 } }],
+  ]) {
+    const calls = [];
+    const model = crypto.randomUUID();
+    const url = 'https://example.test/path';
+    const signal = new AbortController().signal;
+    const send = compatibleFetch({ api, modelId: model }, async (endpoint, init) => {
+      assert.equal(endpoint, url);
+      assert.equal(init.signal, signal);
+      assert.equal(init.credentials, 'omit');
+      calls.push(JSON.parse(init.body));
+      return Response.json({ error: { code, param, message: 'use another endpoint' } }, { status: 400 });
+    });
+    const result = await send(url, { method: 'POST', credentials: 'omit', signal, body: JSON.stringify({ model, ...before }) });
+    assert.equal(result.status, 400);
+    assert.deepEqual(calls, [{ model, ...before }, { model, ...after }]);
+  }
+});
+
+test('no repair on ambiguous failures, changed tools, stopped requests or a started stream', async () => {
+  const { compatibleFetch } = await import('../src/panel/model-compat.js');
+  const group = { type: 'additional_tools', tools: [{ type: 'function', name: 'click', strict: false }] };
+  const data = { input: [group], store: false, temperature: 0 };
+  for (const [status, param, payload = data, code = 'unsupported_parameter'] of [
+    ...[200, 401, 402, 403, 408, 429, 500, 503].map(status => [status, 'temperature']),
+    [400, 'input[0].tools', data, 'context_length_exceeded'], [400, 'store'], [400, 'model'],
+    [400, 'input[0].tools[3].parameters'], [400, 'input[0].tools', { input: [group, group] }],
+    [400, 'input[0].tools', { input: [group], tools: [] }], [400, 'input[0].tools', { input: [{ ...group, type: 'message' }] }],
+    [400, 'reasoning.effort', { reasoning: { effort: 'high' } }], [400, 'temperature', 'malformed'],
+    [400, undefined], [400, 'temperature', data, 'insufficient_quota'],
+  ]) {
+    let count = 0;
+    const response = Response.json({ error: { code, param, message: 'unsupported_parameter temperature' } }, { status });
+    const send = compatibleFetch({ api: 'openai-responses' }, async () => { count++; return response; });
+    assert.equal(await send('url', { method: 'POST', body: JSON.stringify(payload) }), response);
+    assert.equal(response.bodyUsed, false);
+    assert.equal(count, 1);
+  }
+  for (const stop of [true, false]) {
+    let count = 0;
+    const controller = new AbortController();
+    const send = compatibleFetch({ api: 'openai-responses' }, async () => {
+      count++;
+      if (!stop) throw Error('network');
+      controller.abort();
+      return Response.json({ error: { code: 'unsupported_value', param: 'temperature' } }, { status: 400 });
+    });
+    const pending = send('url', { method: 'POST', signal: controller.signal, body: JSON.stringify(data) });
+    if (stop) assert.equal((await pending).status, 400);
+    else await assert.rejects(pending, /network/);
+    assert.equal(count, 1);
+  }
+});
+
+test('ChatGPT tool errors identify local tools without echoing server names or provider text', async () => {
+  const { planError } = await import('../src/panel/chatgpt-auth.js');
+  const tools = ['read_text', 'private_server__private_name'].map(name => ({ type: 'function', name }));
+  const sent = JSON.stringify({ input: [{ type: 'additional_tools', tools }, { type: 'message', tools }] });
+  const message = (param, body = sent) => planError(Response.json({ error: {
+    code: 'invalid_function_parameters', param, message: 'private provider text',
+  } }, { status: 400 }), body);
+  assert.equal(await message('input[0].tools[0].parameters.private'), 'ChatGPT rejected the “read_text” tool. Try a different model.');
+  assert.equal(await message('tools[1]', JSON.stringify({ tools })), 'ChatGPT rejected a connected tool. Try a different model.');
+  for (const param of ['input[1].tools[0]', 'input[0].tools[64]', 'tools[2]', undefined]) {
+    assert.equal(await message(param), 'ChatGPT rejected a tool definition. Try a different model.');
+  }
+  assert.doesNotMatch(await message('tools[0]', '{'), /private/);
+});
+
 test('a run on a model Pi lists carries its list price; any other model carries none', async () => {
   const { listPrice } = await import('../src/panel/engine.js');
   const run = { id: 'priced', startedAt: '2026-01-01T00:00:00.000Z', ms: 20, outcome: 'ok', page: { title: 'Page' },
@@ -675,6 +760,7 @@ import { buildPayload, checkDestination, checkModelUrl, checkServerUrl, fetchDir
 import { INLINE, tableCells } from '../src/panel/dom.js';
 import { LEFT_OUT, systemPrompt, trimOldLooks } from '../src/panel/engine.js';
 import { pickStart, readsPictures, resolveActive } from '../src/panel/providers.js';
+import { latestModels } from '../src/panel/model-releases.js';
 import { blanksOf, exportRoutine, importRoutine, parseDraft, parseStep } from '../src/panel/routines.js';
 import { previewColumns, tableMatches } from '../src/panel/table-view.js';
 import { addColumns, appendRows, delimited, tableFor } from '../src/panel/tables.js';
@@ -1944,6 +2030,36 @@ test('a provider starts on a model meant for chat', () => {
   assert.equal(readsPictures({ sees: ['a'], modelId: 'a' }), true);
 });
 
+test('model choices keep the newest version of each family on each account', () => {
+  const saved = Object.freeze(['gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.2-sol',
+    'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-6.3-astra-healthcare']);
+  assert.deepEqual(latestModels(saved), ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-6.3-astra-healthcare']);
+  assert.deepEqual(latestModels(['gpt-6-astra', 'gpt-6.2-astra']), ['gpt-6.2-astra']);
+  assert.equal(pickStart({}, saved), 'gpt-6.3-astra');
+  const provider = { id: 'p', models: saved };
+  assert.equal(resolveActive([provider], { providerId: 'p', modelId: 'gpt-6-astra' }).modelId, 'gpt-6-astra');
+  assert.equal(resolveActive([provider], null).modelId, 'gpt-6.3-astra');
+});
+
+test('version comparison respects numeric order, stable aliases and provider naming conventions', () => {
+  assert.deepEqual(latestModels(['claude-3-5-sonnet-20241022', 'claude-sonnet-4-6', 'claude-sonnet-5-6',
+    'claude-opus-4-5-20251101', 'claude-opus-4-5', 'claude-haiku-5-5']),
+  ['claude-sonnet-5-6', 'claude-opus-4-5', 'claude-haiku-5-5']);
+  assert.deepEqual(latestModels(['gemini-3.10-flash', 'gemini-3.9-flash', 'gemini-3.1-flash-lite', 'gemini-3.1-pro']),
+    ['gemini-3.10-flash', 'gemini-3.1-flash-lite', 'gemini-3.1-pro']);
+  assert.deepEqual(latestModels(['gpt-4o-2024-08-06', 'gpt-4o-2024-11-20', 'gpt-4o-mini']), ['gpt-4o-2024-11-20', 'gpt-4o-mini']);
+  assert.deepEqual(latestModels(['gpt-4o-2024-11-20', 'gpt-4o']), ['gpt-4o']);
+});
+
+test('routing tags, publishers, sizes and unrelated custom model IDs stay independent', () => {
+  assert.deepEqual(latestModels(['openrouter/auto', 'a/claude-opus-4.6', 'a/claude-opus-5.6', 'b/claude-opus-4.6',
+    'a/claude-opus-4.6:free', 'deepseek/deepseek-v3.1', 'deepseek/deepseek-v3.2']),
+  ['openrouter/auto', 'a/claude-opus-5.6', 'b/claude-opus-4.6', 'a/claude-opus-4.6:free', 'deepseek/deepseek-v3.2']);
+  assert.deepEqual(latestModels(['llama3.1:8b', 'llama3.2:8b', 'llama3.2:3b', 'qwen2.5-coder:7b', 'qwen3-coder:7b',
+    'alpha-v1', 'alpha-v2', 'big-model-1', 'big-model-2', 'embed-7b', 'embed-14b']),
+  ['llama3.2:8b', 'llama3.2:3b', 'qwen3-coder:7b', 'alpha-v2', 'big-model-1', 'big-model-2', 'embed-7b', 'embed-14b']);
+});
+
 test('the saved model is used while it exists, else the first there is', () => {
   const providers = [{ id: 'p1', models: [] }, { id: 'p2', models: ['m1', 'm2'] }];
   assert.equal(resolveActive(providers, { providerId: 'p2', modelId: 'm2' }).modelId, 'm2');
@@ -2884,6 +3000,7 @@ test('multi-tab grants, tab refs, origin pinning, marker cleaning, and zero-over
   assert.equal(companion, panel.includes('chatgpt.tokens.use.direct'));
   const permissions = ['alarms', 'debugger', 'declarativeNetRequestWithHostAccess', 'downloads', 'identity', 'scripting', 'sidePanel', 'storage'];
   const storeBuild = panel.includes('chrome.permissions.request({ permissions: ["nativeMessaging"]');
+  assert.equal(panel.includes('com.claramap.harness203.apple'), storeBuild);
   if (storeBuild) assert.ok(companion && panel.includes('com.claramap.harness203.store'));
   if (companion && !storeBuild) permissions.push('nativeMessaging');
   assert.deepEqual([...builtManifest.permissions].sort(), permissions.sort());
@@ -5105,6 +5222,25 @@ test('a refusal because key sync is off leaves this browser\'s keys, and whose t
     assert.deepEqual(data, before, refuse);
   }
 });
+
+for (const model of [(await import('../src/panel/chrome-model.js')).CHROME, (await import('../src/panel/apple-model.js')).APPLE]) {
+  test(model.label + ' stays on this device and cannot fall back to an API key', async () => {
+    const { syncConnections } = await import('../src/panel/cloud/connections.js');
+    const { connect } = await import('../src/panel/engine.js');
+    const builtin = { ...model, id: 'built-in' };
+    const remote = { id: 'api', name: 'API', api: 'openai-completions', baseUrl: 'https://example.test', models: ['m'] };
+    const data = { providers: [builtin], cloudConnections: { account: 'a', items: {} } };
+    const client = { connections: async () => ({ revision: 4, providers: [remote], servers: [] }),
+      saveConnections: () => assert.fail('On-device model was uploaded') };
+    await withStorage(data, () => syncConnections(client, 'a'));
+    assert.deepEqual(data.providers[0], builtin);
+    assert.equal(data.providers[1].id, remote.id);
+    assert.equal(resolveActive([remote], { providerId: builtin.id, modelId: builtin.models[0], builtin: true }), null);
+    assert.throws(() => connect({ ...builtin, modelId: builtin.models[0], baseUrl: remote.baseUrl }), /Reconnect/);
+    client.connections = async () => ({ revision: 5, providers: [builtin], servers: [] });
+    await withStorage(data, () => assert.rejects(syncConnections(client, 'a'), { code: 'incomplete_connections' }));
+  });
+}
 
 test('partial connection lists cannot remove local providers, but a complete deletion still syncs', async () => {
   const { syncConnections, print } = await import('../src/panel/cloud/connections.js');

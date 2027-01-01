@@ -3,9 +3,12 @@
 // The model in use is { providerId, modelId }. A provider's models are the full
 // list it reports, fetched for the user, so nobody has to type model names.
 
+import { APPLE } from './apple-model.js';
+import { CHROME } from './chrome-model.js';
 import { uid } from '../lib.js';
 import { checkModelUrl, fetchDirect } from './destinations.js';
 import { requestCode } from './pkce.js';
+import { latestModels } from './model-releases.js';
 
 export const GEMINI = {
   key: 'gemini', name: 'Google Gemini', label: 'Google Gemini', api: 'google-generative-ai',
@@ -20,6 +23,9 @@ export const CHATGPT = {
 };
 
 export const PROVIDER_PRESETS = [
+  ...(import.meta.storeBuild && navigator.userAgentData?.platform === 'macOS' ? [APPLE] : []),
+  CHROME,
+  ...(import.meta.chatGPT && (!import.meta.storeBuild || navigator.userAgentData?.platform === 'macOS') ? [CHATGPT] : []),
   {
     key: 'anthropic',
     label: 'Anthropic (Claude)',
@@ -32,16 +38,14 @@ export const PROVIDER_PRESETS = [
     models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
   { key: 'openai', label: 'OpenAI', name: 'OpenAI', api: 'openai-completions', baseUrl: 'https://api.openai.com/v1', needsKey: true, keyHint: 'Your OpenAI API key', keyUrl: 'https://platform.openai.com/api-keys', models: [] },
-  ...(import.meta.chatGPT && (!import.meta.storeBuild || navigator.userAgentData?.platform === 'macOS') ? [CHATGPT] : []),
   GEMINI,
   { key: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', api: 'openai-completions', baseUrl: 'https://openrouter.ai/api/v1', needsKey: true, keyHint: 'Your OpenRouter API key', keyUrl: 'https://openrouter.ai/keys', models: ['openrouter/auto'] },
-  { key: 'ollama', label: 'Local model', name: 'Ollama', api: 'openai-completions', baseUrl: 'http://localhost:11434/v1', needsKey: false, keyHint: 'Optional for local servers', models: [] },
-  { key: 'custom', label: 'Custom endpoint', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
+  { key: 'custom', label: 'OpenAI-compatible', name: '', api: 'openai-completions', baseUrl: '', needsKey: false, keyHint: 'If the service needs one', models: [] },
 ];
 
 // These are presets, not probes. Only contact the server the user selects.
 export const LOCAL_SERVERS = [
-  PROVIDER_PRESETS.find((p) => p.key === 'ollama'),
+  { key: 'ollama', name: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
   { name: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
   { name: 'llama.cpp', baseUrl: 'http://127.0.0.1:8080/v1' },
 ];
@@ -100,6 +104,7 @@ const NOT_CHAT = /embed|whisper|tts|dall-e|image|audio|moderation|realtime|trans
 export function pickStart({ api, baseUrl }, models) {
   if (/^https?:\/\/([^/]+\.)?openrouter\.ai(\/|$)/.test(trimUrl(baseUrl))) return AUTO;
   if (!models.length) return '';
+  models = latestModels(models);
   if (api === 'anthropic-messages') {
     const known = PROVIDER_PRESETS.find((p) => p.key === 'anthropic').models.find((m) => models.includes(m));
     if (known) return known;
@@ -209,7 +214,7 @@ export function resolveActive(providers, active) {
   const chosen = providers.find((p) => p.id === active?.providerId);
   if (chosen?.models.includes(active.modelId)) return { provider: chosen, modelId: active.modelId };
   // Removing or losing an active plan must not switch to separately billed usage.
-  if (active?.plan || chosen?.auth === 'chatgpt') return null;
+  if (active?.builtin || chosen?.api === CHROME.api || chosen?.api === APPLE.api || active?.plan || chosen?.auth === 'chatgpt') return null;
   const first = providers.find((p) => p.models.length);
-  return first ? { provider: first, modelId: first.models[0] } : null;
+  return first ? { provider: first, modelId: latestModels(first.models)[0] } : null;
 }

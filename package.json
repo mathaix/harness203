@@ -21,6 +21,8 @@
     "chrome:local": "node build.mjs --cloud-local --open",
     "chrome:staging": "node build.mjs --cloud-staging --open",
     "package": "node scripts/package.mjs",
+    "package:mac": "bash scripts/bridge/mac/build.sh",
+    "test:mac": "node --test test/mac-companion.mjs",
     "watch": "node build.mjs --watch"
   },
   "keywords": [],

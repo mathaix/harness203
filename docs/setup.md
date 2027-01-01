@@ -9,9 +9,7 @@ Building Harness203 from source takes about ten minutes. If you already have the
 ## What you need
 
 - **Google Chrome 116** or newer.
-- **A model to connect.** Either an account with a company that runs models
-  (Anthropic, OpenAI, Google Gemini or OpenRouter), or
-  a server on your own computer such as Ollama, LM Studio or llama.cpp.
+- **A model to connect.** Choose an available on-device model, a hosted provider or a compatible server.
 
 ## 1. Install Node.js
 
@@ -89,8 +87,9 @@ Add a provider** or select a provider name in [Docs → Getting started](guide.m
 | <img src="../static/icons/providers/claude.svg" width="18" alt="Anthropic logo"> Anthropic (Claude) | Get an [Anthropic key](https://platform.claude.com/keys/api-keys) |
 | <img src="../static/icons/providers/openai.svg" width="18" alt="OpenAI logo"> OpenAI | Get an [OpenAI key](https://platform.openai.com/api-keys) |
 | <img src="../static/icons/providers/gemini.svg" width="18" alt="Google Gemini logo"> [Google Gemini](#google-gemini) | Get a [Gemini key](https://aistudio.google.com/apikey) |
-| <img src="../static/icons/providers/ollama.svg" width="18" alt="Ollama logo"> [Local model](#ollama-and-compatible-servers) | Start the server and load a model that supports tools |
-| 🔌 Custom endpoint | Enter its API address and optional key |
+| [Apple Intelligence](#use-apple-intelligence-on-mac) | Install the Apple helper for the Store edition on Mac |
+| [Gemini Nano](#use-gemini-nano-in-chrome) | Check availability in Chrome |
+| [OpenAI-compatible](#ollama-and-compatible-servers) | Choose a server or enter its API URL and optional key |
 
 ### Switch models
 
@@ -121,6 +120,25 @@ Google Docs and Sheets sign-in connects those apps separately. For Gemini,
 check the quota and billing of the project that owns your key. Eligible
 Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https://aistudio.google.com/docs/google-ai-plans).
 
+### Use Apple Intelligence on Mac
+
+1. On a Mac with Apple silicon and macOS 26 or later, turn on Apple Intelligence in System Settings.
+2. Open [Harness203 for Mac](local-model-bridge.md#install-for-the-chrome-web-store) and include the Apple Intelligence helper. Skip this step if you already installed both helpers.
+3. In **Settings → Add a provider**, choose **Apple Intelligence → Use Apple Intelligence**. Allow Chrome to connect if prompted.
+4. Select **Start chatting**.
+
+The model handles text on this Mac. Keep requests short. It can read and search a page, find elements, click and type with the usual approvals. Other browser tools require a different provider. Connected services and optional Cloud sync can still use the network.
+
+### Use Gemini Nano in Chrome
+
+1. Choose **Gemini Nano** under **Add a provider**.
+2. If Chrome offers **Download Gemini Nano**, select it to download the model. If it is already on this device, select **Use Gemini Nano**.
+3. Select **Start chatting** and ask a short question about the page.
+
+Chrome runs this text model on your device. It works without an API key or a local server. **Google Gemini** is a separate cloud service. Connected tools and optional Harness203 Cloud sync still use their own destinations.
+
+If Chrome reports the model is unavailable, check `chrome://on-device-internals` and [Chrome’s hardware and storage requirements](https://developer.chrome.com/docs/ai/prompt-api). Large tasks may exceed the model’s context window. Start a new chat or choose a larger model.
+
 ### Use a ChatGPT subscription on Mac
 
 The Chrome Web Store build includes **ChatGPT subscription** on macOS. [Install the Mac companion](local-model-bridge.md#install-for-the-chrome-web-store), choose **Continue with ChatGPT** and allow Chrome to connect. Eligible subscribers can sign in once across tabs. For an unpacked installation, use the [development setup](local-model-bridge.md#install-once-for-an-unpacked-build). The **OpenAI** option uses separate API billing. Select **Edit** beside **ChatGPT subscription** to check usage or reconnect.
@@ -134,9 +152,14 @@ private because anyone with it may spend from your account. ChatGPT and
 Claude subscriptions have separate API billing.
 
 The model list loads when you paste the key. Pick a model and choose
-**Save model** (**Save** in Settings), then **Start chatting**. Connecting
-sends no chat prompt. **Test connection** asks for the single word “ready”
-without page content and may use credits.
+**Save model** (**Save** in Settings), then **Start chatting**. Setup sends one short check to your selected model and may use credits.
+It asks for “ready” and includes one test tool that cannot run. It sends
+no page content or chat history. If you already used **Test connection**
+for this model, saving it skips the extra check.
+
+If a provider rejects a known request format, Harness203 can retry once
+with the same model. It remembers a working format in this browser for
+up to seven days. Switching models never sends a test prompt.
 
 | If you see | Try this |
 |---|---|
@@ -147,11 +170,11 @@ without page content and may use credits.
 
 ### Ollama and compatible servers
 
-1. Start your local server and load a model that supports tool calls.
-2. Choose **Local model**. Select a server or enter its API address.
-   If the server requires a key, paste it into **API key**.
-3. If the list hasn’t loaded, choose **Find models**. Pick a model, then
-   **Save model** and **Start chatting**.
+1. Choose **OpenAI-compatible**. For a local server, start it and load a model first.
+2. Select **Ollama**, **LM Studio** or **llama.cpp**, or choose **Custom URL** and enter your server’s API base URL. Use HTTPS for remote servers. Add a key if required.
+3. Choose a model, then **Save model** and **Start chatting**.
+
+Ollama is optional. The server must list models at `/models` and support streaming Chat Completions at `/chat/completions` under the base URL. For page actions, choose a model with tool support.
 
 **Default server addresses**
 
@@ -171,7 +194,7 @@ without page content and may use credits.
   and `/chat/completions`. Changing the local address clears the key field.
 - Model and tool servers on other computers need `https`, even on your local network. If an
   address redirects, enter the final address.
-- **Ollama Cloud** works through **Custom endpoint** with `https://ollama.com/v1`
+- **Ollama Cloud** works through **OpenAI-compatible → Custom URL** with `https://ollama.com/v1`
   and an [Ollama API key](https://docs.ollama.com/api/authentication). A public
   model list can appear before you enter a key. You can also run `ollama signin`
   and use [cloud models](https://docs.ollama.com/cloud/models) through the Ollama app.

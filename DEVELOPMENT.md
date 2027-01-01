@@ -201,6 +201,10 @@ click there takes two seconds.
 (providers, sign-in, integrations, creator research, approval modes and hooks), also side by side.
 
 Run `npm run test:cloud` for staging and `npm run test:store` for production routing.
+The Store suite includes `test/model-compat.mjs`. It generates unfamiliar model IDs,
+intercepts Responses requests, rejects inline tools and verifies the corrected request,
+the tool result, reuse after reload and isolation when switching models. It uses a
+disposable Chromium profile without the Mac companion or real account credentials.
 Both use disposable builds, fresh Chromium profiles and fake Google and Cloud responses.
 They check sign-in, offline chats, waiting files and sign-out. The Store test also checks
 the packaged targets, manifest and model setup. Neither verifies the live redirect allowlist.

@@ -96,11 +96,14 @@ export const saveSettings = (patch) => store.set({ settings: { ...state.settings
 export function current() {
   const cur = resolveActive(state.providers, state.active);
   if (!cur) return null;
-  const { provider, modelId } = cur;
+  return modelProfile(cur.provider, cur.modelId);
+}
+
+export function modelProfile(provider, modelId) {
   if (provider.auth === 'chatgpt') {
-    return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, planId: provider.slot, modelId, pictures: false };
+    return { providerId: provider.id, name: provider.name, api: provider.api, baseUrl: provider.baseUrl, planId: provider.slot, modelId, pictures: false };
   }
-  return { name: provider.name, api: provider.api, baseUrl: provider.baseUrl, apiKey: provider.apiKey, modelId, pictures: readsPictures({ ...provider, modelId }) };
+  return { providerId: provider.id, name: provider.name, api: provider.api, baseUrl: provider.baseUrl, apiKey: provider.apiKey, modelId, pictures: readsPictures({ ...provider, modelId }) };
 }
 
 // Add a plain-language hint to errors whose cause is known.
@@ -111,7 +114,7 @@ export function explain(message, profile = current()) {
   }
   const local = /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(profile?.baseUrl ?? '');
   if (local && /\b403\b/.test(message) && localServerFor(profile)?.key === 'ollama')
-    return `${message}\n\nThis local server is refusing requests that come from a browser extension. For Ollama, quit it and start it again with the setting OLLAMA_ORIGINS="chrome-extension://*", then retry.`;
+    return `${message}\n\nOllama refused this extension. Open Settings, edit this provider and refresh the model list for the restart command.`;
   if (local && /\b403\b/.test(message))
     return 'The local server refused access. Check its access settings and API key.';
   if (local && /failed to fetch|networkerror|connection error|could not reach/i.test(message))

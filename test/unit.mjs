@@ -420,6 +420,78 @@ test('no repair on ambiguous failures, changed tools, stopped requests or a star
   }
 });
 
+test('local OpenAI-compatible requests bound retries and never execute an interrupted tool call', async () => {
+  const { connect, createAgent } = await import('../src/panel/engine.js');
+  const requests = [];
+  let scenario, actions = 0;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const data = JSON.parse(Buffer.concat(chunks));
+    requests.push(data);
+    if (typeof scenario === 'number') {
+      res.writeHead(scenario, { 'content-type': 'application/json', 'retry-after-ms': '1', 'x-should-retry': 'true' });
+      return res.end(JSON.stringify({ error: { message: 'fixture rejection' } }));
+    }
+    if (scenario === 'correct' && 'max_tokens' in data) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ error: { code: 'unsupported_parameter', param: 'max_tokens' } }));
+    }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    function event(delta, finish_reason = null) {
+      res.write('data: ' + JSON.stringify({ id: 'fixture', model: 'fixture', created: 0, object: 'chat.completion.chunk',
+        choices: [{ index: 0, delta, finish_reason }] }) + '\n\n');
+    }
+    if (scenario === 'correct') {
+      event({ content: 'OK' }, 'stop');
+    } else {
+      const afterAction = data.messages.some(m => m.role === 'tool');
+      event({ tool_calls: [{ index: 0, id: afterAction ? 'second' : 'first', type: 'function',
+        function: { name: 'fixture_action', arguments: '{}' } }] });
+      if (scenario === 'after-action' && !afterAction) event({}, 'tool_calls');
+      else return res.end();
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const conn = connect({ api: 'openai-completions', modelId: 'fixture',
+      baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1' });
+    const tools = [{ name: 'fixture_action', label: 'Fixture', description: 'Record one synthetic action',
+      parameters: { type: 'object', properties: {} }, async execute() {
+        actions++;
+        return { content: [{ type: 'text', text: 'acted' }], details: {} };
+      } }];
+    async function run(kind) {
+      scenario = kind;
+      requests.length = actions = 0;
+      const agent = createAgent({ conn, tools });
+      await agent.prompt('Run fixture');
+      return agent.state.messages.filter(m => m.role === 'assistant').at(-1);
+    }
+    await run('correct');
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].max_completion_tokens, requests[0].max_tokens);
+    assert.deepEqual(requests[1].tools, requests[0].tools);
+    for (const [status, count] of [[400, 1], [401, 1], [403, 1], [429, 3], [500, 3], [503, 3]]) {
+      const reply = await run(status);
+      assert.equal(reply.stopReason, 'error');
+      assert.equal(requests.length, count, 'HTTP ' + status);
+      assert.equal(actions, 0);
+    }
+    for (const [kind, count, completed] of [['interrupt', 1, 0], ['after-action', 2, 1]]) {
+      const reply = await run(kind);
+      assert.equal(reply.stopReason, 'error');
+      assert.match(reply.errorMessage, /without finish_reason/);
+      assert.equal(requests.length, count);
+      assert.equal(actions, completed);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('ChatGPT tool errors identify local tools without echoing server names or provider text', async () => {
   const { planError } = await import('../src/panel/chatgpt-auth.js');
   const tools = ['read_text', 'private_server__private_name'].map(name => ({ type: 'function', name }));

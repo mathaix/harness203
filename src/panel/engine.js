@@ -21,6 +21,8 @@ import { request as planRequest } from './chatgpt-auth.js';
 import { checkModelUrl, fetchDirect } from './destinations.js';
 import { CHATGPT, GEMINI, geminiError } from './providers.js';
 
+const permanentRejection = status => [400, 401, 403].includes(status);
+
 // Keep native Gemini requests on Google's API and error bodies out of traces.
 async function geminiFetch(input, init, send) {
   const url = input instanceof Request ? input.url : String(input);
@@ -31,6 +33,7 @@ async function geminiFetch(input, init, send) {
     // Give Pi the HTTP status and retry hints without exposing the provider body.
     const headers = new Headers();
     for (const name of ['retry-after', 'retry-after-ms', 'x-should-retry']) {
+      if (name === 'x-should-retry' && permanentRejection(response.status)) continue;
       if (response.headers.has(name)) headers.set(name, response.headers.get(name));
     }
     throw Object.assign(new Error(geminiError(response.status)), { status: response.status, headers });
@@ -42,10 +45,19 @@ const google = googleGenerativeAIApi();
 
 // Pi defaults to zero retries. Let its abortable backoff handle transient
 // failures before streaming. Explicit 400 corrections stay in compatibleFetch.
-const withFetch = (adapter, fetch) => ({
-  stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
-  streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
-});
+function withFetch(adapter, send) {
+  const fetch = async (input, init) => {
+    const response = await send(input, init);
+    if (!permanentRejection(response.status) || response.headers.get('x-should-retry') !== 'true') return response;
+    const headers = new Headers(response.headers);
+    headers.delete('x-should-retry');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
+  return {
+    stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
+    streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
+  };
+}
 
 export const APIS = {
   'openai-completions': 'OpenAI-compatible (chat completions)',

@@ -1074,6 +1074,10 @@ test('playlist advances only for the active player after confirmed playback, the
   send(1, 'playing');
   send(1, 'buffering');
   send(1, 'ended');
+  assert.equal(patchLayout(ring, { connectors: true, orbit_seconds: 10, primary: 3, shape: 'ring' }, 5), ring);
+  assert.equal(patchLayout(start, { gap: 6 }, 5), start);
+  const peers = {};
+  assert.equal(patchLayout(peers, { shape: 'grid' }, 5), peers);
   send(1, 'ended');
   send(3, 'playing');
   send(3, 'ended');
@@ -1200,6 +1204,8 @@ test('Video Grid mix validates and snapshots one level per video and previews ev
   for (const change of [
     { audio: 'focus' }, { audio: 'mute' }, { audio: 'follow' }, { volumes: null }, { volumes: [1] },
     { volumes: [0, 0, 1] }, { volumes: [101, 0] }, { volumes: [0, -1] }, { volumes: [0.4, 2] },
+  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1) + '?t=3' }]).sources[0], sources[0]);
+  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1), label: 'New title' }]).sources[0].label, 'New title');
     { keyframes: [] }, { keyframes: null }, { keyframes: [...playback.keyframes].reverse() },
     ...[{ at: 0 }, { at: Infinity }, { at: 3601 }, { extra: true }, { volumes: [1] }, { volumes: [0, 101] }]
       .map(frame => ({ keyframes: [{ at: 10, volumes: [1, 1], ...frame }] })),

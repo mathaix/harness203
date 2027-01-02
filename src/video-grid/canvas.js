@@ -48,7 +48,8 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange, advanc
     const undo = action === 'undo';
     if (undo && !history.length) throw new Error('No canvas edits left to undo.');
     if (!undo && args.media !== undefined) check(args.media, patchFields.media, 'media');
-    const media = !undo && args.media ? mediaEdit(sources, args.media) : undefined;
+    const edited = !undo && args.media ? mediaEdit(sources, args.media) : undefined;
+    const media = edited && (edited.sources.length !== sources.length || edited.sources.some((source, i) => source !== sources[i])) ? edited : undefined;
     const base = media ? reindex(arrangement, sources.length, media, args) : arrangement;
     const next = undo ? history.at(-1) : {
       media, layout: patchLayout(base, args, media?.sources.length ?? sources.length, !!sound.followCenter),
@@ -60,6 +61,10 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange, advanc
     if (next.media && sound.followCenter && target.some(s => s.provider === 'Instagram')) throw new Error('Instagram cannot follow the center audio.');
     const { addresses, preview } = next.media ? describeMedia(sources, next.media) : { preview: [] };
     if (next.media && advance) preview.push('Press Play playlist to restart the updated lineup.');
+    if (!undo && !media && next.volumes) {
+      const overrides = sound.overrides();
+      if (next.volumes.every((level, i) => level === overrides[i])) next.volumes = undefined;
+    }
     if (next.media || next.layout !== arrangement) checkSignalSources(next.layout, target, !!sound.followCenter);
     if (next.layout !== arrangement) {
       if (arrangement?.signals && !next.layout?.signals) preview.push('Remove playback signals.');
@@ -117,7 +122,9 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange, advanc
   function edit(changes) {
     if (committing) return;
     pending = null;
-    apply({ layout: patchLayout(arrangement, changes, sources.length, !!sound.followCenter) }, false, true)
+    const layout = patchLayout(arrangement, changes, sources.length, !!sound.followCenter);
+    if (layout === arrangement) return;
+    apply({ layout }, false, true)
       .catch(error => { document.getElementById('status').textContent = error.message; });
   }
   async function undoLast() {

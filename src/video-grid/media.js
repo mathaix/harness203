@@ -17,7 +17,10 @@ export function mediaEdit(sources, operations) {
     }
     const [source] = videoPlan([url], [label ?? '']);
     if (op === 'add') entries.push({ source, slot: -1 });
-    else entries[tile - 1].source = source;
+    else {
+      const previous = entries[tile - 1].source;
+      if (source.url !== previous.url || source.label !== (previous.label ?? '')) entries[tile - 1].source = source;
+    }
   }
   const kept = entries.filter(Boolean);
   if (kept.length < 2 || kept.length > 12) throw new Error('Keep 2 to 12 videos in the grid.');

@@ -14,6 +14,13 @@ export const patchFields = { ...patch.parameters, tracks, cards: { ...cards, min
 const ringFields = ['primary', 'orbit_seconds'];
 const anchored = grid.parameters.arrangement.properties.anchor.enum;
 
+function sameLayout(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameLayout(a[key], b[key]));
+}
+
 export function patchLayout(current, changes, count, follow) {
   check(changes, { type: 'object', properties: patchFields }, 'patch');
   const { shape, cinema, volumes, media, ...fields } = changes;
@@ -55,7 +62,8 @@ export function patchLayout(current, changes, count, follow) {
   if (!next.tracks) {
     if (next.orbit_seconds === 0) delete next.orbit_seconds;
     if (next.primary && !next.anchor) next.anchor = 'center';
-    return arrangementFor(next, count, grid.parameters.arrangement);
+    const result = arrangementFor(next, count, grid.parameters.arrangement);
+    return sameLayout(current, result) ? current : result;
   }
 
   // Short ring instructions compile to the same timeline as custom groups.
@@ -80,5 +88,5 @@ export function patchLayout(current, changes, count, follow) {
   const { connectors, ...layout } = next;
   const result = arrangementFor(layout, count, scene.parameters.arrangement);
   if (connectors) result.connectors = true;
-  return result;
+  return sameLayout(current, result) ? current : result;
 }

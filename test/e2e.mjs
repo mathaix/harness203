@@ -2448,9 +2448,11 @@ async function mediaChecks() {
       action.requestHeaders[0].header.toLowerCase() === 'referer' && action.requestHeaders[0].value.endsWith('.' + extId + '/'));
     const frames = grid.frames().filter(f => f.url().startsWith('https://www.youtube.com/embed/'));
     async function observePlayer(frame) {
+    const sourceAddress = site.url();
       await frame.evaluate(() => {
         window.commands = [];
         window.addEventListener('message', e => {
+    check('opening Video Grid leaves the source tab in place', grid !== site && site.url() === sourceAddress);
           const { event, func, args } = JSON.parse(e.data);
           if (event === 'listening') parent.postMessage(JSON.stringify({ event: 'onReady' }), '*');
           if (event === 'command') window.commands.push([func, ...args]);
@@ -2481,6 +2483,14 @@ async function mediaChecks() {
     const neighbor = await grid.locator('iframe').last().elementHandle();
     const actionsVisible = () => tile.locator('.actions').evaluate(el => getComputedStyle(el).opacity === '1');
     const input = grid.getByRole('textbox', { name: 'New video link' });
+    const audioMenu = grid.locator('#audio');
+    const audioMenuRoutes = async active => (await Promise.all(frames.map(f => f.evaluate(() =>
+      window.commands.filter(([name]) => name === 'mute' || name === 'unMute').at(-1)?.[0]))))
+      .every((name, i) => name === (i === active ? 'unMute' : 'mute'));
+    await audioMenu.press('ArrowDown');
+    check('the audio menu moves to the next player with the keyboard', await until(() => audioMenuRoutes(1)));
+    await audioMenu.press('ArrowUp');
+    check('the audio menu returns to the previous player with the keyboard', await until(() => audioMenuRoutes(0)));
     const area = await tile.locator('iframe').boundingBox();
     await grid.mouse.move(1, 1);
     check('replacement controls stay hidden until needed', await until(async () =>
@@ -2689,9 +2699,13 @@ async function mediaChecks() {
       await panel.bringToFront();
       await panel.click('.approval .allow');
       if (name !== 'canvas_inspect' && choice !== 'no-card') {
-        await panel.waitForSelector('.approval .view-preview');
-        await before?.();
-        await panel.click('.approval .' + choice);
+        const preview = choice === 'optional-deny' ?
+          await Promise.race([done.then(() => false), panel.waitForSelector('.approval .view-preview').then(() => true)]) :
+          await panel.waitForSelector('.approval .view-preview');
+        if (preview) {
+          await before?.();
+          await panel.click('.approval .' + (choice === 'optional-deny' ? 'deny' : choice));
+        }
       }
       await grid.bringToFront();
       await done;
@@ -2735,6 +2749,12 @@ async function mediaChecks() {
     });
     const middle = async index => {
       const [x, y] = (await centers())[index];
+    const noCanvasChange = async (patch, grid) => {
+      let asked = false;
+      const reply = await canvasTurn('canvas_patch', patch, () => { asked = true; }, 'optional-deny', grid);
+      return !asked && reply.includes('No canvas changes requested');
+    };
+    check('repeating identical ring skips approval', await noCanvasChange(ringEdit));
       const size = await adaptive.evaluate(() => [document.querySelector('main').clientWidth, document.querySelector('main').clientHeight]);
       return Math.abs(x - size[0] / 2) < 3 && Math.abs(y - size[1] / 2) < 3;
     };
@@ -3043,6 +3063,9 @@ async function mediaChecks() {
       await until(async () => await audible(1) && !await audible(0)));
     await show.selectOption('#audio', '2');
     check('manual audio selection takes priority over the changing center', await until(async () => await audible(2)) &&
+    check('repeating identical fader overrides skips approval', await noCanvasChange({ volumes: [40, 60] }, desk));
+    check('replacing a video with its identical source and label skips approval',
+      await noCanvasChange({ media: [{ op: 'replace', tile: 1, url: 'https://youtu.be/testVideo01?t=4', label: 'Dawn' }] }, desk));
       await until(async () => await show.locator('article').first().evaluate(el => el.style.zIndex === '2')) &&
       await audible(2) && !await audible(0));
     await show.close();

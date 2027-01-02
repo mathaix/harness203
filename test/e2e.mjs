@@ -3903,6 +3903,19 @@ async function actionChecks() {
   check('skip links preserve headings, bullets and sentences in a section and the page map',
     /\] Results \(/.test(clutterMap) && resultsSection.includes('## Results\n\n- First result\n\nPress to jump.') &&
     clutterText.includes('## Results\n\n- First result\n\nPress to jump.'), resultsSection.slice(0, 200));
+  await clutter.evaluate(() => {
+    for (const [id, role, text] of [['indexed-heading', 'heading', 'Indexed heading'], ['indexed-text', '', 'Following text'], ['indexed-empty', '', '']]) {
+      const node = document.createElement('div');
+      node.id = id;
+      if (role) node.setAttribute('role', role);
+      node.textContent = text;
+      document.body.append(node);
+    }
+  });
+  check('scoped reads preserve ARIA-heading sections, empty roots and selector errors',
+    (await clutterTool('read_text', { root: '#indexed-heading' })).includes('## Indexed heading\n\nFollowing text') &&
+    (await clutterTool('read_text', { root: '#indexed-empty' })).includes('There is no text here') &&
+    (await clutterTool('read_text', { root: '#indexed-missing' })).includes('No element matches'));
   check('full text keeps inline skip links in their original blocks',
     clutterAll.includes('## Results Skip heading\n\n- First result Skip item\n\nPress skip to jump.'), clutterAll.slice(-540));
   const skipSearch = await clutterTool('search_page', { pattern: 'Skip item', root: '#results', count: true });

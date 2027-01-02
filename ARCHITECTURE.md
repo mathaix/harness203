@@ -397,7 +397,7 @@ A tool is a function the model can call. The panel [describes its arguments](src
 
 [`pageindex.js`](src/content/pageindex.js) builds a fresh index of visible text, headings and controls for each read. The index stays in the tab. The model receives the requested entries. Chat suggests extracting products, job listings or stories using the detected count. Other lists get a fixed example that asks for six YouTube time-lapses in one Video Grid tab. “What can Harness203 do?” asks the model for examples suited to the page, including a side-by-side view.
 
-By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default.
+By default, `read_text` omits skip links without splitting headings, list items or sentences. Use `all: true` to keep the link text in place. Full-page search includes it by default. A read rooted at a non-heading indexes just that subtree; a heading root still reads through the next heading at the same or a higher level.
 
 ### Frames and references
 

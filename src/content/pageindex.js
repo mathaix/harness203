@@ -21,6 +21,8 @@ const SURROUNDINGS =
   '[aria-label="breadcrumb" i],.breadcrumb,.breadcrumbs,.social-share,.share-buttons';
 const AROUND = SURROUNDINGS + ',' + SKIP_LINK;
 const INPUT_ROLE = { checkbox: 'checkbox', radio: 'radio', button: 'button', submit: 'button', reset: 'button', range: 'slider', search: 'searchbox' };
+export const headingLevel = el => /^H[1-6]$/.test(el.tagName) ? Number(el.tagName[1])
+  : el.getAttribute('role') === 'heading' ? Number(el.getAttribute('aria-level')) || 2 : 0;
 
 // Keep standalone navigation separate, but leave inline words such as a
 // breadcrumb in their sentence. Skip links are handled inside the text run.
@@ -104,7 +106,7 @@ export function buildIndex(root = document.body, { includeSkipLinks = false } = 
       const code = el.textContent.trim();
       return void (code && push(el, 'code', clip(code, 4000)));
     }
-    const heading = /^H[1-6]$/.test(tag) ? Number(tag[1]) : el.getAttribute('role') === 'heading' ? Number(el.getAttribute('aria-level')) || 2 : 0;
+    const heading = headingLevel(el);
     const kind = heading ? 'heading' : tag === 'LI' || tag === 'DT' || tag === 'DD' ? 'item' : 'text';
     let run = [];
     const flush = () => {

@@ -113,7 +113,7 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     changed(tile, index) {
       if (tile.state === 'playing') sequence.playing(tile);
       if (tile.state === 'error' || tile.state === 'blocked') sequence.cancel(tile);
-      if (tile.state === 'ready') sound.applyAudio(tile, index);
+      if (tile.state === 'ready' || tile.state === 'blocked') sound.applyAudio(tile, index);
       queue?.changed(index);
       report(index);
     },

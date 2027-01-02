@@ -29,8 +29,17 @@ const adapters = {
     event(data) {
       if (data?.['x-tiktok-player'] !== true) return;
       if (data.type === 'onPlayerReady') return 'ready';
-      if (data.type === 'onPlayerError' || data.type === 'onError') return 'error';
+      if (data.type === 'onPlayerError') return data.value?.errorCode === 3002 ? 'blocked' : 'error';
+      if (data.type === 'onError') return 'error';
       if (data.type === 'onStateChange') return stateName(data.value);
+    },
+    errorLabel(data) {
+      if (data.type !== 'onPlayerError') return;
+      switch (data.value?.errorCode) {
+        case 1001: return 'Video unavailable';
+        case 2001: return 'Server error';
+        case 3001: return 'Playback error';
+      }
     },
   },
 };
@@ -50,14 +59,14 @@ export function player(frame, source, update) {
     const message = adapter.command(action, value);
     if (message) frame.contentWindow?.postMessage(message, adapter.origin);
   };
-  let ready = false;
+  let ready = false, blocked = false;
   const hello = source.provider === 'YouTube' ? setInterval(() => send('hello'), 350) : null;
   const timeout = setTimeout(() => { clearInterval(hello); update('error'); }, 20000);
   function receive(event) {
     if (event.source !== frame.contentWindow || event.origin !== adapter.origin) return;
     const state = adapter.event(event.data);
-    if (!state || (!ready && state !== 'ready' && state !== 'error')) return;
-    if (state === 'ready' || state === 'error') {
+    if (!state || (!ready && !['ready', 'error', 'blocked'].includes(state) && !(blocked && state === 'playing'))) return;
+    if (state === 'ready' || state === 'error' || state === 'blocked') {
       clearInterval(hello);
       clearTimeout(timeout);
     }
@@ -65,8 +74,12 @@ export function player(frame, source, update) {
       if (ready) return;
       ready = true;
       for (const name of ['onError', 'onStateChange', 'onAutoplayBlocked']) send('listen', name);
+      if (blocked) return;
     }
-    update(state);
+    if (state === 'blocked') blocked = true;
+    if (state === 'error') blocked = false;
+    if (state === 'playing') { blocked = false; ready = true; }
+    update(state, state === 'error' ? adapter.errorLabel?.(event.data) : undefined);
   }
   window.addEventListener('message', receive);
   frame.src = adapter.origin + adapter.path(source.id);

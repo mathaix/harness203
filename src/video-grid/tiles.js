@@ -45,10 +45,10 @@ export function gridTiles(board, tiles, { nameOf, replaceButton, feature, select
     } else board.insertBefore(article, board.children[index] ?? null);
     const tile = { youtube: source.provider === 'YouTube', state: manual ? 'manual' : 'loading', article, listen, feature: star, renumber };
     tiles[index] = tile;
-    tile.player = player(frame, source, state => {
-      if (state === tile.state) return;
+    tile.player = player(frame, source, (state, label = states[state]) => {
+      if (state === tile.state && status.textContent === label) return;
       tile.state = status.dataset.state = state;
-      status.textContent = states[state];
+      status.textContent = label;
       listen.disabled = state === 'error';
       changed(tile, index);
     });

@@ -2376,15 +2376,27 @@ async function mediaChecks() {
       new Set([...document.querySelectorAll('article')].map(a => a.offsetTop)).size === 2));
     await grid.evaluate(() => window.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, location.origin));
     check('a message from outside the player cannot enable playback', await grid.isDisabled('#play'));
-    for (const frame of frames) await frame.evaluate(() => {
+    for (const [index, frame] of frames.entries()) await frame.evaluate(ready => {
       window.commands = [];
       window.addEventListener('message', e => window.commands.push(e.data.type));
-      parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
-    });
+      if (ready) parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
+    }, index !== 0);
     const calls = () => Promise.all(frames.map(f => f.evaluate(() => window.commands)));
+    const tiktokError = (frame, errorCode) => frame.evaluate(code => parent.postMessage({
+      'x-tiktok-player': true, type: 'onPlayerError', value: { errorCode: code },
+    }, '*'), errorCode);
+    await tiktokError(frames[0], 3002);
+    check('TikTok autoplay denial asks for a click, not replacement', await until(async () =>
+      await grid.locator('article .state').first().textContent() === 'Press play' && await grid.isEnabled('#play')));
+    await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*'));
     await grid.click('#play');
     check('Play all reaches every player without claiming playback', await until(async () =>
       (await calls()).every(list => list.includes('play'))) && (await grid.innerText('#status')).includes('0 of 6 playing'));
+    await frames[0].evaluate(() => parent.postMessage({
+      'x-tiktok-player': true, type: 'onStateChange', value: 1,
+    }, '*'));
+    check('TikTok reports playback only when the blocked player confirms it started', await until(async () =>
+      (await grid.innerText('#status')).includes('1 of 6 playing')));
     await grid.getByRole('button', { name: 'Listen to Tokyo' }).click();
     await grid.click('#pause');
     check('choosing a video focuses its audio and Pause all reaches every player', await until(async () => {
@@ -2395,6 +2407,11 @@ async function mediaChecks() {
     await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerError' }, '*'));
     check('a player error leaves the other players available', await until(async () =>
       (await grid.innerText('#status')).includes('1 unavailable') && await grid.isEnabled('#play')));
+    for (const [index, code, label] of [[1, 1001, 'Video unavailable'], [2, 2001, 'Server error'], [3, 3001, 'Playback error']]) {
+      await tiktokError(frames[index], code);
+      check('TikTok distinguishes ' + label.toLowerCase(), await until(async () =>
+        await grid.locator('article .state').nth(index).textContent() === label));
+    }
     // At desktop width all six portrait players fit side by side. Changing
     // the mix should reflow them without waiting for another window resize.
     const youtube = 'https://www.youtube.com/**';

@@ -966,6 +966,47 @@ test('browser search waits for the blank tab and never navigates it after cancel
   }
 });
 
+test('browser search returns a lone result after settling and refuses results from a stale source', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const prevChrome = globalThis.chrome;
+  const plan = searchPlan({ engine: 'bing', query: 'train routes' });
+  const source = { id: 1, windowId: 3, url: 'https://example.test/' };
+  const rows = [{ url: 'https://rail.example/', text: 'Rail routes' }];
+  for (const outcome of ['one', 'empty', 'source moved']) {
+    let currentSource = source.url;
+    let searchUrl = 'about:blank';
+    const removed = [];
+    const events = { addListener() {}, removeListener() {} };
+    globalThis.chrome = { tabs: {
+      onActivated: events, onDetached: events,
+      create: async () => ({ id: 2 }),
+      get: async id => id === 1 ? { ...source, url: currentSource } :
+        { id, windowId: 3, status: 'complete', url: searchUrl },
+      update: async (_, { url }) => { searchUrl = url; },
+      sendMessage: async () => ({ ok: true, rows: outcome === 'empty' ? [] : rows }),
+      remove: async id => removed.push(id),
+    } };
+    try {
+      const search = searchTab({ tabId: 1, tab: source }, undefined, plan, matchesSearch);
+      const result = outcome === 'source moved' ? assert.rejects(search, { name: 'StaleTargetError' }) : search;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(removed, []);
+      if (outcome === 'source moved') currentSource = 'https://elsewhere.test/';
+      for (let elapsed = 250; elapsed <= (outcome === 'empty' ? 12000 : 1000); elapsed += 250) {
+        t.mock.timers.tick(250);
+        await new Promise(resolve => setImmediate(resolve));
+        if (elapsed < 1000) assert.deepEqual(removed, []);
+      }
+      if (outcome === 'one') assert.deepEqual((await result).rows, rows);
+      else if (outcome === 'empty') assert.match((await result).result, /did not return readable results/);
+      else await result;
+      assert.deepEqual(removed, [2]);
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  }
+});
+
 test('Video Grid limits the provider, video count, labels and identity of each approval', () => {
   const yt = 'https://www.youtube.com/watch?v=abcDEF-123_';
   const tt = 'https://www.tiktok.com/@name/video/1234567890123456789';
@@ -1033,52 +1074,15 @@ test('canvas patches keep unrelated settings and reject invalid references and n
   assert.equal(ring.aspect_ratio, '4:3');
   assert.equal(ring.rows, undefined);
   assert.equal(patchLayout(ring, { cinema: false }, 5), ring);
+  assert.equal(patchLayout(ring, { connectors: true, orbit_seconds: 10, primary: 3, shape: 'ring' }, 5), ring);
+  assert.equal(patchLayout(start, { gap: 6 }, 5), start);
+  const peers = {};
+  assert.equal(patchLayout(peers, { shape: 'grid' }, 5), peers);
   assert.equal(patchLayout(ring, { volumes: [0, 20, 40, 60, 80] }, 5), ring);
   const cards = patchLayout(ring, { cards: [{ title: 'A', text: 'Hello' }], draw: [{ kind: 'arrow', from: 2, to: 6 }] }, 5);
   const shifted = patchLayout(cards, { primary: 2, connectors: false }, 5);
   assert.equal(shifted.tracks[0].frames[0].primary, 2);
   assert.equal(shifted.draw[0].to, 6);
-test('browser search returns a lone result after settling and refuses results from a stale source', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const prevChrome = globalThis.chrome;
-  const plan = searchPlan({ engine: 'bing', query: 'train routes' });
-  const source = { id: 1, windowId: 3, url: 'https://example.test/' };
-  const rows = [{ url: 'https://rail.example/', text: 'Rail routes' }];
-  for (const outcome of ['one', 'empty', 'source moved']) {
-    let currentSource = source.url;
-    let searchUrl = 'about:blank';
-    const removed = [];
-    const events = { addListener() {}, removeListener() {} };
-    globalThis.chrome = { tabs: {
-      onActivated: events, onDetached: events,
-      create: async () => ({ id: 2 }),
-      get: async id => id === 1 ? { ...source, url: currentSource } :
-        { id, windowId: 3, status: 'complete', url: searchUrl },
-      update: async (_, { url }) => { searchUrl = url; },
-      sendMessage: async () => ({ ok: true, rows: outcome === 'empty' ? [] : rows }),
-      remove: async id => removed.push(id),
-    } };
-    try {
-      const search = searchTab({ tabId: 1, tab: source }, undefined, plan, matchesSearch);
-      const result = outcome === 'source moved' ? assert.rejects(search, { name: 'StaleTargetError' }) : search;
-      await new Promise(resolve => setImmediate(resolve));
-      assert.deepEqual(removed, []);
-      if (outcome === 'source moved') currentSource = 'https://elsewhere.test/';
-      for (let elapsed = 250; elapsed <= (outcome === 'empty' ? 12000 : 1000); elapsed += 250) {
-        t.mock.timers.tick(250);
-        await new Promise(resolve => setImmediate(resolve));
-        if (elapsed < 1000) assert.deepEqual(removed, []);
-      }
-      if (outcome === 'one') assert.deepEqual((await result).rows, rows);
-      else if (outcome === 'empty') assert.match((await result).result, /did not return readable results/);
-      else await result;
-      assert.deepEqual(removed, [2]);
-    } finally {
-      globalThis.chrome = prevChrome;
-    }
-  }
-});
-
   assert.equal(shifted.connectors, undefined);
   assert.equal(shifted.gap, 6);
   assert.throws(() => patchLayout(cards, { cards: [] }, 5), /Connect/);
@@ -1146,10 +1150,6 @@ test('playlist advances only for the active player after confirmed playback, the
   send(1, 'playing');
   send(1, 'buffering');
   send(1, 'ended');
-  assert.equal(patchLayout(ring, { connectors: true, orbit_seconds: 10, primary: 3, shape: 'ring' }, 5), ring);
-  assert.equal(patchLayout(start, { gap: 6 }, 5), start);
-  const peers = {};
-  assert.equal(patchLayout(peers, { shape: 'grid' }, 5), peers);
   send(1, 'ended');
   send(3, 'playing');
   send(3, 'ended');
@@ -1204,6 +1204,8 @@ test('media edits bind original slots, validate direct links, and remap card and
   const layout = { tracks: [{ frames: [{ at: 0, shape: 'ring', primary: 2 }] }], layers: [1, 2, 4, 3],
     cards: [{ title: 'Data', text: 'Value' }], draw: [{ kind: 'line', from: 2, to: 4 }, { kind: 'rectangle', from: 1 }] };
   const move = { op: 'replace', tile: 1, url: url(2) };
+  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1) + '?t=3' }]).sources[0], sources[0]);
+  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1), label: 'New title' }]).sources[0].label, 'New title');
   assert.deepEqual(mediaEdit(sources, [move, { op: 'replace', tile: 2, url: url(1) }]).sources.map(s => s.id), [sources[1].id, sources[0].id, sources[2].id]);
   assert.deepEqual(mediaEdit(sources, [move, { op: 'remove', tile: 2 }]).sources.map(s => s.id), sources.slice(1).map(s => s.id));
   assert.throws(() => mediaEdit(sources, [move]), /different video/);
@@ -1276,8 +1278,6 @@ test('Video Grid mix validates and snapshots one level per video and previews ev
   for (const change of [
     { audio: 'focus' }, { audio: 'mute' }, { audio: 'follow' }, { volumes: null }, { volumes: [1] },
     { volumes: [0, 0, 1] }, { volumes: [101, 0] }, { volumes: [0, -1] }, { volumes: [0.4, 2] },
-  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1) + '?t=3' }]).sources[0], sources[0]);
-  assert.equal(mediaEdit(sources, [{ op: 'replace', tile: 1, url: url(1), label: 'New title' }]).sources[0].label, 'New title');
     { keyframes: [] }, { keyframes: null }, { keyframes: [...playback.keyframes].reverse() },
     ...[{ at: 0 }, { at: Infinity }, { at: 3601 }, { extra: true }, { volumes: [1] }, { volumes: [0, 101] }]
       .map(frame => ({ keyframes: [{ at: 10, volumes: [1, 1], ...frame }] })),
@@ -5852,6 +5852,12 @@ test('skill styles require a single resource-free sheet or the exact built-in ph
   const sheet = css => ['```css', css, '```'].join('\n');
   const simple = sheet('main { background: navy }');
   assert.equal(styleFromSkill(simple).css, 'main { background: navy }');
+  const tilde = simple.replaceAll('```', '~~~');
+  assert.equal(styleFromSkill(tilde).css, 'main { background: navy }');
+  assert.equal(styleFromSkill(tilde.replace('~~~css', '```css')), undefined);
+  assert.equal(styleFromSkill(tilde.replace('main { background: navy }', '')), undefined);
+  assert.equal(styleFromSkill(tilde.replace('navy', 'url(https://other.test/theme.png)')), undefined);
+  assert.equal(styleFromSkill(tilde + '\nOnly on Friday.'), undefined);
   assert.equal(styleFromSkill(simple + '\n' + simple), undefined);
   const photo = ['Inside main', '```html', PIXEL_SVG, '```',
     sheet('body:has([data-theme=on]){color:navy} [data-theme=on]:has(#pixelate3) img{filter:url(#pixelate3)}')].join('\n');
@@ -5887,9 +5893,3 @@ test('only a whole visit style can run locally and its grant covers the skill, C
   assert.equal(await planBinding({ ...grant, capabilities: ['automation-v2'] }, [skill]), null);
   assert.equal(await planBinding(grant, [{ ...skill, body: body + '\nOnly on Friday.' }]), null);
 });
-  const tilde = simple.replaceAll('```', '~~~');
-  assert.equal(styleFromSkill(tilde).css, 'main { background: navy }');
-  assert.equal(styleFromSkill(tilde.replace('~~~css', '```css')), undefined);
-  assert.equal(styleFromSkill(tilde.replace('main { background: navy }', '')), undefined);
-  assert.equal(styleFromSkill(tilde.replace('navy', 'url(https://other.test/theme.png)')), undefined);
-  assert.equal(styleFromSkill(tilde + '\nOnly on Friday.'), undefined);

@@ -317,6 +317,7 @@ export async function searchTab(target, signal, { engine, address, label }, matc
   try {
     const end = Date.now() + 12000;
     let previous = 0;
+    let singletonSince = null;
     while (Date.now() < end) {
       signal?.throwIfAborted();
       const tab = await inspect();
@@ -338,14 +339,17 @@ export async function searchTab(target, signal, { engine, address, label }, matc
         }, { tabId: id }).catch(() => null);
         if (data?.moved || data?.blocked) return unavailable;
         // Dynamic pages can first return a single card while the rest render.
-        if (data?.rows?.length && previous === data.rows.length) {
+        const count = data?.rows?.length ?? 0;
+        const now = Date.now();
+        singletonSince = count === 1 ? (singletonSince ?? now) : null;
+        if (count && previous === count && (count > 1 || now - singletonSince >= 1000)) {
           await assertTarget(target, signal);
           const live = await inspect();
           signal?.throwIfAborted();
           if (released || live.pendingUrl || !matchesSearch(address, live.url)) return unavailable;
           return { rows: data.rows };
         }
-        previous = data?.rows?.length ?? 0;
+        previous = count;
       }
       await new Promise(resolve => setTimeout(resolve, 250));
     }

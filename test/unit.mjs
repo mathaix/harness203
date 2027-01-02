@@ -966,6 +966,47 @@ test('canvas patches keep unrelated settings and reject invalid references and n
   const shifted = patchLayout(cards, { primary: 2, connectors: false }, 5);
   assert.equal(shifted.tracks[0].frames[0].primary, 2);
   assert.equal(shifted.draw[0].to, 6);
+test('browser search returns a lone result after settling and refuses results from a stale source', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const prevChrome = globalThis.chrome;
+  const plan = searchPlan({ engine: 'bing', query: 'train routes' });
+  const source = { id: 1, windowId: 3, url: 'https://example.test/' };
+  const rows = [{ url: 'https://rail.example/', text: 'Rail routes' }];
+  for (const outcome of ['one', 'empty', 'source moved']) {
+    let currentSource = source.url;
+    let searchUrl = 'about:blank';
+    const removed = [];
+    const events = { addListener() {}, removeListener() {} };
+    globalThis.chrome = { tabs: {
+      onActivated: events, onDetached: events,
+      create: async () => ({ id: 2 }),
+      get: async id => id === 1 ? { ...source, url: currentSource } :
+        { id, windowId: 3, status: 'complete', url: searchUrl },
+      update: async (_, { url }) => { searchUrl = url; },
+      sendMessage: async () => ({ ok: true, rows: outcome === 'empty' ? [] : rows }),
+      remove: async id => removed.push(id),
+    } };
+    try {
+      const search = searchTab({ tabId: 1, tab: source }, undefined, plan, matchesSearch);
+      const result = outcome === 'source moved' ? assert.rejects(search, { name: 'StaleTargetError' }) : search;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(removed, []);
+      if (outcome === 'source moved') currentSource = 'https://elsewhere.test/';
+      for (let elapsed = 250; elapsed <= (outcome === 'empty' ? 12000 : 1000); elapsed += 250) {
+        t.mock.timers.tick(250);
+        await new Promise(resolve => setImmediate(resolve));
+        if (elapsed < 1000) assert.deepEqual(removed, []);
+      }
+      if (outcome === 'one') assert.deepEqual((await result).rows, rows);
+      else if (outcome === 'empty') assert.match((await result).result, /did not return readable results/);
+      else await result;
+      assert.deepEqual(removed, [2]);
+    } finally {
+      globalThis.chrome = prevChrome;
+    }
+  }
+});
+
   assert.equal(shifted.connectors, undefined);
   assert.equal(shifted.gap, 6);
   assert.throws(() => patchLayout(cards, { cards: [] }, 5), /Connect/);

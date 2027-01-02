@@ -2216,8 +2216,13 @@ async function mediaChecks() {
       <ytd-channel-renderer><a href="/@alpha">Alpha [Selection] 20K subscribers</a></ytd-channel-renderer>
       <ytd-channel-renderer><a href="/@alpha?tracking=yes">Repeat</a></ytd-channel-renderer>
       <ytd-channel-renderer><a href="https://elsewhere.test/@beta">Outside</a></ytd-channel-renderer>
-      <ytd-channel-renderer><a href="/@beta">Beta 9K subscribers</a></ytd-channel-renderer>
-      <script>history.replaceState({}, '', location.href.replace('Ag%3D%3D', 'Ag%253D%253D'))</script>` });
+      <template id="late">
+        <ytd-channel-renderer><a href="/@beta">Beta 9K subscribers</a></ytd-channel-renderer>
+      </template>
+      <script>
+        history.replaceState({}, '', location.href.replace('Ag%3D%3D', 'Ag%253D%253D'));
+        setTimeout(() => document.body.append(document.querySelector('#late').content), 750);
+      </script>` });
   });
   const startingTabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id));
   for (const choice of ['deny', 'allow']) {

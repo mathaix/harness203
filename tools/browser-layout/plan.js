@@ -1,4 +1,4 @@
-import { videoPlan } from './videos.js';
+import { manualPlayback, videoPlan } from './videos.js';
 import { arrangementFor } from './arrangement.js';
 import { check } from './check.js';
 import { checkSignalSources } from './scene.js';
@@ -97,14 +97,15 @@ export function planViews(args, fields = manifest.parameters) {
   if (new Set(addresses).size !== addresses.length) throw new Error('Choose different addresses for each view.');
   if (videos) {
     const sources = videoPlan(addresses, labels);
+    const manual = sources.find(manualPlayback);
     const mix = mixFor(sound, sources, copies ?? sources.length, fields.playback);
     if (advance !== undefined) {
       check(advance, fields.playback.properties.advance, 'playback.advance');
-      if (delay_seconds || sources.some(s => s.provider === 'Instagram')) {
+      if (delay_seconds || manual) {
         throw new Error('Playlists need YouTube or TikTok videos without staggered starts.');
       }
     }
-    if (delay_seconds && sources.some(s => s.provider === 'Instagram')) throw new Error('Instagram starts each video manually.');
+    if (delay_seconds && manual) throw new Error(manual.provider + ' starts each video manually.');
     // Resolve the default before approval. Even an empty arrangement asks
     // for peers, and five distinct links never imply a featured player.
     const hints = (mix?.keyframes || advance) && !arrangement?.spotlight && !arrangement?.signals
@@ -115,7 +116,7 @@ export function planViews(args, fields = manifest.parameters) {
     checkSignalSources(resolved, sources, audio === 'follow');
     if (audio === 'follow' && (resolved?.tracks?.length !== 1 || resolved.tracks[0].frames[0].shape !== 'ring' ||
         resolved.tracks[0].frames.some(frame => frame.shape && frame.shape !== 'ring') ||
-        resolved.cards || sources.some(s => s.provider === 'Instagram'))) {
+        resolved.cards || manual)) {
       throw new Error('Follow sound needs one ring track with only YouTube or TikTok videos.');
     }
     return { addresses: sources.map(s => s.url), layout, audio, mix, advance, sources, copies, delay_seconds, arrangement: resolved };

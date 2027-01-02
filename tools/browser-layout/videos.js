@@ -1,3 +1,5 @@
+export const manualPlayback = ({ provider }) => provider === 'Instagram' || provider === 'X';
+
 // Only player IDs cross into the embed URL. Strip playlist, tracking and share
 // parameters before showing the destinations, and reject duplicate videos.
 export function videoSource(url) {
@@ -22,6 +24,10 @@ export function videoSource(url) {
       const kind = match[1] === 'p' ? 'p' : 'reel';
       return { provider: 'Instagram', id: match[2], url: 'https://www.instagram.com/' + kind + '/' + match[2] + '/' };
     }
+  }
+  if (['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(hostname)) {
+    const match = path.match(/^\/([a-z\d_]{1,15})\/status\/([1-9]\d{0,19})$/i);
+    if (match) return { provider: 'X', id: match[2], url: 'https://x.com/' + match[1].toLowerCase() + '/status/' + match[2] };
   }
   if (['tiktok.com', 'www.tiktok.com'].includes(hostname)) {
     const match = path.match(/^\/@[\w.]{1,32}\/video\/(\d{15,22})$/);

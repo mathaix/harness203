@@ -2348,6 +2348,49 @@ async function mediaChecks() {
       !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
   }
 
+  {
+    const provider = 'https://platform.twitter.com/embed/**';
+    const loads = [];
+    await context.route(provider, route => {
+      const id = new URL(route.request().url()).searchParams.get('id');
+      loads.push(id);
+      return route.fulfill({ contentType: 'text/html', body: id === '109'
+        ? '<p>Post unavailable</p>' : '<button>Provider play</button>' });
+    });
+    const urls = Array.from({ length: 10 }, (_, i) =>
+      `https://${i % 2 ? 'twitter.com' : 'x.com'}/fixture/status/${100 + i}?s=20`);
+    await panel.click('#clear');
+    const done = say('fixture calls ' + JSON.stringify([['browser_layout', { layout: 'video_grid', urls }]]));
+    await panel.waitForSelector('.approval .view-plan');
+    check('X grid discloses its provider and manual controls before loading anything',
+      !loads.length && (await panel.innerText('.view-plan')).includes('Use X’s own controls'));
+    const opened = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const grid = await opened;
+    await done;
+    await grid.waitForSelector('article:nth-child(10)');
+    await grid.waitForLoadState('load');
+    check('ten approved X posts load once with only provider playback controls', await until(async () =>
+      new Set(loads).size === 10 && loads.length === 10 && await grid.isHidden('#play') &&
+      await grid.isHidden('#pause') && await grid.isHidden('#audio') &&
+      (await grid.innerText('#status')).includes('Use the controls in each X post')));
+    await grid.setViewportSize({ width: 320, height: 600 });
+    check('the narrow X grid scrolls without horizontal overflow', await until(() => grid.evaluate(() => {
+      const board = document.querySelector('main');
+      return board.scrollWidth === board.clientWidth && board.scrollHeight > board.clientHeight &&
+        board.querySelector('iframe').clientHeight >= 450;
+    })));
+    const last = grid.locator('article').last();
+    const fallback = last.getByRole('link', { name: 'Open X 10 on X' });
+    check('an unavailable X post keeps a visible link to its exact canonical post', await until(async () =>
+      (await last.frameLocator('iframe').locator('p').textContent()) === 'Post unavailable' &&
+      await fallback.getAttribute('href') === 'https://x.com/fixture/status/109' &&
+      await fallback.getAttribute('target') === '_blank' &&
+      await fallback.evaluate(a => getComputedStyle(a.parentNode).opacity === '1')));
+    await grid.close();
+    await context.unroute(provider);
+  }
+
   // Intercept every player request. No contact with a provider or actual playback.
   {
     const pattern = 'https://www.tiktok.com/**';

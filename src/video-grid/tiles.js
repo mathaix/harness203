@@ -1,4 +1,5 @@
 import { h, icon } from '../panel/dom.js';
+import { manualPlayback } from '../../tools/browser-layout/videos.js';
 import { player } from './players.js';
 
 const states = {
@@ -10,18 +11,21 @@ const states = {
 // read the current index, including after a removal or an undo.
 export function gridTiles(board, tiles, { nameOf, replaceButton, feature, select, changed }) {
   function insert(source, index) {
-    const manual = source.provider === 'Instagram';
+    const manual = manualPlayback(source);
+    const xPost = source.provider === 'X';
     const frame = h('iframe', { allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true,
       sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox' });
     const listen = h(manual ? 'span' : 'button', { class: 'listen' }, h('span', { class: 'number' }), h('bdi'));
     if (!manual) listen.onclick = () => select(index);
     const status = h('span', { class: 'state', text: manual ? 'Manual' : states.loading });
-    const link = h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer', text: source.provider + ' ↗' });
+    const link = h('a', { href: source.url, target: '_blank', rel: 'noopener noreferrer',
+      text: xPost ? 'Open in X ↗' : source.provider + ' ↗' });
     const star = h('button', { class: 'feature', title: 'Feature this video', 'aria-pressed': 'false',
       onclick: () => feature(index) }, icon('feature'));
     const actions = h('div', { class: 'actions' }, link, star);
     const footer = h('footer', { tabindex: -1 }, listen, status, actions);
-    const article = h('article', {}, frame, footer);
+    const article = h('article', xPost ? { class: 'x-post' } : {}, frame, footer);
+    status.hidden = xPost;
     function renumber(next) {
       index = next;
       const title = nameOf(source, index);

@@ -2,6 +2,7 @@ import { patchFields, patchLayout } from './patch.js';
 import { describePlan, describeSignal } from '../../tools/browser-layout/describe.js';
 import { checkSignalSources } from '../../tools/browser-layout/scene.js';
 import { check } from '../../tools/browser-layout/check.js';
+import { manualPlayback } from '../../tools/browser-layout/videos.js';
 import { describeMedia, mediaEdit, reindex, reverseMedia } from './media.js';
 
 // Only report geometry, declared reactions and mixer settings. Never return URLs,
@@ -27,7 +28,7 @@ export function measure(board, sources, sound, layout) {
 
 // Proposals stay in this document. Only the most recent ticket can commit,
 // once, while the controls and the set of videos still match the preview.
-export function liveCanvas({ board, sources, sound, arrangement, arrange, advance, changeMedia, report, onChange }) {
+export function liveCanvas({ board, sources, sound, arrangement, arrange, advance, delay_seconds, changeMedia, report, onChange }) {
   if (arrangement) {
     arrangement = { ...arrangement };
     delete arrangement.cinema;
@@ -57,8 +58,11 @@ export function liveCanvas({ board, sources, sound, arrangement, arrange, advanc
     };
     const target = next.media?.sources ?? sources;
     if (!undo && next.volumes && target.some(s => s.provider !== 'YouTube')) throw new Error('Faders require all YouTube videos.');
-    if (next.media && advance && target.some(s => s.provider === 'Instagram')) throw new Error('Instagram cannot advance in a playlist.');
-    if (next.media && sound.followCenter && target.some(s => s.provider === 'Instagram')) throw new Error('Instagram cannot follow the center audio.');
+    if (next.media && target.some(manualPlayback)) {
+      if (advance) throw new Error('Playlists need YouTube or TikTok videos.');
+      if (delay_seconds) throw new Error('Staggered starts need YouTube or TikTok videos.');
+      if (sound.followCenter) throw new Error('Follow sound needs YouTube or TikTok videos.');
+    }
     const { addresses, preview } = next.media ? describeMedia(sources, next.media) : { preview: [] };
     if (next.media && advance) preview.push('Press Play playlist to restart the updated lineup.');
     if (!undo && !media && next.volumes) {

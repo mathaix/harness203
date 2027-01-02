@@ -1,3 +1,5 @@
+import { manualPlayback } from './videos.js';
+
 export function describeSignal({ when, seconds, actions, fade_seconds }) {
   const event = { playing: 'When a video starts or resumes', ended: 'When a video ends',
     select: 'When you select a title', interval: 'Every ' + seconds + ' s of playback' };
@@ -75,8 +77,9 @@ export function describePlan(plan) {
   const count = plan.copies ?? addresses.length;
   const subject = plan.copies ? count + ' copies of this video' : count + ' videos';
   const providers = [...new Set(plan.sources.map(s => s.provider))];
-  const controls = providers.includes('Instagram') ? 'Use Instagram’s own controls for its posts.' : '';
-  const shared = providers.filter(p => p !== 'Instagram');
+  const manuals = providers.filter(provider => manualPlayback({ provider }));
+  const controls = manuals.map(p => `Use ${p}’s own controls for its posts.`).join(' ');
+  const shared = providers.filter(p => !manuals.includes(p));
   const timing = plan.delay_seconds ? 'Starts are ' + plan.delay_seconds + ' s apart.' : '';
   const levels = values => values.map(n => n + '%').join(', ');
   const routed = plan.arrangement?.signals?.some(rule => rule.actions.includes('audio'));

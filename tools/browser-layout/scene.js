@@ -1,6 +1,8 @@
+import { manualPlayback } from './videos.js';
+
 export function checkSignalSources(layout, sources, follow) {
   if (!layout?.signals && !layout?.spotlight) return;
-  if (sources.every(s => s.provider === 'Instagram')) throw new Error('Instagram does not report playback.');
+  if (sources.every(manualPlayback)) throw new Error('Playback signals need a YouTube or TikTok video.');
   for (const rule of layout.signals ?? []) {
     if (rule.fade_seconds && sources.some(s => s.provider !== 'YouTube')) throw new Error('Signal fades need all YouTube videos.');
     if (follow && rule.actions.includes('audio')) throw new Error('Choose Follow center or an audio signal.');

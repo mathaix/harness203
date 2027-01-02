@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "browser_layout",
   "label": "Arrange views",
-  "description": "Open one Video Grid tab for 2–12 YouTube videos, TikToks or Instagram Reels, or tile 2–6 pages in separate windows. This does not start playback or read the pages.",
+  "description": "Open one Video Grid tab for 2–12 YouTube videos, TikToks, Instagram Reels or public X posts, or tile 2–6 pages in separate windows. This does not start playback or read the pages.",
   "parameters": {
     "layout": {"type": "string", "enum": ["grid", "spotlight", "video_grid"], "description": "Use video_grid for one tab. Separate windows default to grid, or spotlight for a larger first window."},
     "urls": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true, "items": {"type": "string"}, "description": "Distinct direct links in playback order. For copies supply exactly one video link."},
@@ -17,7 +17,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "audio": {"type": "string", "enum": ["focus", "mute", "mix"], "description": "Focus selects one player. Mix only on request. For crossfades load video-workspace. Instagram controls its own audio."},
+        "audio": {"type": "string", "enum": ["focus", "mute", "mix"], "description": "Focus selects one player. Mix only on request. For crossfades load video-workspace. Instagram and X control their own audio."},
         "volumes": {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 100}, "description": "YouTube mix only. One percent of master per video or copy in order."},
         "delay_seconds": {"type": "integer", "minimum": 0, "maximum": 60, "description": "Between starts of YouTube or TikTok videos, in order, on Play all."}
       }

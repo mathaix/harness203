@@ -94,6 +94,7 @@ span.listen { font: 550 13px system-ui, sans-serif; }
 .state, .actions { grid-area: 1 / 2; justify-self: end; transition: opacity .16s ease; }
 .actions { display: flex; align-items: center; gap: 6px; opacity: 0; pointer-events: none; }
 article:is(:hover, :has(:focus-visible), .touched) .actions { opacity: 1; pointer-events: auto; }
+.x-post .actions { opacity: 1; pointer-events: auto; }
 article:is(:hover, :has(:focus-visible), .touched) .state { opacity: 0; pointer-events: none; }
 .replace, .feature, .editor button { justify-content: center; height: 32px; padding: 0 8px; }
 :is(.replace, .feature) { width: 34px; background: transparent; border-color: transparent; color: var(--muted); }
@@ -140,6 +141,7 @@ a { text-decoration: none; padding: 6px 3px; }
 /* Controls take space beside the embed, never on top of its timeline.
    Keep a full row for the editor and for devices without hover. */
 .cinema main { background: #000; padding: 0; gap: 2px; grid-auto-rows: minmax(240px, 1fr); }
+main:not(.adaptive, .orbit):has(.x-post) { grid-auto-rows: minmax(520px, 1fr); }
 .cinema article { --bar: 40px; border: 0; border-radius: 0; grid-template-rows: 1fr var(--bar); background: #11100f; }
 .cinema footer, .cinema .editor { padding: 0 6px; }
 @media (hover: hover) and (pointer: fine) {

@@ -1,6 +1,6 @@
 ---
 name: video-workspace
-description: Add, replace or remove videos, bind events to sound and layout, inspect and undo edits in the open Video Grid. Build self-advancing playlists, spotlight playing videos, crossfade YouTube audio, arrange, animate and annotate YouTube videos, TikToks or Instagram Reels in one tab, repeat a video with staggered starts, or tile pages in separate windows.
+description: Add, replace or remove videos, bind events to sound and layout, inspect and undo edits in the open Video Grid. Build self-advancing playlists, spotlight playing videos, crossfade YouTube audio, arrange, animate and annotate YouTube videos, TikToks, Instagram Reels or public X posts in one tab, repeat a video with staggered starts, or tile pages in separate windows.
 ---
 
 Compose freely across four axes. Start simple, inspect the receipt and iterate live with the user. Honor explicit constraints. Leave the rest to the browser. Use only declared fields, never scripts, CSS or invented event handlers.
@@ -15,6 +15,8 @@ Compose freely across four axes. Start simple, inspect the receipt and iterate l
 ## Open once
 
 Prefer supplied links. For discovery use browser_search with engine youtube and choose distinct matching watch links. Skip channel pages and report shortages.
+
+For X videos, use X Search on the Top tab with the topic and `filter:videos` if the user has X open, or approved Google/Bing discovery scoped to `site:x.com`. Open only distinct direct post links with evidence of a video. Keep the observed order, report the source, topic and date, and call web results a selection, not a platform-wide ranking. If X blocks search or fewer than ten matches can be verified, say so and offer the verified links or ask for links. X posts use their own play and sound controls; select Open in X if the embed is unavailable. Do not extract media URLs.
 
 - For 2–6 separate windows use browser_layout with layout grid or spotlight (main URL first). Omit copies and arrangement. Mention Play all and Detach above Chat when available.
 - For one tab use browser_layout with layout video_grid and 2–12 direct videos in urls. For explicit repeats use one URL and copies equal to the total. Give at most one label per URL. Set playback.delay_seconds to start YouTube or TikTok videos or copies that many seconds apart, in order, on Play all.

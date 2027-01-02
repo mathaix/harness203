@@ -3,6 +3,7 @@ import { gridAudio } from './audio.js';
 import { $ } from '../panel/dom.js';
 import scene from '../../tools/video-scene/tool.json' with { type: 'json' };
 import { planViews } from '../../tools/browser-layout/plan.js';
+import { manualPlayback } from '../../tools/browser-layout/videos.js';
 import { identifyGrid } from './identity.js';
 import { replacementEditor } from './replace.js';
 import { stagger } from './stagger.js';
@@ -53,7 +54,8 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     report();
     layout.resize();
     tiles[index].article.querySelector('.replace').focus({ preventScroll: true });
-  }, repeated);
+  }, repeated, source => manualPlayback(source) && (advance || delay_seconds || sound.followCenter)
+    ? source.provider + ' posts use their own playback and sound controls.' : '');
 
   // Change the tab's YouTube identity before loading a frame. The manual
   // editor and a pending Chat proposal must never race the same rule.
@@ -84,8 +86,8 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     const total = state => tiles.filter(t => t.state === state).length;
     const loading = total('loading');
     const failed = total('error');
-    const manual = total('manual');
-    const managed = count - manual;
+    const manuals = [...new Set(sources.filter(manualPlayback).map(s => s.provider))].join(' and ');
+    const managed = count - total('manual');
     play.hidden = pause.hidden = !managed;
     const playing = total('playing') > 0;
     layout.playback?.(tiles, index);
@@ -95,13 +97,13 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
     play.disabled = loading > 0 || failed === managed;
     pause.disabled = loading + failed === managed;
     if (!managed) {
-      $('status').textContent = 'Use the controls in each Instagram post';
+      $('status').textContent = 'Use the controls in each ' + manuals + ' post';
       return;
     }
     const summary = loading ? (managed - loading) + ' of ' + managed + ' loaded'
       : total('playing') + ' of ' + managed + ' playing';
     $('status').textContent = summary + (failed ? ' · ' + failed + ' unavailable' : '') +
-      (manual ? ' · Control Instagram separately' : '');
+      (manuals ? ' · Control ' + manuals + ' separately' : '');
   }
   const players = gridTiles(board, tiles, {
     nameOf, replaceButton,
@@ -185,7 +187,8 @@ function mount({ sources: approved, audio, mix, copies, delay_seconds, arrangeme
   sound.configure();
   arrange(arrangement);
   report();
-  const canvas = liveCanvas({ board, sources, sound, arrangement, arrange, advance, changeMedia, report, onChange: () => stage.refresh() });
+  const canvas = liveCanvas({ board, sources, sound, arrangement, arrange, advance, delay_seconds,
+    changeMedia, report, onChange: () => stage.refresh() });
   const stage = arrangePanel(canvas, tiles);
   return { opened: canvas.opened, receipt: canvas.receipt };
 }

@@ -1042,6 +1042,23 @@ test('Video Grid limits the provider, video count, labels and identity of each a
   }
 });
 
+test('Video Grid accepts distinct X posts without promising managed playback', () => {
+  const urls = Array.from({ length: 10 }, (_, i) =>
+    `https://${i % 2 ? 'twitter.com' : 'x.com'}/Example/status/${100 + i}?s=20#share`);
+  const plan = planViews({ layout: 'video_grid', urls });
+  assert.deepEqual(plan.sources.map(({ provider, id, url }) => [provider, id, url]), urls.map((_, i) =>
+    ['X', String(100 + i), 'https://x.com/example/status/' + (100 + i)]));
+  assert.equal(videoSource('https://x.com/example'), undefined);
+  for (const url of ['https://x.com.evil.test/example/status/100', 'https://user@x.com/example/status/100',
+    'https://x.com:444/example/status/100', 'http://x.com/example/status/100', 'https://x.com/example/status/100/photo/1',
+    'https://x.com/example/status/%31', 'https://x.com/example/status/no']) assert.equal(videoSource(url), undefined, url);
+  assert.throws(() => planViews({ layout: 'video_grid', urls: [urls[0], 'https://twitter.com/renamed/status/100'] }), /different videos/);
+  assert.throws(() => planViews({ layout: 'video_grid', urls, playback: { delay_seconds: 2 } }), /manually/);
+  assert.throws(() => planViews({ layout: 'video_grid', urls, playback: { advance: 'ended' } }, sceneManifest.parameters), /Playlists/);
+  assert.throws(() => planViews({ layout: 'video_grid', urls, arrangement: { spotlight: { when: 'playing' } } },
+    sceneManifest.parameters), /Playback signals/);
+});
+
 test('Video Workspace composition examples compile with the real scene planner', () => {
   const skill = parseSkill(readFileSync('skills/video-workspace/SKILL.md', 'utf8'));
   const urls = [1, 2, 3].map(i => 'https://youtu.be/testVideo0' + i);

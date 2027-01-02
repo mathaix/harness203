@@ -49,9 +49,13 @@ function stateName(value) {
 }
 
 export function player(frame, source, update) {
-  // Instagram provides its own controls. A frame load says nothing about playback.
+  // A frame load says nothing about playback for a provider-controlled post.
   if (source.provider === 'Instagram') {
     frame.src = source.url + 'embed/';
+    return { dispose() {} };
+  }
+  if (source.provider === 'X') {
+    frame.src = 'https://platform.twitter.com/embed/Tweet.html?dnt=true&hideThread=true&theme=dark&id=' + source.id;
     return { dispose() {} };
   }
   const adapter = adapters[source.provider];

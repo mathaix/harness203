@@ -8,13 +8,13 @@ const simple = /^(?:(?:apply|use|insert_css)(?: this| the)?(?: css| style| style
 // With prose, only a test can decide whether the sheet is the entire task.
 // The model can refer to it by name without copying it back token by token.
 export function styleFromSkill(body, forTest = false) {
-  const fence = /^`{3}(css|html)[ \t]*\r?\n([\s\S]*?)^`{3}[ \t]*\r?$/gim;
+  const fence = /^(`{3}|~{3})(css|html)[ \t]*\r?\n([\s\S]*?)^\1[ \t]*\r?$/gim;
   const blocks = [...body.matchAll(fence)];
   if (!forTest && !simple.test(body.replace(fence, ' ').replace(/\s+/g, ' ').trim())) return;
-  const styles = blocks.filter(b => b[1].toLowerCase() === 'css');
+  const styles = blocks.filter(b => b[2].toLowerCase() === 'css');
   if (styles.length !== 1 || blocks.length > 2) return;
-  let css = styles[0][2].trim();
-  const html = blocks.find(b => b[1].toLowerCase() === 'html')?.[2];
+  let css = styles[0][3].trim();
+  const html = blocks.find(b => b[2].toLowerCase() === 'html')?.[3];
   if (html) {
     // Recognize the bundled three-pixel effect. A different SVG must never be
     // silently substituted, interpreted as a program, or installed in the page.

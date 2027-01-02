@@ -5809,3 +5809,9 @@ test('only a whole visit style can run locally and its grant covers the skill, C
   assert.equal(await planBinding({ ...grant, capabilities: ['automation-v2'] }, [skill]), null);
   assert.equal(await planBinding(grant, [{ ...skill, body: body + '\nOnly on Friday.' }]), null);
 });
+  const tilde = simple.replaceAll('```', '~~~');
+  assert.equal(styleFromSkill(tilde).css, 'main { background: navy }');
+  assert.equal(styleFromSkill(tilde.replace('~~~css', '```css')), undefined);
+  assert.equal(styleFromSkill(tilde.replace('main { background: navy }', '')), undefined);
+  assert.equal(styleFromSkill(tilde.replace('navy', 'url(https://other.test/theme.png)')), undefined);
+  assert.equal(styleFromSkill(tilde + '\nOnly on Friday.'), undefined);

@@ -27,6 +27,53 @@ const settleFrames = async (site, count) => {
 const GREEN = 'position:fixed;inset:0;background:rgb(12,200,90);z-index:9';
 
 const cases = {
+  async 'an imported tilde-fenced theme runs locally across its hook lifecycle'(app) {
+    const { fake, panel, site, page, worker } = app;
+    const ui = await panel();
+    const name = 'calm-heading';
+    const sheet = 'h1 { color: rgb(10, 20, 30) }';
+    await ui.click('#nav-skills');
+    await ui.setInputFiles('#agentskill-file', { name: 'SKILL.md', mimeType: 'text/markdown',
+      buffer: Buffer.from(['---', 'name: ' + name, 'description: A local heading theme', '---', '~~~css', sheet, '~~~'].join('\n')) });
+    await ui.click('#agentskill-review .save');
+    await ui.click('#nav-hooks');
+    await ui.click('#new-hook');
+    await ui.selectOption('#hook-skill', name);
+    assert.match(await ui.innerText('#hook-facts'), /Runs locally/);
+    await ui.click('#hook-test');
+    await ui.getByText('Applied locally.', { exact: false }).waitFor();
+    await ui.click('#hook-create');
+    await ui.waitForSelector('#hook-home:visible');
+    const { skillHooks: [hook] } = await readSaved(worker, 'skillHooks');
+    assert.equal(hook.localStyle, sheet);
+    assert.deepEqual(hook.capabilities, []);
+    await ui.close();
+
+    const style = site.locator(css);
+    const color = () => site.locator('h1').first().evaluate(el => getComputedStyle(el).color);
+    await site.reload();
+    await style.waitFor({ state: 'attached' });
+    assert.equal(await color(), 'rgb(10, 20, 30)');
+    await site.evaluate(() => history.pushState({}, '', '/another'));
+    await Promise.all([page({ type: 'styles:refresh' }), page({ type: 'styles:refresh' })]);
+    assert.deepEqual(await style.allTextContents(), [sheet]);
+
+    const editor = await panel();
+    await editor.click('#nav-hooks');
+    const row = editor.locator('#skill-hook-list');
+    await row.getByRole('button', { name: /^Pause / }).click();
+    await style.waitFor({ state: 'detached' });
+    await row.getByRole('button', { name: /^Resume / }).click();
+    await style.waitFor({ state: 'attached' });
+    await row.locator('.hook-open').click();
+    await editor.click('#hook-delete');
+    await style.waitFor({ state: 'detached' });
+    await site.reload();
+    await page({ type: 'styles:refresh' });
+    assert.equal(await style.count(), 0);
+    assert.equal(fake.stats.chat, 0);
+  },
+
   async 'a marker query cannot turn rejected CSS into a successful hook'(app) {
     const { panel, save, site, runOnLoad } = app;
     const { runs, settle } = schedule(app);

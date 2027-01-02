@@ -73,10 +73,11 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : `\n      ${detail}`}`);
 }
 // What a hook's conversation is offered: the built-in tools, and nothing that belongs to the chat.
-const hookTools = ({ tools }) => {
+const hookTools = ({ tools }, building = false) => {
   const names = tools.map((t) => t.function.name);
   return ['read_page', 'read_text', 'insert_css', 'click', 'type', 'open_page', 'save_screenshot'].every((n) => names.includes(n)) &&
-    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|ask_user|run_script|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
+    ['ask_user', 'run_script'].every(n => names.includes(n) === building) &&
+    !names.some((n) => /evidence|dataset|query_data|_skill|remember|draft_hook|send_data|report_result|browser_layout|canvas_|video_scene|visual_explainer|browser_search|__/.test(n));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 8000) {
@@ -2215,8 +2216,13 @@ async function mediaChecks() {
       <ytd-channel-renderer><a href="/@alpha">Alpha [Selection] 20K subscribers</a></ytd-channel-renderer>
       <ytd-channel-renderer><a href="/@alpha?tracking=yes">Repeat</a></ytd-channel-renderer>
       <ytd-channel-renderer><a href="https://elsewhere.test/@beta">Outside</a></ytd-channel-renderer>
-      <ytd-channel-renderer><a href="/@beta">Beta 9K subscribers</a></ytd-channel-renderer>
-      <script>history.replaceState({}, '', location.href.replace('Ag%3D%3D', 'Ag%253D%253D'))</script>` });
+      <template id="late">
+        <ytd-channel-renderer><a href="/@beta">Beta 9K subscribers</a></ytd-channel-renderer>
+      </template>
+      <script>
+        history.replaceState({}, '', location.href.replace('Ag%3D%3D', 'Ag%253D%253D'));
+        setTimeout(() => document.body.append(document.querySelector('#late').content), 750);
+      </script>` });
   });
   const startingTabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.id));
   for (const choice of ['deny', 'allow']) {
@@ -2342,6 +2348,49 @@ async function mediaChecks() {
       !fake.stats.lastChat.tools.some(t => t.function.name === 'visual_explainer'));
   }
 
+  {
+    const provider = 'https://platform.twitter.com/embed/**';
+    const loads = [];
+    await context.route(provider, route => {
+      const id = new URL(route.request().url()).searchParams.get('id');
+      loads.push(id);
+      return route.fulfill({ contentType: 'text/html', body: id === '109'
+        ? '<p>Post unavailable</p>' : '<button>Provider play</button>' });
+    });
+    const urls = Array.from({ length: 10 }, (_, i) =>
+      `https://${i % 2 ? 'twitter.com' : 'x.com'}/fixture/status/${100 + i}?s=20`);
+    await panel.click('#clear');
+    const done = say('fixture calls ' + JSON.stringify([['browser_layout', { layout: 'video_grid', urls }]]));
+    await panel.waitForSelector('.approval .view-plan');
+    check('X grid discloses its provider and manual controls before loading anything',
+      !loads.length && (await panel.innerText('.view-plan')).includes('Use X’s own controls'));
+    const opened = context.waitForEvent('page');
+    await panel.click('.approval .allow');
+    const grid = await opened;
+    await done;
+    await grid.waitForSelector('article:nth-child(10)');
+    await grid.waitForLoadState('load');
+    check('ten approved X posts load once with only provider playback controls', await until(async () =>
+      new Set(loads).size === 10 && loads.length === 10 && await grid.isHidden('#play') &&
+      await grid.isHidden('#pause') && await grid.isHidden('#audio') &&
+      (await grid.innerText('#status')).includes('Use the controls in each X post')));
+    await grid.setViewportSize({ width: 320, height: 600 });
+    check('the narrow X grid scrolls without horizontal overflow', await until(() => grid.evaluate(() => {
+      const board = document.querySelector('main');
+      return board.scrollWidth === board.clientWidth && board.scrollHeight > board.clientHeight &&
+        board.querySelector('iframe').clientHeight >= 450;
+    })));
+    const last = grid.locator('article').last();
+    const fallback = last.getByRole('link', { name: 'Open X 10 on X' });
+    check('an unavailable X post keeps a visible link to its exact canonical post', await until(async () =>
+      (await last.frameLocator('iframe').locator('p').textContent()) === 'Post unavailable' &&
+      await fallback.getAttribute('href') === 'https://x.com/fixture/status/109' &&
+      await fallback.getAttribute('target') === '_blank' &&
+      await fallback.evaluate(a => getComputedStyle(a.parentNode).opacity === '1')));
+    await grid.close();
+    await context.unroute(provider);
+  }
+
   // Intercept every player request. No contact with a provider or actual playback.
   {
     const pattern = 'https://www.tiktok.com/**';
@@ -2370,15 +2419,27 @@ async function mediaChecks() {
       new Set([...document.querySelectorAll('article')].map(a => a.offsetTop)).size === 2));
     await grid.evaluate(() => window.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, location.origin));
     check('a message from outside the player cannot enable playback', await grid.isDisabled('#play'));
-    for (const frame of frames) await frame.evaluate(() => {
+    for (const [index, frame] of frames.entries()) await frame.evaluate(ready => {
       window.commands = [];
       window.addEventListener('message', e => window.commands.push(e.data.type));
-      parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
-    });
+      if (ready) parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
+    }, index !== 0);
     const calls = () => Promise.all(frames.map(f => f.evaluate(() => window.commands)));
+    const tiktokError = (frame, errorCode) => frame.evaluate(code => parent.postMessage({
+      'x-tiktok-player': true, type: 'onPlayerError', value: { errorCode: code },
+    }, '*'), errorCode);
+    await tiktokError(frames[0], 3002);
+    check('TikTok autoplay denial asks for a click, not replacement', await until(async () =>
+      await grid.locator('article .state').first().textContent() === 'Press play' && await grid.isEnabled('#play')));
+    await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*'));
     await grid.click('#play');
     check('Play all reaches every player without claiming playback', await until(async () =>
       (await calls()).every(list => list.includes('play'))) && (await grid.innerText('#status')).includes('0 of 6 playing'));
+    await frames[0].evaluate(() => parent.postMessage({
+      'x-tiktok-player': true, type: 'onStateChange', value: 1,
+    }, '*'));
+    check('TikTok reports playback only when the blocked player confirms it started', await until(async () =>
+      (await grid.innerText('#status')).includes('1 of 6 playing')));
     await grid.getByRole('button', { name: 'Listen to Tokyo' }).click();
     await grid.click('#pause');
     check('choosing a video focuses its audio and Pause all reaches every player', await until(async () => {
@@ -2389,6 +2450,11 @@ async function mediaChecks() {
     await frames[0].evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerError' }, '*'));
     check('a player error leaves the other players available', await until(async () =>
       (await grid.innerText('#status')).includes('1 unavailable') && await grid.isEnabled('#play')));
+    for (const [index, code, label] of [[1, 1001, 'Video unavailable'], [2, 2001, 'Server error'], [3, 3001, 'Playback error']]) {
+      await tiktokError(frames[index], code);
+      check('TikTok distinguishes ' + label.toLowerCase(), await until(async () =>
+        await grid.locator('article .state').nth(index).textContent() === label));
+    }
     // At desktop width all six portrait players fit side by side. Changing
     // the mix should reflow them without waiting for another window resize.
     const youtube = 'https://www.youtube.com/**';
@@ -2425,9 +2491,11 @@ async function mediaChecks() {
     await panel.waitForSelector('.approval .view-plan');
     check('YouTube approval comes before any embed or header change', !embeds.length && !(await rules()).length);
     const opening = context.waitForEvent('page');
+    const sourceAddress = site.url();
     await panel.click('.approval .allow');
     const grid = await opening;
     check('YouTube grid opens from Chat', await done && await until(() => embeds.length === 2));
+    check('opening Video Grid leaves the source tab in place', grid !== site && site.url() === sourceAddress);
     await grid.waitForLoadState('load');
     const tabId = await grid.evaluate(async () => (await chrome.tabs.getCurrent()).id);
     const [rule] = await rules();
@@ -2458,6 +2526,14 @@ async function mediaChecks() {
     }
     await Promise.all(frames.map(observePlayer));
     await grid.waitForSelector('#play:enabled');
+    const audioMenu = grid.locator('#audio');
+    const audioMenuRoutes = async active => (await Promise.all(frames.map(f => f.evaluate(() =>
+      window.commands.filter(([name]) => name === 'mute' || name === 'unMute').at(-1)?.[0]))))
+      .every((name, i) => name === (i === active ? 'unMute' : 'mute'));
+    await audioMenu.press('ArrowDown');
+    check('the audio menu moves to the next player with the keyboard', await until(() => audioMenuRoutes(1)));
+    await audioMenu.press('ArrowUp');
+    check('the audio menu returns to the previous player with the keyboard', await until(() => audioMenuRoutes(0)));
     await grid.fill('#volume', '35');
     await grid.click('#play');
     await grid.click('#pause');
@@ -2522,6 +2598,11 @@ async function mediaChecks() {
     await grid.close();
     check('closing the grid clears its session rule', await until(async () => !(await rules()).length));
 
+    await panel.click('#clear');
+    await say('Crossfade the two YouTube clips over six seconds.\nfixture calls []');
+    check('a plain mix request names the built-in skill before the model sees the scene tool',
+      JSON.stringify(fake.stats.lastChat.messages.at(-1).content).includes('call use_skill with name video-workspace first') &&
+      !fake.stats.lastChat.tools.some(t => t.function.name === 'video_scene'));
     await panel.click('#clear');
     const defaults = { layout: 'video_grid', urls: ['https://youtu.be/testVideo01'], copies: 5, playback: null, arrangement: null };
     const defaultReply = say('fixture calls ' + JSON.stringify([['browser_layout', defaults]]));
@@ -2678,9 +2759,13 @@ async function mediaChecks() {
       await panel.bringToFront();
       await panel.click('.approval .allow');
       if (name !== 'canvas_inspect' && choice !== 'no-card') {
-        await panel.waitForSelector('.approval .view-preview');
-        await before?.();
-        await panel.click('.approval .' + choice);
+        const preview = choice === 'optional-deny' ?
+          await Promise.race([done.then(() => false), panel.waitForSelector('.approval .view-preview').then(() => true)]) :
+          await panel.waitForSelector('.approval .view-preview');
+        if (preview) {
+          await before?.();
+          await panel.click('.approval .' + (choice === 'optional-deny' ? 'deny' : choice));
+        }
       }
       await grid.bringToFront();
       await done;
@@ -2707,6 +2792,12 @@ async function mediaChecks() {
       await adaptive.locator('#channels input').first().inputValue() === '47' && await adaptive.innerText('#mute') === 'Unmute');
     const unchanged = await canvasTurn('canvas_patch', { cinema: true }, null, 'no-card');
     check('unchanged Cinema skips approval and leaves the ring edit on top of undo', unchanged.includes('No canvas changes requested'));
+    const noCanvasChange = async (patch, grid) => {
+      let asked = false;
+      const reply = await canvasTurn('canvas_patch', patch, () => { asked = true; }, 'optional-deny', grid);
+      return !asked && reply.includes('No canvas changes requested');
+    };
+    check('repeating identical ring skips approval', await noCanvasChange(ringEdit));
     await canvasTurn('canvas_undo');
     check('undo restores the geometry, removes the motion clock and never reloads a player',
       await until(aligned) && !await adaptive.isVisible('#orbit') && !await adaptive.locator('main > svg').count() &&
@@ -3015,6 +3106,9 @@ async function mediaChecks() {
     await canvasTurn('canvas_patch', { volumes: [40, 60] }, null, 'allow', desk);
     check('changing live volumes leaves the playing documents and playback clock alone',
       await until(async () => (await gains()).join() === '20,30') && (await plays()).join() === beforeEdit.join());
+    check('repeating identical fader overrides skips approval', await noCanvasChange({ volumes: [40, 60] }, desk));
+    check('replacing a video with its identical source and label skips approval',
+      await noCanvasChange({ media: [{ op: 'replace', tile: 1, url: 'https://youtu.be/testVideo01?t=4', label: 'Dawn' }] }, desk));
     await canvasTurn('canvas_undo', {}, null, 'allow', desk);
     check('undo returns channels to the current fade without replaying it', await until(async () => (await gains()).join() === '0,50'));
     await desk.close();
@@ -3037,6 +3131,120 @@ async function mediaChecks() {
     await show.close();
     check('the next request in this same chat drops scene and closed canvas tools', await say('fixture calls []') &&
       !fake.stats.lastChat.tools.some(t => /^(video_scene$|canvas_)/.test(t.function.name)));
+    const lineup = await openScene({
+      urls: ['https://youtu.be/testVideo01', 'https://www.tiktok.com/@sky/video/1234567890123456789', 'https://youtu.be/testVideo03'],
+      playback: { advance: 'ended', audio: 'follow' }, arrangement: { spotlight: { when: 'playing' } },
+    });
+    const queue = lineup.page;
+    const [firstClip, secondClip, thirdClip] = await Promise.all((await queue.locator('iframe').elementHandles()).map(el => el.contentFrame()));
+    await Promise.all([firstClip, thirdClip].map(observePlayer));
+    await secondClip.evaluate(() => {
+      window.commands = [];
+      window.addEventListener('message', e => {
+        window.commands.push(e.data.type);
+        if (e.data.type === 'play') parent.postMessage({ 'x-tiktok-player': true, type: 'onStateChange', value: 1 }, '*');
+      });
+      parent.postMessage({ 'x-tiktok-player': true, type: 'onPlayerReady' }, '*');
+    });
+    await queue.waitForSelector('#play:enabled');
+    const clipStarts = frame => frame.evaluate(() => window.commands.filter(cmd => cmd === 'play' || cmd[0] === 'playVideo').length);
+    const centered = i => queue.locator('article').nth(i).evaluate(el => el.style.zIndex === '2');
+    check('the approved playlist opens paused and describes both automatic transitions',
+      lineup.description.includes('Center the latest video') && lineup.description.includes('Each ending starts the next') &&
+      await queue.innerText('#play') === 'Play playlist' && !(await clipStarts(firstClip)) && !(await clipStarts(secondClip)) && !(await clipStarts(thirdClip)));
+    await queue.click('#play');
+    await queue.waitForSelector('article:first-child [data-state="playing"]');
+    check('Play playlist starts only the first approved clip', await clipStarts(firstClip) === 1 && !(await clipStarts(secondClip)) && !(await clipStarts(thirdClip)));
+    await firstClip.evaluate(() => parent.postMessage(JSON.stringify({ event: 'onStateChange', info: 0 }), '*'));
+    check('a YouTube finish plays and centers the TikTok with sound', await until(async () => await centered(1) &&
+      await secondClip.evaluate(() => window.commands.includes('unMute'))) && await clipStarts(secondClip) === 1 && !(await clipStarts(thirdClip)));
+    await queue.click('#mute');
+    await secondClip.evaluate(() => parent.postMessage({ 'x-tiktok-player': true, type: 'onStateChange', value: 0 }, '*'));
+    check('a TikTok finish advances once and respects Mute all', await until(() => centered(2)) && await clipStarts(thirdClip) === 1 &&
+      !await thirdClip.evaluate(() => window.commands.some(([cmd]) => cmd === 'unMute')));
+    await thirdClip.evaluate(() => parent.postMessage(JSON.stringify({ event: 'onStateChange', info: 0 }), '*'));
+    await queue.waitForSelector('article:nth-child(3) [data-state="ended"]');
+    check('the last clip stops the playlist until another press', await clipStarts(firstClip) === 1);
+    await queue.click('#play');
+    check('Play playlist replays from the beginning', await until(() => centered(0)) && await clipStarts(firstClip) === 2);
+    await queue.click('#pause');
+    const interval = await canvasTurn('canvas_patch', { spotlight: { when: 'interval', seconds: 2 } }, null, 'allow', queue);
+    const restored = await canvasTurn('canvas_undo', {}, null, 'allow', queue);
+    check('spotlight patches and undo report the active rule and preserve paused frames', interval.includes('spotlight every 2 s') && interval.includes('Playlist in link order') &&
+      restored.includes('spotlight on play') && await clipStarts(firstClip) === 2 && await clipStarts(secondClip) === 1 && await clipStarts(thirdClip) === 1);
+    await queue.close();
+    const live = await openScene({ urls: [1, 2, 3].map(i => 'https://youtu.be/testVideo0' + i),
+      arrangement: { tracks: [{ frames: [{ at: 0, shape: 'ring' }] }] } });
+    const stage = live.page;
+    const liveFrames = await Promise.all((await stage.locator('iframe').elementHandles()).map(el => el.contentFrame()));
+    await Promise.all(liveFrames.map(observePlayer));
+    await stage.waitForSelector('#play:enabled');
+    await stage.click('#mixer-toggle');
+    await stage.locator('#channels input').nth(1).fill('47');
+    await stage.click('#mixer-toggle');
+    const change = { media: [{ op: 'add', url: 'https://youtu.be/testVideo04?t=42', label: 'Fourth' }],
+      signals: [{ when: 'playing', actions: ['center', 'connect', 'audio', 'highlight'], fade_seconds: 1 }] };
+    await canvasTurn('canvas_patch', change, async () => {
+      const preview = await panel.innerText('.approval .view-plan');
+      check('media preview shows the canonical destination, label and signal actions before any load',
+        preview.includes('https://www.youtube.com/watch?v=testVideo04') && !preview.includes('?t=42') &&
+        preview.includes('Fourth') && preview.includes('fade its sound in over 1 s') && await stage.locator('iframe').count() === 3);
+    }, 'deny', stage);
+    check('a declined media patch never updates players or the YouTube identity rule', await stage.locator('iframe').count() === 3 &&
+      !(await rules()).some(rule => rule.condition.regexFilter.includes('testVideo04')));
+    const added = await canvasTurn('canvas_patch', change, null, 'allow', stage);
+    check('appending a video updates the rule and preserves all existing frames, without returning URLs or labels',
+      added.includes('4 YouTube') && !/testVideo|Fourth/.test(added) && (await rules()).some(rule => rule.condition.regexFilter.includes('testVideo04')) &&
+      liveFrames.every(f => !f.isDetached()) && await stage.inputValue('#audio') === 'signal');
+    const newClip = await (await stage.locator('iframe').last().elementHandle()).contentFrame();
+    await observePlayer(newClip);
+    await stage.waitForSelector('#play:enabled');
+    const emitPlay = f => f.evaluate(() => parent.postMessage(JSON.stringify({ event: 'onStateChange', info: 1 }), '*'));
+    await emitPlay(liveFrames[0]);
+    await emitPlay(newClip);
+    check('one playback event centers and highlights the new video, connects it and crossfades audio',
+      await until(async () => await stage.locator('article').nth(3).evaluate(el => el.classList.contains('highlighted') && el.style.zIndex === '2') &&
+        await stage.locator('main line').evaluate(line => line.getTotalLength() > 0) &&
+        await newClip.evaluate(() => window.commands.some(([c, n]) => c === 'setVolume' && n > 0 && n < 70) &&
+          window.commands.filter(([c]) => c === 'setVolume').at(-1)[1] === 70)));
+    await stage.click('#mute');
+    const mediaSwap = { media: [{ op: 'remove', tile: 1 }, { op: 'replace', tile: 3, url: 'https://youtu.be/testVideo05' }] };
+    const mediaResult = await canvasTurn('canvas_patch', mediaSwap, null, 'allow', stage);
+    check('a batch edit uses original numbers and remaps the retained fader, mute, labels and playing frame',
+      mediaResult.includes('1 YouTube fader 47%') && await stage.locator('iframe').count() === 3 &&
+      await stage.locator('iframe').first().getAttribute('title') === 'YouTube 1' &&
+      await stage.locator('.actions input').count() === 3 && await stage.innerText('#mute') === 'Unmute' &&
+      !liveFrames[1].isDetached() && !newClip.isDetached() && liveFrames[0].isDetached() && liveFrames[2].isDetached() &&
+      await stage.locator('article').last().locator('.state').innerText() === 'Playing');
+    await canvasTurn('canvas_undo', {}, async () => {
+      const restored = await panel.locator('.approval .view-plan bdi').allTextContents();
+      check('undo previews both restored destinations', restored.length === 2 && restored[0].endsWith('testVideo01') && restored[1].endsWith('testVideo03'));
+    }, 'allow', stage);
+    check('undo inserts only missing frames and returns the original channel numbers',
+      !newClip.isDetached() && !liveFrames[1].isDetached() && await stage.locator('iframe').count() === 4 &&
+      await stage.locator('#channels input').nth(1).inputValue() === '47' && await stage.innerText('#mute') === 'Unmute');
+    await canvasTurn('canvas_undo', {}, null, 'allow', stage);
+    check('undoing the append removes signal bindings and retires the unused YouTube ID',
+      await stage.locator('iframe').count() === 3 && await stage.locator('.highlighted, main line').count() === 0 &&
+      !liveFrames[1].isDetached() && newClip.isDetached() && !(await rules()).some(r => r.condition.regexFilter.includes('testVideo04')));
+    await canvasTurn('canvas_patch', { signals: change.signals }, null, 'allow', stage);
+    await stage.waitForSelector('#play:enabled');
+    await stage.click('#mute');
+    await emitPlay(liveFrames[1]);
+    const routed = stage.locator('article').nth(1);
+    check('a signal selects the second channel before manual replacement', await until(async () =>
+      await routed.locator('.listen').getAttribute('aria-pressed') === 'true' &&
+      await stage.locator('.listen[aria-pressed=true]').count() === 1 && await stage.inputValue('#audio') === 'signal'));
+    await routed.locator('.replace').press('Enter');
+    await routed.locator('.editor input').fill('https://instagram.com/reel/TestInsta04/');
+    await routed.locator('.editor input').press('Enter');
+    await routed.locator('.editor input').waitFor({ state: 'detached' });
+    check('replacing the signal target leaves other players muted', await stage.innerText('#mute') === 'Unmute' &&
+      await stage.locator('.listen[aria-pressed=true]').count() === 0);
+    await stage.click('#mute');
+    check('unmute after replacing the signal target restores one controllable channel',
+      await stage.inputValue('#audio') === 'signal' && await stage.locator('.listen[aria-pressed=true]').count() === 1);
+    await stage.close();
     await context.unroute(social);
 
     for (const navigate of [false, true]) {
@@ -3738,6 +3946,19 @@ async function actionChecks() {
   check('skip links preserve headings, bullets and sentences in a section and the page map',
     /\] Results \(/.test(clutterMap) && resultsSection.includes('## Results\n\n- First result\n\nPress to jump.') &&
     clutterText.includes('## Results\n\n- First result\n\nPress to jump.'), resultsSection.slice(0, 200));
+  await clutter.evaluate(() => {
+    for (const [id, role, text] of [['indexed-heading', 'heading', 'Indexed heading'], ['indexed-text', '', 'Following text'], ['indexed-empty', '', '']]) {
+      const node = document.createElement('div');
+      node.id = id;
+      if (role) node.setAttribute('role', role);
+      node.textContent = text;
+      document.body.append(node);
+    }
+  });
+  check('scoped reads preserve ARIA-heading sections, empty roots and selector errors',
+    (await clutterTool('read_text', { root: '#indexed-heading' })).includes('## Indexed heading\n\nFollowing text') &&
+    (await clutterTool('read_text', { root: '#indexed-empty' })).includes('There is no text here') &&
+    (await clutterTool('read_text', { root: '#indexed-missing' })).includes('No element matches'));
   check('full text keeps inline skip links in their original blocks',
     clutterAll.includes('## Results Skip heading\n\n- First result Skip item\n\nPress skip to jump.'), clutterAll.slice(-540));
   const skipSearch = await clutterTool('search_page', { pattern: 'Skip item', root: '#results', count: true });
@@ -5573,7 +5794,7 @@ async function hookChecks() {
     check('a test runs the skill with the added words and only the hook tools, and answers in the editor',
       (await editor.innerText('#hook-result')).includes('Hook highlighted the heading.') && (await editor.innerText('#hook-result')).includes('2 requests to the model') &&
       tried.includes('Only the first one.') && fake.stats.chat === calls && await sheets() === 1 &&
-      hookTools(fake.stats.lastChat));
+      hookTools(fake.stats.lastChat, true));
     check('a test saves nothing, writes nothing in Chat and does not use up the limit', !(await getHooks()).length && !Object.keys(await activity()).length &&
       await editor.locator('#messages > *').count() === chatWas &&
       !(await sw.evaluate(async () => (await chrome.storage.local.get('hookStarts')).hookStarts ?? [])).length);

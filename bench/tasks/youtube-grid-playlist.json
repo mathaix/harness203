@@ -1,0 +1,15 @@
+{
+  "id": "youtube-grid-playlist",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Use Video Workspace to put https://www.youtube.com/watch?v=aircAruvnKk then https://www.youtube.com/watch?v=IHZwWFHWa-w then https://www.youtube.com/watch?v=rhXjsF5rmOI in a ring in one Video Grid. Let me start a playlist that plays them one at a time, advancing when each ends and stopping after the third. Center each video as it starts and have sound follow the center. Leave this page open.",
+  "expected_tools": ["use_skill", "video_scene"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": {
+      "count": 3,
+      "youtubeIds": ["aircAruvnKk", "IHZwWFHWa-w", "rhXjsF5rmOI"],
+      "playlist": true
+    }
+  }
+}

@@ -55,7 +55,8 @@ function element(svg, { kind, from, to, label, x, y }) {
 }
 
 export function diagram(board, count, hints) {
-  if (!hints.draw && !hints.connectors) return () => {};
+  const connect = hints.signals?.some(r => r.actions.includes('connect'));
+  if (!hints.draw && !hints.connectors && !connect) return () => {};
   const summary = hints.draw?.map(({ kind, from, to, label }) =>
     [kind, from, to && 'to ' + to, label].filter(Boolean).join(' ')).join('. ');
   const svg = add(board, 'svg', summary ? { role: 'img', 'aria-label': summary } : { 'aria-hidden': 'true' });
@@ -75,7 +76,14 @@ export function diagram(board, count, hints) {
       }
     });
   }
+  const paint = tiles => { for (const draw of draws) draw(tiles); };
+  if (connect) {
+    const line = element(svg, { kind: 'line', from: 1, to: 2 });
+    let pair;
+    paint.connect = (from, to) => { pair = [from, to]; };
+    draws.push(tiles => { if (pair) line(pair.map(i => tiles[i])); });
+  }
   // Paint labels last so no connector crosses the lettering.
   svg.append(...svg.querySelectorAll('text'));
-  return tiles => { for (const draw of draws) draw(tiles); };
+  return paint;
 }

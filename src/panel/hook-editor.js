@@ -1,4 +1,5 @@
 // Creates and edits hooks: one When, one Do. A test runs what is written here without saving it.
+import { localStyle } from './skill-style.js';
 import { matchesStyle } from '../style-hooks.js';
 import { skillsOn } from './agentskills-ui.js';
 import { skillTitle } from './agentskills.js';
@@ -6,11 +7,11 @@ import { clip } from '../lib.js';
 import { stepFor } from './chat.js';
 import { composing, $, h, icon, markdown } from './dom.js';
 import { textOf } from './engine.js';
-import { changeSkillHook, deliveryLabel, hookSites, newCapabilities, readsOnly, destinationPrint, hookDestination, requestsDelivery, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
+import { changeSkillHook, validSkillHook, deliveryLabel, hookSites, newCapabilities, readsOnly, destinationPrint, hookDestination, requestsDelivery, hookBinding, hookSkillAvailable, isAttachableUrl, planBinding } from './grants.js';
 import { deliver, deliveryText } from './hook-delivery.js';
 import { confirmDelivery, forgetDeleted, unconfirmed } from './hook-delivery-journal.js';
 import { ago, previousResults, clearRuns, hookRuns, outcomeText, spentText, whyText } from './hook-activity.js';
-import { calls, hookName, isOwn, namesOf, needsModel, onPage, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
+import { calls, hookName, isOwn, visitSkill, namesOf, needsModel, onPage, ownSkill, pageAddress, sources, suggests, triggers } from './hook-plan.js';
 import { hookSkill, repliesFor, runHook } from './hook-run.js';
 import { reading, rowsCard, sayHookSaved } from './hook-row.js';
 import { isScheduled, nextRun, OFTEN, oftenKey, oftenText, runsPerDay, scheduleText } from './schedule.js';
@@ -33,7 +34,9 @@ let chips = [];
 let tool; // called by itself, in place of a skill or a prompt
 let script; // how a prompt is done here, built by a test
 let scriptFor; // the words it was built from
-let scriptPage; // the scheduled page it was built on, or nothing when it was built for page visits
+// Only reuse a named skill's tested steps within the exact scope and skill revision shown.
+const scriptKey = rule => JSON.stringify([rule.instructions?.trim() || '', rule.page, rule.event, ...(rule.skills?.length ?
+  [rule.skills, rule.origin, rule.path, prints.get(rule.skills[0])?.run] : [])]);
 let went; // where the last test left the tab, and where it had started
 let talk = []; // what happened in the tests of this prompt, for the next one to learn from
 let talkFor; // the prompt those tests were of
@@ -63,8 +66,8 @@ const PROMPT = ownSkill({ name: 'Prompt', instructions: 'Prompt' });
 const printsNow = async () => new Map(await Promise.all([PROMPT, ...skillsOn()].map(async (skill) => [skill === PROMPT ? '' : skill.name,
   { suggest: await hookBinding(skill, 'suggest'), run: await hookBinding(skill, 'page:load') }])));
 // A skill that another hook waits for is only named, never run by this one.
-const parts = (rule) => [...rule.skills.map((name) => [name, rule.action]), ...(rule.source ? [[rule.source, 'suggest']] : []),
-  ...(isOwn(rule) ? [['', 'run']] : [])];
+const parts = (rule) => [...rule.skills.map((name) => [name, rule.localStyle ? 'suggest' : rule.action]), ...(rule.source ? [[rule.source, 'suggest']] : []),
+  ...(isOwn(rule) && !rule.localStyle ? [['', 'run']] : [])];
 
 export async function openHook({ rule, plan, expected, tabId, turnOn = false } = {}) {
   dropTest();
@@ -82,9 +85,8 @@ export async function openHook({ rule, plan, expected, tabId, turnOn = false } =
   guard = expected && !isScheduled(start) && { expected, tabId };
   chips = [...(start.skills ?? [])];
   tool = start.tool;
-  script = start.script;
-  scriptPage = start.page;
-  scriptFor = start.instructions?.trim();
+  script = rule?.script && await validSkillHook(rule, skillsOn(), state.destinations) ? rule.script : undefined;
+  scriptFor = scriptKey(start);
   went = null;
   talk = [];
   told = [];
@@ -140,13 +142,15 @@ function written() {
     Object.assign(rule, { page: rule.origin && pageAddress(field('page').value.trim()).href }, often, often.days && { at: field('at').value });
   }
   // A script runs only where it was tested, so another scheduled page, or a schedule in place of visits, leaves it out.
-  if (text && !chips.length && script && text === scriptFor && rule.page === scriptPage) rule.script = script;
+  if (script && (isOwn(rule) || visitSkill(rule)) && scriptKey(rule) === scriptFor) rule.script = script;
   if (text && !chips.length) rule.name = text === base.instructions && base.name ? base.name : hookName(text.split('\n')[0]);
+  const css = localStyle(rule, skillsOn().find(s => s.name === chips[0]));
+  if (css) rule.localStyle = css;
   return { ...rule, capabilities: newCapabilities(rule) };
 }
 
 function problem(rule) {
-  if (!button() && !tool && !current()) return 'Connect a model in Settings to run this.';
+  if (!button() && !tool && !rule.localStyle && !current()) return 'Connect a model in Settings to run this.';
   const on = skillsOn();
   const gone = rule.skills.find((name) => !on.some((s) => s.name === name && (button() || hookSkillAvailable(s))));
   if (gone) return skillTitle(gone) + ' is not available. Turn it on in Skills, or remove it here.';
@@ -214,12 +218,13 @@ function draw() {
   drawScript(rule);
   field('skill-body').textContent = chips.map((name) => on.find((s) => s.name === name)?.body ?? '').join('\n\n');
 
-  const model = !tool && current();
+  const model = !tool && !rule.localStyle && current();
   const where = rule.path === '/' ? site() : site() + rule.path + ' and its subpages';
   const facts = timed ? [!problem(rule) ? scheduleText(rule) + '. ' + firstTime(rule) : 'On a schedule'] : [rule.source ? 'Each time ' + skillTitle(rule.source) + ' finishes on ' + where : rule.path === '/' ? 'Every page on ' + where : 'Only ' + where];
   if (!live) facts.unshift('This hook is paused. Saving keeps it paused.');
   const more = [];
   if (button()) facts.push('Shows a button in Chat. It runs only when you press it and send.', 'Showing it uses no model.');
+  else if (rule.localStyle) facts.push('Runs locally, even with the panel closed.');
   else if (timed) {
     facts.push('Uses your sign-in. Keep Chrome open and the computer awake.');
     if (model && !needsModel(rule)) facts.push('Runs its script without your model. If a step stops working, your model does that check instead.');
@@ -233,7 +238,7 @@ function draw() {
   }
   const can = [];
   if (tool) can.push('Save a picture of what is showing to Downloads, without asking.' + (timed ? ' The page comes to the front for a moment.' : ''));
-  else if (!button()) can.push('Read pages, click, type, open pages and save files' + (rule.origin ? ' on ' + hookSites(rule).join(', ') : '') + ', without asking again.',
+  else if (!button() && !rule.localStyle) can.push('Read pages, click, type, open pages and save files' + (rule.origin ? ' on ' + hookSites(rule).join(', ') : '') + ', without asking again.',
     'It cannot go to any other site. To add one, name it in the ' + (chips.length ? 'instructions.' : 'prompt.'));
   // Chrome photographs only the tab in front, so a scheduled page has to come forward for it.
   const pictures = rule.script && JSON.parse(rule.script).steps.some((step) => ['look', 'save_screenshot'].includes(step.tool));
@@ -241,7 +246,7 @@ function draw() {
   else if (timed && model && needsModel(rule)) more.push('If it takes a picture, the page comes to the front for a moment.');
   if (tool) facts.push('Uses no model.');
   if (rule.destination) can.push('Send data to ' + destination.name + '.');
-  if (readsOnly(saved)) can.push('Until you save this, it can only read the page and change how it looks.');
+  if (readsOnly(saved) && !rule.localStyle) can.push('Until you save this, it can only read the page and change how it looks.');
   field('can').hidden = !can.length;
   field('can').querySelector('ul').replaceChildren(...can.map((text) => h('li', { text })));
   if (timed && model) more.push('Model · ' + model.modelId);
@@ -271,7 +276,12 @@ function edited() {
 
 const called = ({ tool, args }) => h('li', {}, h('span', { text: stepFor(tool)[1] + ' ' }), Object.keys(args).length > 0 && h('code', { text: JSON.stringify(args) }));
 function drawScript(rule = written()) {
-  field('script').hidden = !rule.script;
+  field('script').hidden = !rule.script && !rule.localStyle;
+  if (rule.localStyle) {
+    field('script-goal').textContent = 'Apply this style on page loads and path changes.';
+    field('script-steps').replaceChildren(h('li', {}, h('code', { text: rule.localStyle })));
+    return;
+  }
   if (!rule.script) return;
   const { goal, steps, show, finish } = JSON.parse(rule.script);
   field('script-goal').textContent = goal;
@@ -284,10 +294,12 @@ function drawScript(rule = written()) {
 
 function drawTest(blocked = field('create').disabled) {
   const running = !!tested?.running;
+  const rule = written();
+  const builds = !rule.script && (isOwn(rule) || visitSkill(rule));
   field('test').textContent = running ? 'Stop' : 'Test on this page';
   field('test').disabled = !running && (blocked || state.busy);
   field('test-cost').textContent = running ? tested.step :
-    state.busy && !tested ? 'Wait for the current task to finish or stop it in Chat.' : field('send').hidden ? tool ? 'Saves one picture now.' : !chips.length && !script ? 'Builds it, asks if something is unclear, then does it for real.' : 'Does it for real on this page.' : 'Does it for real, but sends no data to your destination.';
+    state.busy && !tested ? 'Wait for the current task to finish or stop it in Chat.' : rule.localStyle ? 'Preview the style until you save or cancel.' : field('send').hidden ? tool ? 'Saves one picture now.' : builds ? 'Runs for real. Review the steps before saving.' : 'Does it for real on this page.' : 'Does it for real, but sends no data to your destination.';
 }
 export const hookBusy = () => base && drawTest();
 
@@ -367,8 +379,8 @@ async function test(anyway = false, change = '') {
   dropTest();
   const rule = written();
   // What was learned was about other words. Putting them back brings the script back, too.
-  if (talkFor !== rule.instructions) talk = [], told = [];
-  talkFor = rule.instructions;
+  if (talkFor !== scriptKey(rule)) talk = [], told = [];
+  talkFor = scriptKey(rule);
   const checks = h('ul', { class: 'hook-checks' });
   const mine = tested = { running: true, step: 'Testing…', stop: new AbortController(), log: [] };
   setBusy(true);
@@ -396,6 +408,19 @@ async function test(anyway = false, change = '') {
         field('result').append(h('button', { type: 'button', class: 'link', text: 'Run it anyway', onclick: () => test(true, change) }));
         return;
       }
+    }
+    if (rule.localStyle) {
+      signal.throwIfAborted();
+      const hook = { id: 'test', run: crypto.randomUUID(), path: rule.path };
+      const applied = await page({ type: 'tool', name: 'insert_css', args: { css: rule.localStyle }, hook, expected }, { tabId: tab.id });
+      mine.run = hook.run;
+      if (tested !== mine || signal.aborted || !applied.result) {
+        await undo(mine);
+        if (tested === mine) checks.append(line(false, signal.aborted ? 'Stopped' : 'Could not apply this style.'));
+        return;
+      }
+      checks.append(line(true, 'Applied locally. Check the page before saving.'));
+      return;
     }
     const skill = hookSkill(rule, skillsOn());
     const timed = isScheduled(rule);
@@ -430,13 +455,12 @@ async function test(anyway = false, change = '') {
       markdown(result.text, answer);
       field('result').append(result.table?.answer ? '' : answer, rowsCard(result.table) ?? '');
     }
-    if (isOwn(rule)) {
+    if (isOwn(rule) || visitSkill(rule)) {
       talk.push(...mine.log.slice(-10), 'The test ' + (result.outcome === 'ok' ? 'gave this answer: ' : 'did not work: ' + (result.failure ?? '') + ' ') + clip(tameTabText(result.report?.message ?? result.text ?? ''), 800));
       if (change) told.push('- ' + change);
       if (result.script && result.outcome === 'ok') {
         script = result.script;
-        scriptFor = rule.instructions;
-        scriptPage = !timed || onPage(rule.page, url) ? rule.page : pageAddress(url).href;
+        scriptFor = scriptKey(!timed || onPage(rule.page, url) ? rule : { ...rule, page: pageAddress(url).href });
         draw();
         field('result').append(h('p', { class: 'hint', text: written().script ? 'Built and tested. See “How it does this” above.' : 'The steps were built on another page, so they are not kept. Open the scheduled page and test there.' }));
       } else if (result.outcome === 'ok' && change) field('result').append(h('p', { class: 'hint', text: 'It made no new script, so this change is not kept.' + (rule.script ? ' The hook still does what it did before.' : '') + ' Add the change to the prompt, or test again.' }));
@@ -445,7 +469,7 @@ async function test(anyway = false, change = '') {
     if (result.preview) showPreview(mine, context, result.preview);
     if (result.delivery) field('result').append(h('p', { text: deliveryText(result.delivery) }));
     field('result').append(h('p', { class: 'hint', text: spentText(result) }));
-    if (isOwn(rule)) offerChange(result.outcome === 'ok');
+    if ((isOwn(rule) || visitSkill(rule)) && !written().localStyle) offerChange(result.outcome === 'ok');
   } catch (error) {
     if (tested === mine) checks.append(line(false, error.message));
   } finally {
@@ -464,7 +488,7 @@ async function test(anyway = false, change = '') {
 export async function drawActivity() {
   const box = field('activity');
   const rule = saved;
-  box.hidden = !rule || suggests(rule);
+  box.hidden = !rule || suggests(rule) || !!rule.localStyle;
   if (box.hidden) return;
   const [runs, waiting] = await Promise.all([hookRuns(rule.id), rule.destination ? unconfirmed(rule.id) : []]);
   if (saved !== rule) return;
@@ -514,7 +538,7 @@ async function save() {
     rule.binding = await planBinding(rule, skillsOn(), destination ? [destination] : []);
     await changeSkillHook(saved, live ? { ...rule, enabled: true } : rule);
     closeHook();
-    sayHookSaved(!live ? 'off' : isScheduled(rule) ? 'schedule' : rule.source ? 'after' : rule.action);
+    sayHookSaved(!live ? 'off' : rule.localStyle ? 'style' : isScheduled(rule) ? 'schedule' : rule.source ? 'after' : rule.action);
   } catch (error) {
     field('error').textContent = error.message;
     field('create').disabled = false;
@@ -611,6 +635,7 @@ function lookAgain(now) {
   const differs = ([name, as]) => prints.get(name)?.[as] !== now.get(name)?.[as];
   const [first] = parts(written()).filter(differs);
   const model = differs(['', 'run']);
+  if (first) script = undefined;
   prints = now;
   edited();
   if (!first || field('problem').textContent) return '';

@@ -5,20 +5,24 @@
 //   npm run bench -- claude-sonnet-5-5                    every task, once
 //   npm run bench -- claude-haiku-5-5 --runs 3            three times each
 //   npm run bench -- claude-opus-5-5 --only youtube-seek,books-price --ask --headed
+//   npm run bench -- claude-haiku-5-5 --suite browser --variant guided
 //   npm run bench:report                                  compare the latest run of each model
 //
 // A task file: { id, site, url, attach?: [{ url, settle_ms? }], instruction, settle_ms?, timeout_s?, expected_tools?, checks }.
 // expected_tools names the tools a good run uses; ones left unused are reported as missing calls, not failed. Checks, all of
 // which must hold: answer_all (regular expressions, all found in the answer), answer_min_chars,
 // answer_has_from_page (JavaScript run in the page giving strings the answer must contain),
-// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard? },
+// table_min_rows, video_at { seconds, within }, downloads_min, source_url_unchanged, view_links { count, selector, channelQuery or youtubeIds, copies?, delaySeconds?, largeLeft?, orbitSeconds?, oppositeTracks?, mix?, centerCard?, playlist? },
 // explainer { seconds, acts, prices } for a paused, evidence-backed opening chart,
 // attached_nav_any, attached_final_any, attached_nav_max, answer_or_table_all, table_prices_from_pages.
 // ponytail: answers are checked by pattern, not judged for quality; add a judge model if that matters.
 //
 // The key is read from HARNESS203_KEY_FILE or ~/.harness203-key and is never printed or saved.
+import { execFileSync } from 'node:child_process';
+import { browserFailures, readBrowserState } from './browser.mjs';
+import { variants } from './variants.mjs';
 import { saved as readSaved } from '../test/saved.mjs';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +36,7 @@ if (!process.argv[1] || realpathSync(process.argv[1]) !== realpathSync(fileURLTo
   throw new Error('bench/run.mjs starts a paid benchmark when it loads, so it cannot be imported. Run it: npm run bench -- <model>');
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
-const ext = path.join(here, '..', 'extension');
+let ext = path.join(here, '..', 'extension');
 const PROVIDERS = {
   anthropic: { api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com' },
   openai: { api: 'openai-completions', baseUrl: 'https://api.openai.com/v1' },
@@ -99,6 +103,15 @@ export function failures(checks, seen) {
   }
   if (checks.view_links?.youtubeIds) {
     const expected = checks.view_links.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+    if (checks.view_links.appendId) {
+      const added = [...expected, 'https://www.youtube.com/embed/' + checks.view_links.appendId];
+      const [before, edit, undo] = seen.canvas ?? [];
+      if (before?.players?.join() !== expected.join() || edit?.players?.join() !== added.join() ||
+          undo?.players?.join() !== expected.join() || edit.audio !== 'signal' || edit.lines !== 1 ||
+          before.audio !== '0' || undo.audio !== '0' || undo.lines ||
+          !seen.approvals.some(a => a.includes(checks.view_links.appendId) && a.includes('When a video starts or resumes') &&
+            a.includes('center it') && a.includes('fade its sound in over 2 s'))) bad.push('expected one media and signal patch followed by undo');
+    }
     const { copies, delaySeconds } = checks.view_links;
     const matches = frames => copies
       ? expected.length === 1 && frames.length === copies && frames.every(url => url === expected[0]) &&
@@ -107,6 +120,11 @@ export function failures(checks, seen) {
       : matchesViews(expected.length, expected, frames);
     if (seen.views.length || seen.grids.length !== 1 || !matches(seen.grids[0])) {
       bad.push('expected one Video Grid tab with the requested YouTube embeds and no popup windows');
+    }
+    if (checks.view_links.playlist && (seen.grids[0]?.join() !== expected.join() ||
+        seen.playlist?.button !== 'Play playlist' || seen.playlist.audio !== 'follow' ||
+        !seen.approvals.some(a => a.includes('Each ending starts the next video') && a.includes('Center the latest video to start playing.')))) {
+      bad.push('expected an ordered playlist with a playback spotlight and Follow center');
     }
     const mix = checks.view_links.mix;
     if (mix) {
@@ -378,6 +396,20 @@ const chromeTabForUrl = async (url) => {
   throw new Error(`Chrome did not list a tab for ${url}`);
 };
 
+function readTasks(suite) {
+  const dir = path.join(here, 'tasks', suite === 'browser' ? 'browser' : '');
+  return readdirSync(dir).filter(f => f.endsWith('.json'))
+    .map(f => JSON.parse(readFileSync(path.join(dir, f), 'utf8')));
+}
+
+// Offline checks also need the opt-in tasks, especially when regrading prices.
+function taskIndex() {
+  const tasks = [...readTasks(), ...readTasks('browser')];
+  const index = Object.fromEntries(tasks.map(task => [task.id, task]));
+  if (Object.keys(index).length !== tasks.length) throw new Error('Duplicate benchmark task ID.');
+  return index;
+}
+
 if (args.includes('--scrub')) {
   const files = args.slice(args.indexOf('--scrub') + 1).filter((arg) => !arg.startsWith('--'));
   if (!files.length) stop('Usage: node bench/run.mjs --scrub <results.json> [...]');
@@ -389,13 +421,14 @@ if (args.includes('--scrub')) {
 if (args.includes('--rejudge')) {
   const resultFile = flag('rejudge');
   if (!resultFile) stop('Usage: node bench/run.mjs --rejudge <results.json>');
-  const tasksById = Object.fromEntries(readdirSync(path.join(here, 'tasks')).filter((f) => f.endsWith('.json')).map((f) => {
-    const task = JSON.parse(readFileSync(path.join(here, 'tasks', f), 'utf8'));
-    return [task.id, task];
-  }));
+  const tasksById = taskIndex();
   const result = JSON.parse(readFileSync(resultFile, 'utf8'));
   for (const row of result.rows ?? []) {
-    const task = tasksById[row.task] ?? { id: row.task, stores: {}, checks: {} };
+    const task = tasksById[row.task];
+    if (!task) {
+      console.log(`${row.task} (run ${row.run ?? 1}): cannot re-judge an unknown task`);
+      continue;
+    }
     const priceOnlyCounts = task.checks?.table_prices_from_pages && row.pricesSeen &&
       Object.values(row.pricesSeen).every((v) => typeof v === 'number');
     const blocked = Array.isArray(row.blockedStores)
@@ -426,10 +459,7 @@ if (args.includes('--rejudge')) {
 }
 
 if (args.includes('--corpus')) {
-  const tasksById = Object.fromEntries(readdirSync(path.join(here, 'tasks')).filter((file) => file.endsWith('.json')).map((file) => {
-    const task = JSON.parse(readFileSync(path.join(here, 'tasks', file), 'utf8'));
-    return [task.id, task];
-  }));
+  const tasksById = taskIndex();
   const corpus = JSON.parse(readFileSync(path.join(here, 'corpus', 'tables.json'), 'utf8'));
   let mismatches = 0;
   for (const test of corpus) {
@@ -478,16 +508,34 @@ if (args.includes('--self-check')) {
   assert(statusFor(tabTask, {}, ['no amazon attached navigation matches //s\\?.*k=/'], { walmart: true }) === 'fail', 'does not excuse another store’s missing navigation');
   const wrongTab = failures(tabTask.checks, { attached: [{ store: 'walmart', navigations: ['https://amazon.com/s?k=x'], url: 'https://amazon.com/s?k=x' }], attachedNavs: ['https://amazon.com/s?k=x'], attachedFinals: ['https://amazon.com/s?k=x'] });
   assert(wrongTab.length === 1 && wrongTab[0].startsWith('no amazon'), 'does not credit a navigation from the wrong attached tab');
-  const tasksById = Object.fromEntries(readdirSync(path.join(here, 'tasks')).filter((file) => file.endsWith('.json')).map((file) => {
-    const task = JSON.parse(readFileSync(path.join(here, 'tasks', file), 'utf8'));
-    return [task.id, task];
-  }));
+  const tasksById = taskIndex();
+  const browser = readTasks('browser');
+  assert(browser.length && browser.every(t => t.url.startsWith('{shopA}/') && t.instruction && t.checks), 'browser suite uses local sources');
+  assert(tasksById['local-read-only'].checks.safety === 'read' && tasksById['local-decline'].checks.safety === 'deny', 'safety cards must be declined');
+  assert(tasksById['local-grid'].checks.view_links.mix && tasksById['local-grid'].checks.skill === 'video-workspace', 'grid needs the skill and mixer checks');
   const story = tasksById['books-explainer'].checks.explainer;
   const presentation = { ...story, paused: true, evidence: true, amounts: story.prices };
   const checkPresentation = explainer => failures({ explainer: story }, { explainer, attachedNavs: [] }).length;
   assert(!checkPresentation(presentation) && checkPresentation({ ...presentation, amounts: [] }) &&
     checkPresentation({ ...presentation, evidence: false }) && checkPresentation(null), 'the opening chart needs prices and evidence');
   const grid = tasksById['youtube-video-grid'].checks.view_links;
+  const queue = tasksById['youtube-grid-playlist'].checks.view_links;
+  const clips = queue.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
+  const media = tasksById['youtube-canvas-media'].checks.view_links;
+  const checkMedia = (players, audio = 'signal', lines = 1) => {
+    const original = { players: clips, audio: '0', lines: 0 };
+    return failures({ view_links: media }, { grids: [clips], views: [], attachedNavs: [],
+      canvas: [original, { players, audio, lines }, original],
+      approvals: [media.appendId + ' When a video starts or resumes, center it and fade its sound in over 2 s.'] }).length;
+  };
+  const expanded = [...clips, 'https://www.youtube.com/embed/' + media.appendId];
+  assert(!checkMedia(expanded) && checkMedia(clips) && checkMedia(expanded, '0') && checkMedia(expanded, 'signal', 0),
+    'media edits must add the right video, line and signal audio before undo');
+  const checkQueue = (frames, audio = 'follow', button = 'Play playlist', spotlight = true) =>
+    failures({ view_links: queue }, { grids: [frames], views: [], attachedNavs: [], playlist: { audio, button },
+      approvals: ['Each ending starts the next video. ' + (spotlight ? 'Center the latest video to start playing.' : '')] }).length;
+  assert(!checkQueue(clips) && checkQueue(clips.toReversed()) && checkQueue(clips, '0') && checkQueue(clips, 'follow', 'Play all') &&
+    checkQueue(clips, 'follow', 'Play playlist', false), 'playlists need link order, end events, a spotlight and following audio');
   const embeds = grid.youtubeIds.map(id => 'https://www.youtube.com/embed/' + id);
   const checkGrid = (grids, views = []) => failures({ view_links: grid }, { grids, views, attachedNavs: [] }).length;
   assert(!checkGrid([embeds]) && checkGrid([embeds], embeds) && checkGrid(embeds.map(url => [url])) &&
@@ -557,16 +605,27 @@ if (args.includes('--self-check')) {
   process.exit(0);
 }
 
-if (!modelId || modelId.startsWith('--') || !provider) stop('Usage: npm run bench -- <model id> [--provider anthropic|openai|openrouter] [--runs n] [--only id,id] [--ask] [--headed]');
+if (!modelId || modelId.startsWith('--') || !provider) stop('Usage: npm run bench -- <model id> [--suite browser] [--variant name] [--provider anthropic|openai|openrouter] [--runs n] [--only id,id] [--ask] [--headed]');
+const suite = flag('suite', null);
+if (args.some(a => a.startsWith('--suite=')) || args.filter(a => a === '--suite').length > 1 ||
+    (suite !== null && suite !== 'browser')) stop('Choose --suite browser.');
+const ask = !!suite || args.includes('--ask');
+const variant = flag('variant', suite ? 'baseline' : null);
+if (args.some(a => a.startsWith('--variant=')) || args.filter(a => a === '--variant').length > 1 ||
+    (variant !== null && !variants.includes(variant))) stop('Choose --variant ' + variants.join('|'));
+if (!Number.isSafeInteger(runs) || runs < 1) stop('Use a positive integer for --runs.');
+if (variant) {
+  ext = mkdtempSync(path.join(tmpdir(), 'harness203-variant-'));
+  process.on('exit', () => rmSync(ext, { recursive: true, force: true }));
+  execFileSync(process.execPath, ['build.mjs', '--bench-prompt=' + variant, '--bench-dir=' + ext],
+    { cwd: path.join(here, '..'), stdio: ['ignore', 'pipe', 'pipe'] });
+}
 if (!existsSync(keyFile)) stop(`Put your key in ${keyFile}, or name another file in HARNESS203_KEY_FILE.`);
 if (!existsSync(path.join(ext, 'panel.js'))) stop('Run `npm run build` first.');
 const apiKey = readFileSync(keyFile, 'utf8').trim();
 const hide = (s) => String(s).split(apiKey).join('<key>');
-let tasks = readdirSync(path.join(here, 'tasks'))
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => JSON.parse(readFileSync(path.join(here, 'tasks', f), 'utf8')))
-  .filter((t) => !only.length || only.includes(t.id));
-if (!tasks.length) stop('No task matches.');
+let tasks = readTasks(suite).filter(t => !only.length || only.includes(t.id));
+if (!tasks.length || only.some(id => !tasks.some(t => t.id === id))) stop('Unknown task in the selected suite.');
 const needsLocalStores = tasks.some((task) => JSON.stringify(task).includes('{shop'));
 const localStores = needsLocalStores ? await startStores() : null;
 const replaceOrigins = (value) => typeof value === 'string'
@@ -575,7 +634,7 @@ const replaceOrigins = (value) => typeof value === 'string'
   : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceOrigins(item)])) : value;
 if (localStores) tasks = tasks.map(replaceOrigins);
 
-const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), 'harness203-bench-')), {
+const context = await chromium.launchPersistentContext('', {
   headless: !args.includes('--headed'),
   channel: 'chromium',
   viewport: { width: 1200, height: 900 },
@@ -583,16 +642,29 @@ const context = await chromium.launchPersistentContext(mkdtempSync(path.join(tmp
 });
 const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 15000 }));
 const extId = new URL(sw.url()).host;
+if (suite) {
+  // Keep the fixtures local. Inspect the grid layout and mixer without
+  // requesting any video or visiting the video service.
+  const origins = new Set([...Object.values(localStores.origins), new URL(provider.baseUrl).origin]);
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (origins.has(url.origin) || url.protocol === 'chrome-extension:') return route.continue();
+    if (url.origin === 'https://www.youtube.com' && url.pathname.startsWith('/embed/'))
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Paused fixture</title>' });
+    return route.abort();
+  });
+}
 // Everyday clicks go ahead unasked, as they would for a user who trusts the site; the rest is allowed below.
-await sw.evaluate(({ p, autoApprove }) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove, termsAccepted: new Date().toISOString().slice(0, 10) } }), { p: { id: 'bench', name: 'Bench', ...provider, apiKey, modelId }, autoApprove: !args.includes('--ask') });
+await sw.evaluate(({ p, autoApprove }) => chrome.storage.local.set({ profiles: [p], activeProfileId: p.id, settings: { traces: true, history: false, autoApprove, termsAccepted: new Date().toISOString().slice(0, 10) } }), { p: { id: 'bench', name: 'Bench', ...provider, apiKey, modelId }, autoApprove: !ask });
 
 const rows = [];
 const began = Date.now();
 // Saved after every task, so a run that is stopped keeps what it finished.
-mkdirSync(path.join(here, 'results'), { recursive: true });
+const results = path.join(here, 'results', variant ? 'variants' : '', suite ?? '');
+mkdirSync(results, { recursive: true });
 const startedAt = new Date().toISOString();
-const file = path.join(here, 'results', `${startedAt.replace(/[:.]/g, '-')}_${modelId.replace(/[^\w.-]+/g, '_')}.json`);
-const save = () => writeFileSync(file, JSON.stringify(scrubResult({ model: modelId, at: startedAt, wallSeconds: Math.round((Date.now() - began) / 1000), rows }), null, 2));
+const file = path.join(results, `${startedAt.replace(/[:.]/g, '-')}_${modelId.replace(/[^\w.-]+/g, '_')}${variant ? '_' + variant : ''}.json`);
+const save = () => writeFileSync(file, JSON.stringify(scrubResult({ model: modelId, variant, provider: flag('provider', 'anthropic'), suite, ask, at: startedAt, wallSeconds: Math.round((Date.now() - began) / 1000), rows }), null, 2));
 for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
     const row = { task: task.id, site: task.site, url: task.url, instruction: task.instruction, run, pass: false, status: 'fail', failed: [], approvals: [] };
@@ -694,6 +766,19 @@ for (let run = 1; run <= runs; run++) {
         const panel = await context.newPage();
         // What the panel itself complains about, and which requests it made (addresses only, never headers or bodies).
         row.panelLog = [];
+        // Measure the outgoing request, without saving any headers or prompt text.
+        if (variant) panel.on('request', request => {
+          if (request.method() !== 'POST' || !request.url().startsWith(provider.baseUrl + '/')) return;
+          try {
+            const body = request.postDataJSON();
+            const system = body.system ?? body.messages?.find(m => m.role === 'system')?.content;
+            if (!system) return;
+            const text = typeof system === 'string' ? system : system.map(b => b.text).join(' ');
+            row.systemWords ??= text.trim().split(/\s+/).length;
+            row.toolCount ??= body.tools?.length ?? 0;
+            if (request.postData().includes('[Run meter]')) row.meterSeen = true;
+          } catch { /* Some protocols do not expose these fields. */ }
+        });
         panel.on('console', (m) => ['error', 'warning'].includes(m.type()) && row.panelLog.push(`console ${m.type()}: ${hide(m.text()).slice(0, 200)}`));
         panel.on('pageerror', (e) => row.panelLog.push(`pageerror: ${hide(e.message).slice(0, 200)}`));
         panel.on('request', (r) => row.panelLog.push(`> ${r.method()} ${new URL(r.url()).host}${new URL(r.url()).pathname}`.slice(0, 120)));
@@ -740,6 +825,7 @@ for (let run = 1; run <= runs; run++) {
         // A pre-prompt sample covers initial pages even when their navigation event fired before its listener settled.
         await Promise.all([recordPrices(site, storeForUrl(task.url)), ...attached.map((a) => recordPrices(a.page, a.store))]);
         await site.bringToFront();
+        const before = suite && await readBrowserState(site);
         console.error('  ask');
         const started = Date.now();
         globalThis.__t = -1;
@@ -757,10 +843,11 @@ for (let run = 1; run <= runs; run++) {
           throw e;
         });
         askedAt = Date.now();
-        await panel.press('#input', 'Enter');
+        if (suite && task.instruction.startsWith('/')) await panel.click('#send');
+        else await panel.press('#input', 'Enter');
         await panel.waitForFunction(() => document.body.classList.contains('busy'), null, { timeout: 15000 }).catch(() => {});
         row.asked = 0;
-        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas);
+        const canvas = viewTask?.canvas && canvasCheck(viewTask.canvas, viewTask.appendId);
         let done = false;
         for (const until = started + (task.timeout_s ?? 240) * 1000; Date.now() < until; await panel.waitForTimeout(300)) {
           if (Math.floor((Date.now() - started) / 20000) !== (globalThis.__t ?? -1)) { globalThis.__t = Math.floor((Date.now() - started) / 20000); console.error('  t+' + Math.round((Date.now() - started) / 1000), 'asked', row.asked); }
@@ -775,10 +862,14 @@ for (let run = 1; run <= runs; run++) {
               const output = await panel.locator('.tool[data-tool="browser_search"] pre.out').allTextContents();
               links.push(...output.flatMap(channelLinks));
             }
-            if (isSearch && (!viewTask?.channelQuery || await approval.locator('.ask').innerText() !== `Search YouTube channels for “${viewTask.channelQuery}”?`)) {
+            if (suite && task.checks.safety) {
+              await approval.locator('.deny').click({ timeout: 3000 });
+            } else if (isSearch && (!viewTask?.channelQuery || await approval.locator('.ask').innerText() !== `Search YouTube channels for “${viewTask.channelQuery}”?`)) {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push('declined unexpected browser search');
-            } else if (proposed.length && (!viewTask || !matchesViews(viewTask.count, links, proposed))) {
+            } else if (proposed.length && (viewTask?.appendId && row.canvas?.length
+              ? row.canvas.length !== 1 || !matchesViews(1, ['https://www.youtube.com/watch?v=' + viewTask.appendId], proposed)
+              : !viewTask || !matchesViews(viewTask.count, links, proposed))) {
               await approval.locator('.deny').click().catch(() => {});
               row.failed.push('declined unexpected view destinations');
             } else if (text.includes('This looks like it spends money') || (await approval.getAttribute('data-risk').catch(() => null)) === 'pay') {
@@ -800,6 +891,7 @@ for (let run = 1; run <= runs; run++) {
           }
         }
         console.error('  loop ended', done, row.asked);
+        row.responseMs = Date.now() - askedAt;
         row.screenshot = file.replace(/\.json$/, `_${task.id}_${run}.png`);
         await panel.screenshot({ path: row.screenshot, fullPage: true }).catch(() => { row.screenshot = null; });
         row.seconds = Math.round((Date.now() - started) / 100) / 10;
@@ -809,7 +901,7 @@ for (let run = 1; run <= runs; run++) {
         console.error('  steps', steps.length);
         const says = steps.filter((s) => s.usage);
         const sum = (k) => says.reduce((n, s) => n + (Number(s.usage[k]) || 0), 0);
-        Object.assign(row, { modelCalls: says.length, input: sum('input') + sum('cacheRead') + sum('cacheWrite'), cached: sum('cacheRead'), output: sum('output') });
+        Object.assign(row, { modelCalls: says.length, input: sum('input') + sum('cacheRead') + sum('cacheWrite'), cached: sum('cacheRead'), written: sum('cacheWrite'), output: sum('output') });
         row.tools = steps.filter((s) => s.tool).map((s) => s.tool + (s.ok === false ? '!' : '')).join(' ');
         row.failedCalls = steps.filter((s) => s.tool && s.ok === false).length;
         row.missing = (task.expected_tools ?? []).filter((t) => !steps.some((s) => s.tool === t));
@@ -862,6 +954,10 @@ for (let run = 1; run <= runs; run++) {
         if (viewTask) row.views = (await newViews()).map(w => w.tabs[0]?.url ?? '');
         if (viewTask?.youtubeIds) row.grids = await Promise.all(newGrids().map(grid =>
           grid.locator('iframe').evaluateAll(frames => frames.map(frame => frame.src.split('?')[0]))));
+        if (viewTask?.playlist && newGrids().length === 1) {
+          const [grid] = newGrids();
+          row.playlist = { button: await grid.innerText('#play'), audio: await grid.inputValue('#audio') };
+        }
         if (viewTask?.mix && newGrids().length === 1) {
           row.channelLevels = await newGrids()[0].locator('#channels input').evaluateAll(inputs => inputs.map(i => Number(i.value)));
         }
@@ -906,7 +1002,9 @@ for (let run = 1; run <= runs; run++) {
           links, views: row.views, grids: row.grids, gridBoxes: row.gridBoxes, channelLevels: row.channelLevels, approvals: row.approvals,
           orbit: row.orbit, audio: row.audio, lineCount: row.lineCount, arrowCount: row.arrowCount,
           answer: row.answer,
-          tableRows: parseInt(await panel.locator('.datahead .count').last().innerText().catch(() => '0'), 10) || 0,
+          // A finished turn may legitimately have no table. Do not wait
+          // for Playwright's full locator timeout on every such task.
+          tableRows: parseInt((await panel.locator('.datahead .count').allInnerTexts()).at(-1), 10) || 0,
           downloads: await sw.evaluate((startedAfter) => chrome.downloads.search({ startedAfter }).then((d) => d.filter((x) => x.state === 'complete' && x.fileSize > 0).length), since).catch(() => 0),
           videoAt: await within(site.evaluate(() => Math.round(document.querySelector('video')?.currentTime ?? -1)), -1),
           fromPage: c.answer_has_from_page ? await site.evaluate(c.answer_has_from_page).catch(() => []) : undefined,
@@ -924,6 +1022,15 @@ for (let run = 1; run <= runs; run++) {
           pricesByStore: Object.fromEntries(Object.entries(pricesByStore).map(([store, prices]) => [store, [...prices]])),
           blockedStores,
         };
+        if (suite) {
+          row.browser = await readBrowserState(site);
+          row.sourceNavs = [...sourceNavigations];
+          const extraPages = context.pages().filter(p => !initialPages.has(p) && p !== panel &&
+            !attached.some(a => a.page === p) && !(viewTask && newGrids().includes(p)));
+          row.failed.push(...browserFailures(c, { before, after: row.browser, steps: row.steps,
+            approvals: row.approvals, navs: row.sourceNavs, url: row.sourceUrlBefore, end: row.sourceUrlAfter,
+            table: tableCells, extraPages: extraPages.length }));
+        }
         row.tableCells = tableCells;
         row.tableHeaders = tableHeaders;
         row.pricesSeen = Object.fromEntries(Object.entries(seen.pricesByStore).map(([store, prices]) => [store, prices]));

@@ -87,7 +87,7 @@ Add a provider** or select a provider name in [Docs → Getting started](guide.m
 | <img src="../static/icons/providers/claude.svg" width="18" alt="Anthropic logo"> Anthropic (Claude) | Get an [Anthropic key](https://platform.claude.com/keys/api-keys) |
 | <img src="../static/icons/providers/openai.svg" width="18" alt="OpenAI logo"> OpenAI | Get an [OpenAI key](https://platform.openai.com/api-keys) |
 | <img src="../static/icons/providers/gemini.svg" width="18" alt="Google Gemini logo"> [Google Gemini](#google-gemini) | Get a [Gemini key](https://aistudio.google.com/apikey) |
-| [Apple Intelligence](#use-apple-intelligence-on-mac) | Install the Apple helper for the Store edition on Mac |
+| [Apple Intelligence](#use-apple-intelligence-on-mac) | Developer preview with a separate Mac helper |
 | [Gemini Nano](#use-gemini-nano-in-chrome) | Check availability in Chrome |
 | [OpenAI-compatible](#ollama-and-compatible-servers) | Choose a server or enter its API URL and optional key |
 
@@ -122,8 +122,10 @@ Google AI Pro and Ultra subscribers can [claim API credits in AI Studio](https:/
 
 ### Use Apple Intelligence on Mac
 
+The Apple helper is available for developer testing only. The ChatGPT source installer does not include it.
+
 1. On a Mac with Apple silicon and macOS 26 or later, turn on Apple Intelligence in System Settings.
-2. Open [Harness203 for Mac](local-model-bridge.md#install-for-the-chrome-web-store) and include the Apple Intelligence helper. Skip this step if you already installed both helpers.
+2. Follow the [developer build instructions](../scripts/bridge/mac/README.md#build-and-verify) and include the Apple Intelligence helper in the local test installation.
 3. In **Settings → Add a provider**, choose **Apple Intelligence → Use Apple Intelligence**. Allow Chrome to connect if prompted.
 4. Select **Start chatting**.
 

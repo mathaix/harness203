@@ -1,4 +1,15 @@
-function describeScene({ tracks, draw, cards }) {
+import { manualPlayback } from './videos.js';
+
+export function describeSignal({ when, seconds, actions, fade_seconds }) {
+  const event = { playing: 'When a video starts or resumes', ended: 'When a video ends',
+    select: 'When you select a title', interval: 'Every ' + seconds + ' s of playback' };
+  const target = { ended: 'the next available video', interval: 'the next playing video' }[when] ?? 'that video';
+  const effect = { center: 'center it', highlight: 'highlight it', connect: 'draw a line from the previous video',
+    audio: fade_seconds ? 'fade its sound in over ' + fade_seconds + ' s' : 'switch sound to it' };
+  return event[when] + ', target ' + target + ' and ' + actions.map(a => effect[a]).join(', ') + '.';
+}
+
+function describeScene({ tracks, draw, cards, spotlight, signals = [] }) {
   const lines = tracks.map(({ tiles, frames, repeat = 'once' }) => {
     const shapes = [], centers = [];
     let shape = 'grid', primary = tiles?.[0] ?? 1;
@@ -23,6 +34,10 @@ function describeScene({ tracks, draw, cards }) {
       (effects.length ? ' · ' + effects.join(', ') : '') +
       (time ? ' · ' + time + ' s ' + movement : '') + '.';
   });
+  if (spotlight) lines.push(spotlight.when === 'playing'
+    ? 'Center the latest video to start playing.'
+    : `Cycle the center through playing videos every ${spotlight.seconds} s of playback.`);
+  lines.push(...signals.map(describeSignal));
   if (draw) lines.push('Draw ' + draw.length + (draw.length === 1 ? ' annotation' : ' annotations') + ' behind the tiles.');
   if (cards) lines.push('Include ' + cards.length + (cards.length === 1 ? ' local card.' : ' local cards.'));
   return lines.join(' ');
@@ -62,13 +77,17 @@ export function describePlan(plan) {
   const count = plan.copies ?? addresses.length;
   const subject = plan.copies ? count + ' copies of this video' : count + ' videos';
   const providers = [...new Set(plan.sources.map(s => s.provider))];
-  const controls = providers.includes('Instagram') ? 'Use Instagram’s own controls for its posts.' : '';
-  const shared = providers.filter(p => p !== 'Instagram');
+  const manuals = providers.filter(provider => manualPlayback({ provider }));
+  const controls = manuals.map(p => `Use ${p}’s own controls for its posts.`).join(' ');
+  const shared = providers.filter(p => !manuals.includes(p));
   const timing = plan.delay_seconds ? 'Starts are ' + plan.delay_seconds + ' s apart.' : '';
   const levels = values => values.map(n => n + '%').join(', ');
+  const routed = plan.arrangement?.signals?.some(rule => rule.actions.includes('audio'));
   const volume = plan.mix
     ? 'Mix in video order at ' + levels(plan.mix.volumes) + ' of master volume.' +
       (plan.mix.keyframes ? ' Fade between levels from the first playback.' : '')
+    : routed && audio !== 'mute' ? 'Sound follows signals until you choose another audio source.'
+    : plan.advance && audio === 'focus' ? 'Sound follows the playlist until you choose another audio source.'
     : plan.copies && audio === 'focus' ? 'Only the first copy starts with sound.' : sound[audio];
   const { anchor, primary = 1, rows, orbit_seconds, connectors, overlap, layers, weights, gap, aspect_ratio, cinema } = plan.arrangement ?? {};
   const position = { center: 'in the center', left: 'on the left', right: 'on the right', top: 'at the top', bottom: 'at the bottom' };
@@ -88,7 +107,9 @@ export function describePlan(plan) {
     overlap !== undefined && `Move the outer videos inward by ${overlap}% of their size.`,
     layers && `Stack tiles back to front in this order — ${layers.join(', ')}.`,
   ].filter(Boolean).join(' ');
-  const playback = shared.length ? [`Use Play all for ${shared.join(' and ')}.`, timing, volume].filter(Boolean).join(' ') : '';
+  const start = plan.advance ? 'Play playlist starts one video at a time in order. Each ending starts the next video. Stop after the last.'
+    : `Use Play all for ${shared.join(' and ')}.`;
+  const playback = shared.length ? [start, timing, volume].filter(Boolean).join(' ') : '';
   return {
     ask: `Open ${subject} in one Video Grid tab?`,
     detail: [`This loads embedded players from ${providers.join(', ')}.`, placement, grouping, scene, options, playback, controls].filter(Boolean).join(' '),

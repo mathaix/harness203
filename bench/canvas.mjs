@@ -26,14 +26,14 @@ export function approvedMix(text, { volumes, keyframes }) {
 
 // Measure the same grid between actual chat turns. The intermediate
 // change and its undo must both work, even if the final image looks right.
-export function canvasCheck(prompts) {
+export function canvasCheck(prompts, appendId) {
   let original, frames, turn = 0;
   return async (grids, row) => {
     const [grid] = grids;
     if (grids.length !== 1 || (original && original !== grid)) throw new Error('Expected one persistent canvas');
     original = grid;
     frames ??= await grid.locator('main iframe').elementHandles();
-    if (frames.length !== 5 || !(await Promise.all(frames.map(f => f.evaluate(el => el.isConnected)))).every(Boolean)) {
+    if (frames.length !== (appendId ? 3 : 5) || !(await Promise.all(frames.map(f => f.evaluate(el => el.isConnected)))).every(Boolean)) {
       throw new Error('Canvas edit replaced players');
     }
     const state = await grid.evaluate(() => {
@@ -49,7 +49,9 @@ export function canvasCheck(prompts) {
       };
     });
     (row.canvas ??= []).push(state);
-    if (state.audio !== '0' || (turn === 1 ? !state.center || state.lines !== 4 : !state.left || state.lines !== 0)) {
+    if (appendId) {
+      state.players = await grid.locator('main iframe').evaluateAll(list => list.map(el => el.src.split('?')[0]));
+    } else if (state.audio !== '0' || (turn === 1 ? !state.center || state.lines !== 4 : !state.left || state.lines !== 0)) {
       row.failed.push('wrong canvas placement, connectors or audio on turn ' + (turn + 1));
     }
     return prompts[turn++];

@@ -39,8 +39,10 @@ export function mixer({ change, mute, solo, restore, timed }) {
     rows[i] = { row, input, quick, percent, muted, single };
   }
   function configure(tiles, sources, nameOf, replaced) {
+    rows.length = tiles.length;
     tiles.forEach((tile, i) => {
       if (replaced !== undefined && i !== replaced) return;
+      tile.article.querySelector('.actions input')?.remove();
       if (tile.player.send) channel(tile, i, nameOf(sources[i], i), sources[i].provider === 'YouTube');
       else rows[i] = null;
     });

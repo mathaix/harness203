@@ -153,6 +153,16 @@ test('first sign-in binds only IPv4 loopback and ignores unrelated callbacks', a
   await finish({ code: 'synthetic+code', clientId: 'assigned' });
 });
 
+test('large loopback cookies work and oversized headers cannot finish sign-in', async t => {
+  const { state, redirect, finish } = await login(t, 'previous');
+  const url = redirect + '?state=' + state + '&code=synthetic';
+  const cookies = kib => ({ headers: { Cookie: 'local=' + 'x'.repeat(kib * 1024) } });
+  await callback(url, 431, cookies(68));
+  await callback(url.replace(state, random()), 400, cookies(24));
+  await callback(url, 200, cookies(24));
+  await finish({ code: 'synthetic', clientId: 'previous' });
+});
+
 test('returning sign-in keeps the previous client ID', async t => {
   const { state, redirect, finish } = await login(t, 'previous');
   await callback(redirect + '?state=' + state + '&code=synthetic', 200);

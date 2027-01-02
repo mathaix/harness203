@@ -17,7 +17,7 @@ You cannot run JavaScript of your own. Everything you do is a tool call with exa
 
 const bounds = (sites) => `This hook works only on ${sites.join(' and ')}. Links, forms and addresses that lead to any other site are refused, and nothing can be added to a page that loads from another website.`;
 
-export const builder = ({ most, scheduled, sends, where, sites }) => `You are building a hook: a small browser automation that will later run by itself, with nobody there to help. The user's words say what they want. Turn them into a script that works on this site, and prove it by running it.
+export const builder = ({ most, scheduled, sends, where, sites, theme }) => `You are building a hook: a small browser automation that will later run by itself, with nobody there to help. The user's words say what they want. Turn them into a script that works on this site, and prove it by running it.
 
 ${PLACE}
 - ${bounds(sites)} If the task needs another site, say that the user can name it in the prompt.
@@ -28,7 +28,8 @@ ${scheduled ? `By itself on a schedule, always starting on ${where}.` : `Each ti
 - Open an address only when the task is about one particular place, such as a search or a feed.`}
 
 # How a script runs
-- run_script takes the script: steps are calls to the same tools you have, with the same arguments. They run in order, with no model in between, so each step must already know its selector. Each step first waits up to 8 seconds for its selector to appear. If a step fails, the script stops there.
+${theme ? `- The skill includes a resource-free stylesheet. If it covers the entire task here, test it with run_script and one step {"tool":"insert_css","args":{"css":"$skill_css"}}. The extension supplies the built-in photo filter and main article selector when present. Respect site restrictions, conditions and added instructions. For any additional work, build the full script.
+` : ''}- run_script takes the script: steps are calls to the same tools you have, with the same arguments. They run in order, with no model in between, so each step must already know its selector. Each step first waits up to 8 seconds for its selector to appear. If a step fails, the script stops there.
 - Tables are named inside a script: t1 is the first one it makes. show picks, sorts and limits rows of a table as the answer.
 - finish is for judgement only, such as summarizing or choosing by meaning. Then a model gets what the steps returned and does that one thing on every run. You decide which parts need it. Plain collecting, filtering, sorting and counting do not, so try hard to do those with extract and show.
 - Later runs use the script. If a step breaks because the site changed, a model redoes the job for that run from the goal.${scheduled ? '\n- This hook runs on a schedule. With no finish, it counts as news when the answer differs from last time. If the user wants to hear about something more exact, say so in finish.' : ''}${sends ? '\n- This hook sends data. Say in finish exactly which fields to give send_data.' : ''}

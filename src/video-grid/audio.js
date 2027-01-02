@@ -1,23 +1,29 @@
 import { $, h } from '../panel/dom.js';
 import { fadeClock } from './fades.js';
+import { routing } from './routing.js';
 import { mixer } from './mixer.js';
 
 // One selection survives layout changes. Only a deliberate choice or
-// Follow center may transfer sound to a different player.
-export function gridAudio(audio, tiles, sources, nameOf, program) {
+// an approved playlist or center change may transfer sound.
+export function gridAudio(audio, tiles, sources, nameOf, program, advance) {
   const volume = $('volume');
   const mix = $('audio');
   const mute = $('mute');
   let muted = audio === 'mute';
-  let center = 0;
+  const playlist = advance && (audio === 'focus' || muted);
+  const initial = playlist ? 'playlist' : audio === 'mix' || audio === 'follow' ? audio : '0';
+  let center = 0, manualSource = false;
   const silenced = new Set();
   const manual = new Map();
+  const router = routing(mix, tiles, () => audioChanged());
+  let slots = sources.map((_, i) => i);
   let levels = program?.volumes ?? sources.map(() => 100);
+  const levelAt = i => manual.get(i) ?? levels[slots[i]] ?? 100;
   const fades = program?.keyframes && fadeClock(program, next => {
     const previous = levels;
     levels = next;
     tiles.forEach((tile, i) => {
-      if (next[i] !== previous[i] && !manual.has(i)) applyAudio(tile, i);
+      if (next[slots[i]] !== previous[slots[i]] && !manual.has(i)) applyAudio(tile, i);
     });
   });
   const controls = mixer({
@@ -48,14 +54,16 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
   function followCenter(index) {
     if (index === center) return;
     center = index;
-    if (mix.value === 'follow') audioChanged();
+    if (mix.value === 'follow' || mix.value === 'playlist') audioChanged();
   }
 
-  function configure(replaced) {
-    const selected = replaced !== undefined ? mix.value : audio === 'mix' || audio === 'follow' ? audio : '0';
+  function configure(replaced, selected = replaced !== undefined ? mix.value : initial) {
+    if (replaced !== undefined && router.replaced(replaced)) muted = true;
     const shared = tiles.filter(t => t.player.send);
     mix.replaceChildren(h('option', { value: 'mix', text: 'Mix audio' }));
     if (audio === 'follow') mix.append(h('option', { value: 'follow', text: 'Follow center' }));
+    router.configure();
+    if (playlist) mix.append(h('option', { value: 'playlist', text: 'Follow playlist' }));
     for (const [i, tile] of tiles.entries()) {
       if (tile.player.send) mix.append(h('option', { value: i, text: nameOf(sources[i], i) }));
     }
@@ -63,11 +71,11 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
     if (!mix.value && shared.length) {
       mix.selectedIndex = 1;
       // Replacing the audible player with Instagram must not unmute a neighbor.
-      if (replaced !== undefined) muted = true;
+      if (replaced !== undefined || selected !== initial) muted = true;
     }
     if (replaced !== undefined && sources[replaced].provider !== 'YouTube') {
       // TikTok cannot honor a YouTube fade or reduced channel level.
-      const level = manual.get(replaced) ?? levels[replaced];
+      const level = levelAt(replaced);
       if (sources[replaced].provider === 'TikTok' && (fades || level < 100)) silenced.add(replaced);
       if (manual.delete(replaced)) controls.canRestore(manual.size > 0);
     }
@@ -78,13 +86,45 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
     audioChanged();
   }
 
+  function channels() {
+    return slots.map((slot, i) => ({ slot, level: manual.get(i), silent: silenced.has(i) }));
+  }
+
+  // Program keyframes refer to the original channels. Removing a video
+  // must not hand its timed levels or mute state to the next one.
+  function remap(previous, edit) {
+    const old = channels();
+    let selected = mix.value;
+    if (/^\d+$/.test(selected)) {
+      const index = edit.slots.indexOf(+selected);
+      if (index < 0 || !tiles[index].player.send) muted = true;
+      selected = String(Math.max(0, index));
+    }
+    center = Math.max(0, edit.slots.indexOf(center));
+    if (router.remap(edit.slots)) muted = true;
+    silenced.clear();
+    manual.clear();
+    slots = edit.slots.map((from, i) => {
+      const changed = sources[i] !== previous[from];
+      const channel = (changed && edit.channels?.[i]) || old[from];
+      if (!channel) return -1;
+      const { slot, silent, level } = channel;
+      if (silent || (changed && sources[i].provider === 'TikTok' && (fades || (level ?? levels[slot]) < 100))) silenced.add(i);
+      if (level !== undefined && sources[i].provider === 'YouTube') manual.set(i, level);
+      return slot;
+    });
+    controls.canRestore(manual.size > 0);
+    configure(undefined, selected);
+  }
+
   function applyAudio(tile, i, force = false) {
     if (!tile.player.send) return;
-    const selected = mix.value === 'follow' ? center : Number(mix.value);
+    const selected = mix.value === 'follow' || mix.value === 'playlist' ? center : Number(mix.value);
     const youtube = sources[i].provider === 'YouTube';
-    const level = manual.get(i) ?? levels[i];
-    const gain = youtube ? Math.round(volume.value * level / 100) : undefined;
-    const audible = !muted && !silenced.has(i) && gain !== 0 && (mix.value === 'mix' || i === selected);
+    const level = levelAt(i);
+    const weight = mix.value === 'signal' ? router.gain(i) : mix.value === 'mix' || i === selected ? 100 : 0;
+    const gain = youtube ? Math.round(volume.value * level / 100 * (mix.value === 'signal' ? weight / 100 : 1)) : undefined;
+    const audible = !muted && !silenced.has(i) && gain !== 0 && weight > 0;
     controls.show(i, level, silenced.has(i), mix.value === String(i), manual.has(i));
     tile.listen.setAttribute('aria-pressed', String(audible));
     if (tile.state === 'loading' || tile.state === 'error') return;
@@ -102,6 +142,7 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
   }
 
   function listen(index) {
+    manualSource = true;
     mix.value = String(index);
     silenced.delete(index);
     muted = false;
@@ -116,6 +157,7 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
   }
   mute.onclick = () => { muted = !muted; audioChanged(true); };
   mix.onchange = () => {
+    manualSource = mix.value !== 'signal';
     muted = false;
     silenced.delete(Number(mix.value));
     audioChanged(true);
@@ -130,6 +172,9 @@ export function gridAudio(audio, tiles, sources, nameOf, program) {
     controls.canRestore(manual.size > 0);
     audioChanged();
   }
-  const faders = () => sources.map((s, i) => s.provider === 'YouTube' ? manual.get(i) ?? levels[i] : null);
-  return { configure, applyAudio, listen, spotlight, overrides, faders, fades, refresh: () => audioChanged(true), followCenter: audio === 'follow' ? followCenter : null };
+  const faders = () => sources.map((s, i) => s.provider === 'YouTube' ? levelAt(i) : null);
+  return { configure, applyAudio, listen, spotlight, channels, remap, overrides, faders, fades, router,
+    bind: rules => router.bind(rules, manualSource),
+    selection: () => [mix.value, muted, [...silenced], manualSource], refresh: () => audioChanged(true),
+    followCenter: audio === 'follow' ? followCenter : null, followPlaylist: playlist ? followCenter : null };
 }

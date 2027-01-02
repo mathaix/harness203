@@ -2,6 +2,7 @@
 // The Cloud browser test gets a disposable directory so Chrome never loads a test build.
 //   node build.mjs          one build
 //   node build.mjs --watch  rebuild on change
+import { variants as prompts } from './bench/variants.mjs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -30,7 +31,15 @@ const packageDir = process.argv.find(arg => arg.startsWith('--package-dir='))?.s
 if (packageDir !== undefined && (!flags.has('--store') || watch || reveal || !packageDir || readdirSync(packageDir).length)) {
   throw new Error('Packaging needs --store and an empty output directory.');
 }
-const output = packageDir ?? (testCloud ? mkdtempSync(join(tmpdir(), 'harness203-cloud-test-')) :
+// Prompt experiments only run in a new disposable benchmark directory.
+const experiment = process.argv.find(a => a.startsWith('--bench-prompt='))?.slice(15);
+const scratch = process.argv.find(a => a.startsWith('--bench-dir='))?.slice(12);
+if (experiment !== undefined || scratch !== undefined) {
+  if (!prompts.includes(experiment) || !scratch || readdirSync(scratch).length ||
+      variants.length || watch || reveal || chatGPT || packageDir !== undefined)
+    throw new Error('Use a known benchmark prompt and an empty benchmark directory only.');
+}
+const output = scratch ?? packageDir ?? (testCloud ? mkdtempSync(join(tmpdir(), 'harness203-cloud-test-')) :
   staging ? 'dist/chrome/cloud-staging' : development ? 'dist/chrome/cloud-local' : 'extension');
 if (testCloud) process.on('exit', () => rmSync(output, { recursive: true, force: true }));
 const built = (...names) => join(output, ...names);
@@ -46,7 +55,7 @@ const builds = [
     ...common,
     // Remove unreachable development branches and endpoints from the Store bundle.
     minifySyntax: storeBuild,
-    define: { 'import.meta.cloudHosted': JSON.stringify(staging || storeBuild), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudEnabled': JSON.stringify(cloudEnabled) },
+    define: { 'import.meta.benchPrompt': JSON.stringify(experiment ?? 'baseline'), 'import.meta.cloudHosted': JSON.stringify(staging || storeBuild), 'import.meta.chatGPT': JSON.stringify(chatGPT), 'import.meta.storeBuild': JSON.stringify(storeBuild), 'import.meta.cloudEnabled': JSON.stringify(cloudEnabled) },
     entryPoints: { panel: 'src/panel/main.js', table: 'src/panel/table-page.js', 'video-grid': 'src/video-grid/main.js' },
     outdir: output,
     format: 'esm',

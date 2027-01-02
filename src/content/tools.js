@@ -3,7 +3,7 @@ import { OPAQUE, SKIP, checkSelector, deepActiveElement, deepClosest, deepElemen
 import { attributeAllowed, attributeLoads, cssLoads, heldBack, writable, quietly, record, recordStyle, sanitize, setPeek } from './edits.js';
 import { clip } from '../lib.js';
 import { PAGE_TOOLS } from '../generated/tools.page.js';
-import { asActions, asMap, asText, buildIndex, fieldHint, findLists, mainOf, pictures, search, sectionAt } from './pageindex.js';
+import { asActions, asMap, asText, buildIndex, fieldHint, findLists, headingLevel, mainOf, pictures, search, sectionAt } from './pageindex.js';
 
 // Each tool leaves one plain sentence about what it did, shown in the chat.
 export let did = '';
@@ -217,8 +217,8 @@ const TOOLS = {
     const el = root ? resolve(root) : null;
     // A heading's reference reads the section under it.
     const options = { includeSkipLinks: all };
-    const full = buildIndex(document.body, options);
-    const entries = el ? (sectionAt(full, el) ?? buildIndex(el, options)) : mainOf(full, all);
+    const full = !el || headingLevel(el) ? buildIndex(document.body, options) : null;
+    const entries = el ? ((full && sectionAt(full, el)) ?? buildIndex(el, options)) : mainOf(full, all);
     const { text, total, next } = asText(entries, budget, from);
     say(el ? `Read the text of ${human(el)}` : 'Read the page as text');
     if (!text) return from ? `There is no more text: the ${el ? 'part' : 'page'} has ${total} characters.` : 'There is no text here to read. If the page is a picture, a chart or a map, use look.';

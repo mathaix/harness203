@@ -9,6 +9,7 @@ import { CREATORS, creatorServer, creatorProviders } from './creator-servers.js'
 import { current, saveSettings, state } from './state.js';
 import { changedLists, read, store } from './store.js';
 import { compilePlan, isOwn, ownSkill, sources, suggests, triggers } from './hook-plan.js';
+import { localStyle } from './skill-style.js';
 import { isScheduled } from './schedule.js';
 import { hostOf, siteOf } from './urls.js';
 import { tameTabTitle } from './tame.js';
@@ -186,6 +187,13 @@ export async function planBinding(plan, skills, destinations = state.destination
   const normalized = compilePlan(plan, plan.origin + plan.path, catalog);
   if (isScheduled(normalized) && !isAttachableUrl(normalized.page)) throw new Error('Extensions cannot read the Chrome Web Store. Choose another page.');
   if (normalized.action === 'style' || normalized.path !== plan.path || normalized.origin !== plan.origin || normalized.page !== plan.page) return null;
+  if (plan.localStyle !== undefined) {
+    const skill = active.find(s => s.name === plan.skills[0]);
+    if (!plan.localStyle || plan.capabilities?.length !== 0 || requestsDelivery(skill) ||
+        plan.localStyle !== localStyle(plan, skill)) return null;
+    // This plan can only render the reviewed sheet. There is no model fallback.
+    return sha(JSON.stringify([normalized, plan.localStyle, skill && await skillPrint(skill)]));
+  }
   const names = plan.source ? [plan.source, ...plan.skills] : plan.skills;
   const prints = await Promise.all(names.map(name => hookBinding(active.find(s => s.name === name),
     name !== plan.source && plan.action === 'run' ? plan.event : 'suggest')));
@@ -213,16 +221,16 @@ const PROFILES = {
 // Hooks saved before version 3 were agreed to when a hook could only read and restyle a page.
 const hookCapabilities = (rule) => rule.version >= 3 ? rule.capabilities : ['read-v1', ...(rule.destination ? ['delivery-v1'] : [])];
 // A new or edited hook gets the current lists. One that calls a single tool gets that tool and nothing else.
-export const newCapabilities = (rule) => suggests(rule) || rule.tool ? [] : ['automation-v2', ...(rule.destination ? ['delivery-v1'] : [])];
+export const newCapabilities = (rule) => suggests(rule) || rule.tool || rule.localStyle ? [] : ['automation-v2', ...(rule.destination ? ['delivery-v1'] : [])];
 export const hookMay = (rule, tool) => rule.tool ? rule.tool === tool : hookCapabilities(rule).some((name) => PROFILES[name].includes(tool));
-export const readsOnly = (rule) => !!rule && !suggests(rule) && !rule.tool && !hookMay(rule, 'click');
+export const readsOnly = (rule) => !!rule && !suggests(rule) && !rule.tool && !rule.localStyle && !hookMay(rule, 'click');
 const knownCapabilities = (rule) => rule.version < 3 ? rule.capabilities === undefined :
   Array.isArray(rule.capabilities) && rule.capabilities.every((name) => Object.hasOwn(PROFILES, name)) &&
     rule.capabilities.includes('delivery-v1') === !!rule.destination;
 
 const hookPrint = (r) => sha(JSON.stringify([r.id, r.type, r.version, r.origin, r.path, r.event,
   r.version >= 2 ? [r.source, r.action, r.skills, ...(r.capabilities ? [{ capabilities: r.capabilities }] : []), ...(r.instructions ? [r.name, r.instructions] : []), ...(r.script ? [{ script: r.script }] : []),
-    ...(r.destination !== undefined ? [r.destination] : []), ...(r.tool ? [{ tool: r.tool }] : []),
+    ...(r.localStyle ? [{ localStyle: r.localStyle }] : []), ...(r.destination !== undefined ? [r.destination] : []), ...(r.tool ? [{ tool: r.tool }] : []),
     ...(isScheduled(r) ? [{ page: r.page, every: r.every, at: r.at, days: r.days }] : [])] : r.skill, r.binding, r.enabled]));
 
 async function disabledHook(rule) {
@@ -233,6 +241,7 @@ async function disabledHook(rule) {
 
 export async function validSkillHook(rule, skills, destinations) {
   try {
+    if (rule?.localStyle !== undefined && rule.version !== 3) return false;
     if (rule?.destination !== undefined && rule.version < 2) return false;
     if (rule?.version === 2 || rule?.version === 3) {
       return knownCapabilities(rule) && rule.type === 'skill' && typeof rule.enabled === 'boolean' && typeof rule.id === 'string' && !!rule.id &&
@@ -296,12 +305,20 @@ export async function matchesHookTrigger(rule, skills, visit, url) {
   return validSkillHook(rule, skills);
 }
 
+// Only this local subset of a visit grant can run with the panel closed.
+// The worker reads the current custom skills, never the model credentials.
+export async function localStyleAllowed(rule, url, data) {
+  if (!data.settings?.termsAccepted || !rule?.enabled || !rule.localStyle || !matchesStyle(rule, url)) return false;
+  const active = (data.agentSkills ?? []).filter(s => !data.agentSkillsOff?.includes(s.name));
+  return validSkillHook(rule, active, []);
+}
+
 // The runner checks the site again once the page has opened.
 export const scheduledHookAllowed = async (rule, skills) => !!state.settings.termsAccepted && rule?.enabled === true &&
   isScheduled(rule) && validSkillHook(rule, skills);
 
 export async function skillHookAllowed(rule, skills, visit, url) {
-  return state.settings.termsAccepted && !suggests(rule) && matchesHookTrigger(rule, skills, visit, url);
+  return state.settings.termsAccepted && !rule.localStyle && !suggests(rule) && matchesHookTrigger(rule, skills, visit, url);
 }
 
 // Only the panel editor grants a run. Disabling and deleting remain available
@@ -333,7 +350,7 @@ export function changeSkillHook(previous, fields, skill) {
         const active = [...state.builtinSkills.map(s => ({ ...s, builtin: true })), ...state.agentSkills];
         if (!binding || binding !== await planBinding(fields, active)) throw new Error('A skill or model changed. Review the hook again.');
         next = { id: previous?.id ?? crypto.randomUUID(), type: 'skill', version, ...(capabilities && { capabilities }), enabled,
-          origin, path, event, source, action, skills, binding, ...(tool ? { tool } : {}), ...(fields.destination ? { destination: fields.destination } : {}), ...(instructions ? { name, instructions } : {}), ...(script ? { script } : {}),
+          origin, path, event, source, action, skills, binding, ...(fields.localStyle && { localStyle: fields.localStyle }), ...(tool ? { tool } : {}), ...(fields.destination ? { destination: fields.destination } : {}), ...(instructions ? { name, instructions } : {}), ...(script ? { script } : {}),
           ...(isScheduled(fields) ? { page, ...(every ? { every } : { at, days }) } : {}) };
       } else {
         const { origin, path, event, binding } = fields;

@@ -2,8 +2,8 @@ import { fitLayout } from '../layout/fit.js';
 import { needsScene, pictureRatios } from '../layout/ratios.js';
 import { scenePlayers } from './scene.js';
 
-export function positionPlayers(board, sources, hints, onCenter, signal) {
-  if (needsScene(hints)) return scenePlayers(board, sources, hints, onCenter, signal);
+export function positionPlayers(board, sources, hints, sound, signal) {
+  if (needsScene(hints)) return scenePlayers(board, sources, hints, sound, signal);
   board.classList.add('adaptive');
   board.classList.toggle('centered', hints.anchor === 'center');
   function resize() {
@@ -26,5 +26,5 @@ export function positionPlayers(board, sources, hints, onCenter, signal) {
   const observer = new ResizeObserver(resize);
   observer.observe(board);
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-  return resize;
+  return { resize };
 }

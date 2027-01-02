@@ -2,7 +2,7 @@
   "sdk": 1,
   "name": "video_scene",
   "label": "Compose video scene",
-  "description": "First load video-workspace with use_skill this turn. Arrange video groups, YouTube crossfades, diagrams and local cards in one paused Video Grid.",
+  "description": "First load video-workspace with use_skill this turn. Compose playlists, reactive spotlights, animation, YouTube fades, diagrams and cards in one paused Video Grid.",
   "parameters": {
     "layout": {"type": "string", "enum": ["video_grid"]},
     "urls": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true, "items": {"type": "string"}, "description": "Distinct direct links in playback order. For copies supply exactly one video link."},
@@ -17,6 +17,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "advance": {"type":"string","enum":["ended"],"description":"Play playlist starts one video at a time in link order, once. YouTube or TikTok only. Omit delay_seconds."},
         "audio": {"type": "string", "enum": ["focus", "mute", "mix", "follow"], "description": "Follow switches sound with the center of one YouTube or TikTok ring, only on request."},
         "volumes": {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "integer", "minimum": 0, "maximum": 100}, "description": "YouTube mix only. One percent of master per video or copy in order."},
         "keyframes": {
@@ -36,8 +37,26 @@
     "arrangement": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Use tracks, drawings or cards. Tile numbers start at 1.",
+      "description": "Use tracks, signals, spotlight, drawings or cards. Tile numbers start at 1.",
       "properties": {
+        "signals": {
+          "type":"array","minItems":1,"maxItems":4,
+          "description":"Bind events to actions. Center requires one ring. Each action has one driver. Signals never start playback.",
+          "items":{"type":"object","additionalProperties":false,"required":["when","actions"],"properties":{
+            "when":{"type":"string","enum":["playing","ended","interval","select"],"description":"Target the player starting, the next after a finish, the next playing at each interval, or the video whose title was clicked."},
+            "seconds":{"type":"integer","minimum":2,"maximum":3600,"description":"Required only for interval."},
+            "actions":{"type":"array","minItems":1,"maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["center","audio","highlight","connect"]}},
+            "fade_seconds":{"type":"number","minimum":0.1,"maximum":30,"description":"Optional YouTube audio crossfade."}
+          }}
+        },
+        "spotlight": {
+          "type": "object", "additionalProperties": false, "required": ["when"],
+          "description": "One ring, 3+ tiles. Center the latest video to start playing or cycle through playing videos at an interval. Omit tracks for a static ring.",
+          "properties": {
+            "when": {"type":"string","enum":["playing","interval"]},
+            "seconds": {"type":"integer","minimum":2,"maximum":3600,"description":"Required only for interval."}
+          }
+        },
         "aspect_ratio": {"type": "string", "enum": ["16:9", "4:3", "1:1", "9:16", "3:4"], "description": "Expected picture shape for all tiles, if known."},
         "gap": {"type": "integer", "minimum": 0, "maximum": 32, "description": "Pixels between tiles."},
         "layers": {

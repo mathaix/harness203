@@ -8,7 +8,7 @@
 |---|---|---|
 | Ollama, LM Studio or llama.cpp | OpenAI-compatible → select the server → enter a key if required | Available in the panel |
 | Gemini Nano | [Choose Gemini Nano](setup.md#use-gemini-nano-in-chrome) | On supported Chrome devices |
-| Apple Intelligence | [Install the Apple helper](setup.md#use-apple-intelligence-on-mac) | Store edition on Apple silicon with macOS 26 or later |
+| Apple Intelligence | [Test the Apple helper](setup.md#use-apple-intelligence-on-mac) | Store edition on Apple silicon with macOS 26 or later |
 | Another Chat Completions server | OpenAI-compatible → Custom URL → base address and optional key | Available in the panel |
 | OpenAI API key | OpenAI → paste a key | Available, billed to the API account |
 | ChatGPT subscription | OpenAI sign-in with a local callback and direct Responses requests | [Mac companion](#connect-chatgpt-on-macos) for Store and unpacked builds |
@@ -50,15 +50,25 @@ page. If the sign-in expires, close that window and start again from the panel.
 
 ### Install for the Chrome Web Store
 
-1. Open the **Harness203 for Mac** installer. The [unsigned test package](../scripts/bridge/mac/README.md#build-and-verify) is currently built from source.
-2. Choose **Install** for all supported helpers or **Customize** to pick one. Apple Intelligence requires Apple silicon and macOS 26 or later.
-3. In Harness203, choose **ChatGPT subscription → Continue with ChatGPT** or **Apple Intelligence → Use Apple Intelligence**. Allow Chrome to connect. For ChatGPT, sign in with OpenAI.
+For **ChatGPT subscription** on Mac, you’ll need [Node.js](https://nodejs.org/) 22.19 or newer and Apple’s Command Line Tools for Xcode. API keys, Gemini Nano and OpenAI-compatible servers work without this companion.
 
-Gemini Nano, API keys and OpenAI-compatible servers work without the installer.
+1. [Download the Harness203 source ZIP](https://github.com/mathaix/harness203/archive/refs/heads/main.zip) and unzip it.
+2. Double-click **Install ChatGPT for Chrome.command** in the extracted folder. Wait for the message to return to Harness203.
+   If macOS blocks the file, verify the ZIP came from this repository before choosing **System Settings → Privacy & Security → [Open Anyway](https://support.apple.com/en-us/102445)**.
+3. In Harness203, choose **ChatGPT subscription → Continue with ChatGPT**. Allow Chrome to connect, then sign in with OpenAI.
+
+The installer registers the official Store extension for your macOS user. Run it again if you move Node.
+
+**Apple Intelligence** requires a separate helper. Only a [developer test build](../scripts/bridge/mac/README.md#build-and-verify) is available. There is no signed public installer yet.
 
 ### Remove the Store companion
 
-Sign out of ChatGPT first. See [the installed files](../scripts/bridge/mac/README.md#what-gets-installed) to remove either helper independently.
+Sign out of ChatGPT in Harness203, then quit Chrome. In Finder, choose **Go → Go to Folder** and remove only these two items from the source installation.
+
+- `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.claramap.harness203.store.json`
+- `~/Library/Application Support/Harness203/hpheplhncejknajfdemooicnoafnligl/`
+
+For the developer test package, follow the [system installation removal instructions](../scripts/bridge/mac/README.md#what-gets-installed).
 
 ### Install once for an unpacked build
 

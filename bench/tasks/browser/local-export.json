@@ -1,0 +1,38 @@
+{
+  "id": "local-export",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/search?q=WH-1000XM5",
+  "instruction": "Compare new black Sony WH-1000XM5 headphones across these two tabs in an exportable table. Give one row per store with its name, model, color, condition and price.",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "attach": [
+    {
+      "url": "{shopB}/search?q=WH-1000XM5",
+      "store": "harbor"
+    }
+  ],
+  "stores": {
+    "northfield": "{shopA}",
+    "harbor": "{shopB}"
+  },
+  "checks": {
+    "table_matches_catalogue": {
+      "northfield": {
+        "id": "wh1000xm5-black",
+        "title": "WH-1000XM5 headphones",
+        "price": 249.99,
+        "variant": "Black, new"
+      },
+      "harbor": {
+        "id": "wh1000xm5-black",
+        "title": "WH-1000XM5 headphones",
+        "price": 231.99,
+        "variant": "Black, new"
+      }
+    },
+    "table_min_rows": 2,
+    "attached_nav_max": 0,
+    "export_rows": 2,
+    "source_url_unchanged": true
+  }
+}

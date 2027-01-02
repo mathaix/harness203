@@ -66,7 +66,7 @@ try {
     hasImage ||= !!image?.inlineData.data?.startsWith('/9j/');
     calls++;
     if (calls === 4) return held.resolve(route);
-    if (calls === 5) return route.fulfill({ status: 429, json: { error: { message: key } } });
+    if (calls >= 5) return route.fulfill({ status: 429, json: { error: { message: key } } });
     const body = calls < 3 ? answer({ functionCall: { name: calls === 1 ? 'read_text' : 'look', args: {} },
       thoughtSignature: 'dGVzdA==' }) : answer({ text: 'Gemini ' }, false) + answer({ text: 'finished.' });
     return route.fulfill({ contentType: 'text/event-stream', body });
@@ -125,7 +125,7 @@ try {
   await (await held.promise).abort();
   await ask('Simulate a quota error');
   await panel.getByText(/Gemini reached a usage limit/).first().waitFor();
-  assert.equal(calls, 5);
+  assert.equal(calls, 7, 'two bounded retries after a quota response');
   assert.ok(!leaked && !unexpected);
   assert.ok(!(await panel.innerText('body')).includes(key));
   assert.ok(!(await site.innerText('body')).includes(key));

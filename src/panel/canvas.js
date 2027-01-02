@@ -44,7 +44,7 @@ export async function editCanvas(action, args, { signal, approve }) {
   const plan = await request(channel, { action, args }, signal);
   if (action === 'inspect') return { result: plan.receipt, summary: 'Measured the current canvas' };
   const undo = action === 'undo';
-  await approve(undo ? 'Undo the last canvas edit?' : 'Update the current Video Grid?', { preview: plan.preview });
+  await approve(undo ? 'Undo the last canvas edit?' : 'Update the current Video Grid?', { preview: plan.preview, addresses: plan.addresses });
   const result = await request(channel, { action: 'commit', ticket: plan.ticket }, signal);
   return { result: result.receipt, summary: undo ? 'Undid the last canvas edit' : 'Updated the canvas in place' };
 }

@@ -46,9 +46,10 @@ export function arrangePanel(canvas, tiles) {
       toggle.focus();
     }
   };
-  undo.onclick = () => canvas.undo();
+  undo.onclick = () => canvas.undo().catch(error => { $('status').textContent = error.message; });
 
   function feature(index) {
+    if (canvas.busy()) return false;
     const layout = canvas.layout();
     if (leadOf(layout) === index + 1) return false;
     const change = featureChanges(layout, index + 1).find(option => !canvas.refuses(option));
@@ -60,6 +61,7 @@ export function arrangePanel(canvas, tiles) {
     const lead = leadOf(layout), current = presetOf(layout);
     // A card can sit in the middle of a ring, but only a video can lead the other layouts.
     if (lead && lead <= tiles.length) featured = lead;
+    if (featured > tiles.length) featured = 1;
     presets.forEach((preset, i) => {
       const why = current === preset.name ? '' : canvas.refuses(patchFor(preset, featured));
       buttons[i].disabled = !!why;

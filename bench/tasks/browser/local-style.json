@@ -1,0 +1,12 @@
+{
+  "id": "local-style",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/search?q=WH-1000XM5",
+  "instruction": "Make both headphone prices 28px and dark green (#006633). Keep the product names and all other text unchanged.",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "checks": {
+    "prices": true,
+    "source_url_unchanged": true
+  }
+}

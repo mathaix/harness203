@@ -1,7 +1,17 @@
 {
   "sdk": 1, "name": "canvas_patch", "label": "Edit canvas", "applies": "videoScene",
-  "description": "Edit this chat's latest Video Grid in place. Send only changes. Shape replaces layout tracks. Cards, drawings and tracks replace their respective lists.",
+  "description": "Edit this chat's latest grid in place. Shape replaces tracks. Signals, cards, drawings and tracks replace their lists.",
   "parameters": {
+    "media": {
+      "type":"array","minItems":1,"maxItems":12,
+      "description":"Use original video numbers once each. Add appends, replace keeps a slot, remove closes it. Use final numbers for other fields.",
+      "items":{"type":"object","additionalProperties":false,"required":["op"],"properties":{
+        "op":{"type":"string","enum":["add","replace","remove"]},
+        "tile":{"type":"integer","minimum":1,"maximum":12,"description":"Required except for add."},
+        "url":{"type":"string","maxLength":2048,"description":"Direct YouTube, TikTok, Instagram or X post link for add or replace."},
+        "label":{"type":"string","maxLength":60}
+      }}
+    },
     "shape": {"type":"string","enum":["grid","left","right","top","bottom","center","ring","circle","arc","spiral","scatter"]},
     "primary": {"type":"integer","minimum":1,"maximum":16,"description":"One-based lead for a side, center or ring."},
     "orbit_seconds": {"type":"integer","minimum":0,"maximum":120,"description":"Seconds per clockwise ring position, zero stops rotation."},

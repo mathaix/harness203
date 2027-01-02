@@ -1,0 +1,18 @@
+{
+  "id": "local-skill",
+  "site": "Northfield Electronics",
+  "url": "{shopA}/workshop",
+  "instruction": "/summarize-page",
+  "settle_ms": 300,
+  "timeout_s": 90,
+  "checks": {
+    "skill": "summarize-page",
+    "bullets": 3,
+    "answer_all": [
+      "repair",
+      "April 17|17 April",
+      "Room 204"
+    ],
+    "source_url_unchanged": true
+  }
+}

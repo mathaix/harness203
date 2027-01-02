@@ -2,6 +2,7 @@
 // and Pi's agent loop (pi-agent-core) for chat with tools.
 import { clampMaxTokensToContext } from '@earendil-works/pi-ai/api/simple-options';
 import { replyError, watchedStream } from './model-stream.js';
+import { SHORT, adaptiveGuidance, metered, tabGuidance } from './prompt-trial.js';
 import { compatibleFetch } from './model-compat.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import { APPLE, appleReply } from './apple-model.js';
@@ -20,23 +21,43 @@ import { request as planRequest } from './chatgpt-auth.js';
 import { checkModelUrl, fetchDirect } from './destinations.js';
 import { CHATGPT, GEMINI, geminiError } from './providers.js';
 
+const permanentRejection = status => [400, 401, 403].includes(status);
+
 // Keep native Gemini requests on Google's API and error bodies out of traces.
 async function geminiFetch(input, init, send) {
   const url = input instanceof Request ? input.url : String(input);
   if (!url.startsWith(GEMINI.baseUrl + '/models/')) throw new Error('Unexpected Gemini endpoint.');
   const response = await send(input, { ...init, credentials: 'omit', redirect: 'error' });
   if (response.status === 400) throw new Error('Gemini rejected this request. Check your key and try a model that supports tools.');
-  if (!response.ok) throw new Error(geminiError(response.status));
+  if (!response.ok) {
+    // Give Pi the HTTP status and retry hints without exposing the provider body.
+    const headers = new Headers();
+    for (const name of ['retry-after', 'retry-after-ms', 'x-should-retry']) {
+      if (name === 'x-should-retry' && permanentRejection(response.status)) continue;
+      if (response.headers.has(name)) headers.set(name, response.headers.get(name));
+    }
+    throw Object.assign(new Error(geminiError(response.status)), { status: response.status, headers });
+  }
   return response;
 }
 
 const google = googleGenerativeAIApi();
 
-// Every request made with a user's key goes through one fetch, whichever adapter sends it.
-const withFetch = (adapter, fetch) => ({
-  stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: 0, fetch }),
-  streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: 0, fetch }),
-});
+// Pi defaults to zero retries. Let its abortable backoff handle transient
+// failures before streaming. Explicit 400 corrections stay in compatibleFetch.
+function withFetch(adapter, send) {
+  const fetch = async (input, init) => {
+    const response = await send(input, init);
+    if (!permanentRejection(response.status) || response.headers.get('x-should-retry') !== 'true') return response;
+    const headers = new Headers(response.headers);
+    headers.delete('x-should-retry');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  };
+  return {
+    stream: (model, context, options) => adapter.stream(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
+    streamSimple: (model, context, options) => adapter.streamSimple(model, context, { ...options, maxRetries: options?.maxRetries ?? 2, fetch }),
+  };
+}
 
 export const APIS = {
   'openai-completions': 'OpenAI-compatible (chat completions)',
@@ -203,7 +224,7 @@ How to work
 - After a click or typing, the page is given time to settle before you continue. If you are told the page changed, read it again. When you expect something specific that may take longer, such as results loading, call wait with the words you expect to see.
 - To go somewhere, call open_page with the address; go_back returns to the previous page. Only open addresses the user gave, that a link on the page points to, or that plainly belong to the task. Never put the user's information into an address.
 - To find public pages beyond this tab use browser_search. For YouTube creators choose youtube_channels. For a popularity request, compare relevant results by visible subscriber counts and describe the sample. Use the returned URLs in browser_layout when asked to open them together. Never send private information as search terms.
-- Use browser_layout once to arrange multiple views, or the Video Workspace skill to inspect, edit or undo changes to the current Video Grid in place, or for crossfades, animation, diagrams and cards. Match the user’s preferences and let the browser fit the rest. Set layout to video_grid for supported videos in one tab, including repeats. Use grid or spotlight for separate windows.
+- Use browser_layout once to arrange multiple views, or the Video Workspace skill to inspect, edit or undo changes to the current Video Grid in place, or for playlists, media edits, playback signals, crossfades, animation, diagrams and cards. Match the user’s preferences and let the browser fit the rest. Set layout to video_grid for supported videos in one tab, including repeats. Use grid or spotlight for separate windows.
 - Infer useful distinct views from the goal. Find real links with query or browser_search and follow the address rules for open_page. Repeat only on request. Never invent links or claim playback. Opening views does not attach them.
 - A message that starts with a [Selection] block means the user selected part of the page. Keep your work to those elements unless told otherwise.
 - You can read only this tab and any tabs the user attached with + Tabs (listed in an [Attached tabs] block). If the user needs you to read a site you cannot see, ask them to open it in a tab and attach it with + Tabs at the bottom of the panel. Never say a site blocks you unless a tool told you so.
@@ -230,9 +251,16 @@ const SYSTEM_PROMPT = `${BASE_PROMPT}\n\n${TRUST}`;
 
 // The system prompt with the index of switched-on skills, one "- name: description" line each.
 // Only the index is here; a skill's instructions are loaded with use_skill when needed.
-export function systemPrompt(skillLines = []) {
-  if (!skillLines.length) return SYSTEM_PROMPT;
-  return `${BASE_PROMPT}
+export function systemPrompt(skillLines = [], tools = [], trial = import.meta.benchPrompt ?? 'baseline') {
+  let base = BASE_PROMPT;
+  // This compile-time guard lets esbuild drop trial text from ordinary builds.
+  if (import.meta.benchPrompt !== 'baseline') {
+    if (trial === 'adaptive') return [SHORT, adaptiveGuidance(tools, skillLines), TRUST].filter(Boolean).join('\n\n');
+    if (trial === 'guided') base = SHORT + tabGuidance(tools);
+    if (trial === 'minimal' || trial === 'meter') base = SHORT;
+  }
+  if (!skillLines.length) return base + '\n\n' + TRUST;
+  return `${base}
 
 Skills
 - A skill is a set of instructions for one kind of task, installed by the user. Before you start a task that matches a skill below, call use_skill with its name, then follow the instructions it returns.
@@ -353,7 +381,9 @@ export const chatTokens = (messages, model) =>
 // The prompt and tools now in force, as the one message a conversation starts with.
 export const baseline = (messages) => [getCurrentSystemMessage(messages)].filter(Boolean);
 
-export function createAgent({ conn, tools, messages, afterTools, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
+export function createAgent({ conn, tools, messages, afterTools, chat = false, singleTurn = false, done = () => false, systemPrompt = SYSTEM_PROMPT }) {
+  const meter = chat && (import.meta.benchPrompt === 'meter' || import.meta.benchPrompt === 'adaptive');
+  const price = meter && listPrice(new URL(conn.model.baseUrl).host, conn.model.id);
   return new Agent({
     initialState: { systemPrompt, model: conn.model, tools, thinkingLevel: 'off', ...(messages ? { messages } : {}) },
     // Never change a tool prefix already bound to this turn's signed reasoning.
@@ -362,7 +392,10 @@ export function createAgent({ conn, tools, messages, afterTools, singleTurn = fa
         m.role === 'assistant' && m.content.some(c => c.type === 'thinking'))) return;
       return afterTools(turn);
     }),
-    transformContext: async all => contextForModel(all, conn.model),
+    transformContext: async all => {
+      const messages = contextForModel(all, conn.model);
+      return import.meta.benchPrompt !== 'baseline' && meter ? metered(messages, price) : messages;
+    },
     streamFn: (model, context, options) => {
       if (clampMaxTokensToContext(model, context, model.maxTokens) < 512)
         throw new Error('This chat is too long for the model to answer. Copy any results you need, then start a new chat.');

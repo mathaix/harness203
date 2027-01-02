@@ -6,27 +6,42 @@ import { arrangementFor } from '../../tools/browser-layout/arrangement.js';
 import { orbitFrame } from '../layout/timeline.js';
 
 // Reuse the scene grammar. Empty lists explicitly remove cards and drawings.
-const { cards, draw, tracks } = scene.parameters.arrangement.properties;
-export const patchFields = { ...patch.parameters, tracks, cards: { ...cards, minItems: 0 }, draw: { ...draw, minItems: 0 } };
+const { cards, draw, tracks, spotlight, signals } = scene.parameters.arrangement.properties;
+const when = spotlight.properties.when;
+export const patchFields = { ...patch.parameters, tracks, cards: { ...cards, minItems: 0 }, draw: { ...draw, minItems: 0 },
+  signals: { ...signals, minItems: 0 },
+  spotlight: { ...spotlight, properties: { ...spotlight.properties, when: { ...when, enum: [...when.enum, 'off'] } } } };
 const ringFields = ['primary', 'orbit_seconds'];
 const anchored = grid.parameters.arrangement.properties.anchor.enum;
 
+function sameLayout(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameLayout(a[key], b[key]));
+}
+
 export function patchLayout(current, changes, count, follow) {
   check(changes, { type: 'object', properties: patchFields }, 'patch');
-  const { shape, cinema, volumes, ...fields } = changes;
+  const { shape, cinema, volumes, media, ...fields } = changes;
   if (!Object.keys(changes).length) throw new Error('Give at least one canvas change.');
   if (volumes && volumes.length !== count) throw new Error('Give one volume per video.');
-  if (!shape && !Object.keys(fields).length) return current;
+  if (fields.spotlight?.when === 'off') {
+    if (fields.spotlight.seconds !== undefined) throw new Error('Omit seconds when turning the spotlight off.');
+    if (!current?.spotlight) delete fields.spotlight;
+  }
+  if (!shape && !Object.keys(fields).length && (!media || !current)) return current;
   if (shape && fields.tracks) throw new Error('Choose a shape or tracks, not both.');
   const next = { ...current };
   delete next.cinema;
   if (shape || fields.tracks) {
     for (const key of ['anchor', 'primary', 'rows', 'weights', 'overlap', 'tracks', 'orbit_seconds', 'connectors']) delete next[key];
   }
-  for (const key of ['cards', 'draw']) {
+  for (const key of ['cards', 'draw', 'signals']) {
     if (fields[key]?.length === 0) { delete next[key]; delete fields[key]; }
   }
   Object.assign(next, fields);
+  if (next.spotlight?.when === 'off') delete next.spotlight;
   const total = count + (next.cards?.length ?? 0);
   if (total !== count + (current?.cards?.length ?? 0)) delete next.layers;
   if (shape && anchored.includes(shape)) next.anchor = shape;
@@ -34,10 +49,12 @@ export function patchLayout(current, changes, count, follow) {
   if (animated || (shape === 'grid' && (next.cards || next.draw))) {
     next.tracks = [{ frames: [{ at: 0, shape }] }];
   }
-  if (!next.tracks && (next.cards || next.draw || follow)) {
-    if (next.anchor && next.anchor !== 'center') throw new Error('Use a grid or ring to include cards and drawings.');
+  if (!next.tracks && (next.cards || next.draw || follow || next.spotlight || next.signals)) {
+    if (next.anchor && next.anchor !== 'center') throw new Error('Choose shape ring to use a spotlight, cards or drawings with a center.');
     if (next.overlap !== undefined) throw new Error('Choose shape ring to switch from overlap to cards or drawings.');
-    next.tracks = [{ frames: [{ at: 0, shape: next.anchor || next.connectors || next.orbit_seconds ? 'ring' : 'grid' }] }];
+    const wantsCenter = next.spotlight || next.signals?.some(r => r.actions.includes('center'));
+    const centered = next.anchor || next.connectors || next.orbit_seconds || (wantsCenter && !shape);
+    next.tracks = [{ frames: [{ at: 0, shape: centered ? 'ring' : 'grid' }] }];
     delete next.anchor;
     delete next.rows;
     delete next.weights;
@@ -45,7 +62,8 @@ export function patchLayout(current, changes, count, follow) {
   if (!next.tracks) {
     if (next.orbit_seconds === 0) delete next.orbit_seconds;
     if (next.primary && !next.anchor) next.anchor = 'center';
-    return arrangementFor(next, count, grid.parameters.arrangement);
+    const result = arrangementFor(next, count, grid.parameters.arrangement);
+    return sameLayout(current, result) ? current : result;
   }
 
   // Short ring instructions compile to the same timeline as custom groups.
@@ -70,5 +88,5 @@ export function patchLayout(current, changes, count, follow) {
   const { connectors, ...layout } = next;
   const result = arrangementFor(layout, count, scene.parameters.arrangement);
   if (connectors) result.connectors = true;
-  return result;
+  return sameLayout(current, result) ? current : result;
 }

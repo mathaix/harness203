@@ -1,5 +1,6 @@
 // Changes harness203 makes to a page: cleaning model-written HTML, and the journal that undoes them.
 import { h } from '../lib.js';
+import { PIXEL_FILTER, PIXEL_SVG } from '../pixel-filter.js';
 import DOMPurify from 'dompurify';
 import { attributeAddresses, cssAddresses, leadsTo } from './loads.js';
 
@@ -168,23 +169,57 @@ function restoreStyles() {
   quietly(() => lost.forEach((e) => e.redo()));
 }
 
+// Resolve only a complete filter declaration in the parsed sheet. Never
+// substitute into raw CSS, where a token could be part of a resource load.
+function attachFilter(sheet, id) {
+  let used = false;
+  for (const rule of sheet.cssRules) {
+    if (rule.style?.getPropertyValue('filter').trim() === PIXEL_FILTER) {
+      rule.style.setProperty('filter', 'url(#' + id + ')', rule.style.getPropertyPriority('filter'));
+      used = true;
+    }
+    if (rule.cssRules && attachFilter(rule, id)) used = true;
+  }
+  return used;
+}
+
 // Keep the original text in the isolated world. A page can change a style
 // node, so neither saving nor redoing an edit should read back its contents.
 export function recordStyle(css, revision, path, hook) {
   return quietly(() => {
     const style = h('style', { 'data-harness203': 'css' });
+    let svg;
+    const undo = () => { style.remove(); svg?.remove(); };
     const redo = () => {
+      undo();
+      svg = undefined;
       style.textContent = css;
-      (document.head || document.documentElement).append(style);
+      const root = document.head || document.documentElement;
+      root.append(style);
+      if (style.sheet && css.includes(PIXEL_FILTER)) {
+        try {
+          const id = 'h203-' + crypto.randomUUID();
+          if (attachFilter(style.sheet, id)) {
+            svg = clean(PIXEL_SVG).querySelector('svg');
+            svg.querySelector('filter').id = id;
+            // Chrome resolves the URL in a hidden head but renders no effect.
+            // Keep the zero-sized definitions outside the page's content.
+            document.documentElement.append(svg);
+          }
+        } catch (error) {
+          undo();
+          throw error;
+        }
+      }
     };
     redo();
     let rules = 0;
     try { rules = style.sheet?.cssRules.length ?? 0; } catch {}
     if (!rules) {
-      style.remove();
+      undo();
       throw new Error('That CSS did not parse into any rules, so nothing was added. Send plain CSS, for example: body { background: black; }');
     }
-    if (peeking) style.remove();
+    if (peeking) undo();
     // Ownership comes from the panel envelope, never the model's CSS or
     // page-visible attributes. Preserve all sheets from this run and replace
     // older runs only after the first new sheet has parsed successfully.
@@ -197,7 +232,7 @@ export function recordStyle(css, revision, path, hook) {
         }
       }
     }
-    record({ css, revision, path, hook, live: () => style.isConnected, undo: () => style.remove(), redo });
+    record({ css, revision, path, hook, live: () => style.isConnected && (!svg || svg.isConnected), undo, redo });
     watchStyles();
     return rules;
   });

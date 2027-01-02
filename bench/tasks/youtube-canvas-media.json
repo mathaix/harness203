@@ -1,0 +1,19 @@
+{
+  "id": "youtube-canvas-media",
+  "site": "youtube.com",
+  "url": "https://www.youtube.com/",
+  "instruction": "Use Video Workspace to open these three videos as a stationary ring in one Video Grid, in order. Keep the first in the middle with sound. https://www.youtube.com/watch?v=aircAruvnKk https://www.youtube.com/watch?v=IHZwWFHWa-w https://www.youtube.com/watch?v=rhXjsF5rmOI Leave playback to me.",
+  "expected_tools": ["canvas_inspect", "canvas_patch", "canvas_undo"],
+  "checks": {
+    "source_url_unchanged": true,
+    "view_links": {
+      "count": 3,
+      "youtubeIds": ["aircAruvnKk", "IHZwWFHWa-w", "rhXjsF5rmOI"],
+      "appendId": "JLOnheYU0Qs",
+      "canvas": [
+        "Inspect this grid. In one edit append https://www.youtube.com/watch?v=JLOnheYU0Qs and make every video that starts playing move to the center, draw a line from the previous video, and crossfade its audio in over two seconds. Keep all current players.",
+        "Undo that whole edit in place."
+      ]
+    }
+  }
+}

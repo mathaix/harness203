@@ -10,6 +10,9 @@ final class Callback {
     private var host = ""
     private var finished = false
     private var connections = 0
+    // Cookies on 127.0.0.1 are shared across ports. Read through the end
+    // of the headers so a second Host field cannot slip past validation.
+    private let headerLimit = 64 * 1024
 
     init(state: String, client: String?) {
         self.state = state
@@ -54,13 +57,16 @@ final class Callback {
     }
 
     private func receive(_ connection: NWConnection, _ partial: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384 - partial.count) { data, _, done, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: headerLimit - partial.count) { data, _, done, error in
             guard let data, error == nil, !self.finished else { connection.cancel(); return }
             let buffer = partial + data
             if let end = buffer.range(of: Data("\r\n\r\n".utf8)) {
                 let header = String(decoding: buffer[..<end.lowerBound], as: UTF8.self)
                 self.handle(connection, header)
-            } else if !done && buffer.count < 16384 {
+            } else if buffer.count >= self.headerLimit {
+                // Keep listening for a valid callback after a rejected request.
+                self.respond(connection, nil, oversized: true)
+            } else if !done {
                 self.receive(connection, buffer)
             } else {
                 connection.cancel()
@@ -95,9 +101,9 @@ final class Callback {
         respond(connection, ["code": code, "clientId": id])
     }
 
-    private func respond(_ connection: NWConnection, _ result: [String: Any]?) {
+    private func respond(_ connection: NWConnection, _ result: [String: Any]?, oversized: Bool = false) {
         let success = result?["code"] != nil
-        let status = success ? "200 OK" : "400 Bad Request"
+        let status = oversized ? "431 Request Header Fields Too Large" : (success ? "200 OK" : "400 Bad Request")
         let text = success ? "Return to Harness203 to finish signing in." : "Sign-in was not completed."
         let headers = ["HTTP/1.1 " + status, "Connection: close", "Cache-Control: no-store",
                        "Referrer-Policy: no-referrer", "Content-Type: text/plain; charset=utf-8",
